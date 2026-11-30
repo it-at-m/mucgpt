@@ -55,8 +55,16 @@ export const flushPendingImageApprovals = (): void => {
     if (persistencePending) persist();
 };
 
+let suspended: ApprovalState | null = null;
+// The preview's own decisions (which keep the placeholder's null conversation
+// id) are discarded on resume. An explicit configureImageApprovals while
+// suspended (e.g. a new chat opened behind the preview) overrides that: the
+// configured state must survive, not the suspended conversation's decisions.
+let suspendStateReplaced = false;
+
 /** Reset the store when another conversation is opened; called from loadConversation. */
 export const configureImageApprovals = (conversationId: string | null, approvedImages: string[], rejectedImages: string[] = []): void => {
+    if (suspended !== null) suspendStateReplaced = true;
     state = { conversationId, approved: [...approvedImages], rejected: [...rejectedImages] };
     emit();
 };
@@ -73,36 +81,28 @@ export const bindImageApprovals = (conversationId: string): void => {
     emit();
 };
 
-let suspended: ApprovalState | null = null;
-// A configure that re-bound the store to a real conversation while suspended
-// must survive the preview unmount; the preview's own decisions (which keep
-// the placeholder's null conversation id) do not.
-let suspendedPlaceholder: ApprovalState | null = null;
-
 /**
  * Temporarily empty the store (assistant previews run stateless) and restore
  * the previous conversation's decisions afterwards.
  */
 export const suspendImageApprovals = (): void => {
     suspended = state;
-    suspendedPlaceholder = { conversationId: null, approved: [], rejected: [] };
-    state = suspendedPlaceholder;
+    state = { conversationId: null, approved: [], rejected: [] };
+    suspendStateReplaced = false;
     emit();
 };
 
 export const resumeImageApprovals = (): void => {
-    if (suspended === null) return;
-    if (state === suspendedPlaceholder || state.conversationId === null) state = suspended;
-    suspended = null;
-    suspendedPlaceholder = null;
-    emit();
+    if (suspended !== null) {
+        if (!suspendStateReplaced && state.conversationId === null) state = suspended;
+        suspendStateReplaced = false;
+        suspended = null;
+        emit();
+    }
 };
 
 /** Non-reactive read for non-component flows (export preparation). */
 export const getApprovedImageUrls = (): string[] => state.approved;
-
-/** Non-reactive read of the rejected URLs. */
-export const getRejectedImageUrls = (): string[] => state.rejected;
 
 const withinBackendLimits = (url: string, entries: number): boolean => url.length <= MAX_DECISION_URL_CHARS && entries < MAX_DECISION_ENTRIES;
 

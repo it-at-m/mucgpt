@@ -2,7 +2,7 @@ import { isValidElement, type ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import type { Components } from "react-markdown";
 import { useTranslation } from "react-i18next";
-import { collectVerbatimRanges } from "../Canvas/canvasHtmlWhitelist";
+import { collectVerbatimRanges } from "../../utils/canvasHtmlWhitelist";
 import { useConfigContext } from "../../context/ConfigContext";
 import { getApprovedImageUrls, useImageApprovals } from "./imageApprovals";
 import { isAllowedForSession, requestExternalLink } from "./externalLinkGuard";
@@ -43,7 +43,7 @@ const flattenText = (node: ReactNode): string => {
 };
 
 /** A URL without its optional scheme prefix and trailing slash, for autolink comparison. */
-export const stripScheme = (url: string): string =>
+const stripScheme = (url: string): string =>
     url
         .trim()
         .replace(/^(?:https?:\/\/|mailto:)/i, "")
@@ -133,7 +133,7 @@ export const isEmbeddableImageUrl = (url: string, allowedDomains: readonly strin
 export const anchorHrefOf = (kind: UrlPolicyKind, url: string): string =>
     kind === "allowed" && /^http:\/\/[^/?#]+$/.test(url) ? "https://" + url.slice("http://".length) : url;
 
-export const SafeMarkdownLink = ({ href, children }: SafeLinkProps) => {
+const SafeMarkdownLink = ({ href, children }: SafeLinkProps) => {
     const { allowed_link_domains: allowedDomains } = useConfigContext();
     const raw = (href ?? "").trim();
     if (!raw) return <>{children}</>;
@@ -225,39 +225,41 @@ export const PolicyImage = ({ src, alt }: { src: string; alt: string }) => {
     return <ImageApprovalPlaceholder label={alt} url={url} />;
 };
 
-export const SafeMarkdownImage = ({ alt, src, title }: SafeImageProps) => <PolicyImage src={src ?? ""} alt={(alt ?? "").trim() || (title ?? "").trim()} />;
+const SafeMarkdownImage = ({ alt, src, title }: SafeImageProps) => <PolicyImage src={src ?? ""} alt={(alt ?? "").trim() || (title ?? "").trim()} />;
 
 export const safeMarkdownComponents: Components = {
     a: SafeMarkdownLink,
     img: SafeMarkdownImage
 };
 
-/** Merge the safe link/image policy with local component overrides. */
-export const withSafeMarkdownLinks = (components: Components = {}): Components => ({
-    ...safeMarkdownComponents,
-    ...components
-});
+/** Markdown split into verbatim (fenced/inline code) and transformable segments. */
+interface VerbatimSegment {
+    text: string;
+    verbatim: boolean;
+}
 
-/** Apply a text transform to everything outside fenced and inline code. */
-export const transformOutsideVerbatim = (markdown: string, transform: (part: string) => string): string => {
-    let output = "";
+export const verbatimSegments = (markdown: string): VerbatimSegment[] => {
+    const segments: VerbatimSegment[] = [];
     let position = 0;
     for (const range of collectVerbatimRanges(markdown)) {
         if (position > range.start) continue; // already covered (code span inside a fence)
-        if (position < range.start) output += transform(markdown.slice(position, range.start));
-        output += markdown.slice(range.start, range.end);
+        if (position < range.start) segments.push({ text: markdown.slice(position, range.start), verbatim: false });
+        segments.push({ text: markdown.slice(range.start, range.end), verbatim: true });
         position = range.end;
     }
-    output += transform(markdown.slice(position));
-    return output;
+    if (position < markdown.length) segments.push({ text: markdown.slice(position), verbatim: false });
+    return segments;
 };
 
-// Inline destinations: the label uses a deterministic one-level-bracket-balanced
-// pattern (linear scan, no backtracking blowup). Labels can legitimately
-// contain nested link markup (e.g. `[see [b](c) d](url)`), so the passes
-// below finish with an adjacency break instead of relying on the label
-// shape; the destination is angle-wrapped (`<url with spaces>`) or one
-// paren-balanced level, optionally followed by a quoted/parenthesized title.
+/** Apply a text transform to everything outside fenced and inline code. */
+export const transformOutsideVerbatim = (markdown: string, transform: (part: string) => string): string =>
+    verbatimSegments(markdown)
+        .map(segment => (segment.verbatim ? segment.text : transform(segment.text)))
+        .join("");
+
+// Inline destinations: the label pattern is a deterministic one-level-bracket
+// scan with no backtracking blowup, and an adjacency break after every pass
+// keeps nested-link leftovers (`[see [b](c) d](url)`) from re-forming links.
 const LABEL_PATTERN = "((?:[^\\[\\]]|\\[[^\\[\\]]*\\])*)";
 const DESTINATION_PATTERN = "((?:<[^>]*>|(?:[^()\\s]|\\([^()]*\\))+))";
 const TITLE_PATTERN = "[ \\t]*(?:\"[^\"]*\"|'[^']*'|\\([^()]*\\))?[ \\t]*";
@@ -330,18 +332,6 @@ const flattenPart = (part: string, definitions: Map<string, string>, options: Re
     return text;
 };
 
-const splitAtVerbatimRanges = (markdown: string): string[] => {
-    const parts: string[] = [];
-    let position = 0;
-    for (const range of collectVerbatimRanges(markdown)) {
-        if (position > range.start) continue; // already covered (code span inside a fence)
-        if (position < range.start) parts.push(markdown.slice(position, range.start));
-        position = range.end;
-    }
-    if (position < markdown.length) parts.push(markdown.slice(position));
-    return parts;
-};
-
 /**
  * One implementation behind both flattening entry points: definitions are
  * collected once across all non-code ranges (a code span between a reference
@@ -350,8 +340,9 @@ const splitAtVerbatimRanges = (markdown: string): string[] => {
  */
 const flattenMarkdownLinks = (markdown: string, options: Required<FlattenOptions>): string => {
     const definitions = new Map<string, string>();
-    for (const part of splitAtVerbatimRanges(markdown)) {
-        for (const match of part.matchAll(DEFINITION_RE)) {
+    for (const segment of verbatimSegments(markdown)) {
+        if (segment.verbatim) continue;
+        for (const match of segment.text.matchAll(DEFINITION_RE)) {
             const key = referenceKey(match[1]);
             if (!definitions.has(key)) definitions.set(key, match[2]);
         }

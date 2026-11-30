@@ -12,7 +12,7 @@ const FORBIDDEN_TAGS = new Set(["script", "object", "embed", "link", "meta", "ba
 
 /**
  * Size + suspicious-pattern checks for untrusted draw.io source from the model.
- * Same rules Mermaid uses; Mermaid keeps its own inline copy.
+ * Same rules Mermaid uses.
  */
 export function isSafeDiagramInput(raw: string, label: string): boolean {
     if (raw.length > DIAGRAM_MAX_INPUT_LENGTH) {

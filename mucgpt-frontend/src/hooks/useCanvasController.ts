@@ -12,10 +12,9 @@ import type { CanvasStreamEvent } from "../utils/canvasStream";
 import { CANVAS_PERSISTENCE_RESET, persistentCaret, persistentSelection } from "../components/Canvas/canvasSelectionPersistence";
 import { clearCanvasDraft, loadCanvasDraft, saveCanvasDraft } from "../components/Canvas/canvasDraft";
 import { canvasExtensions } from "../components/Canvas/canvasExtensions";
-import { flattenPastedLinks } from "../components/Canvas/canvasLinkNeutralization";
+import { flattenPastedLinks, imagePasteMarkdown } from "../components/Canvas/canvasLinkNeutralization";
 import { interceptLinkClicks, prepareCanvasMarkdown, withPolicyLinkMarks } from "../components/Canvas/canvasLinkPolicy";
-import { imagePasteMarkdown } from "../components/Canvas/canvasLinkNeutralization";
-import { effectiveAllowedTags, sanitizeCanvasMarkdown } from "../components/Canvas/canvasHtmlWhitelist";
+import { effectiveAllowedTags, sanitizeCanvasMarkdown } from "../utils/canvasHtmlWhitelist";
 
 /**
  * Interface between the canvas UI and the chat page.

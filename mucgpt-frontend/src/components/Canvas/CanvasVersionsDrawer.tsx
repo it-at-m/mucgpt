@@ -81,14 +81,24 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] =>
 const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>, kind: "insert" | "delete") => {
     if (ranges.length === 0) return;
     try {
+        // All text nodes collected once: a stateful TreeWalker would continue a
+        // stale cursor across ranges and mark later/earlier bounds wrongly.
         const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+        const nodes: Text[] = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode as Text);
         const locate = (position: number): [Text, number] => {
+            let index = 0;
             let offset = 0;
-            for (let next = walker.nextNode(); next; next = walker.nextNode()) {
-                const node = next as Text;
+            while (index < nodes.length) {
+                const node = nodes[index];
                 const end = offset + node.data.length;
-                if (position <= end) return [node, position - offset];
+                if (position < end) return [node, position - offset];
+                // A range starting at a node boundary must step into the
+                // following node, otherwise the segment scan stalls.
+                if (position === end && index + 1 < nodes.length && nodes[index + 1].data.length > 0) return [nodes[index + 1], 0];
+                if (position === end && node.data.length > 0) return [node, node.data.length];
                 offset = end;
+                index++;
             }
             throw new Error("Diff range outside rendered text");
         };
@@ -97,16 +107,17 @@ const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>,
             let position = from;
             while (position < to) {
                 const [node, localStart] = locate(position);
-                const localEnd = Math.min(to - position, node.data.length - localStart) + localStart;
-                segments.push({ node, localStart, localEnd });
-                position += localEnd - localStart;
+                const advance = Math.min(to - position, node.data.length - localStart);
+                if (advance <= 0) throw new Error("Diff range outside rendered text");
+                segments.push({ node, localStart, localEnd: localStart + advance });
+                position += advance;
             }
             for (const { node, localStart, localEnd } of segments.reverse()) {
-                if (localEnd < node.data.length) node.splitText(localEnd);
-                const mid = node.data ? node.splitText(localStart) : node;
                 const span = document.createElement("span");
                 span.setAttribute("data-canvas-diff-word", kind);
                 span.className = kind === "insert" ? styles.diffWordInsertion : styles.diffWordDeletion;
+                if (localEnd < node.data.length) node.splitText(localEnd);
+                const mid = localStart > 0 ? node.splitText(localStart) : node;
                 mid.replaceWith(span);
                 span.append(mid);
             }
@@ -133,13 +144,14 @@ const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; sc
             container.append(lineElement);
         }
     }, [entry, schema, allowedDomains]);
-    return (
-        <div
-            ref={ref}
-            data-canvas-diff-kind={entry.kind}
-            className={entry.kind === "insert" ? styles.diffInsertion : entry.kind === "delete" ? styles.diffDeletion : styles.diffEqual}
-        />
-    );
+    const entryClass = () => {
+        if (entry.kind === "equal") return styles.diffEqual;
+        // Word-range entries render review parity: plain context text, only
+        // the changed words carry the insert/delete styling inside.
+        if (entry.ranges && entry.ranges.length > 0) return styles.diffContext;
+        return entry.kind === "insert" ? styles.diffInsertion : styles.diffDeletion;
+    };
+    return <div ref={ref} data-canvas-diff-kind={entry.kind} className={entryClass()} />;
 };
 
 const buildGroups = (revisions: { auto: CanvasRevision[]; manual: CanvasRevision[] }, t: (key: string) => string): RevisionGroup[] => [

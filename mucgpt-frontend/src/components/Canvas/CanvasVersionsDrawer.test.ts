@@ -144,6 +144,40 @@ describe("CanvasVersionsDrawer", () => {
         expect(text).not.toContain("Aktueller Text");
     });
 
+    it("marks exactly the changed word inside formatted text (review parity)", () => {
+        const schema = getSchema(canvasExtensions());
+        const bold = { type: "bold" };
+        const italic = { type: "italic" };
+        const underline = { type: "underline" };
+        const paragraphWith = (word: string) => ({
+            type: "paragraph",
+            content: [
+                { type: "text", text: "Test", marks: [bold] },
+                { type: "text", text: " " },
+                { type: "text", text: word, marks: [italic] },
+                { type: "text", text: " " },
+                { type: "text", text: "different", marks: [underline] },
+                { type: "text", text: " alt" }
+            ]
+        });
+        const currentDoc = schema.nodeFromJSON({ type: "doc", content: [paragraphWith("with")] });
+        const revisionDocJson = { type: "doc", content: [paragraphWith("without")] };
+
+        renderDrawerWith({
+            revisions: { auto: [{ revision: 1, doc_json: revisionDocJson, timestamp: 1, source: "agent" }], manual: [] },
+            restore: () => {},
+            editor: { state: { doc: currentDoc, schema } }
+        } as unknown as CanvasControllerInstance);
+
+        const greenSpan = document.querySelectorAll('[data-canvas-diff-word="insert"]');
+        expect(greenSpan).toHaveLength(1);
+        expect(greenSpan[0].textContent).toBe("without");
+        // No band styling on the entry: only the word carries the mark.
+        const insertEntry = document.querySelector('[data-canvas-diff-kind="insert"]');
+        expect(insertEntry?.className).not.toContain("diffInsertion");
+        expect(insertEntry?.textContent).toBe("Test without different alt");
+    });
+
     it("marks the changed words inside an otherwise unchanged bullet item", () => {
         const schema = getSchema(canvasExtensions());
         const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });

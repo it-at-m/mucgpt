@@ -1,4 +1,5 @@
 import { defineConfig } from "vitepress";
+import lightbox from "vitepress-plugin-lightbox";
 import llmstxt from "vitepress-plugin-llms";
 import { withMermaid } from "vitepress-plugin-mermaid";
 
@@ -34,7 +35,7 @@ export default withMermaid(
             hostname: "https://mucgpt.oss.muenchen.de"
         },
         locales: {
-            // TODO(phase-6): add the `de` locale (mirror tree under docs/de/).
+            // TODO(phase-7): add the `de` locale (mirror tree under docs/de/).
             root: {
                 label: "English",
                 lang: "en"
@@ -124,7 +125,25 @@ export default withMermaid(
                 }
             }
         },
+        markdown: {
+            // Open every markdown image in a lightbox (marks images with
+            // data-zoomable; LhmThemeExtension.vue activates medium-zoom).
+            config: md => {
+                md.use(lightbox, {});
+            }
+        },
         vite: {
+            optimizeDeps: {
+                // mermaid 11.13+ depends on fastdom, whose UMD source has no
+                // default export. The mermaid plugin pre-bundles mermaid's
+                // peripheral deps but not fastdom itself, so in dev the raw
+                // UMD file is served and the app dies with
+                // "does not provide an export named 'default'" before mounting.
+                // Forcing fastdom into the dep optimizer fixes dev mode.
+                // mermaid also imports the promised extension subpath, which
+                // needs its own include entry (served raw otherwise).
+                include: ["fastdom", "fastdom/extensions/fastdom-promised.js"]
+            },
             plugins: [
                 llmstxt({
                     ignoreFiles: ["README.md"]

@@ -30,6 +30,11 @@ describe("CanvasToggleButton", () => {
         expect(screen.queryByRole("button", { name: "canvas.toggle" })).not.toBeInTheDocument();
     });
 
+    it("does not take focus on mount, e.g. on a fresh page load", () => {
+        render(<Harness />);
+        expect(document.activeElement).toBe(document.body);
+    });
+
     it("takes focus back when closing the canvas drops focus to the document body", () => {
         render(<Harness />);
         fireEvent.click(screen.getByRole("button", { name: "canvas.toggle" }));

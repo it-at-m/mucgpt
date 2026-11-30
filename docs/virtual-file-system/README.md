@@ -43,11 +43,11 @@ Deep Agent + FilesystemMiddleware
 `CompositeBackend` strips the mount prefix before delegating, so the same document
 has three identifiers. All are derived in `virtual_file_system_helper.py`:
 
-| Identifier | Example | Helper |
-| --- | --- | --- |
-| Model-visible path | `/documents/<uuid>.txt` | `get_document_path` |
-| Store key | `/<uuid>.txt` | `get_document_storage_key` |
-| Store namespace | `("user_documents", <user id>)` | `get_document_namespace` |
+| Identifier         | Example                         | Helper                     |
+| ------------------ | ------------------------------- | -------------------------- |
+| Model-visible path | `/documents/<uuid>.txt`         | `get_document_path`        |
+| Store key          | `/<uuid>.txt`                   | `get_document_storage_key` |
+| Store namespace    | `("user_documents", <user id>)` | `get_document_namespace`   |
 
 The namespace always comes from the authenticated user, never from the client or
 the model. User IDs with characters outside `[A-Za-z0-9-_.@+:~]` (or starting
@@ -56,18 +56,18 @@ Filenames never appear in paths.
 
 ## Components
 
-| Component | Responsibility |
-| --- | --- |
-| `core/virtual_file_system_helper.py` | `FileStoreManager` (store connection pool), namespace/path helpers, `create_backend`, `create_permissions`, `get_documents_for_agent`, `delete_document_body`. |
-| `core/document_backend.py` | `DocumentBackend`: read-only agent mount restricted to the attached documents. |
-| `core/document_service.py` | `DocumentIngestionService` (upload), `DocumentLibraryService` (list/delete), `DocumentService` (resolve a turn's selection). |
-| `database/document_repo.py` | `documents` catalog: slot reservation, status transitions. |
-| `database/document_catalog.py` | `DocumentCatalogManager`: SQLAlchemy sessions for the catalog. |
-| `database/document_lock.py` | Per-document PostgreSQL advisory lock for upload/delete. |
-| `core/document_context.py` | Renders the `<attached-documents>` block for the system prompt. |
-| `agent/middleware.py::ContextMiddleware` | Appends that block to the system message on every model call. |
-| `api/routers/document_router.py` | `GET/POST /v1/documents`, `DELETE /v1/documents/{id}`. |
-| `migrations/versions/0002_documents_and_store.py` | Creates `documents` and the LangGraph `store` tables (Alembic, not `store.setup()`). |
+| Component                                         | Responsibility                                                                                                                                                 |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core/virtual_file_system_helper.py`              | `FileStoreManager` (store connection pool), namespace/path helpers, `create_backend`, `create_permissions`, `get_documents_for_agent`, `delete_document_body`. |
+| `core/document_backend.py`                        | `DocumentBackend`: read-only agent mount restricted to the attached documents.                                                                                 |
+| `core/document_service.py`                        | `DocumentIngestionService` (upload), `DocumentLibraryService` (list/delete), `DocumentService` (resolve a turn's selection).                                   |
+| `database/document_repo.py`                       | `documents` catalog: slot reservation, status transitions.                                                                                                     |
+| `database/document_catalog.py`                    | `DocumentCatalogManager`: SQLAlchemy sessions for the catalog.                                                                                                 |
+| `database/document_lock.py`                       | Per-document PostgreSQL advisory lock for upload/delete.                                                                                                       |
+| `core/document_context.py`                        | Renders the `<attached-documents>` block for the system prompt.                                                                                                |
+| `agent/middleware.py::ContextMiddleware`          | Appends that block to the system message on every model call.                                                                                                  |
+| `api/routers/document_router.py`                  | `GET/POST /v1/documents`, `DELETE /v1/documents/{id}`.                                                                                                         |
+| `migrations/versions/0002_documents_and_store.py` | Creates `documents` and the LangGraph `store` tables (Alembic, not `store.setup()`).                                                                           |
 
 `FileStoreManager`, `DocumentCatalogManager` and `PersistanceHelpers` are
 initialized independently in `init_app.py::warmup_app`.
@@ -127,11 +127,11 @@ Status codes: 400 invalid upload or parser rejection, 409 limit reached,
 
 ### Limits (`config.yaml` → `documents:`)
 
-| Setting | Default |
-| --- | --- |
-| `max_upload_bytes` | 104857600 (100 MiB) |
-| `max_text_bytes` | 5242880 (5 MiB) |
-| `preview_max_chars` | 1000 |
+| Setting             | Default             |
+| ------------------- | ------------------- |
+| `max_upload_bytes`  | 104857600 (100 MiB) |
+| `max_text_bytes`    | 5242880 (5 MiB)     |
+| `preview_max_chars` | 1000                |
 
 The 10-document limit is fixed (`DOCUMENT_LIMIT` and a database check constraint).
 
@@ -144,13 +144,13 @@ The 10-document limit is fixed (`DOCUMENT_LIMIT` and a database check constraint
    document → 404. This happens before any conversation persistence.
 2. `init_agent` builds `create_backend(user_id, selected_ids)` and
    `create_permissions(selected_ids)`:
-   - Filesystem permissions allow `read` on `/documents`, `/documents/` and the
-     selected paths, and deny read/write on everything else under `/documents/`.
-     With no selection the whole mount is denied.
-   - `DocumentBackend` enforces the same rule itself: `read_file` only works on
-     attached keys, `grep` only searches attached keys, `ls` and `glob` on the
-     mount are disabled, and every write, edit, delete, upload or download returns
-     "permission denied".
+    - Filesystem permissions allow `read` on `/documents`, `/documents/` and the
+      selected paths, and deny read/write on everything else under `/documents/`.
+      With no selection the whole mount is denied.
+    - `DocumentBackend` enforces the same rule itself: `read_file` only works on
+      attached keys, `grep` only searches attached keys, `ls` and `glob` on the
+      mount are disabled, and every write, edit, delete, upload or download returns
+      "permission denied".
 3. `ContextMiddleware` adds the `document_instructions` prompt (from the
    PromptPool, with a built-in fallback) and an `<attached-documents>` block with
    filename, path, text length and initial excerpt to the system message on each

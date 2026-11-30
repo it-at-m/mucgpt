@@ -109,14 +109,14 @@ chats would be removed locally by the next history sync.
 `conversation_id`, `title`, optional `assistant_id`, optional `last_edited` and the
 `turns`. It runs under the same per-conversation run lock as chat turns.
 
-| Case | Result |
-| --- | --- |
-| New ID | Claimed for the caller, checkpoint written → `imported` |
-| Owned, checkpoint exists | Nothing written, server state wins → `skipped` |
-| Owned, no checkpoint (e.g. retry after a failed write) | Checkpoint written → `imported` |
-| Foreign or retired ID | HTTP 409 |
-| Chat turn currently running | HTTP 409 |
-| No turns, blank texts, over the limits | HTTP 422 |
+| Case                                                   | Result                                                  |
+| ------------------------------------------------------ | ------------------------------------------------------- |
+| New ID                                                 | Claimed for the caller, checkpoint written → `imported` |
+| Owned, checkpoint exists                               | Nothing written, server state wins → `skipped`          |
+| Owned, no checkpoint (e.g. retry after a failed write) | Checkpoint written → `imported`                         |
+| Foreign or retired ID                                  | HTTP 409                                                |
+| Chat turn currently running                            | HTTP 409                                                |
+| No turns, blank texts, over the limits                 | HTTP 422                                                |
 
 The transcript is written as a regular checkpoint through a minimal LangGraph graph
 compiled with the shared fenced checkpointer, so readback and later chat turns work

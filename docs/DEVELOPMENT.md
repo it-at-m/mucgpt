@@ -220,7 +220,6 @@ Both registries carry the same tags (`<version>` and `latest`) and the same runn
 
 > Note: A new frontend tag will also create a new github pages deployment with the actual version
 
-
 ## Third-party licenses
 
 Policy lives in the root `pyproject.toml` under `[tool.licensecheck]`: a minimal

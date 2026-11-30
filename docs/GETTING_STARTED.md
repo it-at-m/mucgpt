@@ -3,7 +3,7 @@
 > **Local development and demo only:** The Docker Compose instructions in this guide are intended exclusively for isolated local development and demonstrations. Do not use this setup unchanged for production or test systems; those systems require a separate, non-public and appropriately secured deployment procedure.
 
 - Install uv: <https://docs.astral.sh/uv/getting-started/installation/>
-  - [Using UV during development](./DEVELOPMENT.md)
+    - [Using UV during development](./DEVELOPMENT.md)
 - Install [Node.js 22+](https://nodejs.org/en/download/package-manager)
 
 ## ⚙️ Configure the environment
@@ -68,27 +68,27 @@ Configure your LLM models in `core.config.yaml`. Connection settings (type, endp
 
 ```yaml
 providers:
-  my_gateway:
-    type: "openai"             # "openai" or "azure"
-    endpoint: "https://your-litellm-gateway.example.org/"
-    api_version: ""            # only for azure
-    # Provide api_key via MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY instead of storing it here.
+    my_gateway:
+        type: "openai" # "openai" or "azure"
+        endpoint: "https://your-litellm-gateway.example.org/"
+        api_version: "" # only for azure
+        # Provide api_key via MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY instead of storing it here.
 
 models:
-  - provider: "my_gateway"     # required reference into providers
-    id: "<your-llm-name>"
-    deployment: ""             # only for azure
-    model_info:
-      auto_enrich_from_model_info_endpoint: true
-      max_output_tokens: 16384
-      max_input_tokens: 128000
-      display_name: "<human-readable name>"  # Optional: shown instead of id
-      description: "<description>"
-      short_description: "<one-line summary>"
-      input_cost_per_token: 0.00000009
-      output_cost_per_token: 0.00000036
-      supports_reasoning: false
-      knowledge_cut_off: "2024-07-01"
+    - provider: "my_gateway" # required reference into providers
+      id: "<your-llm-name>"
+      deployment: "" # only for azure
+      model_info:
+          auto_enrich_from_model_info_endpoint: true
+          max_output_tokens: 16384
+          max_input_tokens: 128000
+          display_name: "<human-readable name>" # Optional: shown instead of id
+          description: "<description>"
+          short_description: "<one-line summary>"
+          input_cost_per_token: 0.00000009
+          output_cost_per_token: 0.00000036
+          supports_reasoning: false
+          knowledge_cut_off: "2024-07-01"
 ```
 
 See `mucgpt-core-service/config.yaml.example` and `mucgpt-assistant-service/config.yaml.example` for complete examples.
@@ -156,11 +156,11 @@ Configure the document-local guardrail under `documents.guardrails.sensitive_con
 
 ```yaml
 documents:
-  guardrails:
-    sensitive_content:
-      enabled: true                  # scan new uploads
-      ignored_email_domains: ["muenchen.de"]
-      disabled_categories: []        # e.g. ["phone"]
+    guardrails:
+        sensitive_content:
+            enabled: true # scan new uploads
+            ignored_email_domains: ["muenchen.de"]
+            disabled_categories: [] # e.g. ["phone"]
 ```
 
 Documents uploaded before the scan existed, or while it was disabled, are not
@@ -183,15 +183,15 @@ model that should read attachments. Add them under that model's
 
 ```yaml
 models:
-  - id: "<model-id>"
-    provider: "<provider-key>"
-    deep_agent:
-      enabled_builtin_tools:
-        - write_todos
-        - ls
-        - read_file
-        - glob
-        - grep
+    - id: "<model-id>"
+      provider: "<provider-key>"
+      deep_agent:
+          enabled_builtin_tools:
+              - write_todos
+              - ls
+              - read_file
+              - glob
+              - grep
 ```
 
 If these tools are omitted, documents can still be uploaded and their excerpts
@@ -276,42 +276,42 @@ This means environment variables always override YAML values. This is the recomm
 MUCGPT stores data in two layers:
 
 - PostgreSQL (persistent):
-  - Assistants and their versions
-  - Assistant subscriptions
-  - Conversations (core service): ownership and metadata in `chats`, transcripts as LangGraph checkpoints, canvas documents and the document catalog
+    - Assistants and their versions
+    - Assistant subscriptions
+    - Conversations (core service): ownership and metadata in `chats`, transcripts as LangGraph checkpoints, canvas documents and the document catalog
 - Redis/Valkey (temporary cache):
-  - MCP tool metadata cache (core service, key prefix: `mcp_tools_raw_v3:`)
-  - LDAP/Active Directory data cache (assistant service, key: `mucgpt:directory-tree:v1`)
-  - Assistant compliance verification cache (key prefix: `mucgpt:assistant-compliance:v1:`)
+    - MCP tool metadata cache (core service, key prefix: `mcp_tools_raw_v3:`)
+    - LDAP/Active Directory data cache (assistant service, key: `mucgpt:directory-tree:v1`)
+    - Assistant compliance verification cache (key prefix: `mucgpt:assistant-compliance:v1:`)
 
 Notes:
 
 - PostgreSQL is the source of truth for assistant and subscription data.
 - Redis/Valkey entries are TTL-based and can expire:
-  - MCP tools: configured via `mcp.cache_ttl` (default: 12h)
-  - LDAP directory cache: configured via `ldap.cache_ttl` (default: 14d)
-  - Compliance verification cache: configured via `compliance_cache_ttl_seconds` (default: 30m)
+    - MCP tools: configured via `mcp.cache_ttl` (default: 12h)
+    - LDAP directory cache: configured via `ldap.cache_ttl` (default: 14d)
+    - Compliance verification cache: configured via `compliance_cache_ttl_seconds` (default: 30m)
 
 ### Browser storage (frontend)
 
 In addition to backend storage, the frontend uses browser storage for UX state and local history:
 
 - IndexedDB:
-  - `MUCGPT-ASSISTANTS` (assistant data)
-  - `MUCGPT-CHAT` (chat cache, plus favorites and browser-only chats until they are migrated)
-  - `MUCGPT-COMMUNITY-ASSISTANTS` (community assistant data)
+    - `MUCGPT-ASSISTANTS` (assistant data)
+    - `MUCGPT-CHAT` (chat cache, plus favorites and browser-only chats until they are migrated)
+    - `MUCGPT-COMMUNITY-ASSISTANTS` (community assistant data)
 - localStorage:
-  - UI/user preferences (for example language, theme, selected tools, selected model)
-  - Pre-chat canvas content until it is saved with a conversation (`canvas-draft`)
-  - Parsed document history/content cache (`MUCGPT_PARSED_DOCUMENTS_V1`)
+    - UI/user preferences (for example language, theme, selected tools, selected model)
+    - Pre-chat canvas content until it is saved with a conversation (`canvas-draft`)
+    - Parsed document history/content cache (`MUCGPT_PARSED_DOCUMENTS_V1`)
 - Cache API (browser):
-  - NeMo transcription model files (Canary/Parakeet encoder/decoder/vocab, cache name `mucgpt-nemo-models-v1`)
-  - Whisper transcription model files (cached by transformers.js)
-  - Transcription model verification markers (cache name `mucgpt-transcription-meta-v1`)
+    - NeMo transcription model files (Canary/Parakeet encoder/decoder/vocab, cache name `mucgpt-nemo-models-v1`)
+    - Whisper transcription model files (cached by transformers.js)
+    - Transcription model verification markers (cache name `mucgpt-transcription-meta-v1`)
 - sessionStorage:
-  - Route-local draft text in the question input
+    - Route-local draft text in the question input
 - Cookies:
-  - `XSRF-TOKEN` is read by the frontend and sent as `X-XSRF-TOKEN` request header
+    - `XSRF-TOKEN` is read by the frontend and sent as `X-XSRF-TOKEN` request header
 
 Note: Browser storage is client-local and can be cleared by the user/browser.
 
@@ -372,29 +372,29 @@ Assistants can be published to specific departments. MUCGPT reads the organizati
 
 ```yaml
 ldap:
-  enabled: true
-  host: "ldaps://ldap.example.org"
-  port: 636
-  use_ssl: true
-  start_tls: false
-  verify_ssl: true
-  ca_cert_file: "/path/to/ca-bundle.pem"
-  bind_dn: "cn=mucgpt,ou=service-accounts,dc=example,dc=org"
-  # Provide bind_password via MUCGPT_ASSISTANT_LDAP__BIND_PASSWORD instead of storing it here.
-  # bind_password: "<secret>"
-  search_base: "dc=example,dc=org"
-  search_filter: "(objectClass=organizationalUnit)"
-  display_attribute: "ou"
-  shortname_attribute: "departmentCode"
-  parent_attribute: "parentDepartment" # optional
-  additional_attributes: ["departmentName", "departmentCode"]
-  required_attributes: ["departmentName", "departmentCode"]
-  ignored_ou_prefixes: ["_"]
-  ignored_ou_suffixes: ["-xxx"]
-  ignored_ou_shortname_exceptions: ["DEPT-EXAMPLE"]
-  page_size: 500
-  connect_timeout: 5.0
-  read_timeout: 10.0
+    enabled: true
+    host: "ldaps://ldap.example.org"
+    port: 636
+    use_ssl: true
+    start_tls: false
+    verify_ssl: true
+    ca_cert_file: "/path/to/ca-bundle.pem"
+    bind_dn: "cn=mucgpt,ou=service-accounts,dc=example,dc=org"
+    # Provide bind_password via MUCGPT_ASSISTANT_LDAP__BIND_PASSWORD instead of storing it here.
+    # bind_password: "<secret>"
+    search_base: "dc=example,dc=org"
+    search_filter: "(objectClass=organizationalUnit)"
+    display_attribute: "ou"
+    shortname_attribute: "departmentCode"
+    parent_attribute: "parentDepartment" # optional
+    additional_attributes: ["departmentName", "departmentCode"]
+    required_attributes: ["departmentName", "departmentCode"]
+    ignored_ou_prefixes: ["_"]
+    ignored_ou_suffixes: ["-xxx"]
+    ignored_ou_shortname_exceptions: ["DEPT-EXAMPLE"]
+    page_size: 500
+    connect_timeout: 5.0
+    read_timeout: 10.0
 ```
 
 Individual fields can be overridden via environment variables using the `MUCGPT_ASSISTANT_LDAP__` prefix:
@@ -431,10 +431,10 @@ The SSO role is configured in each service's `config.yaml` under the `sso` secti
 
 ```yaml
 sso:
-  role: "mucgpt-user"
-  admin_role: "mucgpt-admin"
-  user_id_claim: "user_id"
-  organization_unit_claim: "organization_unit"
+    role: "mucgpt-user"
+    admin_role: "mucgpt-admin"
+    user_id_claim: "user_id"
+    organization_unit_claim: "organization_unit"
 ```
 
 Or via environment variable:
@@ -458,12 +458,12 @@ Configure MCP in `core.config.yaml` under the `mcp` section:
 
 ```yaml
 mcp:
-  sources:
-    "<source_id>":
-      url: "http://mcpdoc-server:8088/sse"
-      forward_token: true
-      transport: "sse"
-  cache_ttl: 43200 # seconds, default: 12h
+    sources:
+        "<source_id>":
+            url: "http://mcpdoc-server:8088/sse"
+            forward_token: true
+            transport: "sse"
+    cache_ttl: 43200 # seconds, default: 12h
 ```
 
 Or via environment variable:
@@ -474,10 +474,10 @@ MUCGPT_CORE_MCP__CACHE_TTL=43200
 ```
 
 - `sources`: Map of MCP source configurations.
-  - `<source_id>`: Unique id of one MCP source.
-    - `url`: URL of the MCP endpoint.
-    - `forward_token`: If the OAuth 2.0 JWT token used for authentication should be forwarded to the MCP endpoint.
-    - `transport`: Transport protocol (`"sse"` or `"streamable_http"`), see <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
+    - `<source_id>`: Unique id of one MCP source.
+        - `url`: URL of the MCP endpoint.
+        - `forward_token`: If the OAuth 2.0 JWT token used for authentication should be forwarded to the MCP endpoint.
+        - `transport`: Transport protocol (`"sse"` or `"streamable_http"`), see <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
 - `cache_ttl`: Time-to-live of cached MCP tools in seconds (default: 12h).
 
 #### Tool call budgets
@@ -490,16 +490,16 @@ name. Explicit `null` means unlimited:
 
 ```yaml
 mcp:
-  sources:
-    knowledge:
-      url: "https://mcp.example.org/mcp"
-      transport: "streamable_http"
-      run_limit: 4
-      overrides:
-        - name: "read_document"
-          run_limit: 8
-        - name: "server_info"
-          run_limit: null
+    sources:
+        knowledge:
+            url: "https://mcp.example.org/mcp"
+            transport: "streamable_http"
+            run_limit: 4
+            overrides:
+                - name: "read_document"
+                  run_limit: 8
+                - name: "server_info"
+                  run_limit: null
 ```
 
 An omitted override inherits the source limit; explicit `null` disables the
@@ -513,10 +513,10 @@ model's `deep_agent` settings:
 
 ```yaml
 deep_agent:
-  enabled_builtin_tools: ["read_file", "grep"]
-  builtin_tool_run_limits:
-    read_file: 30
-    grep: null
+    enabled_builtin_tools: ["read_file", "grep"]
+    builtin_tool_run_limits:
+        read_file: 30
+        grep: null
 ```
 
 Enabled `read_file` and `grep` each default to 20 calls per turn. Partial
@@ -539,12 +539,12 @@ See the [stack README](../stack/README.md) for the local Docker Compose setup in
 
 For real deployments, pull the prebuilt release images instead of building from source. Every release publishes the same runnable image (same tags and platform images) to two registries — pick whichever suits your environment. The openCode mirror omits GHCR-only BuildKit attestations:
 
-| Component | ghcr.io | registry.opencode.de |
-| --- | --- | --- |
-| Frontend | `ghcr.io/it-at-m/mucgpt/mucgpt-frontend` | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-frontend` |
-| Core service | `ghcr.io/it-at-m/mucgpt/mucgpt-core` | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-core` |
-| Core migrations | `ghcr.io/it-at-m/mucgpt/mucgpt-core-migrations` | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-core-migrations` |
-| Assistant service | `ghcr.io/it-at-m/mucgpt/mucgpt-assistant` | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-assistant` |
+| Component          | ghcr.io                                              | registry.opencode.de                                                                |
+| ------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Frontend           | `ghcr.io/it-at-m/mucgpt/mucgpt-frontend`             | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-frontend`             |
+| Core service       | `ghcr.io/it-at-m/mucgpt/mucgpt-core`                 | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-core`                 |
+| Core migrations    | `ghcr.io/it-at-m/mucgpt/mucgpt-core-migrations`      | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-core-migrations`      |
+| Assistant service  | `ghcr.io/it-at-m/mucgpt/mucgpt-assistant`            | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-assistant`            |
 | Migrations service | `ghcr.io/it-at-m/mucgpt/mucgpt-assistant-migrations` | `registry.opencode.de/landeshauptstadt-muenchen/mucgpt/mucgpt-assistant-migrations` |
 
 Tags follow the release tags (`mucgpt-<component>-<version>`): each image is available as `<version>` and as `latest`, for example:

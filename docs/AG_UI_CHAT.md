@@ -42,17 +42,17 @@ Everything MUCGPT-specific rides in `forwardedProps` under the `mucgpt` key
 (application-specific channel, passed through untouched by intermediaries).
 The server strips unknown members of the namespace with a warning.
 
-| Member           | Type               | Meaning                                                        |
-| ---------------- | ------------------ | -------------------------------------------------------------- |
-| `model`          | `string?`          | Model id; registry lookup happens server-side                  |
-| `creativity`     | `"low"/"medium"/"high"?` | Mapped to a temperature through the model config          |
-| `enabled_tools`  | `string[]?`        | Tool ids enabled for this run                                  |
-| `assistant_id`   | `string?`          | Assistant configuration to use                                 |
-| `persist`        | `boolean?`         | `false` runs statelessly (assistant previews); default `true`  |
-| `data_sources`   | `ChatDataSource[]?`| Inline document payload (title/content/metadata)               |
-| `canvas`         | `CanvasState?`     | Client-side canvas document state                              |
-| `document_ids`   | `string[]?`        | Library documents to attach; **omitted** means "no document feature", an **explicitly empty list** means "detach all previously selected documents" |
-| `language`       | `string?`          | The user's interface language; the agent responds in it by default, in the language the user writes in otherwise |
+| Member          | Type                     | Meaning                                                                                                                                             |
+| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`         | `string?`                | Model id; registry lookup happens server-side                                                                                                       |
+| `creativity`    | `"low"/"medium"/"high"?` | Mapped to a temperature through the model config                                                                                                    |
+| `enabled_tools` | `string[]?`              | Tool ids enabled for this run                                                                                                                       |
+| `assistant_id`  | `string?`                | Assistant configuration to use                                                                                                                      |
+| `persist`       | `boolean?`               | `false` runs statelessly (assistant previews); default `true`                                                                                       |
+| `data_sources`  | `ChatDataSource[]?`      | Inline document payload (title/content/metadata)                                                                                                    |
+| `canvas`        | `CanvasState?`           | Client-side canvas document state                                                                                                                   |
+| `document_ids`  | `string[]?`              | Library documents to attach; **omitted** means "no document feature", an **explicitly empty list** means "detach all previously selected documents" |
+| `language`      | `string?`                | The user's interface language; the agent responds in it by default, in the language the user writes in otherwise                                    |
 
 `messages` carries the conversation: the system prompt is the leading
 `SystemMessage`, followed by alternating `UserMessage`/`AssistantMessage`
@@ -73,7 +73,7 @@ them as follows:
   the model's `model_info.supports_vision` is configured **`true`**.
 
 **Deliberate deviation from the AG-UI spec.** The spec says a producer handed
-an unusable part (an image to a non-vision model) *must not fail the run* —
+an unusable part (an image to a non-vision model) _must not fail the run_ —
 it should skip the part and continue. MUCGPT rejects the run with a fail-closed
 HTTP 400 instead. The rejection is a privacy-policy decision made before the
 run starts, not a capability downgrade, and silently dropping user content
@@ -105,9 +105,9 @@ websearch confirmation: #1085):
 Core and frontend deploy **independently**; the release order for this change
 is **core first, then frontend**:
 
-- *Old frontend → new core*: works — the legacy envelope is still accepted,
+- _Old frontend → new core_: works — the legacy envelope is still accepted,
   and the new `RUN_STARTED.protocolVersion` is additive for the old client.
-- *New frontend → old core*: does **not** work for chat (the legacy envelope
+- _New frontend → old core_: does **not** work for chat (the legacy envelope
   is not an older AG-UI version, so the client's protocol-version ceiling
   does not apply). The native request is rejected by the old parser. With
   `language` wired end-to-end, a mixed state additionally loses the language

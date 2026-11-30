@@ -89,9 +89,7 @@ class ToolCollection:
 
     def _build_tools(self) -> list[BaseTool]:
         return [
-            t.build(self.model, self.logger)
-            for t in LOCAL_TOOLS
-            if t.is_configured()
+            t.build(self.model, self.logger) for t in LOCAL_TOOLS if t.is_configured()
         ]
 
     async def get_tools(

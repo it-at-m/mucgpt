@@ -83,7 +83,9 @@ async def import_chat(
                 .where(*live_row)
                 .values(
                     chat_title=request.title,
-                    updated_at=_activity_time(request.last_edited), # ensure chat ordering is preserved if possible!
+                    updated_at=_activity_time(
+                        request.last_edited
+                    ),  # ensure chat ordering is preserved if possible!
                     assistant_id=func.coalesce(Chat.assistant_id, request.assistant_id),
                 )
             )

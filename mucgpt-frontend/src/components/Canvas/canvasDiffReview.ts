@@ -4,7 +4,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-import { summarize, type CanvasChange } from "./canvasDiff";
+import { summarizeChangeSide, type CanvasChange } from "./canvasDiff";
 import { appendDiffFragment } from "./canvasDiffMarkup";
 import styles from "./CanvasDiffReview.module.css";
 
@@ -76,10 +76,14 @@ const changeSpec = (change: CanvasChange): Record<string, unknown> => ({ changeI
  * the old text (or removes the new one when nothing was removed).
  */
 const tooltip = (labels: CanvasReviewLabels, change: CanvasChange, action: "accept" | "reject"): string => {
+    // Image-only content has no document text, so the fragments decide which
+    // side actually carries content (and provide the "alt (url)" snippets).
+    const oldSummary = summarizeChangeSide(change.oldText, change.oldFragmentJson);
+    const newSummary = summarizeChangeSide(change.newText, change.newFragmentJson);
     if (action === "accept") {
-        return change.newText ? `${labels.acceptNew}: ${summarize(change.newText)}` : `${labels.removeOld}: ${summarize(change.oldText)}`;
+        return newSummary ? `${labels.acceptNew}: ${newSummary}` : `${labels.removeOld}: ${oldSummary}`;
     }
-    return change.oldText ? `${labels.keepOld}: ${summarize(change.oldText)}` : `${labels.removeNew}: ${summarize(change.newText)}`;
+    return oldSummary ? `${labels.keepOld}: ${oldSummary}` : `${labels.removeNew}: ${newSummary}`;
 };
 
 const controlButton = (className: string, glyph: string, change: CanvasChange, action: "accept" | "reject", label: string): HTMLButtonElement => {

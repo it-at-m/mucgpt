@@ -93,6 +93,26 @@ describe("CanvasVersionsDrawer", () => {
         expect(document.querySelector('[aria-label="canvas.versions.close"]')).not.toBeNull();
     });
 
+    it("renders a no-difference line for a revision equal to the current text", () => {
+        const schema = getSchema(canvasExtensions());
+        const docJson = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Aktueller Text" }] }] };
+        const currentDoc = schema.nodeFromJSON(docJson);
+        renderDrawerWith({
+            revisions: {
+                auto: [{ revision: 1, doc_json: docJson, timestamp: 1, source: "autosave" }],
+                manual: []
+            },
+            restore: () => {},
+            editor: { state: { doc: currentDoc, schema } }
+        } as unknown as CanvasControllerInstance);
+
+        const text = document.body.textContent ?? "";
+        expect(text).toContain("canvas.versions.no_difference");
+        expect(text).not.toContain("canvas.versions.diff_caption");
+        // The full content preview is replaced by the compact line.
+        expect(text).not.toContain("Aktueller Text");
+    });
+
     it("renders removed list content formatted in the diff", () => {
         const schema = getSchema(canvasExtensions());
         const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });

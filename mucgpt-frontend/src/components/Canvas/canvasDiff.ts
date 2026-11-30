@@ -327,6 +327,47 @@ export const summarize = (text: string): string => {
 };
 
 /**
+ * Plain text of a stored diff fragment: text nodes verbatim, image nodes as
+ * their "alt (url)" preview text (the same form the versions drawer uses),
+ * so tooltips can describe changes that consist of (or contain) images.
+ */
+export const fragmentText = (fragmentJson: unknown): string => {
+    if (!Array.isArray(fragmentJson)) return "";
+    let text = "";
+    const walk = (node: unknown) => {
+        if (!node || typeof node !== "object") return;
+        const {
+            type,
+            text: nodeText,
+            content,
+            attrs
+        } = node as {
+            type?: string;
+            text?: unknown;
+            content?: unknown[];
+            attrs?: { alt?: unknown; src?: unknown };
+        };
+        if (typeof nodeText === "string") {
+            text += nodeText;
+        } else if (type === "image") {
+            const alt = typeof attrs?.alt === "string" ? attrs.alt : "";
+            const url = typeof attrs?.src === "string" ? attrs.src : "";
+            text += alt && url ? `${alt} (${url})` : alt || url;
+        } else if (Array.isArray(content)) {
+            content.forEach(walk);
+        }
+    };
+    (fragmentJson as unknown[]).forEach(walk);
+    return text;
+};
+
+/** Summarizes a change side for tooltips: fragment text first, raw text as fallback. */
+export const summarizeChangeSide = (text: string, fragmentJson?: unknown): string => {
+    const fragment = fragmentText(fragmentJson);
+    return summarize(fragment || text);
+};
+
+/**
  * Text positions: plain-text blocks contain only text nodes and list items hold
  * their single paragraph as first child, so one character is one position
  * (marks do not affect positions).

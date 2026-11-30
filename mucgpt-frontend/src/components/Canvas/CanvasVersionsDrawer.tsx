@@ -178,6 +178,8 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
                                                         )}
                                                     </div>
                                                 </>
+                                            ) : diff ? (
+                                                <p className={styles.noDifference}>{t("canvas.versions.no_difference")}</p>
                                             ) : (
                                                 <div
                                                     className={styles.preview}

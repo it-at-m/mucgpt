@@ -1217,6 +1217,52 @@ describe("agent change review", () => {
         expect(harness.current.getMarkdown()).toContain(image);
     });
 
+    it("describes image-only changes in the control tooltips", () => {
+        const harness = renderController();
+        harness.render(undefined);
+
+        runCanvasTurn(harness, "Ein Satz.\n\n![Bild](https://example.com/bild.png)", "Ein Satz.");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        const acceptTooltip = reviewElement(harness, "accept")!.getAttribute("aria-label");
+        const rejectTooltip = reviewElement(harness, "reject")!.getAttribute("aria-label");
+        expect(acceptTooltip).toContain("Bild (https://example.com/bild.png)");
+        expect(rejectTooltip).toContain("Bild (https://example.com/bild.png)");
+
+        act(() => {
+            reviewElement(harness, "accept")!.click();
+        });
+        expect(harness.current.getMarkdown()).toBe("Ein Satz.");
+
+        runCanvasTurn(harness, "Ein Satz.", "Ein Satz.\n\n![Foto](https://example.com/foto.png)");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        expect(reviewElement(harness, "reject")!.getAttribute("aria-label")).toContain("Foto (https://example.com/foto.png)");
+        act(() => {
+            reviewElement(harness, "reject")!.click();
+        });
+        expect(harness.current.getMarkdown()).toBe("Ein Satz.");
+    });
+
+    it("keeps bare-url list items intact through ingestion and review", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        const candidates = [
+            "- www.google.de",
+            "- www.google.de\n",
+            "Intro\n\n- www.google.de",
+            "- [](<www.google.de>)",
+            "- [](www.google.de)",
+            "- first\n- www.google.de"
+        ];
+        for (const after of candidates) {
+            runCanvasTurn(harness, "Alt", after);
+            const markdown = harness.current.getMarkdown();
+            // Unlabeled URLs keep their text; no empty-label "(url)" form may appear.
+            expect(markdown).toContain("www.google.de");
+            expect(markdown).not.toContain("(www.google.de)");
+            expect(markdown).not.toContain("[](www");
+        }
+    });
+
     it("renders and resolves block-level changes", () => {
         const harness = renderController();
         harness.render(undefined);

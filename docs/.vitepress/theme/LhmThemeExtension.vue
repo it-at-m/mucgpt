@@ -5,6 +5,7 @@ import DefaultTheme from "vitepress/theme";
 import { onMounted } from "vue";
 
 import SiteFooter from "./SiteFooter.vue";
+import AnimatedEdelweiss from "./components/AnimatedEdelweiss.vue";
 
 const { Layout } = DefaultTheme;
 const router = useRouter();
@@ -27,6 +28,11 @@ const lhmLogo = "https://assets.muenchen.de/logos/lhm/logo-lhm-muenchen.svg";
     <Layout>
         <template #layout-bottom>
             <SiteFooter />
+        </template>
+        <template #home-hero-image>
+            <div class="home-logo">
+                <AnimatedEdelweiss />
+            </div>
         </template>
         <template #nav-bar-content-after>
             <div class="logo">
@@ -58,5 +64,9 @@ const lhmLogo = "https://assets.muenchen.de/logos/lhm/logo-lhm-muenchen.svg";
 .logo img {
     filter: var(--muc-logo-filter);
     height: 28px;
+}
+
+.home-logo {
+    width: min(100%, 18rem);
 }
 </style>

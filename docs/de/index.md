@@ -6,10 +6,6 @@ hero:
     name: "MUCGPT"
     text: "KI für die Verwaltungsarbeit"
     tagline: Eine sichere, selbst hostbare KI-Assistenten-Plattform für die öffentliche Verwaltung — Chat, wiederverwendbare Assistenten, eine kollaborative Canvas und erweiterbare Werkzeuge. Entwickelt von der Stadt München, offen für jede Organisation.
-    image:
-        light: /edelweiss_logo_black.png
-        dark: /edelweiss_logo_white.png
-        alt: MUCGPT-Logo
     actions:
         - theme: brand
           text: Erste Schritte

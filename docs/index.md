@@ -6,10 +6,6 @@ hero:
     name: "MUCGPT"
     text: "AI for municipal work"
     tagline: A secure, self-hostable AI assistant platform for public administration — chat, reusable assistants, a collaborative canvas, and extensible tools. Built by the City of Munich, open for every organization.
-    image:
-        light: /edelweiss_logo_black.png
-        dark: /edelweiss_logo_white.png
-        alt: MUCGPT logo
     actions:
         - theme: brand
           text: Get Started

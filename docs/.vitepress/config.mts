@@ -12,9 +12,6 @@ export default defineConfig({
     description: "Documentation for MUCGPT, the AI assistant platform for municipal work.",
     cleanUrls: true,
     base,
-    // TODO(phase-2): fix cross-repo links (`../stack/README.md`, ...) and the
-    // absolute screenshot paths instead of ignoring dead links.
-    ignoreDeadLinks: true,
     lastUpdated: true,
     head: [["link", { rel: "icon", href: `${base}favicon.ico` }]],
     // Pretty routes without moving files; existing repo links to
@@ -22,10 +19,7 @@ export default defineConfig({
     rewrites: {
         "FEATURES.md": "features.md",
         "GETTING_STARTED.md": "getting-started.md",
-        "AI_GOVERNANCE.md": "ai-governance.md",
-        "DEVELOPMENT.md": "development.md",
-        "AG_UI_CHAT.md": "ag-ui-chat.md",
-        "virtual-file-system/README.md": "virtual-file-system.md"
+        "AI_GOVERNANCE.md": "ai-governance.md"
     },
     sitemap: {
         hostname: "https://it-at-m.github.io"

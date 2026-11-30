@@ -1,6 +1,6 @@
 # Features
 
-This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](/README.md/#roadmap).
+This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](https://github.com/it-at-m/mucgpt#roadmap).
 
 MUCGPT is an assistant-first product. Assistants are reusable, workflow-specific chat configurations with their own instructions, behavior, optional tools, and sharing scope. Chat is where work happens; assistants provide structure so recurring work becomes faster and more reliable.
 

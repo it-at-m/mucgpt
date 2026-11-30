@@ -3,7 +3,7 @@
 > **Local development and demo only:** The Docker Compose instructions in this guide are intended exclusively for isolated local development and demonstrations. Do not use this setup unchanged for production or test systems; those systems require a separate, non-public and appropriately secured deployment procedure.
 
 - Install uv: <https://docs.astral.sh/uv/getting-started/installation/>
-    - [Using UV during development](./DEVELOPMENT.md)
+    - [Using UV during development](https://github.com/it-at-m/mucgpt/blob/main/dev-docs/DEVELOPMENT.md)
 - Install [Node.js 22+](https://nodejs.org/en/download/package-manager)
 
 ## ⚙️ Configure the environment
@@ -361,7 +361,7 @@ MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY=sk-...  # → providers.my_gateway.ap
 - `knowledge_cut_off`: Optional ISO date string describing the model's latest training data cutoff.
 - `input_cost_per_token` / `output_cost_per_token`: Optional pricing hints per token.
 - `supports_reasoning`: Whether the model supports reasoning. Only these models receive the requested `reasoning_effort`. For matching the provider exactly, `supported_reasoning_efforts` accepts `none`, `minimal`, `low`, `medium`, `high` and `max` (some providers, e.g. privatemode.ai GLM models, expose a `max` level); requests are clamped to the nearest supported effort.
-- `supports_vision`: Whether the model can consume image input. Chat requests carrying image parts are rejected fail-closed for models without it (see the [AG-UI chat contract](AG_UI_CHAT.md)).
+- `supports_vision`: Whether the model can consume image input. Chat requests carrying image parts are rejected fail-closed for models without it (see the [AG-UI chat contract](https://github.com/it-at-m/mucgpt/blob/main/dev-docs/AG_UI_CHAT.md)).
 - `creativity_{low,medium,high}_temperature`: Map abstract creativity levels to specific `temperature` values (0.0 - 1.0 or higher depending on model). Defaults are low=0.0, medium=0.5, high=1.0.
 
 Replace the placeholder values with your actual model configuration.
@@ -527,13 +527,13 @@ Other built-ins are unlimited unless configured here.
 
 The Docker Compose setup is for isolated local development and demos only. Do not expose it as a production or test deployment and do not reuse its demo credentials or other local defaults. Production and test systems must use a separate, non-public and appropriately secured deployment procedure.
 
-See the [stack README](../stack/README.md) for the local Docker Compose setup instructions, including:
+See the [stack README](https://github.com/it-at-m/mucgpt/blob/main/stack/README.md) for the local Docker Compose setup instructions, including:
 
 - Quick start guide
 - Service architecture and ports
 - Local Compose and local development modes
 - Common commands and troubleshooting
-- [Using Docker instead of Podman (incl. Windows/WSL2)](../stack/README.md#using-docker-instead-of-podman)
+- [Using Docker instead of Podman (incl. Windows/WSL2)](https://github.com/it-at-m/mucgpt/blob/main/stack/README.md#using-docker-instead-of-podman)
 
 ### Prebuilt container images
 
@@ -558,7 +558,7 @@ Pulling from ghcr.io is anonymous. The openCode registry is the GitLab container
 
 ### Database migration ordering
 
-The core service does not create or upgrade database schema at startup. For every core release, stop accepting new generation requests and stop/drain every old writer before starting fence-aware instances, then run the matching `mucgpt-core-migrations` image as a deployment Job and wait for it to complete successfully before rolling out `mucgpt-core`. This applies to both the conversation/checkpoint schema and document storage schema. See the [conversation persistence rollout procedure](conversation-persistence.md#schema-migration-and-rollout) for the required ordering. Deploying a core image before its migration Job, or retaining a stale migration image, can cause runtime database errors. Migration Jobs serialize through a PostgreSQL advisory lock; if overlapping Jobs are possible, set `MIGRATION_LOCK_TIMEOUT=0` to wait for the active Job rather than failing after the default 30 seconds.
+The core service does not create or upgrade database schema at startup. For every core release, stop accepting new generation requests and stop/drain every old writer before starting fence-aware instances, then run the matching `mucgpt-core-migrations` image as a deployment Job and wait for it to complete successfully before rolling out `mucgpt-core`. This applies to both the conversation/checkpoint schema and document storage schema. See the [conversation persistence rollout procedure](https://github.com/it-at-m/mucgpt/blob/main/dev-docs/conversation-persistence.md#schema-migration-and-rollout) for the required ordering. Deploying a core image before its migration Job, or retaining a stale migration image, can cause runtime database errors. Migration Jobs serialize through a PostgreSQL advisory lock; if overlapping Jobs are possible, set `MIGRATION_LOCK_TIMEOUT=0` to wait for the active Job rather than failing after the default 30 seconds.
 
 ## 🔧 Troubleshooting
 

@@ -8,7 +8,7 @@
     "README.md",
     "PRODUCT.md",
     "docs/GETTING_STARTED.md",
-    "docs/DEVELOPMENT.md",
+    "dev-docs/DEVELOPMENT.md",
     "docs/FEATURES.md",
     "stack/README.md"
   ],
@@ -33,7 +33,11 @@
     },
     "docs": {
       "path": "docs",
-      "description": "Project docs: Getting Started, Development, Features."
+      "description": "Public docs site source (VitePress): Getting Started, Features, AI Governance."
+    },
+    "dev-docs": {
+      "path": "dev-docs",
+      "description": "Developer docs: AG-UI contract, conversation persistence, virtual file system, dev workflow."
     }
   },
 

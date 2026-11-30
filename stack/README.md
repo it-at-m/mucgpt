@@ -4,7 +4,7 @@ This directory contains the Docker Compose configuration for running the complet
 
 > **Local development and demo only:** This Compose stack is intended exclusively for isolated local development and demonstrations. Do not use it unchanged in production or test environments. Those environments require a separate, appropriately secured deployment procedure.
 
-> 📚 For complete project documentation, see the [main README](../README.md) and [development guide](../docs/DEVELOPMENT.md).
+> 📚 For complete project documentation, see the [main README](../README.md) and [development guide](../dev-docs/DEVELOPMENT.md).
 
 ## Quick Start
 
@@ -204,7 +204,7 @@ For local development with services running outside Docker:
 podman compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
-See [DEVELOPMENT.md](../docs/DEVELOPMENT.md) for details on local development setup.
+See [DEVELOPMENT.md](../dev-docs/DEVELOPMENT.md) for details on local development setup.
 
 ## Network Flow
 

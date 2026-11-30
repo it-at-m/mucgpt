@@ -205,6 +205,170 @@ async def test_flagged_upload_is_redacted_and_published_only_after_review(
 
 
 @pytest.mark.asyncio
+async def test_accepting_findings_publishes_original_text(monkeypatch) -> None:
+    """Accepting findings confirms the original text and retains scan results."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        original_text = "Contact: accepted@example.org"
+        harness.parser.text = original_text
+        upload = await harness.upload_document("accepted.txt", b"source")
+        assert upload.status_code == 202
+        document_id = str(UUID(upload.json()["id"]))
+
+        snapshot_response = await harness.client.post(
+            f"/v1/documents/{document_id}/review"
+        )
+        assert snapshot_response.status_code == 200
+        snapshot = snapshot_response.json()
+        accepted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": snapshot["revision"],
+                "decisions": [{"occurrence_index": 0, "decision": "accept"}],
+            },
+        )
+        assert accepted.status_code == 200
+        accepted_snapshot = accepted.json()
+        assert accepted_snapshot["text"] == original_text
+        assert accepted_snapshot["occurrences"] == snapshot["occurrences"]
+        assert accepted_snapshot["redacted"] is False
+
+        published = await harness.client.post(
+            f"/v1/documents/{document_id}/review/confirm",
+            json={"revision": accepted_snapshot["revision"]},
+        )
+        assert published.status_code == 200
+        guardrail = published.json()["guardrails"]["sensitive_content"]
+        assert guardrail["redacted"] is False
+        assert guardrail["confirmed_at"]
+        assert len(guardrail["occurrences"]) == 1
+
+        row = await _catalog_document(harness.owner.user_id, document_id)
+        assert row is not None and row.status == "ready"
+        stored = await FileStoreManager.get_store().aget(
+            get_document_namespace(harness.owner.user_id), row.storage_key
+        )
+        assert stored is not None
+        assert stored.value["content"] == original_text
+
+
+@pytest.mark.asyncio
+async def test_review_confirmation_is_idempotent(monkeypatch) -> None:
+    """Retrying a successful confirmation does not duplicate review history."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        original_text = "Contact: retry@example.org"
+        harness.parser.text = original_text
+        upload = await harness.upload_document("retry.txt", b"source")
+        assert upload.status_code == 202
+        document_id = str(UUID(upload.json()["id"]))
+        snapshot = (
+            await harness.client.post(f"/v1/documents/{document_id}/review")
+        ).json()
+        accepted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": snapshot["revision"],
+                "decisions": [{"occurrence_index": 0, "decision": "accept"}],
+            },
+        )
+        assert accepted.status_code == 200
+        revision = accepted.json()["revision"]
+        confirm_url = f"/v1/documents/{document_id}/review/confirm"
+
+        first = await harness.client.post(confirm_url, json={"revision": revision})
+        assert first.status_code == 200
+        after_first = await _catalog_document(harness.owner.user_id, document_id)
+        assert after_first is not None
+        first_history = after_first.guardrails["sensitive_content"]["review_history"]
+        assert len(first_history) == 1
+
+        retried = await harness.client.post(confirm_url, json={"revision": revision})
+        assert retried.status_code == 200
+        assert retried.json() == first.json()
+        after_retry = await _catalog_document(harness.owner.user_id, document_id)
+        assert after_retry is not None and after_retry.status == "ready"
+        assert (
+            after_retry.guardrails["sensitive_content"]["review_history"]
+            == first_history
+        )
+        stored = await FileStoreManager.get_store().aget(
+            get_document_namespace(harness.owner.user_id), after_retry.storage_key
+        )
+        assert stored is not None
+        assert stored.value["content"] == original_text
+
+
+@pytest.mark.asyncio
+async def test_cancelling_redacted_re_review_restores_previously_published_version(
+    monkeypatch,
+) -> None:
+    """Cancelling a redacted re-review restores the prior published version."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        original_text = "Contact: retained@example.org"
+        harness.parser.text = original_text
+        upload = await harness.upload_document("retained.txt", b"source")
+        assert upload.status_code == 202
+        document_id = str(UUID(upload.json()["id"]))
+
+        initial = (
+            await harness.client.post(f"/v1/documents/{document_id}/review")
+        ).json()
+        accepted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": initial["revision"],
+                "decisions": [{"occurrence_index": 0, "decision": "accept"}],
+            },
+        )
+        assert accepted.status_code == 200
+        published = await harness.client.post(
+            f"/v1/documents/{document_id}/review/confirm",
+            json={"revision": accepted.json()["revision"]},
+        )
+        assert published.status_code == 200
+
+        before = await _catalog_document(harness.owner.user_id, document_id)
+        assert before is not None and before.status == "ready"
+        previous_key = before.storage_key
+        previous_guardrails = before.guardrails
+        namespace = get_document_namespace(harness.owner.user_id)
+        store = FileStoreManager.get_store()
+        previous_body = await store.aget(namespace, previous_key)
+        assert previous_body is not None
+        assert previous_body.value["content"] == original_text
+
+        started = await harness.client.post(f"/v1/documents/{document_id}/review")
+        assert started.status_code == 200
+        redacted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": started.json()["revision"],
+                "decisions": [{"occurrence_index": 0, "decision": "redact"}],
+            },
+        )
+        assert redacted.status_code == 200
+        assert redacted.json()["text"] == "Contact: [REDACTED]"
+        during = await _catalog_document(harness.owner.user_id, document_id)
+        assert during is not None and during.status == "pending_review"
+        redacted_draft_key = during.review_state["draft_storage_key"]
+        assert redacted_draft_key != previous_key
+        redacted_draft = await store.aget(namespace, redacted_draft_key)
+        assert redacted_draft is not None
+        assert redacted_draft.value["content"] == "Contact: [REDACTED]"
+
+        cancelled = await harness.client.delete(f"/v1/documents/{document_id}/review")
+        assert cancelled.status_code == 204
+        restored = await _catalog_document(harness.owner.user_id, document_id)
+        assert restored is not None and restored.status == "ready"
+        assert restored.review_state is None
+        assert restored.storage_key == previous_key
+        assert restored.guardrails == previous_guardrails
+        restored_body = await store.aget(namespace, restored.storage_key)
+        assert restored_body is not None
+        assert restored_body.value["content"] == original_text
+        assert await store.aget(namespace, redacted_draft_key) is None
+
+
+@pytest.mark.asyncio
 async def test_cancelling_manual_review_restores_ready_document(monkeypatch) -> None:
     """Cancelling a re-review restores the previous body and guardrail metadata."""
     async with postgres_http_harness(monkeypatch) as harness:

@@ -732,7 +732,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             }
             reviewRef.current = { changes };
             setPendingChangeCount(changes.length);
-            setReviewDecorations(buildReviewDecorations(current.state.doc, changes, reviewLabelsRef.current, current.schema));
+            setReviewDecorations(buildReviewDecorations(current.state.doc, changes, reviewLabelsRef.current, current.schema, allowedDomainsRef.current));
             return changes.length;
         },
         [clearReview, setReviewDecorations]

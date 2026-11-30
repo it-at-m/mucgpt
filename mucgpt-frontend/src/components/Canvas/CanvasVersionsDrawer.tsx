@@ -67,19 +67,19 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] =>
           ];
 
 /** Renders one diff entry as formatted ProseMirror DOM, falling back to plain lines. */
-const DiffEntryView = ({ entry, schema }: { entry: DiffEntry; schema?: Schema }) => {
+const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; schema?: Schema; allowedDomains: readonly string[] }) => {
     const ref = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
         const container = ref.current;
         if (!container) return;
         container.replaceChildren();
-        if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag)) return;
+        if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag, allowedDomains)) return;
         for (const line of entry.lines) {
             const lineElement = document.createElement("div");
             lineElement.textContent = line || "\u00a0";
             container.append(lineElement);
         }
-    }, [entry, schema]);
+    }, [entry, schema, allowedDomains]);
     return (
         <div
             ref={ref}
@@ -173,7 +173,12 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
                                                     <div className={styles.diff}>
                                                         {diff.flatMap((item, itemIndex) =>
                                                             diffEntries(item).map((entry, entryIndex) => (
-                                                                <DiffEntryView key={`${itemIndex}-${entryIndex}`} entry={entry} schema={schema} />
+                                                                <DiffEntryView
+                                                                    key={`${itemIndex}-${entryIndex}`}
+                                                                    entry={entry}
+                                                                    schema={schema}
+                                                                    allowedDomains={allowedDomains}
+                                                                />
                                                             ))
                                                         )}
                                                     </div>

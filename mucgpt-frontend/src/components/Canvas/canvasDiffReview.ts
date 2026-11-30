@@ -4,7 +4,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-import { summarizeChangeSide, type CanvasChange } from "./canvasDiff";
+import { fragmentText, summarizeChangeSide, type CanvasChange } from "./canvasDiff";
 import { appendDiffFragment } from "./canvasDiffMarkup";
 import styles from "./CanvasDiffReview.module.css";
 
@@ -117,26 +117,27 @@ const controlsWidget = (change: CanvasChange, labels: CanvasReviewLabels, block:
 };
 
 /** Strikethrough button holding the removed text; clicking/activating it rejects the change. */
-const deletionWidget = (change: CanvasChange, labels: CanvasReviewLabels, block: boolean, list: boolean, schema?: Schema) => () => {
-    // Block-level removals may contain block content (lists, tables), which a
-    // <button> must not contain — a focusable role="button" div is used instead.
-    const root = document.createElement(block ? "div" : "button");
-    if (block) {
-        root.setAttribute("role", "button");
-        root.setAttribute("tabindex", "0");
-    } else {
-        (root as HTMLButtonElement).type = "button";
-    }
-    root.className = block ? styles.deletionBlock : styles.deletion;
-    if (!schema || !appendDiffFragment(root, schema, change.oldFragmentJson, change.oldFragmentTag)) {
-        root.textContent = change.oldText;
-    }
-    const rejectText = tooltip(labels, change, "reject");
-    root.setAttribute("aria-label", rejectText);
-    root.title = rejectText;
-    for (const [name, value] of Object.entries(changeAttrs(change, "reject"))) root.setAttribute(name, value);
-    return list && block ? listWrapper(root) : root;
-};
+const deletionWidget =
+    (change: CanvasChange, labels: CanvasReviewLabels, block: boolean, list: boolean, schema: Schema, allowedDomains: readonly string[]) => () => {
+        // Block-level removals may contain block content (lists, tables), which a
+        // <button> must not contain — a focusable role="button" div is used instead.
+        const root = document.createElement(block ? "div" : "button");
+        if (block) {
+            root.setAttribute("role", "button");
+            root.setAttribute("tabindex", "0");
+        } else {
+            (root as HTMLButtonElement).type = "button";
+        }
+        root.className = block ? styles.deletionBlock : styles.deletion;
+        if (!appendDiffFragment(root, schema, change.oldFragmentJson, change.oldFragmentTag, allowedDomains)) {
+            root.textContent = change.oldText;
+        }
+        const rejectText = tooltip(labels, change, "reject");
+        root.setAttribute("aria-label", rejectText);
+        root.title = rejectText;
+        for (const [name, value] of Object.entries(changeAttrs(change, "reject"))) root.setAttribute(name, value);
+        return list && block ? listWrapper(root) : root;
+    };
 
 /** True when the change's end position sits inside a list (widgets need <li>). */
 const inListContext = (doc: PMNode, position: number): boolean => {
@@ -144,7 +145,13 @@ const inListContext = (doc: PMNode, position: number): boolean => {
     return name === "bulletList" || name === "orderedList";
 };
 
-const inlineDecorations = (change: CanvasChange, labels: CanvasReviewLabels, list: boolean, schema?: Schema): Decoration[] => {
+const inlineDecorations = (
+    change: CanvasChange,
+    labels: CanvasReviewLabels,
+    list: boolean,
+    schema: Schema,
+    allowedDomains: readonly string[]
+): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
         decorations.push(
@@ -159,7 +166,7 @@ const inlineDecorations = (change: CanvasChange, labels: CanvasReviewLabels, lis
     // Order matches the accept/reject controls: new text, removed text, buttons.
     if (change.oldText.trim()) {
         decorations.push(
-            Decoration.widget(change.to, deletionWidget(change, labels, false, list, schema), {
+            Decoration.widget(change.to, deletionWidget(change, labels, false, list, schema, allowedDomains), {
                 side: -1,
                 key: `${change.id}-old`,
                 stopEvent: () => true,
@@ -198,7 +205,14 @@ const coveredNodes = (doc: PMNode, from: number, to: number): { node: PMNode; po
     return covered;
 };
 
-const blockDecorations = (doc: PMNode, change: CanvasChange, labels: CanvasReviewLabels, list: boolean, schema?: Schema): Decoration[] => {
+const blockDecorations = (
+    doc: PMNode,
+    change: CanvasChange,
+    labels: CanvasReviewLabels,
+    list: boolean,
+    schema: Schema,
+    allowedDomains: readonly string[]
+): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
         for (const { node, pos } of coveredNodes(doc, change.from, change.to)) {
@@ -213,9 +227,11 @@ const blockDecorations = (doc: PMNode, change: CanvasChange, labels: CanvasRevie
         }
     }
     // Order matches the accept/reject controls: green block, red box, buttons.
-    if (change.oldText.trim()) {
+    // Image-only removals carry no document text but visible fragments, so the
+    // fragment decides — exactly like the tooltip branch logic.
+    if (change.oldText.trim() || fragmentText(change.oldFragmentJson).trim()) {
         decorations.push(
-            Decoration.widget(change.to, deletionWidget(change, labels, true, list, schema), {
+            Decoration.widget(change.to, deletionWidget(change, labels, true, list, schema, allowedDomains), {
                 side: -2,
                 key: `${change.id}-old`,
                 stopEvent: () => true,
@@ -239,12 +255,20 @@ const blockDecorations = (doc: PMNode, change: CanvasChange, labels: CanvasRevie
  * old text and per-change accept/reject controls. The document itself is not
  * modified — range decorations and widgets are view-only.
  */
-export function buildReviewDecorations(doc: PMNode, changes: CanvasChange[], labels: CanvasReviewLabels, schema?: Schema): DecorationSet {
+export function buildReviewDecorations(
+    doc: PMNode,
+    changes: CanvasChange[],
+    labels: CanvasReviewLabels,
+    schema: Schema,
+    allowedDomains: readonly string[]
+): DecorationSet {
     const decorations: Decoration[] = [];
     for (const change of changes) {
         const list = inListContext(doc, change.to);
         decorations.push(
-            ...(change.level === "inline" ? inlineDecorations(change, labels, list, schema) : blockDecorations(doc, change, labels, list, schema))
+            ...(change.level === "inline"
+                ? inlineDecorations(change, labels, list, schema, allowedDomains)
+                : blockDecorations(doc, change, labels, list, schema, allowedDomains))
         );
     }
     return DecorationSet.create(doc, decorations);

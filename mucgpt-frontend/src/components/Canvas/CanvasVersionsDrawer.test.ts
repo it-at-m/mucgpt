@@ -93,6 +93,37 @@ describe("CanvasVersionsDrawer", () => {
         expect(document.querySelector('[aria-label="canvas.versions.close"]')).not.toBeNull();
     });
 
+    it("renders an image-only difference as visible alt (url) text in the diff", () => {
+        const schema = getSchema(canvasExtensions());
+        const currentDoc = schema.nodeFromJSON({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Aktueller Text" }] }] });
+        renderDrawerWith({
+            revisions: {
+                auto: [
+                    {
+                        revision: 1,
+                        doc_json: {
+                            type: "doc",
+                            content: [
+                                { type: "paragraph", content: [{ type: "text", text: "Aktueller Text" }] },
+                                { type: "paragraph", content: [{ type: "image", attrs: { src: "https://example.com/bild.png", alt: "Bild" } }] }
+                            ]
+                        },
+                        timestamp: 1,
+                        source: "agent"
+                    }
+                ],
+                manual: []
+            },
+            restore: () => {},
+            editor: { state: { doc: currentDoc, schema } }
+        } as unknown as CanvasControllerInstance);
+
+        const text = document.body.textContent ?? "";
+        expect(text).toContain("canvas.versions.diff_caption");
+        // The deleted image must not vanish into the non-fetching span serialization.
+        expect(text).toContain("Bild (https://example.com/bild.png)");
+    });
+
     it("renders a no-difference line for a revision equal to the current text", () => {
         const schema = getSchema(canvasExtensions());
         const docJson = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Aktueller Text" }] }] };

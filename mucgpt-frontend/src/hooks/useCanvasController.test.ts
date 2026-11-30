@@ -1227,6 +1227,10 @@ describe("agent change review", () => {
         const rejectTooltip = reviewElement(harness, "reject")!.getAttribute("aria-label");
         expect(acceptTooltip).toContain("Bild (https://example.com/bild.png)");
         expect(rejectTooltip).toContain("Bild (https://example.com/bild.png)");
+        // The red widget must show the removed image visibly, not as the
+        // editor's contentless non-fetching span serialization.
+        const deletionWidget = harness.current.editor!.view.dom.querySelector('[role="button"][data-canvas-review-action="reject"]');
+        expect(deletionWidget?.textContent).toContain("Bild (https://example.com/bild.png)");
 
         act(() => {
             reviewElement(harness, "accept")!.click();
@@ -1240,6 +1244,32 @@ describe("agent change review", () => {
             reviewElement(harness, "reject")!.click();
         });
         expect(harness.current.getMarkdown()).toBe("Ein Satz.");
+    });
+
+    it("describes link changes in tooltips and widgets", () => {
+        const harness = renderController();
+        harness.render(undefined);
+
+        // Labeled link inside a rewritten block.
+        runCanvasTurn(harness, "Vorher mit [München](https://www.muenchen.de) drin", "Jetzt ohne Link");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        const rejectLabel = reviewElement(harness, "reject")!.getAttribute("aria-label")!;
+        expect(rejectLabel).toContain("München");
+        expect(rejectLabel).not.toMatch(/:\s*$/);
+
+        // A bare unlabeled URL keeps its visible text.
+        runCanvasTurn(harness, "Schau auf www.google.de dort", "Schau auf dort");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        expect(reviewElement(harness, "reject")!.getAttribute("aria-label")).toContain("www.google.de");
+
+        // Mixed paragraph: link and image both appear in the snippet.
+        runCanvasTurn(harness, "Siehe [Doku](https://example.de/doku.pdf) und ![Bild](https://example.com/bild.png)", "Siehe beide");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        const mixedReject = reviewElement(harness, "reject")!.getAttribute("aria-label")!;
+        expect(mixedReject).toContain("Doku (https://example.de/doku.pdf)");
+        const deletionWidget = harness.current.editor!.view.dom.querySelector('[role="button"][data-canvas-review-action="reject"]');
+        expect(deletionWidget?.textContent).toContain("Bild (https://example.com/bild.png)");
+        expect(deletionWidget?.textContent).toContain("Doku (https://example.de/doku.pdf)");
     });
 
     it("keeps bare-url list items intact through ingestion and review", () => {

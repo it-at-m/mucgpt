@@ -10,9 +10,17 @@ import AnimatedEdelweiss from "./components/AnimatedEdelweiss.vue";
 const { Layout } = DefaultTheme;
 const router = useRouter();
 
-// Zoom images marked with [data-zoomable]; re-apply after every route change
+// Zoom images marked with [data-zoomable]; re-apply after every route change.
+// One instance is reused: medium-zoom keeps attached images registered until
+// detach(), so creating a new instance per route would retain old pages.
+let zoom = null;
 const setupMediumZoom = () => {
-    mediumZoom("[data-zoomable]", {
+    if (zoom) {
+        zoom.detach();
+        zoom.attach("[data-zoomable]");
+        return;
+    }
+    zoom = mediumZoom("[data-zoomable]", {
         background: "transparent"
     });
 };

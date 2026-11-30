@@ -1,6 +1,6 @@
 # Funktionen
 
-Diese Seite stellt die wichtigsten Funktionen von MUCGPT vor. Künftige Arbeiten sind in der [Roadmap](https://github.com/it-at-m/mucgpt#roadmap) aufgeführt.
+Diese Seite stellt die wichtigsten Funktionen von MUCGPT vor. Künftige Arbeiten sind in der [Roadmap](./roadmap.md) aufgeführt.
 
 MUCGPT ist ein assistentenzentriertes Produkt. Assistenten sind wiederverwendbare, arbeitsprozessspezifische Chat-Konfigurationen mit eigenen Anweisungen, eigenem Verhalten, optionalen Werkzeugen und eigenem Freigabeumfang. Im Chat findet die Arbeit statt; Assistenten schaffen Struktur, damit wiederkehrende Arbeiten schneller und zuverlässiger gelingen.
 
@@ -50,7 +50,7 @@ Diese Beispiele sind illustrativ — die Plattform ist darauf ausgelegt, mit wei
 
 ## AI Governance und Compliance-Prüfungen
 
-Systemprompts von Assistenten können vor dem Speichern gegen konfigurierte Hochrisiko-Anwendungsfälle des EU AI Act geprüft werden. Hochrisiko-Feststellungen leiten die unveränderliche Assistentenversion an eine Warteschlange für die Prüfung durch Administratoren oder die Rechtsabteilung weiter. Details zu Ablaufdiagrammen, Konfiguration, Verifikationsregeln und dem Lebenszyklus der Prüfung finden Sie im [Leitfaden zu AI Governance und Compliance-Prüfungen](ai-governance.md).
+Systemprompts von Assistenten können vor dem Speichern gegen konfigurierte Hochrisiko-Anwendungsfälle des EU AI Act geprüft werden. Bei aktivierter Rechtsprüfung leiten Hochrisiko-Feststellungen die unveränderliche Assistentenversion an eine Warteschlange für die Prüfung durch Administratoren oder die Rechtsabteilung weiter. Details zu Ablaufdiagrammen, Konfiguration, Verifikationsregeln und dem Lebenszyklus der Prüfung finden Sie im [Leitfaden zu AI Governance und Compliance-Prüfungen](ai-governance.md).
 
 ## Startseite
 

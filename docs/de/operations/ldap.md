@@ -36,9 +36,9 @@ ldap:
 Einzelne Felder können über Umgebungsvariablen mit dem Präfix `MUCGPT_ASSISTANT_LDAP__` überschrieben werden:
 
 ```bash
-MUCGPT_ASSISTANT_LDAP__ENABLED=true
-MUCGPT_ASSISTANT_LDAP__BIND_PASSWORD=<secret>
-MUCGPT_ASSISTANT_LDAP__IGNORED_OU_SHORTNAME_EXCEPTIONS=["DEPT-EXAMPLE"]
+export MUCGPT_ASSISTANT_LDAP__ENABLED=true
+export MUCGPT_ASSISTANT_LDAP__BIND_PASSWORD='<secret>'
+export MUCGPT_ASSISTANT_LDAP__IGNORED_OU_SHORTNAME_EXCEPTIONS='["DEPT-EXAMPLE"]'
 ```
 
 - `search_base` legt die Wurzel des Organisationsbaums fest.

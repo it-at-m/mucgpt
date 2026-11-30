@@ -26,6 +26,12 @@ export default withMermaid(
         sitemap: {
             hostname: "https://mucgpt.oss.muenchen.de"
         },
+        // Local search must be enabled here: VitePress derives the
+        // __VP_LOCAL_SEARCH__ build constant only from the top-level
+        // themeConfig.search, not from locale overrides.
+        themeConfig: {
+            search: { provider: "local" }
+        },
         locales: {
             root: {
                 label: "English",

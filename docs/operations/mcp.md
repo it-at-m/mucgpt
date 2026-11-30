@@ -21,14 +21,14 @@ mcp:
 Or via environment variable:
 
 ```bash
-MUCGPT_CORE_MCP__SOURCES='{"<source_id>": {"url": "...", "forward_token": true, "transport": "sse"}}'
-MUCGPT_CORE_MCP__CACHE_TTL=43200
+export MUCGPT_CORE_MCP__SOURCES='{"<source_id>": {"url": "...", "forward_token": true, "transport": "sse"}}'
+export MUCGPT_CORE_MCP__CACHE_TTL=43200
 ```
 
 - `sources`: Map of MCP source configurations.
     - `<source_id>`: Unique id of one MCP source.
         - `url`: URL of the MCP endpoint.
-        - `forward_token`: If the OAuth 2.0 JWT token used for authentication should be forwarded to the MCP endpoint.
+        - `forward_token`: If the OAuth 2.0 JWT token used for authentication should be forwarded to the MCP endpoint. Only enable this for HTTPS endpoints or trusted internal networks — over plaintext HTTP anyone able to observe the connection can read the token.
         - `transport`: Transport protocol (`"sse"` or `"streamable_http"`), see <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
 - `cache_ttl`: Time-to-live of cached MCP tools in seconds (default: 12h).
 

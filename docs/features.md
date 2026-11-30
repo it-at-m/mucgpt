@@ -1,6 +1,6 @@
 # Features
 
-This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](https://github.com/it-at-m/mucgpt#roadmap).
+This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](./roadmap.md).
 
 MUCGPT is an assistant-first product. Assistants are reusable, workflow-specific chat configurations with their own instructions, behavior, optional tools, and sharing scope. Chat is where work happens; assistants provide structure so recurring work becomes faster and more reliable.
 
@@ -51,8 +51,9 @@ These examples are illustrative—the platform is designed to grow with addition
 ## AI Governance And Compliance Checks
 
 Assistant system prompts can be screened against configured EU AI Act high-risk
-use cases before they are saved. High-risk findings route the immutable assistant
-version to an administrator/legal review queue. See the [AI governance and
+use cases before they are saved. When legal review is enabled, high-risk findings
+route the immutable assistant version to an administrator/legal review queue.
+See the [AI governance and
 compliance checks guide](ai-governance.md) for flow diagrams, configuration,
 verification rules, and the review lifecycle.
 

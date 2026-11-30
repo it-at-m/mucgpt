@@ -757,6 +757,9 @@ def test_image_fetcher_rejects_malformed_urls(allowlisted_settings) -> None:
     for url in (
         "https://www.muenchen.de:bad/logo.png",
         "https://[www.muenchen.de/logo.png",
+        # httpx raises InvalidURL (not an HTTPError) for paths beyond its
+        # 65,536-character URL limit
+        "https://www.muenchen.de/" + "x" * 70_000 + ".png",
     ):
         assert fetch_allowed_image(url) is None
 

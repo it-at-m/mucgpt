@@ -93,6 +93,6 @@ def fetch_allowed_image(
                         if len(data) > _MAX_IMAGE_BYTES or monotonic() > deadline:
                             return None
                     return bytes(data), content_type
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
         logger.info("Export image fetch failed for %s", url)
         return None

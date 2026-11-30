@@ -19,12 +19,28 @@ export function useUploadConfirmation(scope?: string) {
             pending.current.splice(0).forEach(item => item.resolve(false));
         };
     }, [scope]);
-    const createConfirmation = useCallback(() => {
+    const createConfirmation = useCallback((signal?: AbortSignal) => {
         const started = generation.current;
         return (name: string, findings: SensitiveContentFinding[]) =>
             new Promise<boolean>(resolve => {
-                if (generation.current !== started) return resolve(false);
-                pending.current.push({ name, findings, resolve });
+                if (generation.current !== started || signal?.aborted) return resolve(false);
+                const decision: Decision = {
+                    name,
+                    findings,
+                    resolve: save => {
+                        signal?.removeEventListener("abort", onAbort);
+                        resolve(save);
+                    }
+                };
+                const onAbort = () => {
+                    const index = pending.current.indexOf(decision);
+                    if (index === -1) return;
+                    pending.current.splice(index, 1);
+                    decision.resolve(false);
+                    if (index === 0) setCurrent(pending.current[0]);
+                };
+                pending.current.push(decision);
+                signal?.addEventListener("abort", onAbort);
                 setCurrent(pending.current[0]);
             });
     }, []);

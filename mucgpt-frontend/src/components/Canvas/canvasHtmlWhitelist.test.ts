@@ -135,6 +135,15 @@ describe("collectVerbatimRanges parity with the backend mirror", () => {
                 [0, 14],
                 [21, 35]
             ]
+        ],
+        ["```not`code ![pixel](https://evil.example/pixel.png) ```", [[0, 56]]],
+        [
+            "`orphan ```\nfenced\n```\n`[keep](https://example.com)`",
+            [
+                [0, 9],
+                [9, 11],
+                [19, 52]
+            ]
         ]
     ];
 

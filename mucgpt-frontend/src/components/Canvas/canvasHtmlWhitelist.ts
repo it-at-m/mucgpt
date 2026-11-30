@@ -61,7 +61,9 @@ const collectFenceRanges = (text: string): Range[] => {
     let index = 0;
     while (index < lines.length) {
         const opening = lines[index].match(FENCE_OPEN_PATTERN);
-        if (opening === null) {
+        // CommonMark: a backtick fence's info string must not contain backticks.
+        const opensFence = opening !== null && !(opening[1][0] === "`" && lines[index].includes("`", opening[0].length));
+        if (!opensFence) {
             offset += lines[index].length + 1;
             index++;
             continue;

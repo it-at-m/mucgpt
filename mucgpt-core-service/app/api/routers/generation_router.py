@@ -112,7 +112,8 @@ def _closing_fence(line: str, fence: str) -> bool:
 def _code_ranges(text: str) -> list[tuple[int, int]]:
     """Ranges that must stay verbatim: fenced blocks (CommonMark opener and
     closing rules, unterminated fences run to the end) and inline code spans
-    with equal-length backtick runs. Mirrors the frontend's
+    with equal-length backtick runs, scanned only outside the fences so
+    backticks never pair across a fence. Mirrors the frontend's
     collectVerbatimRanges in canvasHtmlWhitelist.ts."""
     ranges: list[tuple[int, int]] = []
     lines = text.split("\n")
@@ -120,7 +121,12 @@ def _code_ranges(text: str) -> list[tuple[int, int]]:
     index = 0
     while index < len(lines):
         open_match = _FENCE_OPEN.match(lines[index])
-        if open_match is None:
+        # CommonMark: a backtick fence's info string must not contain backticks.
+        opens_fence = open_match is not None and not (
+            open_match.group(1)[0] == "`"
+            and lines[index].find("`", open_match.end()) != -1
+        )
+        if not opens_fence:
             offset += len(lines[index]) + 1
             index += 1
             continue
@@ -138,13 +144,19 @@ def _code_ranges(text: str) -> list[tuple[int, int]]:
         ranges.append((start, end))
         offset = end
         index = end_line + 1
-    ranges.extend(
-        (inline.start(), inline.end())
-        for inline in _INLINE_CODE.finditer(text)
-        if not any(
-            inline.start() < end and inline.end() > start for start, end in ranges
-        )
-    )
+    free_segments: list[tuple[int, int]] = []
+    cursor = 0
+    for start, end in ranges:
+        if cursor < start:
+            free_segments.append((cursor, start))
+        cursor = max(cursor, end)
+    if cursor < len(text):
+        free_segments.append((cursor, len(text)))
+    for segment_start, segment_end in free_segments:
+        for inline in _INLINE_CODE.finditer(text[segment_start:segment_end]):
+            ranges.append(
+                (segment_start + inline.start(), segment_start + inline.end())
+            )
     ranges.sort()
     return ranges
 

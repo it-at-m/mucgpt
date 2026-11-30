@@ -38,8 +38,8 @@
       "source": "langfuse/skills",
       "sourceType": "github",
       "skillPath": "skills/langfuse/SKILL.md",
-      "computedHash": "a35653229c8f110a1c950bce100edaf84870b8037dd59c940031e8434b9e15f0",
-      "commit": "f0bcb13088b490c04b3f4870bace17f6d57b199c"
+      "computedHash": "7dc451e36ca8d76a49a28a7aa6d44c90d1ffa376a887fd9ee10ea8b440240e4d",
+      "commit": "d3b712390e7ac647575c5c898bd24c3bdb82c227"
     },
     "langgraph-docs": {
       "source": "langchain-ai/deepagents",

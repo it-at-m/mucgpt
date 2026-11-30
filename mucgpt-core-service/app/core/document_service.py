@@ -1,13 +1,20 @@
+import hashlib
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from anyio import CancelScope, to_thread
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from config.settings import DocumentConfig, get_settings
+from config.settings import (
+    DocumentConfig,
+    SensitiveContentGuardrailConfig,
+    get_settings,
+)
 from core.auth_models import AuthenticationResult
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
@@ -20,6 +27,12 @@ from database.database_models import Document
 from database.document_catalog import DocumentCatalogManager
 from database.document_lock import document_work_lock
 from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
+from guardrails.sensitive_content import (
+    SensitiveContentFinding,
+    SensitiveContentOccurrence,
+    SensitiveContentReport,
+    scan_text,
+)
 from parsing.factory import get_parser
 
 logger = getLogger()
@@ -70,6 +83,101 @@ class DocumentProcessingError(ValueError):
     """Public deletion cannot interrupt processing or another active document operation."""
 
 
+class GuardrailConfirmationRequired(ValueError):
+    def __init__(self, findings: list[dict[str, Any]], fingerprint: str):
+        super().__init__("Guardrail confirmation required")
+        self.findings = findings
+        self.fingerprint = fingerprint
+
+
+class DocumentScanError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class SensitiveContentGuardrail:
+    occurrences: tuple[SensitiveContentOccurrence, ...] | None
+    legacy_findings: tuple[SensitiveContentFinding, ...] | None = None
+    confirmed_at: datetime | None = None
+
+    @property
+    def findings(self) -> tuple[SensitiveContentFinding, ...] | None:
+        if self.occurrences is not None:
+            return SensitiveContentReport(occurrences=self.occurrences).findings
+        return self.legacy_findings
+
+
+NOT_SCANNED = SensitiveContentGuardrail(occurrences=None)
+
+
+@dataclass(frozen=True)
+class DocumentGuardrails:
+    sensitive_content: SensitiveContentGuardrail = NOT_SCANNED
+
+
+def _sensitive_content_guardrail(
+    data: dict[str, Any] | None,
+) -> SensitiveContentGuardrail:
+    if data is None:
+        return NOT_SCANNED
+    occurrences = data.get("occurrences")
+    legacy_findings = data.get("legacy_findings")
+    if (
+        occurrences is None
+        and not legacy_findings
+        and data.get("coverage") != "complete"
+    ):
+        legacy_findings = None
+    return SensitiveContentGuardrail(
+        occurrences=None
+        if occurrences is None
+        else tuple(
+            SensitiveContentOccurrence.model_validate(item) for item in occurrences
+        ),
+        legacy_findings=None
+        if legacy_findings is None
+        else tuple(
+            SensitiveContentFinding.model_validate(item) for item in legacy_findings
+        ),
+        confirmed_at=data.get("confirmed_at"),
+    )
+
+
+def _stored_guardrails(row: Document) -> DocumentGuardrails:
+    return DocumentGuardrails(
+        sensitive_content=_sensitive_content_guardrail(
+            None if row.guardrails is None else row.guardrails.get("sensitive_content")
+        )
+    )
+
+
+def scan_document_text(
+    text: str, settings: SensitiveContentGuardrailConfig
+) -> SensitiveContentReport | None:
+    if not settings.enabled:
+        return None
+    try:
+        return scan_text(
+            text,
+            ignored_email_domains=settings.ignored_email_domains,
+            disabled_categories=settings.disabled_categories,
+        )
+    except Exception:
+        raise DocumentScanError("Document scan failed. Retry upload.") from None
+
+
+def confirmation_fingerprint(
+    owner: str, filename: str, text: str, occurrences: list[dict[str, Any]]
+) -> str:
+    payload = json.dumps(
+        [2, owner, filename, text, occurrences],
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return "v2-" + hashlib.sha256(payload.encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class SelectedDocument:
     id: str
@@ -81,6 +189,7 @@ class SelectedDocument:
     preview_kind: str
     path: str
     created_at: datetime
+    guardrails: DocumentGuardrails = DocumentGuardrails()
 
 
 @dataclass(frozen=True)
@@ -109,6 +218,7 @@ class LibraryDocument:
     path: str
     status: str
     created_at: datetime
+    guardrails: DocumentGuardrails = DocumentGuardrails()
 
 
 def _selected_document(row: Document) -> SelectedDocument:
@@ -125,13 +235,17 @@ def _selected_document(row: Document) -> SelectedDocument:
         preview_kind=row.preview_kind,
         path=get_document_path(row.id),
         created_at=row.created_at,
+        guardrails=_stored_guardrails(row),
     )
 
 
 class DocumentLibraryService:
     """User library operations with independently owned catalog sessions."""
 
-    def __init__(self, session_factory: async_sessionmaker[AsyncSession] | None = None):
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ):
         self.session_factory = (
             session_factory
             if session_factory is not None
@@ -156,6 +270,7 @@ class DocumentLibraryService:
                     path=get_document_path(row.id),
                     status=row.status,
                     created_at=row.created_at,
+                    guardrails=_stored_guardrails(row),
                 )
                 for row in rows
             ]
@@ -230,7 +345,10 @@ class DocumentIngestionService:
         self.settings = settings if settings is not None else get_settings().documents
 
     async def ingest_document(
-        self, user_info: AuthenticationResult, file: UploadFile
+        self,
+        user_info: AuthenticationResult,
+        file: UploadFile,
+        confirmation: str | None = None,
     ) -> SelectedDocument:
         """Reserve -> parse -> validate/excerpt -> store -> publish ready metadata.
 
@@ -285,6 +403,33 @@ class DocumentIngestionService:
                 preview = await to_thread.run_sync(
                     create_initial_excerpt, text, self.settings
                 )
+                report = await to_thread.run_sync(
+                    scan_document_text,
+                    text,
+                    self.settings.guardrails.sensitive_content,
+                )
+                occurrences = (
+                    None
+                    if report is None
+                    else [occurrence.model_dump() for occurrence in report.occurrences]
+                )
+                findings = (
+                    []
+                    if report is None
+                    else [finding.model_dump() for finding in report.findings]
+                )
+                confirmed_at = None
+                if occurrences:
+                    fingerprint = await to_thread.run_sync(
+                        confirmation_fingerprint,
+                        user_info.user_id,
+                        filename,
+                        text,
+                        occurrences,
+                    )
+                    if confirmation != fingerprint:
+                        raise GuardrailConfirmationRequired(findings, fingerprint)
+                    confirmed_at = datetime.now(UTC)
                 backend = create_document_backend(user_info.user_id)
                 write_attempted = True
                 result = await backend.awrite(
@@ -304,6 +449,17 @@ class DocumentIngestionService:
                     preview_kind="initial_excerpt",
                     path=get_document_path(document_id),
                     created_at=created_at,
+                    guardrails=DocumentGuardrails(
+                        sensitive_content=SensitiveContentGuardrail(
+                            occurrences=None
+                            if occurrences is None
+                            else tuple(
+                                SensitiveContentOccurrence.model_validate(item)
+                                for item in occurrences
+                            ),
+                            confirmed_at=confirmed_at,
+                        )
+                    ),
                 )
                 with CancelScope(shield=True):
                     async with self.session_factory.begin() as session:
@@ -312,12 +468,23 @@ class DocumentIngestionService:
                             document_id,
                             text_length=len(text),
                             preview=preview,
+                            guardrails=None
+                            if occurrences is None
+                            else {
+                                "sensitive_content": {
+                                    "occurrences": occurrences,
+                                    "confirmed_at": None
+                                    if confirmed_at is None
+                                    else confirmed_at.isoformat(),
+                                    "coverage": "complete",
+                                }
+                            },
                         ):
                             raise DocumentStorageError(
                                 "Document could not be marked ready"
                             )
                 return metadata
-            except BaseException:
+            except BaseException as ingestion_error:
                 if document_id is not None:
                     with CancelScope(shield=True):
                         try:
@@ -328,6 +495,12 @@ class DocumentIngestionService:
                             logger.exception(
                                 "Document ingestion cleanup failed for %s", document_id
                             )
+                            if isinstance(
+                                ingestion_error, GuardrailConfirmationRequired
+                            ):
+                                raise DocumentStorageError(
+                                    "Could not release document reservation"
+                                ) from None
                 raise
 
     async def _validate_upload_size(self, file: UploadFile) -> int:

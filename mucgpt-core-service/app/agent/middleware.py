@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from langchain.agents.middleware import (
     AgentMiddleware,
+    AgentState,
     ModelRequest,
     ModelResponse,
     ToolCallRequest,
@@ -30,6 +31,7 @@ from langgraph.types import Command
 from agent.state_models.default_state import DefaultAgentState
 from agent.tools.policies import get_policy_for_state
 from api.api_models import CanvasState, ConversationUsage
+from api.exception import ContentFilterError
 from config.harness_profiles import DEEP_AGENT_BUILTIN_TOOLS
 from config.langfuse_provider import LangfuseProvider
 from config.model_provider import ModelRegistry
@@ -99,6 +101,10 @@ class RequestContext:
     # The user's interface language, for the deliberate-default response
     # language instruction injected with the system message (issue #1448).
     language: str | None = None
+    # system prompt of the current request (custom or assistant prompt), applied
+    # per model call instead of living in the checkpoint so changes take effect.
+    # None = request sent no messages (e.g. resume), keep whatever is stored
+    system_prompt: str | None = None
     canvas: CanvasState | None = None
     # Monotonic within one run; bumped for each canvas_write/canvas_edit call so
     # the streamed UPDATE chunks carry an ordering key for the editor.
@@ -272,6 +278,8 @@ def _inject_data_sources(
         )
     )
 
+    # TODO: make this more robust: if there is a system message inserted mid chat, lets say by a loaded skill,
+    # the data sources will be inserted after that message and not at after the first system message
     insert_idx = 0
     for i, msg in enumerate(messages):
         if isinstance(msg, SystemMessage):
@@ -364,6 +372,24 @@ def _normalize_assistant_messages(messages: list[AnyMessage]) -> list[AnyMessage
         else:
             normalized.append(message)
     return normalized if changed else messages
+
+
+def _apply_request_system_prompt(request: ModelRequest) -> ModelRequest:
+    """Swap the leading stored system prompt for the one sent with this request."""
+    runtime_context = _get_request_context(request)
+    if runtime_context is None or runtime_context.system_prompt is None:
+        return request
+    # only the leading ones: older checkpoints froze the prompt there, deepagents
+    # inserts its own system messages further down which must stay
+    start = 0
+    while start < len(request.messages) and isinstance(
+        request.messages[start], SystemMessage
+    ):
+        start += 1
+    messages = list(request.messages[start:])
+    if runtime_context.system_prompt:
+        messages.insert(0, SystemMessage(content=runtime_context.system_prompt))
+    return request.override(messages=messages)
 
 
 def _get_request_context(request: ModelRequest) -> RequestContext | None:
@@ -524,11 +550,11 @@ class ContextMiddleware(AgentMiddleware):
     Additional state types can be registered in ``agent.tools.policies``.
     """
 
-    state_schema: type = DefaultAgentState
+    state_schema: type[AgentState[Any]] = DefaultAgentState
 
     def __init__(
         self,
-        state_schema: type = DefaultAgentState,
+        state_schema: type[AgentState[Any]] = DefaultAgentState,
         data_sources: list[Any] | None = None,
         document_selection: list["SelectedDocument"] | None = None,
     ):
@@ -557,8 +583,8 @@ class ContextMiddleware(AgentMiddleware):
 
     def wrap_model_call(
         self,
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], ModelResponse],
+        request: ModelRequest[Any],
+        handler: Callable[[ModelRequest[Any]], ModelResponse],
     ) -> ModelResponse:
         # infer policy from state type and apply to request
         policy = get_policy_for_state(self.state_schema)
@@ -576,6 +602,8 @@ class ContextMiddleware(AgentMiddleware):
         assistant_id = _get_assistant_id_from_request(request)
         if not assistant_id:
             request = policy.modify_system_message(request)
+        # before the data sources, they are inserted right after the system prompt
+        request = _apply_request_system_prompt(request)
 
         state_data_sources = (
             request.state.get("data_sources", [])
@@ -606,8 +634,8 @@ class ContextMiddleware(AgentMiddleware):
 
     async def awrap_model_call(
         self,
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+        request: ModelRequest[Any],
+        handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         # infer policy from state type and apply to request
         policy = get_policy_for_state(self.state_schema)
@@ -625,6 +653,8 @@ class ContextMiddleware(AgentMiddleware):
         assistant_id = _get_assistant_id_from_request(request)
         if not assistant_id:
             request = await policy.amodify_system_message(request)
+        # before the data sources, they are inserted right after the system prompt
+        request = _apply_request_system_prompt(request)
 
         state_data_sources = (
             request.state.get("data_sources", [])
@@ -787,6 +817,7 @@ class ToolErrorMiddleware(AgentMiddleware):
             return ToolMessage(
                 content=f"Tool execution failed: {exc}",
                 tool_call_id=request.tool_call["id"],
+                status="error",
             )
 
     async def awrap_tool_call(
@@ -803,6 +834,7 @@ class ToolErrorMiddleware(AgentMiddleware):
             return ToolMessage(
                 content=f"Tool execution failed: {exc}",
                 tool_call_id=request.tool_call["id"],
+                status="error",
             )
 
 
@@ -856,6 +888,16 @@ class TokenUsageMiddleware(AgentMiddleware):
             "mucgpt_usage": snapshot.model_dump(exclude_none=True),
         }
 
+    @staticmethod
+    def _raise_if_filtered(model_response: ModelResponse) -> None:
+        if not model_response.result:
+            return
+        finish_reason = model_response.result[-1].response_metadata.get("finish_reason")
+        if finish_reason in {"content_filter", "content_policy_violation"}:
+            raise ContentFilterError(
+                "The model response was blocked by a content filter"
+            )
+
     def wrap_model_call(
         self,
         request: ModelRequest,
@@ -863,6 +905,7 @@ class TokenUsageMiddleware(AgentMiddleware):
     ) -> ModelResponse:
         model_response: ModelResponse = handler(request)
         self._record_usage(request, model_response)
+        self._raise_if_filtered(model_response)
         return model_response
 
     async def awrap_model_call(
@@ -872,4 +915,5 @@ class TokenUsageMiddleware(AgentMiddleware):
     ) -> ModelResponse:
         model_response = await handler(request)
         self._record_usage(request, model_response)
+        self._raise_if_filtered(model_response)
         return model_response

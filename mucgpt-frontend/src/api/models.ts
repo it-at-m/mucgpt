@@ -44,14 +44,67 @@ export type DataSource = {
 export type CanvasState = {
     /** Full GFM markdown document */
     content: string;
-    /** Serialized markdown of the current selection, if any */
+    /** Exact markdown substring covering the selection, if any; structural
+     * operators ("- ", "# ", "**") included only when the selection covers
+     * their boundary side. Table selections use a coordinate annotation
+     * instead of a verbatim substring. */
     selection: string | null;
-    /** Caret position as character offset in the markdown document (selection start when text is selected) */
+    /** Offset of the user's focus in the markdown: caret, or selection start
+     * while a passage is selected; sent whenever one exists. */
     cursor?: number | null;
     /** True when the editor document exceeds the persistence limit and content
      * is only its beginning: the backend then skips persistence and the canvas
      * tools refuse the partial document. */
     truncated?: boolean;
+};
+
+/** Mirrors `SensitiveContentCategory` in the core service guardrail. */
+export type SensitiveContentCategory =
+    | "email"
+    | "phone"
+    | "iban"
+    | "credit_card"
+    | "tax_id"
+    | "social_security_number"
+    | "id_document_number"
+    | "date_of_birth"
+    | "private_key"
+    | "access_token"
+    | "jwt"
+    | "connection_string"
+    | "credential_assignment"
+    | "high_entropy_secret";
+
+/** Likely personal data or secrets found in a document's text; counts only, never the values. */
+export type SensitiveContentFinding = {
+    category: SensitiveContentCategory;
+    kind: "pii" | "secret";
+    confidence: "certain" | "likely";
+    count: number;
+};
+
+/** A value-free detector result positioned in the exact stored extracted text. */
+export type SensitiveContentOccurrence = {
+    category: SensitiveContentCategory;
+    kind: "pii" | "secret";
+    confidence: "certain" | "likely";
+    /** End-exclusive Unicode code-point offsets, not UTF-16 string indices. */
+    start: number;
+    end: number;
+    provenance: {
+        guardrail: "sensitive_content";
+        detector: string;
+    };
+};
+
+export type SensitiveContentGuardrail = {
+    findings: SensitiveContentFinding[] | null;
+    occurrences: SensitiveContentOccurrence[] | null;
+    confirmed_at: string | null;
+};
+
+export type DocumentGuardrails = {
+    sensitive_content: SensitiveContentGuardrail;
 };
 
 export type DocumentMetadata = {
@@ -64,6 +117,7 @@ export type DocumentMetadata = {
     preview_kind: string;
     path: string;
     created_at: string;
+    guardrails: DocumentGuardrails;
 };
 
 export type DocumentLibraryEntry = Omit<DocumentMetadata, "text_length" | "preview" | "preview_kind"> & {
@@ -123,6 +177,8 @@ export interface ApplicationConfig {
     canvas_content_max_chars: number;
     /** Maximum canvas editor input length (characters). */
     canvas_editor_max_chars: number;
+    /** HTML tag names allowed inside canvas markdown (e.g. "u"); everything else is escaped to literal text by the canvas sanitizer. */
+    canvas_allowed_html_tags: string[];
     footer_link_url?: string;
     footer_label?: string;
     faq_url?: string;

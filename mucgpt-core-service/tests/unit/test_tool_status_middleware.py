@@ -1,15 +1,15 @@
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from deepagents.middleware._tool_exclusion import _ToolExclusionMiddleware
-from langchain.agents.middleware import ModelRequest, ToolCallRequest
+from langchain.agents.middleware import AgentState, ModelRequest, ToolCallRequest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import StructuredTool, tool
 from langgraph.runtime import Runtime
 
-from agent.middleware import TOOL_STATUS_ARG, ToolStatusMiddleware
+from agent.middleware import TOOL_STATUS_ARG, ToolErrorMiddleware, ToolStatusMiddleware
 
 
 @tool
@@ -46,7 +46,7 @@ def _model_request(tools: list[Any]) -> ModelRequest:
         model=FakeListChatModel(responses=["ok"]),
         messages=[],
         tools=tools,
-        state={},
+        state=cast("AgentState[Any]", {}),
         runtime=Runtime(context=None),
     )
 
@@ -147,3 +147,16 @@ async def test_async_paths_add_and_remove_the_argument() -> None:
     [definition] = model_handler.call_args.args[0].tools
     assert definition["parameters"]["required"] == [TOOL_STATUS_ARG, "query"]
     assert tool_handler.call_args.args[0].tool_call["args"] == {"query": "eAkte"}
+
+
+def test_error_middleware_marks_a_caught_tool_exception_as_error() -> None:
+    def failing_handler(_request: ToolCallRequest) -> ToolMessage:
+        raise RuntimeError("unavailable")
+
+    result = ToolErrorMiddleware().wrap_tool_call(
+        _tool_call_request(search, {"query": "Kita"}), failing_handler
+    )
+
+    assert isinstance(result, ToolMessage)
+    assert result.status == "error"
+    assert result.content == "Tool execution failed: unavailable"

@@ -22,6 +22,7 @@ from api.ag_ui_input import (
     to_chat_completion_request,
 )
 from api.api_models import (
+    CanvasContentUpsertRequest,
     CanvasResponse,
     ChatCompletionMessage,
     ChatCompletionRequest,
@@ -108,22 +109,30 @@ async def get_messages_for_agent(
 
     A stateless request (``persist=False``) runs on the full client history. A
     persisted conversation is seeded with the full history on its first turn so
-    the system prompt and existing browser-held turns are retained; once state
-    exists, only the newest user message is appended to avoid duplicating it.
+    existing browser-held turns are retained; once state exists, only the newest
+    user message is appended to avoid duplicating it. The system prompt is always
+    passed along; the agent applies it per request and never stores it.
     Retired/foreign IDs are rejected. This prepares new turns, not replace/resume
     operations; local history edits do not rewind an existing checkpoint.
     """
     if not request.persist:
         return request.messages
 
+    conversation_id = request.conversation_id
+    if conversation_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="conversation_id is required when persist is enabled.",
+        )
+
     # Verify the conversation belongs to this user (row is created on first use).
     authorized = await PersistanceHelpers.verify_user_in_conversation(
-        user_id, request.conversation_id, request.assistant_id
+        user_id, conversation_id, request.assistant_id
     )
     if not authorized:
         raise HTTPException(
             status_code=403,
-            detail=f"User {user_id} is not authorized to access conversation {request.conversation_id}",
+            detail=f"User {user_id} is not authorized to access conversation {conversation_id}",
         )
 
     # The canvas is saved implicitly with every persisted turn. A truncated
@@ -132,11 +141,14 @@ async def get_messages_for_agent(
     # so the stored copy is left untouched.
     if request.canvas is not None and not request.canvas.truncated:
         await PersistanceHelpers.upsert_canvas(
-            request.conversation_id, request.canvas.content, user_id
+            conversation_id, request.canvas.content, user_id
         )
 
-    if await PersistanceHelpers.has_checkpoint(request.conversation_id):
-        return [request.messages[-1]]
+    if await PersistanceHelpers.has_checkpoint(conversation_id):
+        # keep the current system prompt, the agent applies it per request so
+        # changed assistant or custom prompts also reach existing chats
+        system_messages = [m for m in request.messages if m.role == "system"]
+        return [*system_messages, request.messages[-1]]
     return request.messages
 
 
@@ -175,10 +187,12 @@ async def _save_document_selection(
 )
 async def list_conversations(
     user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+    response: Response,
 ) -> list[ConversationMetadata]:
     """Return the authenticated user's conversations as metadata (no messages),
     most recently active first."""
     rows = await PersistanceHelpers.get_conversations_for_user(user_info.user_id)
+    response.headers["Cache-Control"] = "no-store"
     return [ConversationMetadata(**row) for row in rows]
 
 
@@ -325,6 +339,38 @@ async def get_conversation_canvas(
     return CanvasResponse(content=canvas.content, updated_at=canvas.updated_at)
 
 
+@router.put(
+    "/conversations/{conversation_id}/canvas",
+    summary="Autosave conversation canvas content",
+    status_code=204,
+    responses={
+        403: {"description": "Forbidden"},
+        404: {"description": "Not found"},
+    },
+)
+async def put_conversation_canvas(
+    conversation_id: str,
+    request: CanvasContentUpsertRequest,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> Response:
+    """Persist the current canvas document (content autosave).
+
+    Called on a debounce while the user edits and once after each agent run,
+    so the stored copy always represents the current view. A truncated
+    document is not persisted: it carries only the beginning and overwriting
+    the stored copy would silently destroy the tail.
+    """
+    await _authorize_conversation_access(conversation_id, user_info.user_id)
+
+    if request.truncated:
+        return Response(status_code=204)
+
+    await PersistanceHelpers.upsert_canvas(
+        conversation_id, request.content, user_info.user_id
+    )
+    return Response(status_code=204)
+
+
 @router.get(
     "/conversations/{conversation_id}/canvas/revisions",
     summary="Get conversation canvas revisions",
@@ -384,6 +430,7 @@ async def put_conversation_canvas_revisions(
         400: {"description": "Bad Request"},
         403: {"description": "Forbidden"},
         404: {"description": "Selected documents unavailable"},
+        409: {"description": "Another request is still running for this conversation"},
         500: {"description": "Internal Server Error"},
     },
 )
@@ -511,13 +558,22 @@ async def ag_ui_chat_endpoint(
             reasoning_effort=chat_request.reasoning_effort,
             run_id=parsed.run_id,
             language=chat_request.language,
+            # a resume sends no messages to the agent, but the request still has
+            # the current prompt; without it the rest of the run would miss it
+            system_prompt=(
+                "\n\n".join(
+                    m.content for m in chat_request.messages if m.role == "system"
+                )
+                if chat_request.messages
+                else None
+            ),
             resume=generic_resume,
             resume_decisions=resume_decisions,
         )
     except BaseException:
         await _unlock_conversation_run(run_lock)
         raise
-    encoder = EventEncoder(accept=request.headers.get("accept"))
+    encoder = EventEncoder(accept=request.headers.get("accept", ""))
 
     async def event_generator() -> AsyncGenerator[str]:
         """Encode AG-UI events and close their source on completion or cancellation."""
@@ -608,6 +664,9 @@ async def _renew_conversation_run_lock(lock: Lock, stop: asyncio.Event) -> None:
                 return
         except LockError:
             logger.warning("Conversation run lock expired before it could be renewed")
+            return
+        except Exception:
+            logger.exception("Conversation run lock renewal failed")
             return
 
 

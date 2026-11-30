@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -101,3 +102,6 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Guardrail-specific, value-free scan metadata. NULL means no guardrail has
+    # scanned this text; each guardrail owns its nested schema.
+    guardrails: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)

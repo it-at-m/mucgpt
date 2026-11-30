@@ -1,8 +1,10 @@
 import { RefObject, Dispatch, SetStateAction } from "react";
+import i18next from "i18next";
 import { DBMessage, StorageService } from "../service/storage";
 import { DBObject } from "../service/storage";
 import { ChatMessage, ChatOptions } from "./chat/Chat";
 import { ChatRequest, ChatResponse, CanvasState, ChatTurn, DataSource, Model } from "../api";
+import type { PreChatDraftCapture } from "../hooks/useCanvasController";
 import { ToolStreamHandler, ToolStatus } from "../utils/ToolStreamHandler";
 
 import language from "react-syntax-highlighter/dist/esm/languages/hljs/1c";
@@ -223,6 +225,93 @@ export interface CanvasWiring {
     onRunStarted: () => void;
     /** RUN_FINISHED/RUN_ERROR: post-run snapshot and unlock */
     onRunFinished: () => void;
+    /** Synchronously at a fresh conversation's first request: captures the
+     * current canvas content for the failed-request draft recovery, before
+     * any await could replace the editor with another chat's content.
+     * Absent for non-persisted requests (previews) and tests. */
+    capturePreChatDraft?: () => PreChatDraftCapture;
+    /** Right before a fresh conversation's id assignment: the captured canvas
+     * content is adopted into it, so the controller must not treat the
+     * assignment as a conversation switch. Absent for non-persisted requests
+     * (previews) and tests. */
+    adoptNewConversation?: (capture: PreChatDraftCapture | undefined) => void;
+    /** A fresh conversation's first request failed and it is discarded:
+     * re-arms the pre-chat canvas draft so the content survives the following
+     * conversation reset. Absent for non-persisted requests (previews) and
+     * tests. */
+    savePreChatDraft?: (capture: PreChatDraftCapture | undefined) => void;
+}
+
+/** A completed turn used as extra context when regenerating a chat title. */
+interface TitleContextTurn {
+    query: string;
+    answer: string;
+}
+
+/**
+ * Titles are generated on completed turns 1, 2, 4, 8, ... . This keeps title
+ * generation frequent early in a conversation while reducing calls over time.
+ */
+const isChatTitleGenerationTurn = (completedTurns: number): boolean => completedTurns > 0 && (completedTurns & (completedTurns - 1)) === 0;
+
+/** Chat ids whose title generation is currently running; guards against duplicate LLM calls. */
+const titleGenerationInFlight = new Set<string>();
+
+/**
+ * Generates a chat title for the given chat and persists it locally. The server
+ * side title is persisted by the chat-title endpoint itself.
+ *
+ * Skips when:
+ * - a title generation for this chat is already running (in-flight guard),
+ * - the user renamed the chat manually,
+ * - the generated title matches the current one.
+ *
+ * Failures are logged and silently ignored, never surfaced to the user.
+ */
+async function generateAndStoreChatTitle(params: {
+    storageService: StorageService<any, any>;
+    chatId: string;
+    conversationId: string;
+    question: string;
+    answer: string;
+    systemMessage: string;
+    previousTurn?: TitleContextTurn;
+    onRenamed?: () => void;
+}): Promise<void> {
+    if (titleGenerationInFlight.has(params.chatId)) {
+        return;
+    }
+    titleGenerationInFlight.add(params.chatId);
+    try {
+        const stored = await params.storageService.get(params.chatId);
+        if (stored?.manuallyRenamed) {
+            return;
+        }
+        const chatName = await createChatName({
+            conversationId: params.conversationId,
+            query: params.question,
+            answer: params.answer,
+            systemMessage: params.systemMessage,
+            language: i18next.resolvedLanguage ?? i18next.language,
+            currentTitle: stored?.name,
+            previousTurn: params.previousTurn
+        });
+        const latestStored = await params.storageService.get(params.chatId);
+        if (latestStored?.manuallyRenamed) {
+            return;
+        }
+        if (!chatName || chatName === stored?.name || chatName === latestStored?.name) {
+            return;
+        }
+        const renamed = await params.storageService.renameChat(params.chatId, chatName);
+        if (renamed) {
+            params.onRenamed?.();
+        }
+    } catch (error) {
+        console.warn("Failed to generate chat title:", error);
+    } finally {
+        titleGenerationInFlight.delete(params.chatId);
+    }
 }
 
 /**
@@ -286,10 +375,46 @@ export const makeApiRequest = async (
     // first persisted turn fails, it would otherwise remain as an orphaned
     // "New Chat" and a later attempt would create a second conversation.
     const isNewPersistedConversation = persist && !activeChatRef.current;
+    // The local storage key for a new conversation (assistant chats keep the
+    // assistant-prefixed key while the backend conversation id stays the plain UUID).
+    const newChatLocalId = isNewPersistedConversation
+        ? assistant_id
+            ? AssistantStorageService.GENERATE_BOT_CHAT_ID(assistant_id, conversationId)
+            : conversationId
+        : undefined;
+
+    let preChatDraftCapture: PreChatDraftCapture | undefined;
+    // Placeholder creation is asynchronous. Preserve the outgoing canvas for
+    // this first turn before it can be replaced by a chat selection.
+    const freshConversationCanvas = newChatLocalId ? (canvasWiring?.getCanvasState() ?? undefined) : undefined;
+    if (newChatLocalId) {
+        // Capture the canvas content synchronously: a chat selection during
+        // the await below must not end up in the recovery capture.
+        preChatDraftCapture = canvasWiring?.capturePreChatDraft?.();
+        // Create the chat right away with an unnamed placeholder title so it is
+        // visible in the sidebar and header while the first answer streams.
+        // The generated title replaces the placeholder once the turn completes.
+        const placeholderId = await storageService.create([], options, newChatLocalId, i18next.t("components.history.unnamed_chat"), false);
+        if (placeholderId) {
+            // The id assignment below adopts the captured canvas content. Only
+            // announced while the pre-chat state survived the await: a
+            // selection during placeholder creation belongs to another
+            // conversation and must not be adopted.
+            if (!activeChatRef.current) canvasWiring?.adoptNewConversation?.(preChatDraftCapture);
+            activeChatRef.current = placeholderId;
+            dispatch({ type: "SET_ACTIVE_CHAT", payload: placeholderId });
+            fetchHistory?.();
+        }
+    }
 
     /** Fails the request, discarding an orphaned first persisted conversation. */
     const abortRequest = async (error: unknown): Promise<never> => {
         if (isNewPersistedConversation) {
+            // The discarded turn must not take canvas content typed before the
+            // conversation existed with it: re-arm the pre-chat draft from the
+            // still-current editor, so the conversation reset below restores
+            // it as an unpersisted draft.
+            canvasWiring?.savePreChatDraft?.(preChatDraftCapture);
             let serverConversationDeleted = false;
             try {
                 await deleteConversationApi(conversationId);
@@ -299,10 +424,16 @@ export const makeApiRequest = async (
             }
             if (serverConversationDeleted) {
                 const localId = assistant_id ? AssistantStorageService.GENERATE_BOT_CHAT_ID(assistant_id, conversationId) : conversationId;
+                let localConversationDeleted = false;
                 try {
                     await storageService.delete(localId);
+                    localConversationDeleted = true;
                 } catch (cleanupError) {
                     console.error("Failed to clean up the failed conversation locally:", cleanupError);
+                }
+                if (localConversationDeleted && activeChatRef.current === localId) {
+                    activeChatRef.current = undefined;
+                    dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
                 }
             }
             try {
@@ -346,7 +477,7 @@ export const makeApiRequest = async (
         conversation_id: conversationId,
         persist,
         data_sources: data_sources && data_sources.length > 0 ? data_sources : undefined,
-        canvas: canvasWiring?.getCanvasState() ?? undefined,
+        canvas: isNewPersistedConversation ? freshConversationCanvas : (canvasWiring?.getCanvasState() ?? undefined),
         document_ids: options.document_ids
     };
 
@@ -600,22 +731,35 @@ export const makeApiRequest = async (
 
     // Save the chat to storage
     if (activeChatRef.current) {
-        // Append to existing chat
+        // Append to existing chat (the chat is created as an unnamed placeholder
+        // before the first request; continuing chats already exist)
         await storageService.appendMessage(finalMessage, activeChatRef.current, options);
         if (fetchHistory) fetchHistory();
-    } else {
-        // Create a new chat with generated name
-        const chatname = await createChatName(conversationId, question, finalResponse.answer, options.system ?? "");
 
-        // For assistant chats, keep the assistant-prefixed local storage key while
-        // reusing the same canonical conversation id sent to the backend.
-        const id = assistant_id
-            ? await storageService.create([finalMessage], options, AssistantStorageService.GENERATE_BOT_CHAT_ID(assistant_id, conversationId), chatname, false)
-            : await storageService.create([finalMessage], options, conversationId ?? uuid(), chatname, false);
-
-        // Set the new chat as active and refresh history
-        dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-        if (fetchHistory) fetchHistory();
+        // Title handling: generate on completed turns 1, 2, 4, 8, ... with the
+        // current title and the previous turn as context after the first turn.
+        const completedTurns = answers.length + 1;
+        const isTitleGenerationTurn = isChatTitleGenerationTurn(completedTurns);
+        const isRegenerationTurn = completedTurns > 1 && isTitleGenerationTurn;
+        if (isTitleGenerationTurn) {
+            const priorTurn = answers[answers.length - 1] as { user: string; response: { answer: string } } | undefined;
+            const previousTurn: TitleContextTurn | undefined =
+                isRegenerationTurn && priorTurn ? { query: priorTurn.user, answer: priorTurn.response.answer } : undefined;
+            const conversationIdForTitle = assistant_id
+                ? activeChatRef.current.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id).length)
+                : activeChatRef.current;
+            // Fire-and-forget: never delay history refresh or rendering; failures are swallowed.
+            void generateAndStoreChatTitle({
+                storageService,
+                chatId: activeChatRef.current,
+                conversationId: conversationIdForTitle,
+                question,
+                answer: finalResponse.answer,
+                systemMessage: options.system ?? "",
+                previousTurn,
+                onRenamed: () => fetchHistory?.()
+            });
+        }
     }
 };
 

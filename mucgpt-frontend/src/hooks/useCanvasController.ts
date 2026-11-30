@@ -1,25 +1,53 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Content, Editor } from "@tiptap/core";
 import { useEditor } from "@tiptap/react";
-import type { Node as PMNode } from "@tiptap/pm/model";
-import type { EditorState } from "@tiptap/pm/state";
+import type { Mark, Node as PMNode } from "@tiptap/pm/model";
+import { EditorState } from "@tiptap/pm/state";
 
 import type { CanvasState } from "../api/models";
+import { useConfigContext } from "../context/ConfigContext";
 import { useCanvasLimits } from "../components/Canvas/canvasLimits";
 import { loadCanvasRevisions, loadCanvasState, parseCanvasRevisions, type CanvasRevision, type CanvasRevisions } from "../service/canvasStorage";
 import type { CanvasStreamEvent } from "../utils/canvasStream";
-import { CANVAS_PERSISTENCE_RESET, persistentCaret } from "../components/Canvas/canvasSelectionPersistence";
+import { CANVAS_PERSISTENCE_RESET, persistentCaret, persistentSelection } from "../components/Canvas/canvasSelectionPersistence";
+import { clearCanvasDraft, loadCanvasDraft, saveCanvasDraft } from "../components/Canvas/canvasDraft";
 import { canvasExtensions } from "../components/Canvas/canvasExtensions";
+import { effectiveAllowedTags, sanitizeCanvasMarkdown } from "../components/Canvas/canvasHtmlWhitelist";
 
 /**
  * Interface between the canvas UI and the chat page.
  * Consumed by the chat page wiring.
  */
+/** Opaque, request-scoped handle for a pre-chat canvas capture. */
+export type PreChatDraftCapture = object;
+
+interface PreChatDraftCaptureData {
+    markdown: string;
+    preChatSession: number;
+    adoptedConversationId?: string;
+}
+
 export interface CanvasController {
     isOpen: boolean;
     setIsOpen(open: boolean): void;
-    /** True when the document is non-empty, regardless of whether the panel is open */
-    hasContent: boolean;
+    /** Captures the current editor content for the failed-request draft
+     * recovery. The page calls it synchronously when a fresh conversation's
+     * first request starts, before any await in between can replace the
+     * editor with another chat's content. */
+    capturePreChatDraft(): PreChatDraftCapture;
+    /** Flags the next fresh-conversation id assignment as an adoption of the
+     * captured pre-chat content: the switch effect then keeps the content
+     * instead of running the conversation switch. Called by the page right
+     * before it assigns the id, and only when the user has not left the
+     * pre-chat state while the request started. */
+    beginAdoption(capture?: PreChatDraftCapture): void;
+    /** Stores this request's captured content as the pre-chat canvas draft
+     * (localStorage), falling back to the current editor content when nothing
+     * was captured; used when a fresh conversation's first turn fails. A
+     * stored draft saved after the capture is newer and is kept.
+     * Without a content-limit guard: this is the recovery channel for content
+     * the server persist refuses, so it must keep oversized documents too. */
+    snapshotPreChatDraft(capture?: PreChatDraftCapture): void;
     /** True while the agent is writing */
     isLocked: boolean;
     unlock(): void;
@@ -39,7 +67,7 @@ export interface CanvasController {
     /** Debounced; used for autosave */
     subscribe(cb: (markdown: string) => void): () => void;
     /** PM-JSON snapshot into the revision rings */
-    snapshot(source: "agent" | "manual" | "restore"): void;
+    snapshot(source: CanvasRevision["source"]): void;
     listRevisions(): CanvasRevisions;
     /** Non-destructive: setContent(doc_json) as new transaction; undoable via Ctrl+Z */
     restore(revision: number): void;
@@ -65,19 +93,39 @@ export const markdownStorage = (editor: Editor): MarkdownEditorStorage =>
 
 const pushCapped = (ring: CanvasRevision[], revision: CanvasRevision, cap: number): CanvasRevision[] => [...ring, revision].slice(-cap);
 
+/**
+ * Pushing a pre-clear rollback checkpoint into a full auto ring evicts the
+ * oldest autosave entry first, so frequent clear/save cycles cannot push out
+ * agent versions; plain FIFO applies only when no backups exist.
+ */
+const pushAutoCapped = (ring: CanvasRevision[], revision: CanvasRevision, cap: number): CanvasRevision[] => {
+    if (ring.length < cap) return [...ring, revision];
+    if (revision.source === "autosave") {
+        const oldestBackup = ring.findIndex(entry => entry.source === "autosave");
+        if (oldestBackup !== -1) {
+            const next = [...ring];
+            next.splice(oldestBackup, 1);
+            return [...next, revision];
+        }
+    }
+    return [...ring.slice(1), revision];
+};
+
 const emptyRevisions = (): CanvasRevisions => ({ auto: [], manual: [] });
 
 /**
  * Selection starting inside a table: the cut document's first row is a partial
  * body row, which the GFM serializer rejects (it would collapse to "[table]"),
- * so quote coordinates plus the verbatim cell text instead. The text stays a
- * document substring, which canvas_edit's selection check relies on.
+ * so quote coordinates plus the verbatim cell text instead; the backend can
+ * still locate the passage via the "referenced text". The annotation is not a
+ * document substring.
  * Row 1 is the header row; the canvas schema allows no colspans, so the cell
  * index is the column index. The highlighted text may be a partial cell, hence
  * "referenced text" rather than "cell content".
  */
-export const tableSelectionMarkdown = (state: EditorState): string | null => {
-    const { $from, $to, from, to } = state.selection;
+export const tableSelectionMarkdownAt = (doc: PMNode, from: number, to: number): string | null => {
+    const $from = doc.resolve(from);
+    const $to = doc.resolve(to);
     let tableDepth = 0;
     for (let d = $from.depth; d > 0; d--) {
         if ($from.node(d).type.name === "table") {
@@ -98,31 +146,161 @@ export const tableSelectionMarkdown = (state: EditorState): string | null => {
     const headerCell = startRow > 1 ? table.child(0)?.child(startCol - 1) : null;
     const col = headerCell?.type.name === "tableHeader" && headerCell.textContent.trim() ? `col "${headerCell.textContent.trim()}"` : `col ${startCol}`;
 
-    const text = state.doc.textBetween(from, to, " ", " ");
+    const text = doc.textBetween(from, to, " ", " ");
     return `[table, ${range("row", startRow, endRow)}, ${endCol > startCol ? range("col", startCol, endCol) : col}, referenced text: "${text}"]`;
 };
 
 /**
- * Caret position as character offset into the serialized markdown, so the agent
- * can anchor edits near "where the user is" in the same text it sees. Uses the
- * selection start, so a selected passage reports where it begins.
+ * Invisible separator chars that pin ProseMirror positions: one inserted at
+ * a position into a throwaway doc copy yields the exact markdown offset via
+ * indexOf in the serialization. Rare in user content; checked before use.
  */
-export const caretMarkdownOffset = (editor: Editor | null, pos?: number): number | null => {
+const OFFSET_SENTINELS = ["\u2063", "\u2062", "\u2064"] as const;
+
+type OffsetBoundary = { pos: number; sentinel: string; marks: readonly Mark[] };
+
+/**
+ * Marks continuing across the boundary at `pos` (intersection of both sides).
+ * A sentinel carries them, so it lands inside covered mark runs and skips
+ * operators opening/closing at the boundary. Block prefixes are handled by the
+ * line-start slide in selectionMarkdownOffsets.
+ */
+const continuationMarks = (doc: PMNode, pos: number): readonly Mark[] => {
+    const $pos = doc.resolve(pos);
+    const parent = $pos.parent;
+    if (!parent.type.isTextblock || !parent.type.inlineContent) return [];
+    const offset = $pos.parentOffset;
+    const before = offset > 0 ? $pos.nodeBefore : null;
+    const after = offset < parent.content.size ? $pos.nodeAfter : null;
+    const marksBefore = before?.isInline ? before.marks : [];
+    const marksAfter = after?.isInline ? after.marks : [];
+    return marksBefore.filter(mark => marksAfter.some(other => other.eq(mark)));
+};
+
+/**
+ * Serializes `doc` with one sentinel per boundary (larger position first, so
+ * earlier insertions never shift later ones).
+ */
+const serializeWithSentinels = (editor: Editor, boundaries: OffsetBoundary[]): string | null => {
+    const storage = markdownStorage(editor);
+    if (!storage) return null;
+    const doc = editor.state.doc;
+    for (const { pos } of boundaries) {
+        try {
+            const $pos = doc.resolve(pos);
+            if (!$pos.parent.type.isTextblock || $pos.parentOffset > $pos.parent.content.size) return null;
+        } catch {
+            return null;
+        }
+    }
+    const state = EditorState.create({ doc, schema: editor.state.schema });
+    const tr = state.tr;
+    for (const { pos, sentinel, marks } of [...boundaries].sort((left, right) => right.pos - left.pos)) {
+        tr.insert(pos, editor.state.schema.text(sentinel, [...marks]));
+    }
+    return storage.serializer.serialize(state.apply(tr).doc);
+};
+
+/**
+ * Markdown offset of the character at a ProseMirror position (sentinel
+ * method, with a serialized-prefix fallback when the throwaway serialization
+ * diverges). Null when the serializer is unavailable.
+ */
+const markdownOffsetAt = (editor: Editor, pos: number): number | null => {
+    const full = markdownStorage(editor)?.serializer.serialize(editor.state.doc);
+    if (full === undefined) return null;
+    const sentinel = OFFSET_SENTINELS.find(candidate => !full.includes(candidate));
+    if (sentinel === undefined) return null;
+    const marked = serializeWithSentinels(editor, [{ pos, sentinel, marks: continuationMarks(editor.state.doc, pos) }]);
+    if (marked === null) {
+        // Boundaries outside a textblock: fall back to the serialized prefix.
+        const { doc } = editor.state;
+        const prefix = markdownStorage(editor)?.serializer.serialize(doc.cut(0, pos));
+        return prefix === undefined ? null : prefix.replace(/\n$/, "").length;
+    }
+    if (marked.replace(sentinel, "") !== full) {
+        // The serializer rendered the sentinel doc differently (e.g. it lost
+        // a line-start escape): its indices cannot slice `full`.
+        return null;
+    }
+    const index = marked.indexOf(sentinel);
+    return index < 0 ? null : index;
+};
+
+/**
+ * Markdown offset of a ProseMirror position. Callers align selection-anchored
+ * offsets with the selection slice via selectionStartOffset.
+ */
+export const caretMarkdownOffset = (editor: Editor | null, pos: number): number | null => {
     if (!editor) return null;
-    const { doc, selection } = editor.state;
-    const at = pos ?? selection.from;
-    if (at >= doc.content.size) {
+    const { doc } = editor.state;
+    if (pos >= doc.content.size) {
         return markdownStorage(editor)?.serializer.serialize(doc).length ?? null;
     }
-    const prefix = markdownStorage(editor)?.serializer.serialize(doc.cut(0, at));
-    return prefix === undefined ? null : prefix.replace(/\n$/, "").length;
+    return markdownOffsetAt(editor, pos);
 };
+
+/**
+ * Markdown offsets of a non-empty selection: markdown.slice(startOffset,
+ * endOffset) is the exact covered substring. Operators ("- ", "# ", "**")
+ * belong to it only when the selection covers their boundary side; the line
+ * start slide for block starts is the caller's job.
+ */
+const selectionMarkdownOffsets = (editor: Editor, from: number, to: number, full: string): { startOffset: number; endOffset: number } | null => {
+    const usable = OFFSET_SENTINELS.filter(candidate => !full.includes(candidate));
+    if (usable.length < 2) return null;
+    const doc = editor.state.doc;
+    const serialized = serializeWithSentinels(editor, [
+        { pos: from, sentinel: usable[0], marks: continuationMarks(doc, from) },
+        { pos: to, sentinel: usable[1], marks: continuationMarks(doc, to) }
+    ]);
+    if (serialized === null) return null;
+    const fromIndex = serialized.indexOf(usable[0]);
+    // The to-sentinel sits one char past its offset: the from-sentinel lands first.
+    const toIndex = serialized.indexOf(usable[1]) - 1;
+    if (fromIndex < 0 || toIndex < 0 || fromIndex > toIndex) return null;
+    if (serialized.replace(usable[0], "").replace(usable[1], "") !== full) {
+        // The serializer rendered the sentinel doc differently (e.g. it lost
+        // a line-start escape): its indices cannot slice `full`.
+        return null;
+    }
+    return { startOffset: fromIndex, endOffset: toIndex };
+};
+
+/** Markdown index of the line start containing `offset` (0-safe for offset 0). */
+const lineStart = (markdown: string, offset: number): number => markdown.lastIndexOf("\n", Math.max(offset - 1, 0)) + 1;
+
+/**
+ * Markdown offset aligned with the selection slice: a block content start
+ * slides to the line start (the slice includes the block prefix there). Used
+ * by both the selection serializer and the cursor so they cannot drift apart.
+ */
+const selectionStartOffset = (markdown: string, editor: Editor, anchor: number, offset: number): number =>
+    editor.state.doc.resolve(anchor).parentOffset === 0 ? lineStart(markdown, offset) : offset;
+
+/**
+ * UTF-16 string index converted to a code-point offset: the backend indexes
+ * the JSON-decoded markdown by code points (Python strings), while every
+ * frontend offset here is a UTF-16 unit. Astral characters (emoji) shift the
+ * two by one per occurrence before the position.
+ */
+const codePointOffset = (markdown: string, utf16Offset: number): number => [...markdown.slice(0, utf16Offset)].length;
 
 export function useCanvasController(conversationId: string | undefined, serverConversationId?: string): CanvasControllerInstance {
     // Assistant chats keep a prefixed local id for their chat history but talk
     // to the canvas endpoints with the plain backend conversation id.
     const serverId = serverConversationId ?? conversationId;
     const limits = useCanvasLimits();
+    const { canvas_allowed_html_tags: allowedHtmlTags } = useConfigContext();
+    // Sanitize before the Markdown parser (html: true) sees the content: every
+    // tag outside the deployment allowlist becomes literal text. Config may
+    // only restrict; tags unknown to this frontend release are ignored.
+    const allowedTags = effectiveAllowedTags(allowedHtmlTags);
+    // Stable identity on purpose: the conversation-switch effect and the stream
+    // callbacks must not be torn down/re-run when the config loads.
+    const allowedTagsRef = useRef(allowedTags);
+    allowedTagsRef.current = allowedTags;
+    const sanitize = useCallback((md: string): string => sanitizeCanvasMarkdown(md, allowedTagsRef.current), []);
     const editor = useEditor(
         {
             extensions: canvasExtensions({ exportLimitChars: limits.editorLimitChars, warnChars: limits.warnChars }),
@@ -144,11 +322,31 @@ export function useCanvasController(conversationId: string | undefined, serverCo
     // Tracks the conversation the switch effect last ran with; starts as a sentinel
     // (not undefined) so the initial mount load isn't mistaken for an id assignment.
     const prevConversationIdRef = useRef<string | undefined | "uninitialized">("uninitialized");
+    // Set by beginAdoption: the next undefined→id assignment is a fresh
+    // conversation adopting this request's captured pre-chat content, not a
+    // switch.
+    const adoptingCaptureRef = useRef<PreChatDraftCapture | undefined>(undefined);
+    // Captures belong to individual fresh-chat requests. A request can outlive
+    // a chat switch and another fresh-chat attempt, so one shared capture slot
+    // would let the older request recover the newer request's content.
+    const preChatSessionRef = useRef(0);
+    const preChatDraftCapturesRef = useRef(new WeakMap<PreChatDraftCapture, PreChatDraftCaptureData>());
     // Mirrors isOpen for the switch effect, which must not depend on the state value
     // (adding it to the deps would re-run the whole switch on every open/close toggle).
     const isOpenRef = useRef(false);
     const subscribersRef = useRef(new Set<(markdown: string) => void>());
     const notifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // Markdown captured when the debounced notification was scheduled; typical
+    // cleanups (unmount) can run after the editor was destroyed, so the flush
+    // must not rely on reading the editor again.
+    const pendingNotifyRef = useRef<string | null>(null);
+    // Last nonempty document, captured with each editor update; feeds the
+    // pre-clear rollback checkpoints (snapshot("autosave")).
+    const lastNonEmptyDocRef = useRef<Record<string, unknown> | null>(null);
+    // Latest editor document including empty content; the editor recreation
+    // restore must respect an intentional clear and reapply emptiness, so it
+    // cannot reuse the nonempty checkpoint.
+    const lastCurrentDocRef = useRef<Record<string, unknown> | null>(null);
     const revisionsRef = useRef(revisions);
     revisionsRef.current = revisions;
 
@@ -175,12 +373,45 @@ export function useCanvasController(conversationId: string | undefined, serverCo
 
     const notifySubscribers = useCallback(() => {
         if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current);
+        pendingNotifyRef.current = getMarkdown();
+        // Captures at edit time: a clear arriving before the debounced
+        // delivery would otherwise replace the nonempty backup capture with
+        // the delivered "" — and snapshots do not read the editor at all, so
+        // the captures must be maintained here.
+        const current = editorRef.current;
+        if (current && !current.isDestroyed) {
+            lastCurrentDocRef.current = current.getJSON();
+            if (pendingNotifyRef.current.trim()) lastNonEmptyDocRef.current = lastCurrentDocRef.current;
+        }
         notifyTimerRef.current = setTimeout(() => {
             notifyTimerRef.current = null;
-            const markdown = getMarkdown();
-            subscribersRef.current.forEach(cb => cb(markdown));
+            const markdown = pendingNotifyRef.current;
+            pendingNotifyRef.current = null;
+            if (markdown !== null) subscribersRef.current.forEach(cb => cb(markdown));
         }, AUTOSAVE_DEBOUNCE_MS);
     }, [getMarkdown]);
+
+    // Delivers the captured markdown of a pending debounced notification
+    // synchronously; a no-op when nothing is pending.
+    const flushPendingNotify = useCallback(() => {
+        if (notifyTimerRef.current === null) return;
+        clearTimeout(notifyTimerRef.current);
+        notifyTimerRef.current = null;
+        const markdown = pendingNotifyRef.current;
+        pendingNotifyRef.current = null;
+        if (markdown !== null) subscribersRef.current.forEach(cb => cb(markdown));
+    }, []);
+
+    // Drops a pending debounced notification without delivering it. Used for
+    // the conversation switch's editor clear: that "" is not a user edit and
+    // must not be captured as one.
+    const clearPendingNotify = useCallback(() => {
+        if (notifyTimerRef.current !== null) {
+            clearTimeout(notifyTimerRef.current);
+            notifyTimerRef.current = null;
+        }
+        pendingNotifyRef.current = null;
+    }, []);
 
     useEffect(() => {
         if (!editor) return;
@@ -190,31 +421,109 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         };
     }, [editor, notifySubscribers]);
 
+    // No conversation: the canvas is an unpersisted pre-chat draft. Seeds the
+    // stored draft into an empty editor and opens it; shared by the switch
+    // effect and the recreation retry below.
+    const seedPreChatDraft = useCallback(() => {
+        const current = editorRef.current;
+        if (!current || current.isDestroyed || hasCanvasContent()) return;
+        const draft = loadCanvasDraft();
+        if (!draft?.trim()) return;
+        current.commands.setContent(sanitize(draft));
+        current.view.dispatch(current.state.tr.setMeta(CANVAS_PERSISTENCE_RESET, true));
+        // The seed is not a user edit: keep its notification (which would
+        // only rewrite the identical draft) out of the edit stream.
+        clearPendingNotify();
+        setIsOpen(true);
+    }, [sanitize, hasCanvasContent, clearPendingNotify]);
+
+    // A replaced editor at mount (the throwaway 1 ms useEditor instance, the
+    // limits config) starts empty and outlives the switch's single seed run:
+    // without a retry the canvas stays closed and a later empty open clears
+    // the draft. Retry while nothing was ever captured and no conversation
+    // exists; once captured, the recreation restore below re-applies it.
+    useEffect(() => {
+        if (conversationId) return;
+        if (!editor || editor.isDestroyed) return;
+        if (lastCurrentDocRef.current !== null) return;
+        seedPreChatDraft();
+    }, [conversationId, editor, seedPreChatDraft]);
+
+    // Editor recreation (e.g. the limits config arriving) starts empty and the
+    // conversation-switch effect does not re-run for it. Reapply the latest
+    // document — including an intentional clear — so a recreated empty editor
+    // cannot be mistaken for a user clear (which would wipe the stored copy)
+    // and cannot resurrect cleared content.
+    useEffect(() => {
+        if (!editor || editor.isDestroyed || hasCanvasContent()) return;
+        const docJson = lastCurrentDocRef.current;
+        if (docJson === null) return;
+        editor.commands.setContent(docJson as Content);
+        editor.view.dispatch(editor.state.tr.setMeta(CANVAS_PERSISTENCE_RESET, true));
+    }, [editor, hasCanvasContent]);
+
     // Conversation switch: reset run-scoped state, clear the editor and reopen only
     // when the conversation's stored canvas has content — the open state is derived
     // from content, so new (empty) chats always start closed.
     useEffect(() => {
         const previous = prevConversationIdRef.current;
         prevConversationIdRef.current = conversationId;
-        // The undefined→id transition is ambiguous: either the first prompt of this
-        // new chat just got its id (same logical conversation — the canvas is open
-        // and/or holds content: keep everything) or a page reload is restoring an
-        // existing conversation (fresh controller, canvas closed and empty: run the
-        // load path below to restore the stored canvas before an empty canvas state
-        // is sent and overwrites it server-side).
-        if (previous === undefined && conversationId !== undefined && (isOpenRef.current || hasCanvasContent())) return;
+        // Any conversation switch ends the current pre-chat session. Captures
+        // from it must not adopt or recover their stale canvas after this point.
+        if (previous !== "uninitialized" && previous !== conversationId) {
+            preChatSessionRef.current += 1;
+        }
+        // The flag announced by beginAdoption is consumed by the id
+        // assignment of the fresh conversation adopting the captured pre-chat
+        // content (its first request already carried it): keep everything;
+        // later autosaves persist it and the pre-chat draft becomes obsolete.
+        // Any other id assignment is a genuine conversation switch whose
+        // target canvas must load, and the flag is disarmed so a rendered
+        // adoption can never hijack a later chat selection — the request may
+        // have raced a switch to another chat during placeholder creation,
+        // making its assignment defined→defined.
+        const adoptingCapture = adoptingCaptureRef.current;
+        const announcedAdoption = previous === undefined && conversationId !== undefined && adoptingCapture !== undefined;
+        adoptingCaptureRef.current = undefined;
+        if (announcedAdoption) {
+            const captured = preChatDraftCapturesRef.current.get(adoptingCapture!);
+            if (captured) captured.adoptedConversationId = conversationId;
+            const stored = loadCanvasDraft();
+            // A distinct stored value was saved after the capture (by this tab
+            // or another tab). It belongs to a later pre-chat draft and must
+            // survive this request's adoption.
+            if (stored === null || stored === captured?.markdown) clearCanvasDraft();
+            // A canvas explicitly closed before the send stays closed.
+            return;
+        }
+        // Switching away — including to persisted chats — keeps the draft
+        // stored: only new chats display it, and the next new chat restores
+        // it. The defined→undefined reset (deliberate new chat, aborted first
+        // turn) does not clear either: an aborted first turn re-arms the
+        // draft just before the reset, and a deliberate new chat lets the
+        // surviving draft resurface.
 
         lastStreamRevisionRef.current = -1;
         nextRevisionRef.current = 1;
         setIsLocked(false);
         setIsOpen(false);
         setRevisions(emptyRevisions());
+        lastNonEmptyDocRef.current = null;
+        lastCurrentDocRef.current = null;
+        // Deliver the outgoing conversation's pending edit before the editor is
+        // cleared; clearPendingNotify would otherwise capture "" and the
+        // notification would carry empty content (or drop the edit, depending
+        // on cleanup ordering).
+        flushPendingNotify();
         const current = editorRef.current;
         if (current && hasCanvasContent()) {
             current.commands.setContent("");
             // A stale caret/selection must not leak into another conversation's document.
             current.view.dispatch(current.state.tr.setMeta(CANVAS_PERSISTENCE_RESET, true));
         }
+        // The setContent above triggered an editor update whose "" capture is
+        // the switch's doing, not a user edit.
+        clearPendingNotify();
         let cancelled = false;
         if (conversationId) {
             const loadedServerId = serverConversationId ?? conversationId;
@@ -243,34 +552,63 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                         }
                         return;
                     }
-                    editor.commands.setContent(stored);
+                    editor.commands.setContent(sanitize(stored));
                     editor.view.dispatch(editor.state.tr.setMeta(CANVAS_PERSISTENCE_RESET, true));
                     setIsOpen(true);
                 } catch (error) {
                     console.error("Loading canvas failed:", error);
                 }
             })();
+        } else {
+            // No conversation: the canvas is an unpersisted pre-chat draft
+            // (surviving from a deliberate new chat or re-armed after an
+            // aborted first turn).
+            seedPreChatDraft();
         }
         return () => {
             cancelled = true;
         };
-    }, [conversationId, hasCanvasContent, serverId]);
+    }, [conversationId, hasCanvasContent, serverId, flushPendingNotify, clearPendingNotify, seedPreChatDraft]);
 
     const setIsOpen = useCallback((open: boolean) => {
         isOpenRef.current = open;
         setIsOpenState(open);
     }, []);
 
-    const [hasContent, setHasContent] = useState(false);
-    useEffect(() => {
-        if (!editor) return;
-        const syncHasContent = () => setHasContent(hasCanvasContent());
-        syncHasContent();
-        editor.on("transaction", syncHasContent);
-        return () => {
-            editor.off("transaction", syncHasContent);
-        };
-    }, [editor, hasCanvasContent]);
+    // See the interface docs: capture happens at request start, arming at the
+    // id assignment; both are page-driven and must be kept in that order.
+    const capturePreChatDraft = useCallback(() => {
+        const capture = {};
+        preChatDraftCapturesRef.current.set(capture, { markdown: getMarkdown(), preChatSession: preChatSessionRef.current });
+        return capture;
+    }, [getMarkdown]);
+
+    const beginAdoption = useCallback((capture?: PreChatDraftCapture) => {
+        const captured = capture ? preChatDraftCapturesRef.current.get(capture) : undefined;
+        if (!captured || captured.preChatSession !== preChatSessionRef.current) return;
+        adoptingCaptureRef.current = capture;
+    }, []);
+
+    const snapshotPreChatDraft = useCallback(
+        (capture?: PreChatDraftCapture) => {
+            const captured = capture ? preChatDraftCapturesRef.current.get(capture) : undefined;
+            if (captured === undefined) {
+                // No adoption: the editor still holds the pre-chat content
+                // (placeholder creation failed before the id assignment).
+                const live = getMarkdown();
+                if (live.trim()) saveCanvasDraft(live);
+                return;
+            }
+            if (captured.preChatSession !== preChatSessionRef.current && captured.adoptedConversationId !== conversationId) return;
+            // The adoption cleared the slot, so a stored draft differing from the
+            // capture was written afterwards (a later session or tab) and is
+            // newer: kept. Identical or missing re-arms the capture.
+            const stored = loadCanvasDraft();
+            if (stored !== null && stored !== captured.markdown) return;
+            if (captured.markdown.trim()) saveCanvasDraft(captured.markdown);
+        },
+        [getMarkdown, conversationId]
+    );
 
     // Called on RUN_STARTED: the server numbers canvas_revision per run,
     // so the monotonicity guard must reset per run, not per conversation.
@@ -286,14 +624,56 @@ export function useCanvasController(conversationId: string | undefined, serverCo
     const getSelectionMarkdown = useCallback((): string | null => {
         const current = editorRef.current;
         if (!current) return null;
-        const { from, to, empty } = current.state.selection;
-        if (empty) return null;
-        return tableSelectionMarkdown(current.state) ?? markdownStorage(current)?.serializer.serialize(current.state.doc.cut(from, to)) ?? null;
-    }, []);
+        // Read the visualized selection (persistence plugin), not the live
+        // state: what the agent receives is by construction what the user
+        // sees highlighted.
+        const range = persistentSelection(current);
+        if (!range) return null;
+        const { from, to } = range;
+        // Table selections keep the coordinate annotation: the serializer
+        // rejects a partial table cut and the annotation carries row/column context.
+        const table = tableSelectionMarkdownAt(current.state.doc, from, to);
+        if (table) return table;
+        const markdown = getMarkdown();
+        if (!markdown) return null;
+        const offsets = selectionMarkdownOffsets(current, from, to, markdown);
+        if (!offsets) {
+            // A selection the sentinel path cannot serve. Where a boundary is
+            // the document start or end, clamp it and slice the full markdown
+            // (serializing a cut would fabricate mark delimiters at the cut);
+            // where the throwaway serialization diverged from the document
+            // (e.g. a lost line-start escape), the cut stays the exact fallback.
+            const doc = current.state.doc;
+            const outsideTextblock = (pos: number) => {
+                try {
+                    return !doc.resolve(pos).parent.type.isTextblock;
+                } catch {
+                    return true;
+                }
+            };
+            if (outsideTextblock(from) || outsideTextblock(to)) {
+                const rawFrom = from === 0 ? 0 : markdownOffsetAt(current, from);
+                // A block content start slides to the line start, like the
+                // normal path, so the slice includes the block prefix there.
+                const fromOffset = rawFrom === null ? null : selectionStartOffset(markdown, current, from, rawFrom);
+                const toOffset = to >= doc.content.size ? markdown.length : markdownOffsetAt(current, to);
+                const sliceable = fromOffset !== null && toOffset !== null && fromOffset <= toOffset;
+                return sliceable ? markdown.slice(fromOffset, toOffset) : null;
+            }
+            return markdownStorage(current)?.serializer.serialize(doc.cut(from, to)) ?? null;
+        }
+        // A selection starting at a block's content start covers the block prefix;
+        // slide to the line start. Mid-block: keep the exact covered characters.
+        const start = selectionStartOffset(markdown, current, from, offsets.startOffset);
+        return start <= offsets.endOffset ? markdown.slice(start, offsets.endOffset) : null;
+    }, [getMarkdown]);
 
-    const setMarkdown = useCallback((md: string) => {
-        editorRef.current?.commands.setContent(md);
-    }, []);
+    const setMarkdown = useCallback(
+        (md: string) => {
+            editorRef.current?.commands.setContent(sanitize(md));
+        },
+        [sanitize]
+    );
 
     const toCanvasState = useCallback((): CanvasState | null => {
         // The canvas is always editable: whenever the document has content it is
@@ -313,8 +693,24 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         if (!isOpen && !markdown?.trim()) return null;
         const truncated = markdown.length > limits.contentLimitChars;
         const content = truncated ? markdown.slice(0, limits.contentLimitChars) : markdown;
-        const caretPos = persistentCaret(editorRef.current);
-        const cursor = caretPos === null ? null : caretMarkdownOffset(editorRef.current, caretPos);
+        // Both anchors come from the persistence plugin — the visualized
+        // selection and caret — so the agent always receives exactly the
+        // focus the user sees. The caret takes precedence (a collapsed
+        // selection); otherwise the selection start anchors the cursor.
+        const current = editorRef.current;
+        const selectionRange = persistentSelection(current);
+        const caretPos = persistentCaret(current);
+        const anchor = caretPos ?? selectionRange?.from ?? null;
+        let cursor: number | null = null;
+        if (anchor !== null && current) {
+            const cursorOffset = caretMarkdownOffset(current, anchor);
+            if (cursorOffset !== null) {
+                // Selection-anchored cursors align with the selection slice
+                // (line start at a block content start).
+                const aligned = caretPos === null ? selectionStartOffset(markdown, current, anchor, cursorOffset) : cursorOffset;
+                cursor = codePointOffset(markdown, aligned);
+            }
+        }
         const selection = isOpen ? getSelectionMarkdown() : null;
         return {
             content,
@@ -324,34 +720,37 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         };
     }, [isOpen, getMarkdown, getSelectionMarkdown, limits]);
 
-    const applyStreamEvent = useCallback((ev: CanvasStreamEvent) => {
-        const current = editorRef.current;
-        if (!current) return;
-        if (ev.state === "UPDATE") {
-            const revision = ev.metadata?.canvas_revision;
-            if (typeof revision === "number") {
-                if (revision <= lastStreamRevisionRef.current) return;
-                lastStreamRevisionRef.current = revision;
+    const applyStreamEvent = useCallback(
+        (ev: CanvasStreamEvent) => {
+            const current = editorRef.current;
+            if (!current) return;
+            if (ev.state === "UPDATE") {
+                const revision = ev.metadata?.canvas_revision;
+                if (typeof revision === "number") {
+                    if (revision <= lastStreamRevisionRef.current) return;
+                    lastStreamRevisionRef.current = revision;
+                }
+                current.commands.setContent(sanitize(ev.content));
+                // The agent replaced the document; a stale caret/selection there would be misleading.
+                current.view.dispatch(current.state.tr.setMeta(CANVAS_PERSISTENCE_RESET, true));
+            } else if (ev.state === "APPEND") {
+                const doc = current.state.doc;
+                const endPos = doc.content.size;
+                // Append inside the trailing paragraph when possible; when the document ends in a
+                // non-textblock (table, code block), insert after it as a new paragraph.
+                const insertPos = doc.resolve(Math.max(endPos - 1, 0)).parent.inlineContent ? endPos - 1 : endPos;
+                current
+                    .chain()
+                    .command(({ tr }) => {
+                        tr.setMeta(NO_HISTORY_META, false);
+                        return true;
+                    })
+                    .insertContentAt(insertPos, sanitize(ev.content))
+                    .run();
             }
-            current.commands.setContent(ev.content);
-            // The agent replaced the document; a stale caret/selection there would be misleading.
-            current.view.dispatch(current.state.tr.setMeta(CANVAS_PERSISTENCE_RESET, true));
-        } else if (ev.state === "APPEND") {
-            const doc = current.state.doc;
-            const endPos = doc.content.size;
-            // Append inside the trailing paragraph when possible; when the document ends in a
-            // non-textblock (table, code block), insert after it as a new paragraph.
-            const insertPos = doc.resolve(Math.max(endPos - 1, 0)).parent.inlineContent ? endPos - 1 : endPos;
-            current
-                .chain()
-                .command(({ tr }) => {
-                    tr.setMeta(NO_HISTORY_META, false);
-                    return true;
-                })
-                .insertContentAt(insertPos, ev.content)
-                .run();
-        }
-    }, []);
+        },
+        [sanitize]
+    );
 
     const subscribe = useCallback(
         (cb: (markdown: string) => void) => {
@@ -359,28 +758,36 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             return () => {
                 // Final synchronous flush so edits inside the debounce window are not
                 // lost when the panel unsubscribes (canvas close / unmount).
-                if (notifyTimerRef.current) {
-                    clearTimeout(notifyTimerRef.current);
-                    notifyTimerRef.current = null;
-                    const markdown = getMarkdown();
-                    subscribersRef.current.forEach(subscriber => subscriber(markdown));
-                }
+                flushPendingNotify();
                 subscribersRef.current.delete(cb);
             };
         },
-        [getMarkdown]
+        [flushPendingNotify]
     );
 
     useEffect(() => {
-        return () => {
-            if (notifyTimerRef.current) {
-                clearTimeout(notifyTimerRef.current);
-                notifyTimerRef.current = null;
-            }
-        };
-    }, []);
+        // On unmount the cleanups of the owning component run before this hook's
+        // subscribers unsubscribed — a plain timer clear would silently drop the
+        // pending markdown. Flush the captured content instead.
+        return flushPendingNotify;
+    }, [flushPendingNotify]);
 
     const snapshot = useCallback((source: CanvasRevision["source"]) => {
+        // Pre-clear rollback checkpoint: stores the last captured nonempty
+        // document (the editor is already empty at clear time). A backup-aware
+        // eviction protects agent versions in the shared auto ring.
+        if (source === "autosave") {
+            const docJson = lastNonEmptyDocRef.current;
+            if (docJson === null) return;
+            const revision: CanvasRevision = {
+                revision: nextRevisionRef.current++,
+                doc_json: docJson,
+                timestamp: Date.now(),
+                source
+            };
+            setRevisions(prev => ({ ...prev, auto: pushAutoCapped(prev.auto, revision, AUTO_RING_CAP) }));
+            return;
+        }
         const current = editorRef.current;
         if (!current) return;
         const revision: CanvasRevision = {
@@ -423,7 +830,9 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         () => ({
             isOpen,
             setIsOpen,
-            hasContent,
+            beginAdoption,
+            capturePreChatDraft,
+            snapshotPreChatDraft,
             isLocked,
             beginRun,
             unlock,
@@ -442,7 +851,9 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         [
             isOpen,
             setIsOpen,
-            hasContent,
+            beginAdoption,
+            capturePreChatDraft,
+            snapshotPreChatDraft,
             isLocked,
             beginRun,
             unlock,

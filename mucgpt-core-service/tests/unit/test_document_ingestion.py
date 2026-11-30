@@ -3,6 +3,7 @@
 import asyncio
 import io
 from contextlib import asynccontextmanager
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 
 import anyio
@@ -10,11 +11,12 @@ import httpx
 import pytest
 from fastapi import UploadFile
 from langgraph.store.memory import InMemoryStore
-from sqlalchemy import create_engine, select
+from sqlalchemy import Table, create_engine, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
-from config.settings import DocumentConfig
+from config.settings import DocumentConfig, SensitiveContentGuardrailConfig
 from core import document_service as services
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
@@ -86,7 +88,7 @@ def upload(
 @pytest.fixture
 def ingestion(monkeypatch):
     engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine, tables=[Document.__table__])
+    Base.metadata.create_all(engine, tables=[cast("Table", Document.__table__)])
     sessions = CatalogSessions(engine)
 
     @asynccontextmanager
@@ -107,7 +109,9 @@ def ingestion(monkeypatch):
         parse=AsyncMock(return_value="  First line\r\n\nSecond line\n  ")
     )
     monkeypatch.setattr(services, "get_parser", lambda: parser)
-    service = services.DocumentIngestionService(sessions, DocumentConfig())
+    service = services.DocumentIngestionService(
+        cast("async_sessionmaker[AsyncSession]", sessions), DocumentConfig()
+    )
     yield service, sessions, store, parser
     engine.dispose()
 
@@ -144,6 +148,7 @@ async def test_complete_text_ready_metadata_and_authenticated_namespace(ingestio
     assert not file.file.closed
     result = await create_backend(user().user_id, [metadata.id]).aread(metadata.path)
     assert result.error is None
+    assert result.file_data is not None
     # StoreBackend retains exact bytes but its line-window reads join lines with LF.
     assert result.file_data["content"] == text.replace("\r\n", "\n")
     assert (
@@ -504,3 +509,129 @@ async def test_catalog_cleanup_failure_keeps_a_recoverable_row(
     await service._compensate(user().user_id, row.id, True)
     assert sessions.rows() == []
     assert store.search(get_document_namespace(user().user_id)) == []
+
+
+SENSITIVE_TEXT = (
+    "Bitte überweisen an DE89 3704 0044 0532 0130 00.\nPassword = Sommer2024!"
+)
+
+
+async def resolve(sessions, document_ids, **kwargs):
+    async with sessions.begin() as session:
+        return await services.DocumentService(
+            DocumentRepository(session),
+        ).resolve_selected_documents(user(), document_ids, **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_confirmation_cleanup_failure_logs_retained_reservation(
+    ingestion, monkeypatch, caplog
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    cleanup_error = RuntimeError("catalog cleanup unavailable")
+    monkeypatch.setattr(
+        DocumentRepository,
+        "remove_after_cleanup",
+        AsyncMock(side_effect=cleanup_error),
+    )
+
+    with caplog.at_level("ERROR", logger=services.logger.name):
+        with pytest.raises(
+            services.DocumentStorageError,
+            match="Could not release document reservation",
+        ):
+            await service.ingest_document(user(), upload())
+
+    row = sessions.rows()[0]
+    assert row.status == "deleting" and row.slot == 0
+    assert store.search(get_document_namespace(user().user_id)) == []
+    records = [
+        record
+        for record in caplog.records
+        if record.getMessage() == f"Document ingestion cleanup failed for {row.id}"
+    ]
+    assert len(records) == 1
+    assert records[0].exc_info is not None
+    assert records[0].exc_info[1] is cleanup_error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["owner", "filename", "text", "findings", None])
+async def test_confirmation_binds_reviewed_upload(ingestion, change):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    with pytest.raises(services.GuardrailConfirmationRequired) as warning:
+        await service.ingest_document(user(), upload())
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
+    owner = user("other") if change == "owner" else user()
+    file = upload(filename="other.pdf") if change == "filename" else upload()
+    if change == "text":
+        parser.parse.return_value += " extra"
+    if change == "findings":
+        service.settings.guardrails.sensitive_content.disabled_categories = ["iban"]
+    save = service.ingest_document(owner, file, warning.value.fingerprint)
+    if change:
+        with pytest.raises(services.GuardrailConfirmationRequired):
+            await save
+        assert sessions.rows() == []
+        return
+    metadata = await save
+    assert metadata.guardrails.sensitive_content.confirmed_at
+    row = sessions.rows()[0]
+    assert row.guardrails["sensitive_content"]["occurrences"]
+    assert row.guardrails["sensitive_content"].get("legacy_findings") is None
+    assert (
+        store.get(get_document_namespace(owner.user_id), row.storage_key).value[
+            "content"
+        ]
+        == SENSITIVE_TEXT
+    )
+    service.settings.guardrails.sensitive_content.enabled = False
+    library = services.DocumentLibraryService(
+        cast("async_sessionmaker[AsyncSession]", sessions.begin),
+    )
+    listed = await library.list_documents(owner)
+    assert (
+        listed[0].guardrails.sensitive_content.findings
+        == metadata.guardrails.sensitive_content.findings
+    )
+    assert (await resolve(sessions, [metadata.id])).document_ids == (metadata.id,)
+
+
+@pytest.mark.asyncio
+async def test_disabled_scan_stores_no_findings(ingestion):
+    _, sessions, _, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    service = services.DocumentIngestionService(
+        cast("async_sessionmaker[AsyncSession]", sessions),
+        DocumentConfig(
+            guardrails={
+                "sensitive_content": SensitiveContentGuardrailConfig(enabled=False)
+            }
+        ),
+    )
+
+    metadata = await service.ingest_document(user(), upload())
+
+    assert metadata.guardrails.sensitive_content == services.NOT_SCANNED
+    assert sessions.rows()[0].guardrails is None
+    assert (await resolve(sessions, [metadata.id])).document_ids == (metadata.id,)
+
+
+@pytest.mark.asyncio
+async def test_scanner_failure_releases_reservation_and_blocks_upload(
+    ingestion, monkeypatch
+):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("scanner bug")
+
+    monkeypatch.setattr(services, "scan_text", fail)
+
+    with pytest.raises(services.DocumentScanError):
+        await service.ingest_document(user(), upload())
+    assert sessions.rows() == []

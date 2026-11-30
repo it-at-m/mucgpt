@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from deepagents.backends.utils import create_file_data
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langgraph.store.memory import InMemoryStore
-from sqlalchemy import create_engine, select
+from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -36,7 +37,7 @@ def library_api(monkeypatch):
     engine = create_engine(
         "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
     )
-    Base.metadata.create_all(engine, tables=[Document.__table__])
+    Base.metadata.create_all(engine, tables=[cast("Table", Document.__table__)])
 
     @asynccontextmanager
     async def session_scope():
@@ -91,7 +92,15 @@ def library_api(monkeypatch):
         engine.dispose()
 
 
-def add_document(engine, owner, *, status="ready", slot=0, document_id=None):
+def add_document(
+    engine,
+    owner,
+    *,
+    status="ready",
+    slot=0,
+    document_id=None,
+    guardrails=None,
+):
     document_id = document_id or str(uuid4())
     with Session(engine) as session:
         session.add(
@@ -108,6 +117,7 @@ def add_document(engine, owner, *, status="ready", slot=0, document_id=None):
                 storage_key=get_document_storage_key(document_id),
                 status=status,
                 created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                guardrails=guardrails,
             )
         )
         session.commit()
@@ -157,6 +167,7 @@ def test_listing_is_owner_scoped_ordered_and_includes_quota_states(library_api):
             "path",
             "status",
             "created_at",
+            "guardrails",
         }
         if entry["status"] != "ready":
             assert entry["text_length"] is None and entry["preview"] is None
@@ -211,6 +222,69 @@ def test_library_openapi_exposes_only_public_metadata(library_api):
         not {"content", "user_id", "storage_key", "slot", "namespace"}
         & properties.keys()
     )
+
+
+IBAN_FINDING = {"category": "iban", "kind": "pii", "confidence": "certain", "count": 2}
+
+
+def test_listing_exposes_sensitive_content_findings_without_values(library_api):
+    client, _, _, engine, _, owner, _ = library_api
+    flagged = add_document(
+        engine,
+        owner.user_id,
+        slot=0,
+        guardrails={
+            "sensitive_content": {
+                "legacy_findings": [IBAN_FINDING],
+                "occurrences": None,
+                "confirmed_at": None,
+                "coverage": "complete",
+            }
+        },
+    )
+    clean = add_document(
+        engine,
+        owner.user_id,
+        slot=1,
+        guardrails={
+            "sensitive_content": {
+                "occurrences": [],
+                "confirmed_at": None,
+                "coverage": "complete",
+            }
+        },
+    )
+    incomplete = add_document(
+        engine,
+        owner.user_id,
+        slot=2,
+        guardrails={
+            "sensitive_content": {
+                "legacy_findings": [],
+                "occurrences": None,
+                "confirmed_at": None,
+                "coverage": "incomplete",
+            }
+        },
+    )
+    unscanned = add_document(engine, owner.user_id, slot=3)
+
+    entries = {entry["id"]: entry for entry in client.get("/api/v1/documents").json()}
+
+    assert entries[flagged]["guardrails"] == {
+        "sensitive_content": {
+            "findings": [IBAN_FINDING],
+            "occurrences": None,
+            "confirmed_at": None,
+        }
+    }
+    assert entries[clean]["guardrails"] == {
+        "sensitive_content": {"findings": [], "occurrences": [], "confirmed_at": None}
+    }
+    assert entries[incomplete]["guardrails"]["sensitive_content"]["findings"] is None
+    assert entries[incomplete]["guardrails"]["sensitive_content"]["occurrences"] is None
+    assert entries[unscanned]["guardrails"]["sensitive_content"]["findings"] is None
+    assert entries[unscanned]["guardrails"]["sensitive_content"]["occurrences"] is None
 
 
 @pytest.mark.parametrize(
@@ -369,7 +443,9 @@ def test_deletion_rejects_inconsistent_storage_key_without_body_access(library_a
     client, _, _, engine, store, owner, _ = library_api
     document_id = add_document(engine, owner.user_id)
     with Session(engine) as session:
-        session.get(Document, document_id).storage_key = "/foreign-key.txt"
+        document = session.get(Document, document_id)
+        assert document is not None
+        document.storage_key = "/foreign-key.txt"
         session.commit()
     response = client.delete(f"/api/v1/documents/{document_id}")
     assert response.status_code == 500

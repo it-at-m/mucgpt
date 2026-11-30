@@ -7,28 +7,36 @@ Each test creates and drops its own database; never use production credentials.
 import asyncio
 import json
 import os
+import traceback
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
-import psycopg
-from alembic import command
-from alembic.config import Config
 from fastapi import FastAPI, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
-from migrations.settings import get_migration_settings
-from psycopg import sql
+from psycopg import AsyncConnection, sql
+from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
-from starlette.responses import StreamingResponse
+from tests.postgres import (
+    IsolatedPostgresDatabase,
+    isolated_postgres_database,
+    migrate_database,
+)
 from tests.unit.helpers import request_with_body
 
-from agent.agent_executor import MUCGPTAgentExecutor
-from agent.deep_agent import CHECKPOINT_DURABILITY, _ConfiguredLangChainDeepAgentGraph
+from agent.agent_executor import MUCGPTAgentExecutor, llm_error_payload
+from agent.deep_agent import (
+    CHECKPOINT_DURABILITY,
+    MUCGPTAgent,
+    _ConfiguredLangChainDeepAgentGraph,
+)
+from agent.middleware import RequestContext
 from api.api_models import (
     ChatCompletionMessage,
     ChatCompletionRequest,
@@ -42,7 +50,6 @@ from api.routers.chat_router import (
     rename_conversation,
     router,
 )
-from config.settings import DBConfig, Settings
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
@@ -54,29 +61,19 @@ from database.fenced_checkpointer import ConversationDeletedError, FencedPostgre
 )
 class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.database = "lifecycle_test_" + uuid4().hex
-        self.connection_args = {
-            "host": os.environ["MUCGPT_LIFECYCLE_POSTGRES_HOST"],
-            "port": int(os.getenv("MUCGPT_LIFECYCLE_POSTGRES_PORT", "5432")),
-            "user": os.getenv("MUCGPT_LIFECYCLE_POSTGRES_USER", "admin"),
-            "password": os.getenv("MUCGPT_LIFECYCLE_POSTGRES_PASSWORD", "admin"),
+        legacy_schema = self._testMethodName in {
+            "test_legacy_mapped_history_survives_migration",
+            "test_legacy_orphans_are_quarantined_during_migration",
         }
-        async with await psycopg.AsyncConnection.connect(
-            **self.connection_args, dbname="postgres", autocommit=True
-        ) as connection:
-            await connection.execute(
-                sql.SQL("CREATE DATABASE {}").format(sql.Identifier(self.database))
-            )
-        self.addAsyncCleanup(self.drop_database)
-        self.settings = Settings(
-            db=DBConfig(
-                host=self.connection_args["host"],
-                port=self.connection_args["port"],
-                user=self.connection_args["user"],
-                password=self.connection_args["password"],
-                name=self.database,
-            )
+        self.database_context = isolated_postgres_database(
+            prefix="lifecycle_test_", migrate=not legacy_schema
         )
+        database: IsolatedPostgresDatabase = await self.database_context.__aenter__()
+        self.addAsyncCleanup(self.database_context.__aexit__, None, None, None)
+        self.database = database.name
+        self.connection_args = database.connection_args
+        self.settings = database.settings
+        self.server = database.server
         self.conversation_id = uuid4().hex
         self.owner = AuthenticationResult(
             user_id="owner-a", token="test", department="test"
@@ -84,40 +81,21 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.other = AuthenticationResult(
             user_id="owner-b", token="test", department="test"
         )
-        if self._testMethodName in {
-            "test_legacy_mapped_history_survives_migration",
-            "test_legacy_orphans_are_quarantined_during_migration",
-        }:
+        if legacy_schema:
             await self.create_legacy_schema()
         else:
-            await self.migrate_database()
             await PersistanceHelpers.init(self.settings)
             self.addAsyncCleanup(PersistanceHelpers.close)
 
-    async def drop_database(self):
-        async with await psycopg.AsyncConnection.connect(
-            **self.connection_args, dbname="postgres", autocommit=True
-        ) as connection:
-            await connection.execute(
-                sql.SQL("DROP DATABASE {} WITH (FORCE)").format(
-                    sql.Identifier(self.database)
-                )
-            )
+    def pool(self) -> AsyncConnectionPool[AsyncConnection[dict[str, Any]]]:
+        """The PersistanceHelpers pool, guaranteed to be initialized here."""
+        pool = PersistanceHelpers._pool
+        assert pool is not None
+        return pool
 
     async def migrate_database(self) -> None:
         """Apply the same schema migration that production runs before core starts."""
-        migration_env = {
-            "MUCGPT_CORE_DB__HOST": self.connection_args["host"],
-            "MUCGPT_CORE_DB__PORT": str(self.connection_args["port"]),
-            "MUCGPT_CORE_DB__NAME": self.database,
-            "MUCGPT_CORE_DB__USER": self.connection_args["user"],
-            "MUCGPT_CORE_DB__PASSWORD": self.connection_args["password"],
-        }
-        with patch.dict(os.environ, migration_env):
-            get_migration_settings.cache_clear()
-            config = Config(str(Path(__file__).parents[2] / "alembic.ini"))
-            await asyncio.to_thread(command.upgrade, config, "head")
-        get_migration_settings.cache_clear()
+        await migrate_database(self.server, self.database)
 
     def request(self):
         return ChatCompletionRequest(
@@ -130,8 +108,10 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
     async def seed_history(self):
         """Create a real exit checkpoint without a provider/model dependency."""
         await get_messages_for_agent(self.request(), self.owner.user_id)
+        # ty cannot verify that TypedDicts satisfy langgraph's StateLike bound
+        # (same stub limitation as in app/agent/tools/simplify_agent.py).
         graph = (
-            StateGraph(MessagesState)
+            StateGraph(MessagesState)  # ty: ignore[invalid-argument-type]
             .add_node(
                 "answer",
                 lambda state: {"messages": [AIMessage(content="saved answer")]},
@@ -148,8 +128,10 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def create_legacy_schema(self) -> None:
         """Create the pre-Alembic schema used by the migration adoption tests."""
-        async with await psycopg.AsyncConnection.connect(
-            **self.connection_args, dbname=self.database, autocommit=True
+        async with await AsyncConnection[dict[str, Any]].connect(
+            make_conninfo(**self.connection_args, dbname=self.database),
+            autocommit=True,
+            row_factory=dict_row,
         ) as connection:
             await connection.execute(
                 """
@@ -167,8 +149,10 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def seed_legacy_history(self, *, orphan: bool = False) -> None:
         """Seed checkpoint state before Alembic adopts the legacy schema."""
-        async with await psycopg.AsyncConnection.connect(
-            **self.connection_args, dbname=self.database, autocommit=True
+        async with await AsyncConnection[dict[str, Any]].connect(
+            make_conninfo(**self.connection_args, dbname=self.database),
+            autocommit=True,
+            row_factory=dict_row,
         ) as connection:
             if not orphan:
                 await connection.execute(
@@ -190,7 +174,7 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                 )
             else:
                 graph = (
-                    StateGraph(MessagesState)
+                    StateGraph(MessagesState)  # ty: ignore[invalid-argument-type]
                     .add_node(
                         "answer",
                         lambda state: {"messages": [AIMessage(content="saved answer")]},
@@ -250,8 +234,10 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
             return await original_put(*args, **kwargs)
 
         saver.aput = paused_put
+        # ty cannot verify that TypedDicts satisfy langgraph's StateLike bound
+        # (same stub limitation as in app/agent/tools/simplify_agent.py).
         graph = (
-            StateGraph(MessagesState)
+            StateGraph(MessagesState)  # ty: ignore[invalid-argument-type]
             .add_node(
                 "answer",
                 lambda state: {
@@ -301,7 +287,7 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 await PersistanceHelpers.get_conversations_for_user(user.user_id), []
             )
-        async with PersistanceHelpers._pool.connection() as connection:
+        async with self.pool().connection() as connection:
             for table in ("checkpoints", "checkpoint_writes", "checkpoint_blobs"):
                 result = await connection.execute(
                     sql.SQL(
@@ -309,24 +295,28 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                     ).format(sql.Identifier(table)),
                     (self.conversation_id,),
                 )
-                self.assertEqual((await result.fetchone())["count"], 0)
+                row = await result.fetchone()
+                assert row is not None
+                self.assertEqual(row["count"], 0)
 
     async def test_independent_service_saver_is_fenced(self):
         await get_messages_for_agent(self.request(), self.owner.user_id)
-        pool = AsyncConnectionPool(
-            open=False,
-            kwargs={
-                **self.connection_args,
-                "dbname": self.database,
-                "autocommit": True,
-                "row_factory": dict_row,
-            },
+        pool: AsyncConnectionPool[AsyncConnection[dict[str, Any]]] = (
+            AsyncConnectionPool(
+                open=False,
+                kwargs={
+                    **self.connection_args,
+                    "dbname": self.database,
+                    "autocommit": True,
+                    "row_factory": dict_row,
+                },
+            )
         )
         await pool.open()
         self.addAsyncCleanup(pool.close)
         independent = FencedPostgresSaver(pool)
         await delete_conversation(self.conversation_id, self.owner)
-        config = {
+        config: RunnableConfig = {
             "configurable": {
                 "thread_id": self.conversation_id,
                 "checkpoint_ns": "",
@@ -344,6 +334,7 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
     async def test_delete_waits_for_atomic_writer_and_erases_it(self):
         await get_messages_for_agent(self.request(), self.owner.user_id)
         saver = PersistanceHelpers.get_checkpointer()
+        assert isinstance(saver, FencedPostgresSaver)
         locked, resume = asyncio.Event(), asyncio.Event()
 
         async def writer():
@@ -374,12 +365,14 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
             # Observe a real PostgreSQL lock wait, rather than assuming timing.
             async def waiting():
                 while True:
-                    async with PersistanceHelpers._pool.connection() as connection:
+                    async with self.pool().connection() as connection:
                         result = await connection.execute(
                             "SELECT count(*) AS count FROM pg_stat_activity WHERE datname = %s AND wait_event_type = 'Lock'",
                             (self.database,),
                         )
-                        if (await result.fetchone())["count"]:
+                        row = await result.fetchone()
+                        assert row is not None
+                        if row["count"]:
                             return
                     await asyncio.sleep(0)
 
@@ -397,7 +390,7 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_erasure_rolls_back_and_owner_can_retry(self):
         await self.seed_history()
-        async with PersistanceHelpers._pool.connection() as connection:
+        async with self.pool().connection() as connection:
             await connection.execute(
                 "CREATE FUNCTION fail_erasure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'controlled erasure failure'; END $$"
             )
@@ -426,7 +419,7 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                 self.other.user_id, self.conversation_id
             )
         )
-        async with PersistanceHelpers._pool.connection() as connection:
+        async with self.pool().connection() as connection:
             await connection.execute("DROP TRIGGER fail_erasure ON checkpoint_writes")
         await delete_conversation(self.conversation_id, self.owner)
         await delete_conversation(self.conversation_id, self.owner)
@@ -480,8 +473,10 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                             "messages": [AIMessage(content="private answer from A")]
                         }
 
+                    # ty cannot verify that TypedDicts satisfy langgraph's StateLike
+                    # bound (same stub limitation as in app/agent/tools/simplify_agent.py).
                     graph = (
-                        StateGraph(MessagesState)
+                        StateGraph(MessagesState)  # ty: ignore[invalid-argument-type]
                         .add_node("answer", answer)
                         .add_edge(START, "answer")
                         .add_edge("answer", END)
@@ -490,19 +485,35 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                     wrapper = _ConfiguredLangChainDeepAgentGraph.__new__(
                         _ConfiguredLangChainDeepAgentGraph
                     )
-                    wrapper.agent = graph
-                    wrapper.state_schema = MessagesState
-                    wrapper._prepare_run = lambda data, config: (
-                        data["messages"],
-                        None,
-                        SimpleNamespace(canvas=None),
+                    wrapper.agent = cast("Any", graph)
+                    # This harness intentionally bypasses __init__, so mirror
+                    # the fields that configure execution behavior.
+                    wrapper.checkpointer = saver
+                    wrapper.approval_tools = {}
+                    wrapper.state_schema = cast("Any", MessagesState)
+                    wrapper._prepare_run = cast(
+                        "Any",
+                        lambda data, _config, system_prompt: (
+                            data["messages"],
+                            None,
+                            # astream reads request_context.canvas before the
+                            # graph runs; the wrapper needs a real context.
+                            RequestContext(system_prompt=system_prompt),
+                        ),
                     )
-                    executor = MUCGPTAgentExecutor(SimpleNamespace(graph=wrapper))
+                    executor = MUCGPTAgentExecutor(
+                        cast("MUCGPTAgent", SimpleNamespace(graph=wrapper))
+                    )
                     request = self.request()
                     request.stream = stream
                     chunks = []
+                    stream_errors: list[Exception] = []
                     disconnect = asyncio.Queue()
                     disconnected = asyncio.Event()
+
+                    def capture_stream_error(ex: Exception, logger: Any) -> Any:
+                        stream_errors.append(ex)
+                        return llm_error_payload(ex=ex, logger=logger)
 
                     async def run():
                         if outcome == "disconnect":
@@ -552,11 +563,12 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                             ),
                         )
                         if hasattr(response, "body_iterator"):
+                            body_iterator = cast("Any", response.body_iterator)
                             try:
-                                async for chunk in response.body_iterator:
+                                async for chunk in body_iterator:
                                     chunks.append(chunk)
                             finally:
-                                await response.body_iterator.aclose()
+                                await body_iterator.aclose()
                         return response
 
                     task = None
@@ -570,9 +582,41 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                                 "api.routers.chat_router.init_agent",
                                 AsyncMock(return_value=executor),
                             ),
+                            patch(
+                                "agent.agent_executor.llm_error_payload",
+                                side_effect=capture_stream_error,
+                            ),
                         ):
                             task = asyncio.create_task(run())
-                            await asyncio.wait_for(started.wait(), 10)
+                            try:
+                                await asyncio.wait_for(started.wait(), 10)
+                            except TimeoutError:
+                                stream_error_details = (
+                                    "\n".join(
+                                        "".join(traceback.format_exception(error))
+                                        for error in stream_errors
+                                    )
+                                    or "No executor-captured stream exception."
+                                )
+                                if task.done():
+                                    # Surface exceptions from run() instead of masking
+                                    # them with the timeout waiting for the graph node.
+                                    task.result()
+                                    self.fail(
+                                        "run() finished before the answer node started; "
+                                        f"response chunks: {chunks!r}\n"
+                                        f"stream exception details:\n{stream_error_details}"
+                                    )
+
+                                stack = [
+                                    f"{frame.f_code.co_name}:{frame.f_lineno}"
+                                    for frame in task.get_stack()
+                                ]
+                                self.fail(
+                                    "answer node did not start; run() is still pending. "
+                                    f"Task stack: {stack}; response chunks: {chunks!r}\n"
+                                    f"stream exception details:\n{stream_error_details}"
+                                )
                             if outcome == "cancel":
                                 task.cancel()
                                 result = await asyncio.wait_for(
@@ -601,20 +645,22 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
                                     )
                                 )
                             elif outcome == "cancel":
-                                # LangGraph handles cancellation while closing its event
-                                # stream, so the endpoint completes with its response.
-                                self.assertIsInstance(result[0], StreamingResponse)
+                                # Cancellation interrupts response consumption; the
+                                # generator's cleanup must still release the run lock.
+                                self.assertIsInstance(result[0], asyncio.CancelledError)
                             else:
                                 self.assertTrue(
                                     any("RUN_ERROR" in chunk for chunk in chunks)
                                 )
                         await self.assert_retired()
-                        async with PersistanceHelpers._pool.connection() as connection:
+                        async with self.pool().connection() as connection:
                             result = await connection.execute(
                                 "SELECT count(*) AS count FROM pg_stat_activity WHERE datname = %s AND state = 'idle in transaction'",
                                 (self.database,),
                             )
-                            self.assertEqual((await result.fetchone())["count"], 0)
+                            row = await result.fetchone()
+                            assert row is not None
+                            self.assertEqual(row["count"], 0)
                     finally:
                         resume.set()
                         if task is not None:

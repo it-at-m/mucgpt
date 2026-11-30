@@ -13,6 +13,32 @@ from pydantic import (
 
 from api.exception import ProviderErrorPayload
 from config.settings import ReasoningEffort, get_settings
+from guardrails.sensitive_content.models import (
+    SensitiveContentFinding,
+    SensitiveContentOccurrence,
+)
+
+
+class SensitiveContentGuardrailInfo(BaseModel):
+    """Personal-data/secret scan result; never includes matched values."""
+
+    findings: list[SensitiveContentFinding] | None = Field(
+        description="Detected categories; null when the text was not scanned."
+    )
+    occurrences: list[SensitiveContentOccurrence] | None = Field(
+        description=(
+            "Individual value-free matches; null when the text was not scanned or "
+            "historic offsets are unavailable. Start and end are end-exclusive Unicode "
+            "code-point offsets into the exact extracted text stored by the service."
+        )
+    )
+    confirmed_at: datetime | None = None
+
+
+class DocumentGuardrailsInfo(BaseModel):
+    """Results for guardrails applied to a document."""
+
+    sensitive_content: SensitiveContentGuardrailInfo
 
 
 class DocumentMetadata(BaseModel):
@@ -29,6 +55,7 @@ class DocumentMetadata(BaseModel):
     preview_kind: Literal["initial_excerpt"]
     path: str = Field(description="Stable model-visible document path.")
     created_at: datetime
+    guardrails: DocumentGuardrailsInfo
 
 
 class DocumentLibraryEntry(BaseModel):
@@ -44,6 +71,7 @@ class DocumentLibraryEntry(BaseModel):
     preview_kind: Literal["initial_excerpt"] | None = None
     path: str
     created_at: datetime
+    guardrails: DocumentGuardrailsInfo
 
 
 class SummarizeResult(BaseModel):
@@ -149,6 +177,10 @@ _canvas_settings = get_settings()
 # CANVAS_EDITOR_MAX_CHARS, which the export endpoint grows by 4× headroom).
 CANVAS_CONTENT_MAX_CHARS = _canvas_settings.canvas_content_max_chars
 CANVAS_EDITOR_MAX_CHARS = _canvas_settings.canvas_editor_max_chars
+# HTML tag names allowed inside canvas markdown (e.g. <u> for underline).
+CANVAS_ALLOWED_HTML_TAGS: frozenset[str] = frozenset(
+    _canvas_settings.canvas_allowed_html_tags
+)
 # Full canvas reads stop here so the tool result stays inside the model context;
 # the remaining document is reached via canvas_read(around_cursor).
 CANVAS_READ_LIMIT_CHARS = (CANVAS_CONTENT_MAX_CHARS * 95) // 100
@@ -165,13 +197,16 @@ class CanvasState(BaseModel):
     selection: str | None = Field(
         None,
         max_length=CANVAS_CONTENT_MAX_CHARS,
-        description="Serialized markdown of the current selection, if any",
+        description=(
+            "Exact markdown substring covering the selection, if any; table "
+            "selections use a coordinate annotation instead."
+        ),
     )
     cursor: int | None = Field(
         None,
         description=(
-            "Caret position as character offset into the markdown document "
-            "(selection start when text is selected)"
+            "Offset of the user's focus in the markdown: caret, or selection "
+            "start while a passage is selected. Sent whenever one exists."
         ),
     )
     truncated: bool = Field(
@@ -190,6 +225,27 @@ class CanvasResponse(BaseModel):
 
     content: str = Field(..., description="Full GFM markdown document")
     updated_at: datetime = Field(..., description="Last modification timestamp")
+
+
+class CanvasContentUpsertRequest(BaseModel):
+    """Canvas content autosave payload."""
+
+    content: str = Field(
+        ...,
+        max_length=CANVAS_CONTENT_MAX_CHARS,
+        description="Full GFM markdown document",
+    )
+    truncated: bool = Field(
+        False,
+        description=(
+            "True when the client's editor document exceeds the persistence "
+            "limit and `content` is only its beginning. The stored canvas is "
+            "then left untouched to avoid silently destroying the tail. "
+            "Current clients skip over-limit documents locally and never send "
+            "this; it is a fail-safe for partial-document clients, mirroring "
+            "the per-turn CanvasState semantics."
+        ),
+    )
 
 
 class ToolApprovalResumeEntry(BaseModel):
@@ -598,6 +654,13 @@ class ComplianceCheckResponse(BaseModel):
     )
 
 
+class ChatTitleTurn(BaseModel):
+    """A completed user/assistant turn used as context for title generation."""
+
+    query: str = Field(..., description="The user's message in this turn.")
+    answer: str = Field(..., description="The assistant's answer in this turn.")
+
+
 class ChatTitleRequest(BaseModel):
     """Request model for generating a chat title based on the last turn."""
 
@@ -612,6 +675,27 @@ class ChatTitleRequest(BaseModel):
     system_message: str | None = Field(
         None,
         description="Optional system message that was used for the chat.",
+    )
+    current_title: str | None = Field(
+        None,
+        description=(
+            "The chat's current title, if any. When present, the model decides "
+            "whether to keep it or propose a new one."
+        ),
+    )
+    previous_turns: list[ChatTitleTurn] | None = Field(
+        None,
+        description=(
+            "Prior completed turns (oldest first), excluding the current query/answer. "
+            "Only the most recent turns are considered."
+        ),
+    )
+    language: str | None = Field(
+        None,
+        description=(
+            "ISO 639 language code of the user's interface language. "
+            "The generated title must be written in this language."
+        ),
     )
 
 
@@ -810,4 +894,8 @@ class ConfigResponse(BaseModel):
     canvas_editor_max_chars: int = Field(
         default=CANVAS_EDITOR_MAX_CHARS,
         description="Maximum canvas editor input length in characters.",
+    )
+    canvas_allowed_html_tags: list[str] = Field(
+        default_factory=lambda: sorted(CANVAS_ALLOWED_HTML_TAGS),
+        description="HTML tag names allowed inside canvas markdown (e.g. <u> for underline). The frontend sanitizer escapes every other raw HTML tag to literal text.",
     )

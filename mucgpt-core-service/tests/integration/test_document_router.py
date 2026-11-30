@@ -1,6 +1,7 @@
 """HTTP upload contract, identity, and real ingestion compensation without infra."""
 
 from contextlib import asynccontextmanager
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
@@ -8,7 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.store.memory import InMemoryStore
-from sqlalchemy import create_engine, select
+from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -20,6 +21,7 @@ from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import FileStoreManager, get_document_namespace
 from database.database_models import Base, Document
+from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
 
 pytestmark = pytest.mark.integration
 
@@ -29,7 +31,7 @@ def upload_api(monkeypatch):
     engine = create_engine(
         "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
     )
-    Base.metadata.create_all(engine, tables=[Document.__table__])
+    Base.metadata.create_all(engine, tables=[cast("Table", Document.__table__)])
 
     @asynccontextmanager
     async def begin():
@@ -119,6 +121,13 @@ def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_
         "preview_kind": "initial_excerpt",
         "path": f"/documents/{document_id}.txt",
         "created_at": metadata["created_at"],
+        "guardrails": {
+            "sensitive_content": {
+                "findings": [],
+                "occurrences": [],
+                "confirmed_at": None,
+            },
+        },
     }
     assert metadata["created_at"]
     row = rows(engine)[0]
@@ -193,13 +202,15 @@ def test_extraction_rejection_releases_reservation(upload_api, text, expected, d
     assert store.search(get_document_namespace(owner.user_id)) == []
 
 
-def test_eleventh_upload_returns_conflict_without_eviction(upload_api):
+def test_upload_beyond_library_limit_returns_conflict_without_eviction(upload_api):
     client, _, parser, engine, _, _, _ = upload_api
-    ids = [post_document(client).json()["id"] for _ in range(10)]
+    ids = [post_document(client).json()["id"] for _ in range(DOCUMENT_LIMIT)]
     response = post_document(client)
     assert response.status_code == 409
-    assert response.json() == {"detail": "Document library limit of 10 reached"}
-    assert parser.parse.await_count == 10
+    assert response.json() == {
+        "detail": f"Document library limit of {DOCUMENT_LIMIT} reached"
+    }
+    assert parser.parse.await_count == DOCUMENT_LIMIT
     assert {row.id for row in rows(engine)} == set(ids)
     assert all(row.status == "ready" for row in rows(engine))
 
@@ -271,3 +282,56 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
     properties = schema["components"]["schemas"]["DocumentMetadata"]["properties"]
     assert "preview" in properties and "path" in properties
     assert not {"content", "user_id", "storage_key", "namespace"} & properties.keys()
+
+
+def test_flagged_upload_requires_confirmation_before_publication(upload_api):
+    client, _, parser, engine, store, owner, _ = upload_api
+    parser.parse.return_value = "Email: user@example.org"
+    warning = post_document(client)
+    assert warning.status_code == 409
+    detail = warning.json()["detail"]
+    assert detail["code"] == "guardrail_confirmation_required"
+    assert "user@example.org" not in warning.text
+    assert rows(engine) == []
+    assert store.search(get_document_namespace(owner.user_id)) == []
+    saved = post_document(
+        client, data={"confirmation_fingerprint": detail["fingerprint"]}
+    )
+    assert saved.status_code == 201
+    guardrail = saved.json()["guardrails"]["sensitive_content"]
+    assert guardrail["confirmed_at"]
+    assert guardrail["findings"] == detail["findings"]
+
+
+def test_confirmation_cleanup_failure_returns_safe_server_error(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, store, owner, _ = upload_api
+    parser.parse.return_value = "Email: user@example.org"
+    monkeypatch.setattr(
+        DocumentRepository,
+        "remove_after_cleanup",
+        AsyncMock(side_effect=RuntimeError("private catalog failure")),
+    )
+
+    response = post_document(client)
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Document could not be stored."}
+    assert len(rows(engine)) == 1
+    assert rows(engine)[0].status == "deleting"
+    assert store.search(get_document_namespace(owner.user_id)) == []
+
+
+def test_scan_error_returns_retryable_response_and_stores_nothing(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, store, owner, _ = upload_api
+    monkeypatch.setattr(
+        services, "scan_text", MagicMock(side_effect=RuntimeError("private value"))
+    )
+    response = post_document(client)
+    assert response.status_code == 503
+    assert "private value" not in response.text
+    assert rows(engine) == []
+    assert store.search(get_document_namespace(owner.user_id)) == []

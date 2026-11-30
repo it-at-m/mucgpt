@@ -1,0 +1,75 @@
+.dialog {
+    width: min(70rem, calc(100vw - 2rem));
+    max-width: 70rem;
+}
+
+.notice {
+    margin-block: var(--spacingVerticalM);
+}
+
+.reviewLayout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(16rem, 1fr);
+    gap: var(--spacingHorizontalL);
+    margin-block-start: var(--spacingVerticalM);
+}
+
+.textRegion {
+    min-width: 0;
+    max-height: 50vh;
+    overflow: auto;
+    padding: var(--spacingVerticalM) var(--spacingHorizontalM);
+    border: 1px solid var(--colorNeutralStrokeAccessible);
+    border-radius: var(--borderRadiusMedium);
+    background-color: var(--colorNeutralBackground2);
+}
+
+.textRegion pre {
+    margin: 0;
+    color: var(--colorNeutralForeground1);
+    font-family: var(--fontFamilyMonospace);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.occurrence {
+    color: var(--colorNeutralForeground1);
+    background-color: var(--colorStatusWarningBackground1);
+}
+
+.findings {
+    display: flex;
+    min-width: 0;
+    max-height: 50vh;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+    overflow: auto;
+}
+
+.finding {
+    display: grid;
+    gap: var(--spacingVerticalXS);
+    padding-block: var(--spacingVerticalXS);
+    border-block-end: 1px solid var(--colorNeutralStroke2);
+}
+
+.locationButton {
+    justify-self: start;
+    text-align: start;
+}
+
+.status {
+    display: block;
+    margin-block-start: var(--spacingVerticalM);
+}
+
+@media (max-width: 720px) {
+    .reviewLayout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .textRegion,
+    .findings {
+        max-height: 34vh;
+    }
+}

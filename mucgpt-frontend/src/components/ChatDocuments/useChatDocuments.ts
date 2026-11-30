@@ -2,7 +2,7 @@ import { useAnnounce } from "@fluentui/react-components";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
-import { listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import { isPendingDocumentReviewReference, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
 import type { DocumentLibraryEntry } from "../../api/models";
 import {
     createPendingUpload,
@@ -17,7 +17,7 @@ import {
 } from "./documentSelection";
 import { getUploadErrorKey } from "./uploadErrors";
 
-import { useUploadConfirmation } from "./useUploadConfirmation";
+import { useDocumentReview } from "./useDocumentReview";
 
 export interface DuplicateUpload {
     file: File;
@@ -34,7 +34,7 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
     const { t } = useTranslation();
     const { announce } = useAnnounce();
     const [duplicateUploads, setDuplicateUploads] = useState<DuplicateUpload[]>([]);
-    const { createConfirmation, dialog } = useUploadConfirmation(conversationKey);
+    const { reviewDocument, dialog } = useDocumentReview(conversationKey);
     // Uploads finish independently of renders, so state changes always go through updater functions;
     // this ref is only read for decisions that tolerate a value from the last render.
     const latestDocumentsRef = useRef(documents);
@@ -55,13 +55,20 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
 
     const upload = useCallback(
         (pending: UploadingChatDocument) => {
-            uploadDocumentApi(pending.file, createConfirmation())
-                .then(document => {
+            const uploadGeneration = conversationGenerationRef.current;
+            void (async () => {
+                try {
+                    const uploaded = await uploadDocumentApi(pending.file);
+                    const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id) : uploaded;
+                    if (!document) {
+                        setDocuments(current => current.filter(entry => entry.id !== pending.id));
+                        return;
+                    }
+                    if (uploadGeneration !== conversationGenerationRef.current) return;
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? toChatDocument(document) : entry)));
                     announce(t("document_library.announce_ready", { name: pending.name }), { polite: true });
-                })
-                .catch(error => {
-                    if (error?.name === "AbortError") {
+                } catch (error) {
+                    if (error instanceof DOMException && error.name === "AbortError") {
                         setDocuments(current => current.filter(entry => entry.id !== pending.id));
                         return;
                     }
@@ -70,9 +77,10 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                     const failed: ChatDocument = { ...pending, status: "failed", errorMessage };
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? failed : entry)));
                     announce(t("document_library.upload_failed_named", { name: pending.name, reason: errorMessage }), { alert: true });
-                });
+                }
+            })();
         },
-        [announce, createConfirmation, setDocuments, t]
+        [announce, reviewDocument, setDocuments, t]
     );
 
     const attachFiles = useCallback(

@@ -21,12 +21,13 @@ import { ArrowClockwise16Regular, ArrowUpload20Regular, ArrowUpload32Regular, Di
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
-import { deleteDocumentApi, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import { deleteDocumentApi, isPendingDocumentReviewReference, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
 import type { DocumentLibraryEntry } from "../../api/models";
 import { DOCUMENT_LIBRARY_LIMIT } from "../../components/ChatDocuments/documentSelection";
 import { getUploadErrorKey } from "../../components/ChatDocuments/uploadErrors";
 import { useFileDropZone } from "../../components/ChatDocuments/useFileDropZone";
 import { useFilePicker } from "../../components/ChatDocuments/useFilePicker";
+import { useDocumentReview } from "../../components/ChatDocuments/useDocumentReview";
 import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import { useConfigContext } from "../../context/ConfigContext";
 import { getStoredParsedDocuments, removeStoredParsedDocument, type StoredParsedDocument } from "../../service/parsedDocumentStorage";
@@ -35,11 +36,9 @@ import { toIntlLocale } from "../../utils/locale";
 import { LegacyDocumentRow, LibraryDocumentRow, UploadRow, type PendingUpload } from "./DocumentRows";
 import styles from "./Documents.module.css";
 
-import { useUploadConfirmation } from "../../components/ChatDocuments/useUploadConfirmation";
-
 const Documents = () => {
     const { t, i18n } = useTranslation();
-    const { createConfirmation, dialog } = useUploadConfirmation();
+    const { reviewDocument, dialog } = useDocumentReview();
     const navigate = useNavigate();
     const { document_processing_enabled: isDocumentProcessingEnabled } = useConfigContext();
     const [documents, setDocuments] = useState<DocumentLibraryEntry[] | null>(null);
@@ -75,20 +74,22 @@ const Documents = () => {
     const runUpload = useCallback(
         async (upload: PendingUpload) => {
             try {
-                const document = await uploadDocumentApi(upload.file, createConfirmation());
+                const uploaded = await uploadDocumentApi(upload.file);
+                const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id) : uploaded;
+                if (!document) {
+                    setUploads(current => current.filter(entry => entry.id !== upload.id));
+                    await loadDocuments();
+                    return;
+                }
                 // The row stays until the reloaded list contains the document, so it never disappears in between.
                 setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, documentId: document.id } : entry)));
             } catch (error) {
-                if (error instanceof DOMException && error.name === "AbortError") {
-                    setUploads(current => current.filter(entry => entry.id !== upload.id));
-                    return;
-                }
                 console.error("Failed to upload document:", error);
                 setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, errorMessage: t(getUploadErrorKey(error)) } : entry)));
             }
             await loadDocuments();
         },
-        [createConfirmation, loadDocuments, t]
+        [loadDocuments, reviewDocument, t]
     );
 
     const uploadFiles = useCallback(
@@ -132,17 +133,29 @@ const Documents = () => {
         });
     };
 
+    const reviewLibraryDocument = (document: DocumentLibraryEntry) =>
+        withBusy(document.id, async () => {
+            try {
+                await reviewDocument(document.id);
+            } catch (error) {
+                console.error("Failed to review document:", error);
+                setActionError(t("document_library.review_error"));
+            }
+            await loadDocuments();
+        });
+
     const migrateLegacyDocument = (document: StoredParsedDocument) => {
         setActionError(undefined);
         return withBusy(document.id, async () => {
             // Only the extracted text was kept in the browser, so it is stored as a text file.
             const filename = document.name.toLowerCase().endsWith(".txt") ? document.name : `${document.name}.txt`;
             try {
-                await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }), createConfirmation());
+                const uploaded = await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }));
+                const published = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id) : uploaded;
+                if (!published) return;
                 removeStoredParsedDocument(document.id);
                 setLegacyDocuments(getStoredParsedDocuments());
             } catch (error) {
-                if (error instanceof DOMException && error.name === "AbortError") return;
                 console.error("Failed to move the browser document to the library:", error);
                 setActionError(t("document_library.upload_failed_named", { name: document.name, reason: t(getUploadErrorKey(error)) }));
             }
@@ -261,6 +274,7 @@ const Documents = () => {
                                 isBusy={busyIds.includes(document.id)}
                                 formatDate={formatDate}
                                 onStartChat={() => navigate(`/chat?new=${Date.now()}&documents=${encodeURIComponent(document.id)}`)}
+                                onReview={() => void reviewLibraryDocument(document)}
                                 onDelete={() => setDocumentToDelete(document)}
                             />
                         ))}

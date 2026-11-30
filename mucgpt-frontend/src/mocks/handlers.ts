@@ -15,7 +15,14 @@ import {
 } from "../api";
 import { buildAssistantCreateResponse, buildOwnersDetailedFromOwnerIds, buildChatMessage, buildRichMarkdownChatMessage } from "./data/generators";
 import { CREATIVITY_HIGH, CREATIVITY_MEDIUM } from "../constants";
-import type { AssistantAuditEvent, DocumentLibraryEntry, SensitiveContentFinding, SensitiveContentOccurrence } from "../api/models";
+import type {
+    AssistantAuditEvent,
+    DocumentLibraryEntry,
+    DocumentReviewDecision,
+    DocumentReviewSnapshot,
+    SensitiveContentFinding,
+    SensitiveContentOccurrence
+} from "../api/models";
 import { CANVAS_TOOL_IDS } from "../utils/canvasStream";
 import { loadMockAssistants, loadMockSubscriptions, saveMockAssistants, saveMockSubscriptions } from "./data/assistant-store";
 import { MOCK_DELETED_SUBSCRIBED_SNAPSHOT, MOCK_SUBSCRIPTION_SEED } from "./data/browser-scenario-seed";
@@ -683,6 +690,12 @@ const MOCK_DOCUMENT_LIMIT = 10;
 const MOCK_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 const MOCK_UNSUPPORTED_DOCUMENT_EXTENSIONS = [".exe", ".zip", ".mp4"];
 const mockDocuments: DocumentLibraryEntry[] = [];
+const mockDocumentText = new Map<string, string>();
+const mockReviews = new Map<
+    string,
+    { snapshot: DocumentReviewSnapshot; mode: "new" | "manual"; previous?: DocumentLibraryEntry; decisionsRevision?: string }
+>();
+let mockReviewRevision = 0;
 
 /** Rough stand-in for the core service's sensitive-content guardrail. */
 const MOCK_SENSITIVE_CONTENT_PATTERNS: { finding: Omit<SensitiveContentFinding, "count">; pattern: RegExp }[] = [
@@ -756,38 +769,133 @@ async function uploadDocumentHandler({ request }: { request: Request }) {
 
     const occurrences = mockScan(text);
     const findings = mockFindings(occurrences);
-    if (findings.length) {
-        const data = new TextEncoder().encode(JSON.stringify([file.name, text, occurrences]));
-        const digest = await crypto.subtle.digest("SHA-256", data);
-        const fingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-        if (formData.get("confirmation_fingerprint") !== fingerprint)
-            return HttpResponse.json(
-                { detail: { code: "guardrail_confirmation_required", guardrail: "sensitive_content", findings, fingerprint } },
-                { status: 409 }
-            );
-    }
     const id = crypto.randomUUID();
     const document: DocumentLibraryEntry = {
         id,
         filename: file.name,
         mime_type: file.type || "application/octet-stream",
         original_size: file.size,
-        text_length: text.length,
-        preview: text.slice(0, 200),
-        preview_kind: "initial_excerpt",
+        text_length: findings.length ? null : text.length,
+        preview: findings.length ? null : text.slice(0, 200),
+        preview_kind: findings.length ? null : "initial_excerpt",
         path: `/documents/${id}.txt`,
         created_at: new Date().toISOString(),
-        status: "ready",
+        status: findings.length ? "pending_review" : "ready",
         guardrails: {
             sensitive_content: {
                 findings,
                 occurrences,
-                confirmed_at: findings.length ? new Date().toISOString() : null
+                confirmed_at: null,
+                redacted: false
             }
         }
     };
     mockDocuments.unshift(document);
+    if (findings.length) {
+        const snapshot = makeMockReview(document, text, occurrences, false);
+        mockReviews.set(id, { snapshot, mode: "new" });
+        return HttpResponse.json({ id, filename: file.name, status: "pending_review" }, { status: 202 });
+    }
+    mockDocumentText.set(id, text);
     return HttpResponse.json(document, { status: 201 });
+}
+
+function makeMockReview(document: DocumentLibraryEntry, text: string, occurrences: SensitiveContentOccurrence[], redacted: boolean): DocumentReviewSnapshot {
+    mockReviewRevision += 1;
+    return {
+        id: document.id,
+        filename: document.filename,
+        text,
+        occurrences,
+        findings: mockFindings(occurrences),
+        revision: `mock-review-${mockReviewRevision}`,
+        redacted
+    };
+}
+
+async function startMockDocumentReview(documentId: string) {
+    const current = mockReviews.get(documentId);
+    if (current) return HttpResponse.json(current.snapshot);
+    const document = mockDocuments.find(item => item.id === documentId);
+    const text = mockDocumentText.get(documentId);
+    if (!document || document.status !== "ready" || text === undefined)
+        return HttpResponse.json({ detail: "Document is unavailable for review." }, { status: 409 });
+    const previous = { ...document };
+    const occurrences = mockScan(text);
+    const snapshot = makeMockReview(document, text, occurrences, Boolean(document.guardrails.sensitive_content.redacted));
+    document.status = "pending_review";
+    document.text_length = null;
+    document.preview = null;
+    document.preview_kind = null;
+    mockReviews.set(documentId, { snapshot, mode: "manual", previous, decisionsRevision: occurrences.length ? undefined : snapshot.revision });
+    return HttpResponse.json(snapshot);
+}
+
+async function submitMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
+    const documentId = params.documentId as string;
+    const review = mockReviews.get(documentId);
+    if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    const body = (await request.json()) as { revision: string; decisions: DocumentReviewDecision[] };
+    if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
+    const indices = body.decisions.map(decision => decision.occurrence_index);
+    if (
+        new Set(indices).size !== indices.length ||
+        indices.length !== review.snapshot.occurrences.length ||
+        indices.some(index => index < 0 || index >= review.snapshot.occurrences.length)
+    )
+        return HttpResponse.json({ detail: "Choose accept or redact for every finding." }, { status: 422 });
+    const redactIndices = body.decisions.filter(decision => decision.decision === "redact").map(decision => decision.occurrence_index);
+    if (!redactIndices.length) {
+        review.decisionsRevision = body.revision;
+        return HttpResponse.json(review.snapshot);
+    }
+    const characters = Array.from(review.snapshot.text);
+    const spans = redactIndices
+        .map(index => review.snapshot.occurrences[index])
+        .map(occurrence => [occurrence.start, occurrence.end] as [number, number])
+        .sort((left, right) => left[0] - right[0]);
+    const merged: [number, number][] = [];
+    for (const [start, end] of spans) {
+        const last = merged.at(-1);
+        if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+        else merged.push([start, end]);
+    }
+    let updatedText = characters.join("");
+    for (const [start, end] of merged.reverse())
+        updatedText = `${Array.from(updatedText).slice(0, start).join("")}[REDACTED]${Array.from(updatedText).slice(end).join("")}`;
+    const document = mockDocuments.find(item => item.id === documentId)!;
+    const snapshot = makeMockReview(document, updatedText, mockScan(updatedText), true);
+    review.snapshot = snapshot;
+    review.decisionsRevision = snapshot.occurrences.length ? undefined : snapshot.revision;
+    mockDocumentText.set(documentId, updatedText);
+    return HttpResponse.json(snapshot);
+}
+
+async function confirmMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
+    const documentId = params.documentId as string;
+    const review = mockReviews.get(documentId);
+    if (!review) {
+        const ready = mockDocuments.find(item => item.id === documentId);
+        return ready?.status === "ready" ? HttpResponse.json(ready) : HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    }
+    const body = (await request.json()) as { revision: string };
+    if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
+    if (review.snapshot.occurrences.length && review.decisionsRevision !== body.revision)
+        return HttpResponse.json({ detail: "Resolve each finding before confirming the document." }, { status: 422 });
+    const document = mockDocuments.find(item => item.id === documentId)!;
+    document.status = "ready";
+    document.text_length = review.snapshot.text.length;
+    document.preview = review.snapshot.text.slice(0, 200);
+    document.preview_kind = "initial_excerpt";
+    document.guardrails.sensitive_content = {
+        findings: review.snapshot.findings,
+        occurrences: review.snapshot.occurrences,
+        confirmed_at: new Date().toISOString(),
+        redacted: review.snapshot.redacted
+    };
+    mockDocumentText.set(document.id, review.snapshot.text);
+    mockReviews.delete(document.id);
+    return HttpResponse.json(document);
 }
 
 const MOCK_CANVAS_DOCUMENT =
@@ -1824,6 +1932,30 @@ export const handlers = [
 
     http.get("/api/backend/v1/documents", () => HttpResponse.json(mockDocuments)),
     http.post("/api/backend/v1/documents", uploadDocumentHandler),
+    http.post("/api/backend/v1/documents/:documentId/review", ({ params }) => startMockDocumentReview(params.documentId as string)),
+    http.get("/api/backend/v1/documents/:documentId/review", ({ params }) => {
+        const review = mockReviews.get(params.documentId as string);
+        return review ? HttpResponse.json(review.snapshot) : HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    }),
+    http.post("/api/backend/v1/documents/:documentId/review/decisions", submitMockDocumentReview),
+    http.post("/api/backend/v1/documents/:documentId/review/confirm", confirmMockDocumentReview),
+    http.delete("/api/backend/v1/documents/:documentId/review", ({ params }) => {
+        const id = params.documentId as string;
+        const review = mockReviews.get(id);
+        if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+        if (review.mode === "manual" && review.previous) {
+            Object.assign(
+                mockDocuments.find(document => document.id === id)!,
+                review.previous
+            );
+        } else {
+            const index = mockDocuments.findIndex(document => document.id === id);
+            if (index !== -1) mockDocuments.splice(index, 1);
+            mockDocumentText.delete(id);
+        }
+        mockReviews.delete(id);
+        return new HttpResponse(null, { status: 204 });
+    }),
     http.delete("/api/backend/v1/documents/:documentId", async ({ params }) => {
         await delay(300);
         const index = mockDocuments.findIndex(document => document.id === params.documentId);
@@ -1831,6 +1963,8 @@ export const handlers = [
             return HttpResponse.json({ detail: "Document unavailable" }, { status: 404 });
         }
         mockDocuments.splice(index, 1);
+        mockDocumentText.delete(params.documentId as string);
+        mockReviews.delete(params.documentId as string);
         return new HttpResponse(null, { status: 204 });
     }),
 

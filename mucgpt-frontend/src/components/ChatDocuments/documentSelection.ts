@@ -94,6 +94,7 @@ export async function restoreDocumentSelection(ids: string[], savedNames: Record
 const LIBRARY_STATUS_KEYS: Record<DocumentLibraryEntry["status"], string | undefined> = {
     ready: undefined,
     processing: "document_library.processing",
+    pending_review: "document_library.pending_review",
     deleting: "document_library.deleting"
 };
 

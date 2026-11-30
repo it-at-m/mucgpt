@@ -7,6 +7,7 @@ allowlist that makes those hosts' links clickable — validates every redirect
 hop, requires image content types and bounds the response size.
 """
 
+from time import monotonic
 from urllib.parse import urlparse
 
 import httpx
@@ -19,6 +20,7 @@ logger = getLogger(__name__)
 _MAX_IMAGE_BYTES = 5 * 1024 * 1024
 _MAX_REDIRECTS = 3
 _FETCH_TIMEOUT_SECONDS = 10.0
+_STREAM_CHUNK_BYTES = 64 * 1024
 
 # Image formats the export converters decode natively (python-docx header
 # parsers / Pillow); data URIs and served content types outside this set
@@ -30,10 +32,17 @@ IMAGE_DATA_MIMES = frozenset(
 
 
 def _host_allowed(url: str, hosts: list[str]) -> bool:
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port:
+    try:
+        parsed = urlparse(url)
+        return (
+            parsed.scheme == "https"
+            and not parsed.username
+            and not parsed.password
+            and not parsed.port
+            and parsed.hostname in hosts
+        )
+    except ValueError:
         return False
-    return parsed.hostname in hosts
 
 
 def fetch_allowed_image(
@@ -45,39 +54,45 @@ def fetch_allowed_image(
 
     Returns the response bytes and content type, or None when the URL is not
     allowlisted, does not respond as an image within limits, or the request
-    fails. Every redirect hop must stay allowlisted.
+    fails. Every redirect hop must stay allowlisted; one elapsed-time deadline
+    spans all hops and reads, and oversized bodies are rejected while
+    streaming, not after a full download.
     """
     hosts = get_settings().allowed_link_domains
     if not _host_allowed(url, hosts):
         return None
+    deadline = monotonic() + _FETCH_TIMEOUT_SECONDS
     current = url
     try:
         with httpx.Client(
             timeout=_FETCH_TIMEOUT_SECONDS, transport=transport
         ) as client:
             for hop in range(_MAX_REDIRECTS + 1):
-                if not _host_allowed(current, hosts):
+                if monotonic() > deadline or not _host_allowed(current, hosts):
                     return None
-                response = client.get(current)
-                if response.status_code in (301, 302, 303, 307, 308):
-                    location = response.headers.get("location")
-                    if location is None or hop == _MAX_REDIRECTS:
+                with client.stream("GET", current) as response:
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        location = response.headers.get("location")
+                        if location is None or hop == _MAX_REDIRECTS:
+                            return None
+                        current = str(response.url.join(location))
+                        continue
+                    if response.status_code != 200:
                         return None
-                    current = str(response.url.join(location))
-                    continue
-                if response.status_code != 200:
-                    return None
-                content_type = (
-                    response.headers.get("content-type", "")
-                    .partition(";")[0]
-                    .strip()
-                    .lower()
-                )
-                if not content_type.startswith("image/"):
-                    return None
-                if len(response.content) > _MAX_IMAGE_BYTES:
-                    return None
-                return response.content, content_type
+                    content_type = (
+                        response.headers.get("content-type", "")
+                        .partition(";")[0]
+                        .strip()
+                        .lower()
+                    )
+                    if not content_type.startswith("image/"):
+                        return None
+                    data = bytearray()
+                    for chunk in response.iter_bytes(chunk_size=_STREAM_CHUNK_BYTES):
+                        data.extend(chunk)
+                        if len(data) > _MAX_IMAGE_BYTES or monotonic() > deadline:
+                            return None
+                    return bytes(data), content_type
     except httpx.HTTPError:
         logger.info("Export image fetch failed for %s", url)
         return None

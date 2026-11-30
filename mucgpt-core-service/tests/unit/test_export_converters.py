@@ -1,9 +1,10 @@
 import base64
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
-from export.converter import ExportRequest, convert_export
+from export.converter import _MAX_CONTENT_CHARS, ExportRequest, convert_export
 from export.docx_converter import convert_docx
 from export.xlsx_converter import convert_xlsx
 
@@ -106,10 +107,8 @@ def test_xlsx_neutralizes_formula_injection() -> None:
 
 @pytest.mark.unit
 def test_export_request_rejects_oversized_fields() -> None:
-    from api.api_models import CANVAS_EDITOR_MAX_CHARS
-
     request = {
-        "html": "x" * (4 * CANVAS_EDITOR_MAX_CHARS + 1),
+        "html": "x" * (_MAX_CONTENT_CHARS + 1),
         "target": "pdf",
     }
     with pytest.raises(ValidationError):
@@ -475,10 +474,10 @@ def test_pdf_conversion_uses_the_restricted_fetcher(
     rendered: dict[str, object] = {"url_fetcher": None}
 
     class SpyHTML:
-        def __init__(self, **kwargs):
+        def __init__(self, **kwargs: object) -> None:
             rendered.update(kwargs)
 
-        def write_pdf(self, **kwargs) -> bytes:
+        def write_pdf(self, **kwargs: object) -> bytes:
             rendered.update(kwargs)
             return b"%PDF-"
 
@@ -619,6 +618,17 @@ def test_docx_clamps_oversized_picture_widths() -> None:
         assert shape.width <= usable
 
 
+@pytest.mark.unit
+def test_docx_renders_picture_for_textless_link_wrapped_image() -> None:
+    document = _load_docx(
+        convert_docx(
+            f'<p><a href="https://www.muenchen.de/about"><img src="{_PNG_1PX}" alt="Logo"></a></p>'
+        )
+    )
+    assert len(document.inline_shapes) == 1
+    assert not document.paragraphs[0].hyperlinks
+
+
 @pytest.fixture
 def allowlisted_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     import types
@@ -633,7 +643,7 @@ def _mock_image_transport(
     status_code: int = 200,
     content: bytes = b"\xff\xd8jpeg",
     content_type: str = "image/jpeg",
-):
+) -> httpx.MockTransport:
     import httpx
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -736,6 +746,34 @@ def test_image_fetcher_rejects_non_image_and_oversized(
     transport_big = _mock_image_transport(200, b"123456", "image/png")
     assert (
         fetch_allowed_image("https://www.muenchen.de/img.png", transport=transport_big)
+        is None
+    )
+
+
+@pytest.mark.unit
+def test_image_fetcher_rejects_malformed_urls(allowlisted_settings) -> None:
+    from export.image_fetcher import fetch_allowed_image
+
+    for url in (
+        "https://www.muenchen.de:bad/logo.png",
+        "https://[www.muenchen.de/logo.png",
+    ):
+        assert fetch_allowed_image(url) is None
+
+
+@pytest.mark.unit
+def test_image_fetcher_stops_at_the_total_deadline(
+    allowlisted_settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from export import image_fetcher
+    from export.image_fetcher import fetch_allowed_image
+
+    monkeypatch.setattr(image_fetcher, "_FETCH_TIMEOUT_SECONDS", -1.0)
+    assert (
+        fetch_allowed_image(
+            "https://www.muenchen.de/img.jpg",
+            transport=_mock_image_transport(200, b"\xff\xd8", "image/png"),
+        )
         is None
     )
 

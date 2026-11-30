@@ -9,9 +9,10 @@ from export.docx_converter import convert_docx
 from export.xlsx_converter import convert_xlsx
 
 # The editor limit (settings.canvas_editor_max_chars) counts text characters;
-# the serialized HTML carries markup and separators on top, so 4× the editor
-# limit is ample headroom.
-_MAX_CONTENT_CHARS = 4 * get_settings().canvas_editor_max_chars
+# the serialized HTML carries markup and separators on top, and approved
+# images inline as base64 data URIs that never count against the editor
+# limit, so the cap must leave room for several image payloads.
+_MAX_CONTENT_CHARS = 16 * get_settings().canvas_editor_max_chars
 
 
 class ExportRequest(BaseModel):

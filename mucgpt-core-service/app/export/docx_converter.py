@@ -176,7 +176,8 @@ def _walk_inline(paragraph: Any, element: Any, **fmt: bool) -> None:
         # screenshot) renders the picture; python-docx hyperlinks cannot
         # contain runs with images.
         if not element.get_text(strip=True) and element.find("img"):
-            _walk_inline(paragraph, element)
+            for child in element.children:
+                _walk_inline(paragraph, child, **fmt)
             return
         _add_hyperlink(paragraph, element.get("href", ""), element.get_text())
         return

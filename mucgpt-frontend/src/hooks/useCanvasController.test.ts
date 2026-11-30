@@ -415,23 +415,23 @@ describe("conversation id assignment", () => {
         expect(harness.current.getMarkdown()).toBe("# Mine");
     });
 
-    it("keeps a pending open request across a fresh-chat reset and reopens for the new chat", async () => {
+    it("keeps the canvas closed while content is typed and clears it on conversation switch", async () => {
         loadCanvasStateMock.mockResolvedValue(null);
         loadCanvasRevisionsMock.mockResolvedValue(emptyRevisions());
 
         const harness = renderController();
-        harness.render("old-conv");
-        await harness.rerender("old-conv");
-        act(() => harness.current.requestOpen());
-        expect(harness.current.isOpen).toBe(true);
-
-        // startFreshChat resets the active chat: the switch effect closes the canvas
-        await harness.rerender(undefined);
+        harness.render("conv-1");
+        await harness.rerender("conv-1");
         expect(harness.current.isOpen).toBe(false);
 
-        // the fresh chat's first prompt assigns its id: the pending request reopens
-        await harness.rerender("new-conv");
-        expect(harness.current.isOpen).toBe(true);
+        act(() => harness.current.setMarkdown("# Draft"));
+        expect(harness.current.isOpen).toBe(false);
+        expect(harness.current.getMarkdown()).toBe("# Draft");
+
+        // switching to a conversation without a stored canvas clears it
+        await harness.rerender("conv-2");
+        expect(harness.current.getMarkdown()).toBe("");
+        expect(harness.current.isOpen).toBe(false);
     });
 
     it("clears a canvas holding only a horizontal rule when switching conversations", async () => {

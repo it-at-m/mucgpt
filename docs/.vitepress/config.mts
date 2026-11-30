@@ -41,6 +41,7 @@ export default defineConfig({
             { text: "Home", link: "/" },
             { text: "Features", link: "/features" },
             { text: "Getting Started", link: "/getting-started" },
+            { text: "Architecture", link: "/architecture" },
             { text: "AI Governance", link: "/ai-governance" }
         ],
         sidebar: [
@@ -68,6 +69,13 @@ export default defineConfig({
             {
                 text: "Governance",
                 items: [{ text: "AI Governance & Compliance", link: "/ai-governance" }]
+            },
+            {
+                text: "Project",
+                items: [
+                    { text: "Architecture", link: "/architecture" },
+                    { text: "Roadmap", link: "https://github.com/it-at-m/mucgpt#roadmap" }
+                ]
             }
         ],
         outline: { level: [2, 3], label: "On this page" },

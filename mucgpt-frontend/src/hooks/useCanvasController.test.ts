@@ -1181,6 +1181,42 @@ describe("agent change review", () => {
         expect(harness.current.getMarkdown()).toBe("Erster Absatz\n\nZweiter Absatz");
     });
 
+    it("reviews a paragraph edit that introduces an image and keeps the image on accept and reject", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        const image = "![Bild](<https://example.com/bild.png>)";
+
+        runCanvasTurn(harness, "Ein Paragraf ohne Bild.", "Ein Paragraf mit ![Bild](https://example.com/bild.png) im Text.");
+        // The image makes the paragraph non-inline-diffable: one whole-block decision.
+        expect(harness.current.pendingChangeCount).toBe(1);
+        const countImages = () => {
+            let images = 0;
+            harness.current.editor!.state.doc.descendants(node => {
+                if (node.type.name === "image") images += 1;
+                return true;
+            });
+            return images;
+        };
+        expect(countImages()).toBe(1);
+        expect(reviewElement(harness, "accept")).not.toBeNull();
+
+        act(() => {
+            reviewElement(harness, "accept")!.click();
+        });
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(countImages()).toBe(1);
+        expect(harness.current.getMarkdown()).toContain(image);
+
+        runCanvasTurn(harness, `Ein Paragraf mit ${image} im Text.`, "Ein Paragraf ohne Bild.");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        act(() => {
+            reviewElement(harness, "reject")!.click();
+        });
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(countImages()).toBe(1);
+        expect(harness.current.getMarkdown()).toContain(image);
+    });
+
     it("renders and resolves block-level changes", () => {
         const harness = renderController();
         harness.render(undefined);

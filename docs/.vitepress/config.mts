@@ -9,7 +9,7 @@ const base = "/";
 // https://vitepress.dev/reference/site-config
 export default withMermaid(
     defineConfig({
-        title: "MUCGPT Docs",
+        title: "MUCGPT",
         description: "Documentation for MUCGPT, the AI assistant platform for municipal work.",
         cleanUrls: true,
         base,

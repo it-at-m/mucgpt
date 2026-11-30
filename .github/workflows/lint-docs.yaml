@@ -6,6 +6,9 @@ on:
       - "docs/**"
       - ".github/workflows/lint-docs.yaml"
 
+permissions:
+  contents: read
+
 jobs:
   lint-docs:
     runs-on: ubuntu-latest

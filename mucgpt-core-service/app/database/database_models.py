@@ -76,7 +76,7 @@ class Document(Base):
         UniqueConstraint("user_id", "slot", name="uq_documents_user_slot"),
         CheckConstraint("slot >= 0 AND slot < 10", name="ck_documents_slot"),
         CheckConstraint(
-            "status IN ('processing', 'ready', 'deleting')",
+            "status IN ('processing', 'pending_review', 'ready', 'deleting')",
             name="ck_documents_status",
         ),
         CheckConstraint("original_size >= 0", name="ck_documents_original_size"),
@@ -105,3 +105,8 @@ class Document(Base):
     # Guardrail-specific, value-free scan metadata. NULL means no guardrail has
     # scanned this text; each guardrail owns its nested schema.
     guardrails: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Pending-review state contains only offsets, hashes, storage keys and (for
+    # manual reviews) the previous ready metadata. Extracted text stays in the
+    # document store, never in this catalog column.
+    review_state: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    retired_storage_keys: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)

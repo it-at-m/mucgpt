@@ -2,9 +2,18 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 
-from api.api_models import DocumentLibraryEntry, DocumentMetadata
+from api.api_models import (
+    DocumentLibraryEntry,
+    DocumentMetadata,
+    DocumentReviewDecisions,
+    DocumentReviewRevision,
+    PendingDocumentReviewReference,
+)
+from api.api_models import (
+    DocumentReviewSnapshot as DocumentReviewSnapshotModel,
+)
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.document_service import (
@@ -12,15 +21,20 @@ from core.document_service import (
     DocumentLibraryService,
     DocumentProcessingDisabledError,
     DocumentProcessingError,
+    DocumentReviewConflictError,
+    DocumentReviewService,
+    DocumentReviewUnavailableError,
     DocumentScanError,
     DocumentSizeExceededError,
     DocumentUnavailableError,
     EmptyDocumentExtractionError,
-    GuardrailConfirmationRequired,
+    InvalidDocumentReviewDecisionsError,
     InvalidDocumentTextError,
     InvalidDocumentUploadError,
     LibraryDocument,
-    SelectedDocument,
+)
+from core.document_service import (
+    PendingDocumentReviewReference as PendingDocumentReviewServiceResult,
 )
 from core.logtools import getLogger
 from database.document_repo import DocumentQuotaExceededError
@@ -87,7 +101,7 @@ async def delete_document(
 @router.post(
     "",
     status_code=201,
-    response_model=DocumentMetadata,
+    response_model=DocumentMetadata | PendingDocumentReviewReference,
     summary="Upload a document to the authenticated user's library",
     description=(
         "Extracts and stores document text, returning ready metadata and a bounded "
@@ -96,9 +110,8 @@ async def delete_document(
     ),
     responses={
         400: {"description": "Invalid upload or parser rejected the document"},
-        409: {
-            "description": "Document library limit reached or guardrail_confirmation_required"
-        },
+        409: {"description": "Document library limit reached"},
+        202: {"description": "Upload is stored but requires document review"},
         413: {"description": "Upload or extracted text exceeds its byte limit"},
         415: {"description": "Parser does not support the document format"},
         422: {"description": "Missing file, invalid extraction, or no usable text"},
@@ -111,24 +124,20 @@ async def delete_document(
 async def upload_document(
     file: Annotated[UploadFile, File(description="Document to extract and store")],
     user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
-    confirmation_fingerprint: Annotated[str | None, Form()] = None,
-) -> SelectedDocument:
+    response: Response,
+) -> DocumentMetadata | PendingDocumentReviewReference:
     # FastAPI owns the multipart upload's lifetime. Ingestion bounds actual file
     # reads before parsing; these limits do not bound HTTP multipart spooling.
     try:
-        return await DocumentIngestionService().ingest_document(
-            user_info, file, confirmation_fingerprint
-        )
-    except GuardrailConfirmationRequired as exc:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "guardrail_confirmation_required",
-                "guardrail": "sensitive_content",
-                "findings": exc.findings,
-                "fingerprint": exc.fingerprint,
-            },
-        ) from exc
+        result = await DocumentIngestionService().ingest_document(user_info, file)
+        if isinstance(result, PendingDocumentReviewServiceResult):
+            response.status_code = 202
+            return PendingDocumentReviewReference.model_validate(
+                result, from_attributes=True
+            )
+        return DocumentMetadata.model_validate(result, from_attributes=True)
+    except DocumentReviewUnavailableError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
     except DocumentScanError as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except InvalidDocumentUploadError as exc:
@@ -182,4 +191,152 @@ async def upload_document(
         logger.exception("Document ingestion failed")
         raise HTTPException(
             status_code=500, detail="Document could not be stored."
+        ) from exc
+
+
+@router.post(
+    "/{document_id}/review",
+    response_model=DocumentReviewSnapshotModel,
+    summary="Start or resume an owner-only document review",
+    responses={
+        404: {"description": "Document unavailable"},
+        409: {"description": "Document busy or changed"},
+        503: {"description": "Sensitive-content scanning unavailable"},
+    },
+)
+async def start_document_review(
+    document_id: UUID,
+    response: Response,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> DocumentReviewSnapshotModel:
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        result = await DocumentReviewService().start_or_resume(
+            user_info, str(document_id)
+        )
+        return DocumentReviewSnapshotModel.model_validate(result, from_attributes=True)
+    except DocumentUnavailableError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except (DocumentProcessingError, DocumentReviewConflictError) as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentReviewUnavailableError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentScanError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Document review could not be started")
+        raise HTTPException(
+            500, detail="Document review could not be started."
+        ) from exc
+
+
+@router.get(
+    "/{document_id}/review",
+    response_model=DocumentReviewSnapshotModel,
+    summary="Retrieve the authenticated owner's pending review text",
+)
+async def get_document_review(
+    document_id: UUID,
+    response: Response,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> DocumentReviewSnapshotModel:
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        result = await DocumentReviewService().get_review(user_info, str(document_id))
+        return DocumentReviewSnapshotModel.model_validate(result, from_attributes=True)
+    except DocumentUnavailableError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except (DocumentProcessingError, DocumentReviewConflictError) as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentReviewUnavailableError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Document review could not be loaded")
+        raise HTTPException(500, detail="Document review could not be loaded.") from exc
+
+
+@router.post(
+    "/{document_id}/review/decisions",
+    response_model=DocumentReviewSnapshotModel,
+    summary="Apply accept/redact decisions to current sensitive-content occurrences",
+)
+async def submit_document_review_decisions(
+    document_id: UUID,
+    decisions: DocumentReviewDecisions,
+    response: Response,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> DocumentReviewSnapshotModel:
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        result = await DocumentReviewService().submit_decisions(
+            user_info,
+            str(document_id),
+            decisions.revision,
+            [item.model_dump() for item in decisions.decisions],
+        )
+        return DocumentReviewSnapshotModel.model_validate(result, from_attributes=True)
+    except DocumentUnavailableError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except (DocumentProcessingError, DocumentReviewConflictError) as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except InvalidDocumentReviewDecisionsError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    except DocumentReviewUnavailableError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentScanError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Document review decisions could not be applied")
+        raise HTTPException(500, detail="Document review could not be saved.") from exc
+
+
+@router.post(
+    "/{document_id}/review/confirm",
+    response_model=DocumentMetadata,
+    summary="Publish the exact reviewed document revision",
+)
+async def confirm_document_review(
+    document_id: UUID,
+    confirmation: DocumentReviewRevision,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> DocumentMetadata:
+    try:
+        result = await DocumentReviewService().confirm(
+            user_info, str(document_id), confirmation.revision
+        )
+        return DocumentMetadata.model_validate(result, from_attributes=True)
+    except DocumentUnavailableError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except (DocumentProcessingError, DocumentReviewConflictError) as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except InvalidDocumentReviewDecisionsError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    except DocumentReviewUnavailableError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Document review could not be confirmed")
+        raise HTTPException(500, detail="Document could not be published.") from exc
+
+
+@router.delete(
+    "/{document_id}/review",
+    status_code=204,
+    summary="Cancel a pending review or discard a new pending upload",
+)
+async def cancel_document_review(
+    document_id: UUID,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> None:
+    try:
+        await DocumentReviewService().cancel(user_info, str(document_id))
+    except DocumentUnavailableError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except (DocumentProcessingError, DocumentReviewConflictError) as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentReviewUnavailableError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Document review could not be cancelled")
+        raise HTTPException(
+            500, detail="Document review could not be cancelled."
         ) from exc

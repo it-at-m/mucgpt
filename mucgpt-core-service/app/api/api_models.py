@@ -33,12 +33,15 @@ class SensitiveContentGuardrailInfo(BaseModel):
         )
     )
     confirmed_at: datetime | None = None
+    redacted: bool = False
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentGuardrailsInfo(BaseModel):
     """Results for guardrails applied to a document."""
 
     sensitive_content: SensitiveContentGuardrailInfo
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentMetadata(BaseModel):
@@ -56,6 +59,7 @@ class DocumentMetadata(BaseModel):
     path: str = Field(description="Stable model-visible document path.")
     created_at: datetime
     guardrails: DocumentGuardrailsInfo
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentLibraryEntry(BaseModel):
@@ -65,13 +69,49 @@ class DocumentLibraryEntry(BaseModel):
     filename: str
     mime_type: str
     original_size: int = Field(ge=0)
-    status: Literal["processing", "ready", "deleting"]
+    status: Literal["processing", "pending_review", "ready", "deleting"]
     text_length: int | None = Field(default=None, ge=0)
     preview: str | None = None
     preview_kind: Literal["initial_excerpt"] | None = None
     path: str
     created_at: datetime
     guardrails: DocumentGuardrailsInfo
+
+
+class PendingDocumentReviewReference(BaseModel):
+    """Upload accepted for review but not yet available to chat."""
+
+    id: str
+    filename: str
+    status: Literal["pending_review"] = "pending_review"
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentReviewSnapshot(BaseModel):
+    """Owner-only extracted text and value-free current scan locations."""
+
+    id: str
+    filename: str
+    text: str
+    occurrences: list[SensitiveContentOccurrence]
+    findings: list[SensitiveContentFinding]
+    revision: str
+    redacted: bool
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentReviewDecision(BaseModel):
+    occurrence_index: int = Field(ge=0)
+    decision: Literal["accept", "redact"]
+
+
+class DocumentReviewDecisions(BaseModel):
+    revision: str = Field(min_length=1, max_length=100)
+    decisions: list[DocumentReviewDecision]
+
+
+class DocumentReviewRevision(BaseModel):
+    revision: str = Field(min_length=1, max_length=100)
 
 
 class SummarizeResult(BaseModel):

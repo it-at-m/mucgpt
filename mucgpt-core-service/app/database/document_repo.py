@@ -145,6 +145,129 @@ class DocumentRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def mark_pending_review(
+        self,
+        user_id: str,
+        document_id: str,
+        *,
+        review_state: dict[str, Any],
+        from_status: str = "processing",
+    ) -> bool:
+        """Publish a review draft without making it attachable."""
+        get_document_namespace(user_id)
+        result = await self.session.execute(
+            update(Document)
+            .where(
+                Document.id == str(UUID(document_id)),
+                Document.user_id == user_id,
+                Document.status == from_status,
+            )
+            .values(status="pending_review", review_state=review_state)
+            .returning(Document.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def update_review_state(
+        self, user_id: str, document_id: str, review_state: dict[str, Any]
+    ) -> bool:
+        get_document_namespace(user_id)
+        result = await self.session.execute(
+            update(Document)
+            .where(
+                Document.id == str(UUID(document_id)),
+                Document.user_id == user_id,
+                Document.status == "pending_review",
+            )
+            .values(review_state=review_state)
+            .returning(Document.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def publish_review(
+        self,
+        user_id: str,
+        document_id: str,
+        *,
+        storage_key: str,
+        text_length: int,
+        preview: str,
+        guardrails: dict[str, Any],
+        retired_storage_keys: list[str],
+    ) -> bool:
+        get_document_namespace(user_id)
+        result = await self.session.execute(
+            update(Document)
+            .where(
+                Document.id == str(UUID(document_id)),
+                Document.user_id == user_id,
+                Document.status == "pending_review",
+            )
+            .values(
+                status="ready",
+                storage_key=storage_key,
+                text_length=text_length,
+                preview=preview,
+                preview_kind="initial_excerpt",
+                guardrails=guardrails,
+                review_state=None,
+                retired_storage_keys=retired_storage_keys,
+            )
+            .returning(Document.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def remove_retired_storage_key(
+        self, user_id: str, document_id: str, storage_key: str
+    ) -> bool:
+        """Forget a retired object only after its exact-key cleanup succeeded."""
+        get_document_namespace(user_id)
+        result = await self.session.execute(
+            select(Document)
+            .where(Document.id == str(UUID(document_id)), Document.user_id == user_id)
+            .execution_options(populate_existing=True)
+        )
+        row = result.scalar_one_or_none()
+        if row is None:
+            return False
+        keys = list(row.retired_storage_keys or [])
+        if storage_key not in keys:
+            return False
+        keys.remove(storage_key)
+        row.retired_storage_keys = keys
+        return True
+
+    async def restore_review(
+        self,
+        user_id: str,
+        document_id: str,
+        *,
+        storage_key: str,
+        text_length: int,
+        preview: str,
+        guardrails: dict[str, Any] | None,
+    ) -> bool:
+        """Restore a previously-ready document after cancelling a re-review."""
+        get_document_namespace(user_id)
+        result = await self.session.execute(
+            update(Document)
+            .where(
+                Document.id == str(UUID(document_id)),
+                Document.user_id == user_id,
+                Document.status == "pending_review",
+            )
+            .values(
+                status="ready",
+                storage_key=storage_key,
+                text_length=text_length,
+                preview=preview,
+                preview_kind="initial_excerpt",
+                guardrails=guardrails,
+                review_state=None,
+            )
+            .returning(Document.id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def mark_deleting(
         self, user_id: str, document_id: str, *, allow_processing: bool = True
     ) -> bool:
@@ -155,7 +278,9 @@ class DocumentRepository:
         )
         if not allow_processing:
             # Public deletion must not release capacity while ingestion can still write.
-            statement = statement.where(Document.status.in_(("ready", "deleting")))
+            statement = statement.where(
+                Document.status.in_(("ready", "pending_review", "deleting"))
+            )
         result = await self.session.execute(
             statement.values(status="deleting").returning(Document.id)
         )

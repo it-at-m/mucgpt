@@ -1,5 +1,12 @@
 import DOMPurify from "dompurify";
-import { INLINE_IMAGE_RE, classifyImageUrl, describeLinkText, destinationOf, isEmbeddableImageUrl } from "../MarkdownRenderer/markdownLinkPolicy";
+import {
+    INLINE_IMAGE_RE,
+    classifyImageUrl,
+    describeLinkText,
+    destinationOf,
+    isEmbeddableImageUrl,
+    transformOutsideVerbatim
+} from "../MarkdownRenderer/markdownLinkPolicy";
 import type { ExportTarget } from "../../api/core-client";
 
 /**
@@ -24,10 +31,13 @@ const isAllowlistedHost = (url: string, allowedDomains: readonly string[]): bool
     url.trim().startsWith("https://") && classifyImageUrl(url, allowedDomains).kind === "allowed";
 
 export const markdownForExport = (markdown: string, allowedDomains: readonly string[]): string =>
-    markdown.replace(INLINE_IMAGE_RE, (match, alt: string, destination: string) => {
-        const url = destinationOf(destination);
-        return isEmbeddableImageUrl(url, allowedDomains) ? match : describeLinkText(alt, url);
-    });
+    // Code contents are literal markdown, not active image syntax.
+    transformOutsideVerbatim(markdown, part =>
+        part.replace(INLINE_IMAGE_RE, (match, alt: string, destination: string) => {
+            const url = destinationOf(destination);
+            return isEmbeddableImageUrl(url, allowedDomains) ? match : describeLinkText(alt, url);
+        })
+    );
 
 /**
  * Rasterize a fetched image blob through a canvas into a PNG data URI; used

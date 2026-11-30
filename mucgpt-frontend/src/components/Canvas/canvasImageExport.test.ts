@@ -124,3 +124,14 @@ describe("DOCX_DECODABLE_MIMES parity with the backend", () => {
         expect([...DOCX_DECODABLE_MIMES].sort()).toEqual(["image/bmp", "image/gif", "image/jpeg", "image/png", "image/tiff"]);
     });
 });
+
+// The versions drawer registers its href-stripping hook on an isolated
+// DOMPurify instance; loading its module together with the export path must
+// not strip the export links' hrefs (regression against the shared instance).
+describe("inlineApprovedImages alongside the versions drawer", () => {
+    it("keeps anchor hrefs even when the drawer module is loaded", async () => {
+        await import("./CanvasVersionsDrawer");
+        const result = await inlineApprovedImages('<p><a href="https://x.example/p">P (https://x.example/p)</a></p>', "pdf", []);
+        expect(result).toContain('href="https://x.example/p"');
+    });
+});

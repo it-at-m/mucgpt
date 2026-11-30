@@ -685,7 +685,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             }
 
             const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
-            const chat = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
+            const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
+            const chat = loaded.chat;
             if (!chat) {
                 return false;
             }
@@ -699,6 +700,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
             }
 
+            // Scope the image-approval store together with the transcript swap.
+            configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
             cancelToolApproval();
             setError(undefined);
             dispatch({ type: "SET_ANSWERS", payload: chat.messages });

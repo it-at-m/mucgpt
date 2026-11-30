@@ -32,7 +32,18 @@ export const CanvasImage = Node.create({
     },
 
     parseHTML() {
-        return [{ tag: "img[src]" }];
+        return [
+            { tag: "img[src]" },
+            // Copy/cut serializes image nodes as the non-fetching span; the
+            // default clipboard parser must turn it back into an image node.
+            {
+                tag: "span[data-canvas-image-src]",
+                getAttrs: element => ({
+                    src: element.getAttribute("data-canvas-image-src"),
+                    alt: element.getAttribute("data-canvas-image-alt")
+                })
+            }
+        ];
     },
 
     // The serialized form must not contain a fetchable "src": ProseMirror
@@ -60,7 +71,11 @@ export const CanvasImage = Node.create({
                 serialize: (state: MarkdownSerializerState, node: ProseMirrorNode) => {
                     const alt = String(node.attrs.alt ?? "");
                     const src = String(node.attrs.src ?? "");
-                    state.write(`![${state.esc(alt)}](${src})`);
+                    // Angle-wrapped destination: a raw `)` or space in the URL
+                    // would end the destination early and rewrite the image on
+                    // reload; `<`/`>` must be encoded so the wrapper survives.
+                    const destination = src.replace(/%/g, "%25").replace(/</g, "%3C").replace(/>/g, "%3E");
+                    state.write(`![${state.esc(alt)}](<${destination}>)`);
                 }
             }
         };

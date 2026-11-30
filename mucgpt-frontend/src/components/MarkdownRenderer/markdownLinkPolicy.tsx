@@ -238,7 +238,8 @@ export const withSafeMarkdownLinks = (components: Components = {}): Components =
     ...components
 });
 
-const transformOutsideVerbatim = (markdown: string, transform: (part: string) => string): string => {
+/** Apply a text transform to everything outside fenced and inline code. */
+export const transformOutsideVerbatim = (markdown: string, transform: (part: string) => string): string => {
     let output = "";
     let position = 0;
     for (const range of collectVerbatimRanges(markdown)) {

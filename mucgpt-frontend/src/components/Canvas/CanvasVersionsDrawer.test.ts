@@ -3,13 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import DOMPurify from "dompurify";
 
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: "de" } })
 }));
 
-import { CanvasVersionsDrawer } from "./CanvasVersionsDrawer";
+import { CanvasVersionsDrawer, revisionPreviewPurify } from "./CanvasVersionsDrawer";
 import { parseCanvasRevisions, type CanvasRevisions } from "../../service/canvasStorage";
 import type { CanvasControllerInstance } from "../../hooks/useCanvasController";
 
@@ -83,7 +82,7 @@ describe("CanvasVersionsDrawer", () => {
     });
 
     it("strips the href of anchors surviving sanitization so they cannot navigate", () => {
-        const sanitized = DOMPurify.sanitize('<a href="https://example.com">link</a>', { USE_PROFILES: { html: true } });
+        const sanitized = revisionPreviewPurify.sanitize('<a href="https://example.com">link</a>', { USE_PROFILES: { html: true } });
         expect(sanitized).toContain("<a");
         expect(sanitized).toContain("link");
         expect(sanitized).not.toContain("href");
@@ -147,7 +146,7 @@ describe("CanvasVersionsDrawer", () => {
     });
 
     it("leaves SVG-namespace anchors untouched by the HTML-only href-stripping hook", () => {
-        const sanitized = DOMPurify.sanitize('<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"><text>x</text></a></svg>', {
+        const sanitized = revisionPreviewPurify.sanitize('<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"><text>x</text></a></svg>', {
             USE_PROFILES: { svg: true }
         });
         expect(sanitized).toContain("<a");

@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { putApprovedImagesApi } from "../../api/conversations-client";
+import { ApiError } from "../../api/fetch-utils";
 
 /**
  * Session store of image decisions, scoped to the active conversation and
@@ -7,6 +8,11 @@ import { putApprovedImagesApi } from "../../api/conversations-client";
  * follow the chat across browsers. Without a bound conversation (assistant
  * previews, browser-only chats) decisions stay session-only.
  */
+
+// Mirrors the backend validator (api_models.py approved-images request).
+const MAX_DECISION_ENTRIES = 100;
+const MAX_DECISION_URL_CHARS = 2048;
+
 interface ApprovalState {
     conversationId: string | null;
     approved: string[];
@@ -24,14 +30,29 @@ const subscribe = (listener: () => void) => {
     };
 };
 
-const persist = () => {
+// The conversation row does not exist while the first chat request is still
+// running; a 404 marks the save pending so the caller can flush it once the
+// row exists instead of silently dropping the decisions.
+let persistencePending = false;
+
+const persist = (): void => {
     if (!state.conversationId) {
         console.warn("Image approval not persisted: this view has no bound conversation (browser-only chat or preview)");
         return;
     }
-    putApprovedImagesApi(state.conversationId, [...state.approved], [...state.rejected]).catch((error: unknown) => {
-        console.warn("Failed to persist image approvals:", error);
-    });
+    putApprovedImagesApi(state.conversationId, [...state.approved], [...state.rejected])
+        .then(() => {
+            persistencePending = false;
+        })
+        .catch((error: unknown) => {
+            if (error instanceof ApiError && error.status === 404) persistencePending = true;
+            console.warn("Failed to persist image approvals:", error);
+        });
+};
+
+/** Re-persist after a 404 once the conversation row exists; called from makeApiRequest. */
+export const flushPendingImageApprovals = (): void => {
+    if (persistencePending) persist();
 };
 
 /** Reset the store when another conversation is opened; called from loadConversation. */
@@ -53,9 +74,9 @@ export const bindImageApprovals = (conversationId: string): void => {
 };
 
 let suspended: ApprovalState | null = null;
-// The exact blank state suspendImageApprovals installed; resumeImageApprovals
-// restores the snapshot only while this is still the current state, so a
-// configure that ran while suspended survives the preview unmount.
+// A configure that re-bound the store to a real conversation while suspended
+// must survive the preview unmount; the preview's own decisions (which keep
+// the placeholder's null conversation id) do not.
 let suspendedPlaceholder: ApprovalState | null = null;
 
 /**
@@ -71,7 +92,7 @@ export const suspendImageApprovals = (): void => {
 
 export const resumeImageApprovals = (): void => {
     if (suspended === null) return;
-    if (state === suspendedPlaceholder) state = suspended;
+    if (state === suspendedPlaceholder || state.conversationId === null) state = suspended;
     suspended = null;
     suspendedPlaceholder = null;
     emit();
@@ -80,8 +101,17 @@ export const resumeImageApprovals = (): void => {
 /** Non-reactive read for non-component flows (export preparation). */
 export const getApprovedImageUrls = (): string[] => state.approved;
 
+/** Non-reactive read of the rejected URLs. */
+export const getRejectedImageUrls = (): string[] => state.rejected;
+
+const withinBackendLimits = (url: string, entries: number): boolean => url.length <= MAX_DECISION_URL_CHARS && entries < MAX_DECISION_ENTRIES;
+
 export const approveImageUrl = (url: string): void => {
     if (state.approved.includes(url)) return;
+    if (!withinBackendLimits(url, state.approved.length)) {
+        console.warn("Image approval dropped: the backend decision limit is reached or the URL is too long");
+        return;
+    }
     state = { ...state, approved: [...state.approved, url], rejected: state.rejected.filter(rejected => rejected !== url) };
     emit();
     persist();
@@ -89,6 +119,10 @@ export const approveImageUrl = (url: string): void => {
 
 export const rejectImageUrl = (url: string): void => {
     if (state.rejected.includes(url)) return;
+    if (!withinBackendLimits(url, state.rejected.length)) {
+        console.warn("Image rejection dropped: the backend decision limit is reached or the URL is too long");
+        return;
+    }
     state = { ...state, rejected: [...state.rejected, url] };
     emit();
     persist();

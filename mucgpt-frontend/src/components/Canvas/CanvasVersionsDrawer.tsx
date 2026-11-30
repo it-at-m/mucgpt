@@ -14,15 +14,18 @@ import styles from "./CanvasVersionsDrawer.module.css";
 
 // Revision previews are rendered via dangerouslySetInnerHTML, so links must
 // not navigate anywhere (issue #228: markdown injection): their href is
-// stripped, the link text stays visible. Namespace-scoped so other DOMPurify
-// consumers (e.g. SVG sanitization) stay untouched.
-DOMPurify.addHook("afterSanitizeAttributes", node => {
+// stripped, the link text stays visible. The hook must live on an isolated
+// DOMPurify instance: hooks persist across every sanitize call of the shared
+// instance and would strip the hrefs from all canvas export links.
+const revisionPreviewPurify = DOMPurify(window);
+revisionPreviewPurify.addHook("afterSanitizeAttributes", node => {
     const element = node as Element;
     if (element.namespaceURI === "http://www.w3.org/1999/xhtml" && element.tagName === "A") {
         element.removeAttribute("href");
         element.removeAttribute("xlink:href");
     }
 });
+export { revisionPreviewPurify };
 
 interface Props {
     open: boolean;
@@ -60,7 +63,7 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
                 generateHTML(withPolicyLinkMarks(docJson, allowedDomains) as Parameters<typeof generateHTML>[0], canvasExtensions()),
                 allowedDomains
             );
-            return DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } });
+            return revisionPreviewPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } });
         } catch (error) {
             console.error("Canvas revision preview failed:", error);
             return "";

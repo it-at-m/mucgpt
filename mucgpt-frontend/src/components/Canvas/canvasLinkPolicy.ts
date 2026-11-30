@@ -11,7 +11,8 @@ import {
     classifyUrl,
     describeLinkText,
     destinationOf,
-    markdownLinksToPlainText
+    markdownLinksToPlainText,
+    transformOutsideVerbatim
 } from "../MarkdownRenderer/markdownLinkPolicy";
 import { isAllowedForSession, openExternalUrl, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
 
@@ -38,16 +39,21 @@ export const prepareCanvasMarkdown = (markdown: string, allowedDomains: readonly
         const { kind, url: safeUrl } = classifyUrl(url, allowedDomains);
         return kind === "blocked" ? url : safeUrl;
     };
-    let prepared = markdown.replace(INLINE_LINK_RE, (_match, label: string, destination: string) => `[${label}](${policyUrl(destination)})`);
-    prepared = prepared.replace(AUTOLINK_RE, (match, url: string) => {
-        const { kind, url: safeUrl } = classifyUrl(url, allowedDomains);
-        return kind === "blocked" ? match : `<${safeUrl}>`;
-    });
-    prepared = prepared.replace(INLINE_IMAGE_RE, (_match, alt: string, destination: string) => {
-        const url = destinationOf(destination);
-        const { kind, url: safeUrl } = classifyImageUrl(url, allowedDomains);
-        return kind === "blocked" ? describeLinkText(alt, url) : `![${alt}](${safeUrl})`;
-    });
+    // Code contents stay literal: fenced and inline code keep their examples
+    // untouched by the destination rewrites.
+    let prepared = transformOutsideVerbatim(markdown, part =>
+        part
+            .replace(INLINE_LINK_RE, (_match, label: string, destination: string) => `[${label}](${policyUrl(destination)})`)
+            .replace(AUTOLINK_RE, (match, url: string) => {
+                const { kind, url: safeUrl } = classifyUrl(url, allowedDomains);
+                return kind === "blocked" ? match : `<${safeUrl}>`;
+            })
+            .replace(INLINE_IMAGE_RE, (_match, alt: string, destination: string) => {
+                const url = destinationOf(destination);
+                const { kind, url: safeUrl } = classifyImageUrl(url, allowedDomains);
+                return kind === "blocked" ? describeLinkText(alt, url) : `![${alt}](${safeUrl})`;
+            })
+    );
     const tokens: string[] = [];
     prepared = prepared.replace(/!\[[^\]\n]*\]\([^)\n]+\)/g, match => `\uE000${tokens.push(match) - 1}\uE001`);
     prepared = markdownLinksToPlainText(prepared);

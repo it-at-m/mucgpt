@@ -18,7 +18,7 @@ import { isCanvasToolCall, parseCanvasStreamEvent, type CanvasStreamEvent } from
 import { buildToolApprovalResume, toToolApprovalRequests, type ToolApprovalHandler } from "../utils/toolApproval";
 import { fromAgUiRunError, ChatProviderError } from "../utils/providerError";
 import { deleteConversationApi } from "../api/conversations-client";
-import { bindImageApprovals } from "../components/MarkdownRenderer/imageApprovals";
+import { bindImageApprovals, flushPendingImageApprovals } from "../components/MarkdownRenderer/imageApprovals";
 import { scrollIntoNearestContainer } from "../utils/scrollIntoNearestContainer";
 import { getConversationActionCapabilities } from "../utils/conversationActions";
 
@@ -736,6 +736,10 @@ export const makeApiRequest = async (
     if (!persist) {
         return;
     }
+
+    // The backend row exists from this turn on: flush image decisions whose
+    // bind-time save hit the not-yet-created row.
+    flushPendingImageApprovals();
 
     // Save the chat to storage
     if (activeChatRef.current) {

@@ -114,7 +114,14 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
         const statusText = getStatusText(document, t);
         // Removing a document the agent may already have read only stops future reads.
         const stopsFutureUse = document.status === "ready" && document.usedInChat;
-        const removeLabel = t(stopsFutureUse ? "document_library.chip_stop_using" : "document_library.remove", { name: document.name });
+        const removeLabel = t(
+            document.status === "uploading"
+                ? "document_library.cancel_upload"
+                : stopsFutureUse
+                  ? "document_library.chip_stop_using"
+                  : "document_library.remove",
+            { name: document.name }
+        );
 
         return (
             <li key={document.id} className={styles.chipSlot} data-document-id={document.id}>
@@ -142,22 +149,20 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
                             />
                         </Tooltip>
                     )}
-                    {document.status !== "uploading" && (
-                        <Tooltip
-                            content={stopsFutureUse ? t("document_library.chip_stop_using_hint") : removeLabel}
-                            relationship={stopsFutureUse ? "description" : "label"}
-                            positioning="above"
-                        >
-                            <Button
-                                appearance="transparent"
-                                size="small"
-                                icon={<Dismiss16Regular />}
-                                aria-label={removeLabel}
-                                disabled={disabled}
-                                onClick={() => runChipAction(document.id, onRemove)}
-                            />
-                        </Tooltip>
-                    )}
+                    <Tooltip
+                        content={stopsFutureUse ? t("document_library.chip_stop_using_hint") : removeLabel}
+                        relationship={stopsFutureUse ? "description" : "label"}
+                        positioning="above"
+                    >
+                        <Button
+                            appearance="transparent"
+                            size="small"
+                            icon={<Dismiss16Regular />}
+                            aria-label={removeLabel}
+                            disabled={disabled}
+                            onClick={() => runChipAction(document.id, onRemove)}
+                        />
+                    </Tooltip>
                 </div>
             </li>
         );

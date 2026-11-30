@@ -6,7 +6,7 @@ title: Prompts
 
 Der Core-Dienst löst seine Prompts über einen Prompt-Pool auf: Unter `prompts:` in `config.yaml` konfigurierte Prompts werden aus Langfuse geladen, mit eingecheckten lokalen Markdown-Dateien als Fallback.
 
-Siehe den [Leitfaden zu KI-Governance und Compliance-Prüfungen](../AI_GOVERNANCE.md) für den End-to-End-Prüfablauf, den Versionslebenszyklus, die Prüfwarteschlange und die betrieblichen Zuständigkeiten.
+Siehe den [Leitfaden zu KI-Governance und Compliance-Prüfungen](../ai-governance.md) für den End-to-End-Prüfablauf, den Versionslebenszyklus, die Prüfwarteschlange und die betrieblichen Zuständigkeiten.
 
 ## Prompt-Konfiguration
 

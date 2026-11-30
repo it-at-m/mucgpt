@@ -97,7 +97,7 @@ Source priority (core): constructor/init (tests) > env vars > `config.yaml` > `s
 
 Secrets doctrine: real secrets (passwords, API keys, tokens) belong in **environment variables** (prefix + `__`), never in `config.yaml` (ConfigMap/etcd/Git leak risk). Provider API keys are configured per provider and are env-overridable via `MUCGPT_CORE_PROVIDERS__<PROVIDER>__API_KEY`; whole sections can be replaced via the `MUCGPT_CORE_PROVIDERS` / `MUCGPT_CORE_MODELS` JSON env vars.
 
-Migration notes for older configs: (a) lowercase the `config.yaml` keys, (b) move model endpoint/api_key into `providers` and reference them via `provider: <key>`, (c) switch `MUCGPT_CORE_LANGFUSE__*` to the standard `LANGFUSE_*` env vars (see `docs/GETTING_STARTED.md`).
+Migration notes for older configs: (a) lowercase the `config.yaml` keys, (b) move model endpoint/api_key into `providers` and reference them via `provider: <key>`, (c) switch `MUCGPT_CORE_LANGFUSE__*` to the standard `LANGFUSE_*` env vars (see `docs/getting-started.md`).
 
 ## Core service architecture (`mucgpt-core-service/app/`)
 
@@ -145,4 +145,4 @@ Images are released per component by pushing a tag `mucgpt-{frontend,core,core-m
 
 ## Docs worth reading
 
-`docs/GETTING_STARTED.md` (config, LDAP, SSO, MCP setup), `docs/development/workflow.md` (uv workflow, release tags, MCP credential security note), `stack/README.md` (compose topology, ports — gateway :8083, Keycloak :8100 `admin/admin`, needs a `keycloak` hosts entry), `mucgpt-core-service/app/agent/tools/README.md` (tool handling), `DESIGN.md`. Note: `docs/FEATURES.md` is the user-facing view — the technical truth is in the sections above; `docs/development/conversation-persistence.md` covers chat persistence, deletion and the browser chat migration.
+`docs/getting-started.md` (config, LDAP, SSO, MCP setup), `docs/development/workflow.md` (uv workflow, release tags, MCP credential security note), `stack/README.md` (compose topology, ports — gateway :8083, Keycloak :8100 `admin/admin`, needs a `keycloak` hosts entry), `mucgpt-core-service/app/agent/tools/README.md` (tool handling), `DESIGN.md`. Note: `docs/features.md` is the user-facing view — the technical truth is in the sections above; `docs/development/conversation-persistence.md` covers chat persistence, deletion and the browser chat migration.

@@ -4,7 +4,7 @@ title: Roadmap
 
 # Roadmap
 
-Zuletzt aktualisiert: November 2026. Umgesetzte Funktionen sind in der [Funktionsdokumentation](./FEATURES.md) ausführlich beschrieben; laufende Arbeiten und Vorschläge werden in den [offenen Issues](https://github.com/it-at-m/mucgpt/issues) verfolgt.
+Zuletzt aktualisiert: November 2026. Umgesetzte Funktionen sind in der [Funktionsdokumentation](./features.md) ausführlich beschrieben; laufende Arbeiten und Vorschläge werden in den [offenen Issues](https://github.com/it-at-m/mucgpt/issues) verfolgt.
 
 ```mermaid
 timeline

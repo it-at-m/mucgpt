@@ -4,7 +4,7 @@ title: Roadmap
 
 # Roadmap
 
-Last updated: November 2026. Shipped capabilities are described in detail in the [Features documentation](./FEATURES.md); work in progress and proposals are tracked in the [open issues](https://github.com/it-at-m/mucgpt/issues).
+Last updated: November 2026. Shipped capabilities are described in detail in the [Features documentation](./features.md); work in progress and proposals are tracked in the [open issues](https://github.com/it-at-m/mucgpt/issues).
 
 ```mermaid
 timeline

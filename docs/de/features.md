@@ -50,7 +50,7 @@ Diese Beispiele sind illustrativ — die Plattform ist darauf ausgelegt, mit wei
 
 ## AI Governance und Compliance-Prüfungen
 
-Systemprompts von Assistenten können vor dem Speichern gegen konfigurierte Hochrisiko-Anwendungsfälle des EU AI Act geprüft werden. Hochrisiko-Feststellungen leiten die unveränderliche Assistentenversion an eine Warteschlange für die Prüfung durch Administratoren oder die Rechtsabteilung weiter. Details zu Ablaufdiagrammen, Konfiguration, Verifikationsregeln und dem Lebenszyklus der Prüfung finden Sie im [Leitfaden zu AI Governance und Compliance-Prüfungen](AI_GOVERNANCE.md).
+Systemprompts von Assistenten können vor dem Speichern gegen konfigurierte Hochrisiko-Anwendungsfälle des EU AI Act geprüft werden. Hochrisiko-Feststellungen leiten die unveränderliche Assistentenversion an eine Warteschlange für die Prüfung durch Administratoren oder die Rechtsabteilung weiter. Details zu Ablaufdiagrammen, Konfiguration, Verifikationsregeln und dem Lebenszyklus der Prüfung finden Sie im [Leitfaden zu AI Governance und Compliance-Prüfungen](ai-governance.md).
 
 ## Startseite
 

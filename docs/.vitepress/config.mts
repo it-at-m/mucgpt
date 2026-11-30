@@ -23,16 +23,6 @@ export default withMermaid(
                 `(function(){var u="${base}";var f=function(){var l=document.getElementById("favicon");if(!l)return;l.href=window.matchMedia("(prefers-color-scheme: dark)").matches?u+"edelweiss_white_96.svg":u+"edelweiss_black_96.svg"};f();window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",f)})();`
             ]
         ],
-        // Pretty routes without moving files; existing repo links to
-        // docs/GETTING_STARTED.md etc. keep working on GitHub.
-        rewrites: {
-            "FEATURES.md": "features.md",
-            "GETTING_STARTED.md": "getting-started.md",
-            "AI_GOVERNANCE.md": "ai-governance.md",
-            "de/FEATURES.md": "de/features.md",
-            "de/GETTING_STARTED.md": "de/getting-started.md",
-            "de/AI_GOVERNANCE.md": "de/ai-governance.md"
-        },
         sitemap: {
             hostname: "https://mucgpt.oss.muenchen.de"
         },

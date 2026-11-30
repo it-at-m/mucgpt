@@ -171,4 +171,4 @@ Die mitgelieferten Kategorie-Prompts sind eine allgemeine Beispielimplementierun
 
 - [Erste Schritte: Konfigurationseinrichtung](operations/configuration.md)
 - [Compliance-Experiment und Evaluations-Workflow](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md)
-- [Nutzerorientierter Funktionsüberblick](FEATURES.md)
+- [Nutzerorientierter Funktionsüberblick](features.md)

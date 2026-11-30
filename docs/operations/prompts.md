@@ -8,7 +8,7 @@ The core service resolves its prompts through a prompt pool: prompts configured
 under `prompts:` in `config.yaml` are loaded from Langfuse, with committed local
 Markdown files as fallbacks.
 
-See the [AI governance and compliance checks guide](../AI_GOVERNANCE.md) for the
+See the [AI governance and compliance checks guide](../ai-governance.md) for the
 end-to-end screening flow, version lifecycle, review queue, and operational
 responsibilities.
 

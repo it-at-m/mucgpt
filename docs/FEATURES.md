@@ -75,18 +75,7 @@ Dictate directly into the chat input: a microphone button appears next to the in
 - **Language follows the interface language.** German interface → German transcription, with automatic language detection where the model supports it.
 - **Voice activity detection.** Recording stops automatically after a pause; segments are transcribed live while you speak.
 
-Available models (deployments select exactly one — the line-up grows over time):
-
-| Model                           | Languages                                                                         | Requirements            |
-| ------------------------------- | --------------------------------------------------------------------------------- | ----------------------- |
-| Whisper Small                   | Multilingual (incl. German)                                                       | None (runs on CPU/WASM) |
-| Whisper Large v3 Turbo          | Multilingual (incl. German)                                                       | WebGPU                  |
-| Whisper Large v3 Turbo German   | German                                                                            | WebGPU                  |
-| Distil-Whisper Large v3 German  | German                                                                            | None (runs on CPU/WASM) |
-| NVIDIA Canary 180M Flash        | English, German, French, Spanish                                                  | None (runs on CPU/WASM) |
-| NVIDIA Parakeet TDT 0.6B v3     | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
-| NVIDIA Parakeet Ultra           | 25 languages, automatic detection (incl. Ukrainian), punctuation & capitalization | None (runs on CPU/WASM) |
-| NVIDIA Parakeet Redux (ternary) | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
+The example deployment ships with **NVIDIA Parakeet Ultra** — 25 languages with automatic detection (incl. Ukrainian), punctuation and capitalization, running on CPU/WASM. The full model line-up an administrator can choose from (Whisper, Canary, and the other Parakeet variants) is documented in the [transcription operations guide](operations/transcription.md#available-models).
 
 The feature must be enabled per deployment; if the microphone button is missing, your administrator has not activated it yet.
 

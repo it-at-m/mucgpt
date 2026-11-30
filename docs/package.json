@@ -15,8 +15,10 @@
     },
     "devDependencies": {
         "medium-zoom": "^1.1.2",
+        "mermaid": "^11.17.2",
         "prettier": "3.9.10",
         "vitepress": "1.6.4",
-        "vitepress-plugin-llms": "^1.15.0"
+        "vitepress-plugin-llms": "^1.15.0",
+        "vitepress-plugin-mermaid": "^2.0.17"
     }
 }

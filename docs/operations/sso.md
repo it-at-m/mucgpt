@@ -28,3 +28,5 @@ MUCGPT_ASSISTANT_SSO__ROLE=mucgpt-user
 - Configure a role that is emitted by your identity provider, such as `mucgpt-user`.
 - The API Gateway handles OpenID Connect login, token issuance, and validation; services receive a validated access token.
 - The access token includes a configured user-ID claim and a configurable organization claim. The latter is combined with the LDAP organization tree to scope assistant publishing and access.
+
+The local Compose stack seeds its Keycloak realm with the [Keycloak Migration Framework](https://mayope.github.io/keycloakmigration/).

@@ -6,7 +6,7 @@ title: Architecture
 
 MUCGPT uses a modern microservices architecture optimized for scalability and maintainability:
 
-- **Frontend**: User interface layer built with React; receives agent runs as an [AG-UI](https://docs.ag-ui.com/) event stream
+- **Frontend**: User interface layer built with React (based on a template from [Microsoft Azure](https://github.com/Azure-Samples/azure-search-openai-demo)); receives agent runs as an [AG-UI](https://docs.ag-ui.com/) event stream
 - **API Gateway**: Entry point for all client requests, based on the Spring-based [RefArch gateway](https://refarch.oss.muenchen.de/gateway.html) with OAuth2/OpenID Connect
 - **Core service**: LLM agent orchestration (LangGraph / Deep Agents), tool integration, document parsing, and server-side conversation persistence
 - **Assistant service**: Configuration management for assistants — creation, modification, and sharing

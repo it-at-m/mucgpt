@@ -27,6 +27,21 @@ transcription_model: "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx" # Default: unset
 
 The id must match an entry of the frontend's model list (`mucgpt-frontend/src/config/transcriptionModels.ts`); unknown ids disable transcription in the frontend (console warning) instead of silently running a different model. When `TRANSCRIPTION_ENABLED` is turned on without specifying a model, the backend logs a warning and the feature stays disabled — there is no default.
 
+## Available models
+
+Deployments select exactly one model — the line-up grows over time. The model id must match an entry of the frontend registry (`mucgpt-frontend/src/config/transcriptionModels.ts`); the example configuration uses `Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx` (NVIDIA Parakeet Ultra).
+
+| Model                           | Languages                                                                         | Requirements            |
+| ------------------------------- | --------------------------------------------------------------------------------- | ----------------------- |
+| Whisper Small                   | Multilingual (incl. German)                                                       | None (runs on CPU/WASM) |
+| Whisper Large v3 Turbo          | Multilingual (incl. German)                                                       | WebGPU                  |
+| Whisper Large v3 Turbo German   | German                                                                            | WebGPU                  |
+| Distil-Whisper Large v3 German  | German                                                                            | None (runs on CPU/WASM) |
+| NVIDIA Canary 180M Flash        | English, German, French, Spanish                                                  | None (runs on CPU/WASM) |
+| NVIDIA Parakeet TDT 0.6B v3     | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
+| NVIDIA Parakeet Ultra           | 25 languages, automatic detection (incl. Ukrainian), punctuation & capitalization | None (runs on CPU/WASM) |
+| NVIDIA Parakeet Redux (ternary) | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
+
 Notes for operators:
 
 - All transcription models (Whisper, NVIDIA Canary/Parakeet) run client-side on WebGPU or WASM; the browser downloads them directly from their model registry (Hugging Face) and caches them locally.

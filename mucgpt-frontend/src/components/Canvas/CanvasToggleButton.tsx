@@ -11,14 +11,15 @@ interface Props {
 }
 
 /**
- * Header action that reopens a closed canvas. Hidden while the canvas is empty:
- * the agent opens the canvas itself on its first write, so there is nothing to
- * reopen before that.
+ * Header action that opens the canvas. Always offered while the panel is
+ * closed: it is the discoverable entry point for the canvas — including
+ * starting from an empty draft (the pre-chat draft machinery persists typed
+ * content until the chat's first turn adopts it).
  */
 export const CanvasToggleButton = ({ controller }: Props) => {
     const { t } = useTranslation();
     const buttonRef = useRef<HTMLButtonElement>(null);
-    const isVisible = !controller.isOpen && controller.hasContent;
+    const isVisible = !controller.isOpen;
 
     // Closing the canvas unmounts the focused control inside it while this button
     // was not mounted, so no focus-restore target survives; reclaim the lost focus.

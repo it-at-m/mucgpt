@@ -34,6 +34,7 @@ import { useToolStatusToasts } from "../../hooks/useToolStatusToasts";
 import { useGlobalToastContext } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { useCanvasController } from "../../hooks/useCanvasController";
 import { CanvasSplitView } from "../../components/Canvas/CanvasSplitView";
+import { CanvasToggleButton } from "../../components/Canvas/CanvasToggleButton";
 import { useUnifiedHistory, useUnifiedHistoryRegistration } from "../../components/UnifiedHistory";
 import { useLocation, useNavigate } from "react-router-dom";
 import { UserContext } from "../layout/UserContextProvider";
@@ -512,7 +513,6 @@ const Chat = () => {
         const documentsFromUrl = queryParams.get("documents");
         const newChatToken = queryParams.get("new");
         const chatIdFromUrl = queryParams.get("chatId");
-        const canvasRequested = queryParams.get("canvas") !== null;
 
         return {
             questionFromUrl,
@@ -520,8 +520,7 @@ const Chat = () => {
             documentsFromUrl,
             newChatRequested: newChatToken !== null,
             newChatToken,
-            chatIdFromUrl,
-            canvasRequested
+            chatIdFromUrl
         };
     }, [location.hash, location.search]);
 
@@ -586,7 +585,7 @@ const Chat = () => {
         isLoadingRef.current = true;
 
         // Check URL for question parameter - Handle hash router format
-        const { questionFromUrl, toolsFromUrl, documentsFromUrl, newChatRequested, newChatToken, chatIdFromUrl, canvasRequested } = getNavigationParams();
+        const { questionFromUrl, toolsFromUrl, documentsFromUrl, newChatRequested, newChatToken, chatIdFromUrl } = getNavigationParams();
 
         if (documentsFromUrl && !chatIdFromUrl) {
             const ids = documentsFromUrl.split(",");
@@ -644,9 +643,6 @@ const Chat = () => {
                 });
         } else if (questionFromUrl || newChatRequested) {
             lastHandledNewChatTokenRef.current = newChatToken;
-            if (newChatRequested && canvasRequested) {
-                canvasRef.current.setIsOpen(true);
-            }
             setPendingQuestion(questionFromUrl);
             Promise.resolve(
                 newChatRequested
@@ -683,7 +679,7 @@ const Chat = () => {
             return;
         }
 
-        const { chatIdFromUrl, newChatRequested, newChatToken, canvasRequested } = getNavigationParams();
+        const { chatIdFromUrl, newChatRequested, newChatToken } = getNavigationParams();
 
         if (chatIdFromUrl && chatIdFromUrl !== activeChatRef.current) {
             void loadChat(chatIdFromUrl).then(async loaded => {
@@ -702,9 +698,6 @@ const Chat = () => {
         }
 
         lastHandledNewChatTokenRef.current = newChatToken;
-        if (canvasRequested) {
-            canvasRef.current.setIsOpen(true);
-        }
         if (isCurrentChatEmpty) {
             clearNavigationQueryParams();
             return;
@@ -939,14 +932,17 @@ const Chat = () => {
                     header_as_markdown={false}
                     messages_description={t("common.messages")}
                     actions={
-                        showAgUiEventLog && (
-                            <Button
-                                appearance="transparent"
-                                icon={<Code24Regular />}
-                                onClick={() => setIsEventDrawerOpen(true)}
-                                aria-label={t("chat.show_ag_ui_events")}
-                            />
-                        )
+                        <>
+                            <CanvasToggleButton controller={canvas} />
+                            {showAgUiEventLog && (
+                                <Button
+                                    appearance="transparent"
+                                    icon={<Code24Regular />}
+                                    onClick={() => setIsEventDrawerOpen(true)}
+                                    aria-label={t("chat.show_ag_ui_events")}
+                                />
+                            )}
+                        </>
                     }
                 />
             </>

@@ -10,7 +10,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 
 const Harness = ({ withInput = false }: { withInput?: boolean }) => {
     const [isOpen, setIsOpen] = useState(false);
-    const controller = { isOpen, setIsOpen, hasContent: true } as unknown as CanvasControllerInstance;
+    const controller = { isOpen, setIsOpen } as unknown as CanvasControllerInstance;
     return (
         <>
             {withInput && <input aria-label="chat input" />}
@@ -21,6 +21,15 @@ const Harness = ({ withInput = false }: { withInput?: boolean }) => {
 };
 
 describe("CanvasToggleButton", () => {
+    it("is visible on an empty closed canvas and opens it", () => {
+        render(<Harness />);
+        const toggle = screen.getByRole("button", { name: "canvas.toggle" });
+        expect(toggle).toBeInTheDocument();
+
+        fireEvent.click(toggle);
+        expect(screen.queryByRole("button", { name: "canvas.toggle" })).not.toBeInTheDocument();
+    });
+
     it("takes focus back when closing the canvas drops focus to the document body", () => {
         render(<Harness />);
         fireEvent.click(screen.getByRole("button", { name: "canvas.toggle" }));

@@ -220,6 +220,49 @@ describe("QuestionInput documents", () => {
         expect(announce).toHaveBeenCalledWith("document_library.announce_ready", { polite: true });
     });
 
+    it("keeps focus in the composer when a focused upload completes", async () => {
+        let finishUpload: (document: DocumentMetadata) => void = () => {};
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(resolve => (finishUpload = resolve)));
+        render(<Harness />);
+        dropFiles([new File(["hello"], "Bericht.txt", { type: "text/plain" })]);
+        await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalledOnce());
+        screen.getByRole("button", { name: "document_library.cancel_upload" }).focus();
+
+        await act(async () =>
+            finishUpload({ ...libraryEntry({ id: "new", filename: "Bericht.txt" }), text_length: 5, preview: "hello", preview_kind: "initial_excerpt" })
+        );
+
+        expect(screen.getByRole("textbox")).toHaveFocus();
+    });
+
+    it("keeps focus in the composer when a focused upload is replaced by a duplicate", async () => {
+        let finishList: (documents: DocumentLibraryEntry[]) => void = () => {};
+        vi.mocked(listDocumentsApi).mockReturnValue(new Promise(resolve => (finishList = resolve)));
+        render(<Harness />);
+        dropFiles([new File(["12345"], "Policy.txt", { type: "text/plain" })]);
+        screen.getByRole("button", { name: "document_library.cancel_upload" }).focus();
+
+        await act(async () => finishList([libraryEntry()]));
+        expect(screen.getByRole("textbox")).toHaveFocus();
+        expect(uploadDocumentApi).not.toHaveBeenCalled();
+    });
+
+    it("does not move focus if the user leaves a pending upload before it completes", async () => {
+        let finishUpload: (document: DocumentMetadata) => void = () => {};
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(resolve => (finishUpload = resolve)));
+        render(<Harness />);
+        dropFiles([new File(["hello"], "Bericht.txt", { type: "text/plain" })]);
+        await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalledOnce());
+        screen.getByRole("button", { name: "document_library.cancel_upload" }).focus();
+        const menu = screen.getByRole("button", { name: "document_library.menu_trigger" });
+        menu.focus();
+
+        await act(async () =>
+            finishUpload({ ...libraryEntry({ id: "new", filename: "Bericht.txt" }), text_length: 5, preview: "hello", preview_kind: "initial_excerpt" })
+        );
+        expect(menu).toHaveFocus();
+    });
+
     it("cancels an upload during duplicate checking without starting it or attaching a duplicate", async () => {
         let finishList: (documents: DocumentLibraryEntry[]) => void = () => {};
         vi.mocked(listDocumentsApi).mockReturnValue(new Promise(resolve => (finishList = resolve)));

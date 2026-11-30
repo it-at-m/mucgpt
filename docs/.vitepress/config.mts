@@ -50,7 +50,20 @@ export default defineConfig({
             },
             {
                 text: "Operations",
-                items: [{ text: "Getting Started", link: "/getting-started" }]
+                items: [
+                    { text: "Getting Started", link: "/getting-started" },
+                    { text: "Configuration", link: "/operations/configuration" },
+                    { text: "Models", link: "/operations/models" },
+                    { text: "Prompts", link: "/operations/prompts" },
+                    { text: "Documents", link: "/operations/documents" },
+                    { text: "Transcription", link: "/operations/transcription" },
+                    { text: "Canvas HTML whitelist", link: "/operations/canvas-whitelist" },
+                    { text: "LDAP", link: "/operations/ldap" },
+                    { text: "SSO", link: "/operations/sso" },
+                    { text: "MCP", link: "/operations/mcp" },
+                    { text: "Docker stack", link: "/operations/docker-stack" },
+                    { text: "Troubleshooting", link: "/operations/troubleshooting" }
+                ]
             },
             {
                 text: "Governance",

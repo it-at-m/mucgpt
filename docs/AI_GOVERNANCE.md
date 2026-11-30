@@ -231,6 +231,6 @@ in use.
 
 ## Related Documentation
 
-- [Getting Started: configuration setup](GETTING_STARTED.md)
+- [Getting Started: configuration setup](operations/configuration.md)
 - [Compliance experiment and evaluation workflow](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md)
 - [User-facing feature overview](FEATURES.md)

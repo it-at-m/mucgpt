@@ -14,7 +14,6 @@
 [![Gitmoij][gitmoij-shield]][gitmoij]
 [![GitHub license][license-shield]][license]
 [![GitHub release version][github-release-shield]][releases]
-[![Demo-Frontend][pages-shield]][pages]
 
 <!-- Tech Stack -->
 
@@ -45,7 +44,7 @@
 [![Assistant service version][assistant-service-version-shield]][assistant-service-container]
 [![Migrations service version][migrations-service-version-shield]][migrations-service-container]
 
-All release images are published to GitHub Container Registry (links above) and mirrored to the [openCode container registry][opencode-container-registry] — same tags, same runnable platform images. Tags, pull examples, and database migration ordering: [Run with Docker](docs/operations/docker-stack.md).
+All release images are published to GitHub Container Registry (links above) and mirrored to the [openCode container registry][opencode-container-registry] — same tags, same runnable platform images. Tags, pull examples, and database migration ordering: [Run with Docker](https://mucgpt.oss.muenchen.de/operations/docker-stack).
 
 [![Frontend version][frontend-opencode-version-shield]][opencode-container-registry]
 [![Core service version][core-opencode-version-shield]][opencode-container-registry]
@@ -68,7 +67,6 @@ All release images are published to GitHub Container Registry (links above) and 
 [react-shield]: https://shields.io/badge/react-blue?logo=react&style=for-the-badge&logoColor=white
 [postgres-shield]: https://img.shields.io/badge/postgres-blue?&style=for-the-badge&logo=postgresql&logoColor=white
 [langgraph-shield]: https://img.shields.io/badge/LangGraph-blue?&style=for-the-badge&logo=langgraph&logoColor=white
-[pages-shield]: https://img.shields.io/badge/Demo-blue?logo=github&logoColor=white&style=for-the-badge
 <!-- Note: shields tag filters are plain globs — no character classes or exclusions.
      `mucgpt-core-*` therefore also matches `mucgpt-core-migrations-*` tags (harmless while
      the core tag is created after the migrations tag in each release train), and
@@ -102,7 +100,7 @@ All release images are published to GitHub Container Registry (links above) and 
 
 MUCGPT is a web interface to large language models (LLMs) for public administration, built by [it@M](https://opensource.muenchen.de/) (City of Munich). Users chat with an agentic system that can use tools (including MCP), work on a shared canvas, and create and share **assistants** — reusable configurations of the agent with their own system prompts and enabled tools. Roles and rights management is facilitated by access to an OpenID Connect provider.
 
-To get a feel for it, take a look at our [demo frontend](https://it-at-m.github.io/mucgpt/). The [Features documentation](docs/FEATURES.md) describes all capabilities in detail; the [open issues](https://github.com/it-at-m/mucgpt/issues) list proposed features and known issues.
+The [documentation](https://mucgpt.oss.muenchen.de/) describes all capabilities in detail; the [open issues](https://github.com/it-at-m/mucgpt/issues) list proposed features and known issues.
 
 ## Table of contents
 
@@ -122,7 +120,6 @@ To get a feel for it, take a look at our [demo frontend](https://it-at-m.github.
 [fastapi]: https://fastapi.tiangolo.com/
 [postgres]: https://www.postgresql.org/
 [langgraph]: https://langchain-ai.github.io/langgraph/
-[pages]: https://it-at-m.github.io/mucgpt/
 [react]: https://react.dev/
 
 ## ⚒️ Built With
@@ -149,15 +146,15 @@ To get a feel for it, take a look at our [demo frontend](https://it-at-m.github.
 
 ## 🏃‍♂️‍➡️ Getting started
 
-Please check the [Getting Started documentation](docs/GETTING_STARTED.md) for detailed instructions on configuration, LDAP, SSO, MCP setup, and running the application.
+Please check the [Getting Started documentation](https://mucgpt.oss.muenchen.de/getting-started) for detailed instructions on configuration, LDAP, SSO, MCP setup, and running the application.
 
 ## 🛤️ Roadmap
 
-The roadmap — what shipped in 2026 and what is planned next — lives in the [documentation](docs/roadmap.md).
+The roadmap — what shipped in 2026 and what is planned next — lives in the [documentation](https://mucgpt.oss.muenchen.de/roadmap).
 
 ## 📃 Documentation
 
-The full documentation lives in [`docs/`](https://github.com/it-at-m/mucgpt/tree/main/docs): features, getting started, operations guides, AI governance, architecture, and developer docs.
+The full documentation is rendered at **[mucgpt.oss.muenchen.de](https://mucgpt.oss.muenchen.de/)** — features, getting started, operations guides, AI governance, architecture, and developer docs (sources in [`docs/`](https://github.com/it-at-m/mucgpt/tree/main/docs)).
 
 ### Architecture Overview
 
@@ -170,7 +167,7 @@ MUCGPT uses a modern microservices architecture: a React frontend that receives 
 </picture>
 <!-- markdownlint-enable MD033 -->
 
-The full component overview — service responsibilities, integrations (LLM gateways, MCP servers, Langfuse), and the rendered diagram — is part of the [architecture documentation](docs/architecture.md).
+The full component overview — service responsibilities, integrations (LLM gateways, MCP servers, Langfuse), and the rendered diagram — is part of the [architecture documentation](https://mucgpt.oss.muenchen.de/architecture).
 
 ## 🖊️ Contributing
 

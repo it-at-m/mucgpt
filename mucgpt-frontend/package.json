@@ -107,7 +107,6 @@
     "private": true,
     "scripts": {
         "build": "tsc && vite build --outDir dist ",
-        "build:ghpages": "tsc  && vite build --mode ghpages",
         "buildlocal": "tsc && vite build",
         "dev": "vite",
         "dev-no-mock": "vite --mode development-no-mock",

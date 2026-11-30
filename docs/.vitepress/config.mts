@@ -2,9 +2,8 @@ import { defineConfig } from "vitepress";
 import llmstxt from "vitepress-plugin-llms";
 import { withMermaid } from "vitepress-plugin-mermaid";
 
-// GitHub Pages deploy overrides this via DOCS_BASE=/mucgpt/docs/ (see
-// .github/workflows/deploy-github-pages.yml); local dev uses "/".
-const base = process.env.DOCS_BASE ?? "/";
+// The docs are the entire GitHub Pages site at https://mucgpt.oss.muenchen.de/.
+const base = "/";
 
 // https://vitepress.dev/reference/site-config
 export default withMermaid(
@@ -32,7 +31,7 @@ export default withMermaid(
             "AI_GOVERNANCE.md": "ai-governance.md"
         },
         sitemap: {
-            hostname: "https://it-at-m.github.io"
+            hostname: "https://mucgpt.oss.muenchen.de"
         },
         locales: {
             // TODO(phase-6): add the `de` locale (mirror tree under docs/de/).

@@ -191,13 +191,10 @@ export async function loadConversation<C>(
     };
 }
 
-/** Fetch the conversation's persisted approvals; failures degrade to empty lists. */
+/** Fetch the conversation's persisted approvals. Failures propagate: degrading
+ * to empty lists would let the next approval overwrite the server lists and
+ * drop the persisted decisions. */
 async function fetchImageApprovalsFromServer(conversationId: string): Promise<{ approvedImages: string[]; rejectedImages: string[] }> {
-    try {
-        const metadata = (await listConversationsApi()).find(conversation => conversation.conversation_id === conversationId);
-        return { approvedImages: metadata?.approved_images ?? [], rejectedImages: metadata?.rejected_images ?? [] };
-    } catch (error) {
-        console.warn("Failed to load image approvals:", error);
-        return { approvedImages: [], rejectedImages: [] };
-    }
+    const metadata = (await listConversationsApi()).find(conversation => conversation.conversation_id === conversationId);
+    return { approvedImages: metadata?.approved_images ?? [], rejectedImages: metadata?.rejected_images ?? [] };
 }

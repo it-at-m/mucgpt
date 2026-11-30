@@ -390,6 +390,16 @@ describe("conversation history", () => {
         expect((await loadConversation(storage, "local", "local", {})).chat.messages).toEqual(cached.messages);
     });
 
+    it("propagates approvals-listing failures instead of degrading to empty lists", async () => {
+        const cached = { id: "local", backendPersisted: false, config: {}, messages: [{ user: "Question", response: { answer: "Answer" } }] };
+        vi.mocked(StorageService.prototype.get).mockResolvedValue(cached);
+        const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
+        vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("Missing", 404));
+        vi.mocked(listConversationsApi).mockRejectedValue(new ApiError("Listing failed", 500));
+
+        await expect(loadConversation(storage, "local", "local", {})).rejects.toMatchObject({ status: 500 });
+    });
+
     it("returns the conversation's image approvals alongside a cached transcript", async () => {
         const cached = { id: "local", backendPersisted: false, config: {}, messages: [{ user: "Question", response: { answer: "Answer" } }] };
         vi.mocked(StorageService.prototype.get).mockResolvedValue(cached);

@@ -70,6 +70,17 @@ const serialize = (editor: Editor): string => {
     return storage.serializer.serialize(editor.state.doc);
 };
 
+describe("image serialization", () => {
+    it("preserves existing percent escapes in image destinations", () => {
+        const editor = new Editor({ extensions: canvasExtensions(), content: "![Plan](<https://example.com/a%20b.png>)" });
+        try {
+            expect(serialize(editor)).toContain("<https://example.com/a%20b.png>");
+        } finally {
+            editor.destroy();
+        }
+    });
+});
+
 describe("markdown round trip", () => {
     for (const fixture of FIXTURES) {
         it(`is idempotent for: ${fixture.name}`, () => {

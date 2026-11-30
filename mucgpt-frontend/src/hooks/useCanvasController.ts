@@ -325,6 +325,10 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                 },
                 handlePaste: (view, event) => {
                     const text = event.clipboardData?.getData("text/plain") ?? "";
+                    const from = view.state.selection.$from;
+                    // Inside a code block or code span the paste stays literal
+                    // text: the markdown parser must not turn it into a node.
+                    if (from.parent.type.name === "codeBlock" || from.marks().some(mark => mark.type.name === "code")) return false;
                     const markdown = imagePasteMarkdown(text, allowedDomainsRef.current);
                     if (markdown === null) return false;
                     event.preventDefault();

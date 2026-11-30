@@ -6,11 +6,13 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExternalLinkDialog } from "./ExternalLinkDialog";
+import { ApiError } from "../../api/fetch-utils";
 import { classifyImageUrl, classifyUrl, markdownLinksToPlainText, safeMarkdownComponents, stripMarkdownLinks } from "./markdownLinkPolicy";
 import {
     approveImageUrl,
     bindImageApprovals,
     configureImageApprovals,
+    flushPendingImageApprovals,
     getApprovedImageUrls,
     rejectImageUrl,
     resumeImageApprovals,
@@ -205,6 +207,45 @@ describe("markdownLinkPolicy", () => {
         expect(putApprovedImagesMock).toHaveBeenLastCalledWith("conv-2", ["https://e.test/pending.png"], []);
     });
 
+    it("tracks pending persistence per conversation", async () => {
+        configureImageApprovals("conv-1", [], []);
+        putApprovedImagesMock.mockRejectedValueOnce(new ApiError("row missing", 404));
+        act(() => {
+            approveImageUrl("https://e.test/a.png");
+        });
+        await act(async () => {});
+
+        configureImageApprovals("conv-2", [], []);
+        act(() => {
+            approveImageUrl("https://e.test/b.png");
+        });
+        await act(async () => {});
+
+        // conv-1 is still pending: the flush re-persists its current decisions
+        configureImageApprovals("conv-1", ["https://e.test/a.png"], []);
+        flushPendingImageApprovals();
+        expect(putApprovedImagesMock).toHaveBeenLastCalledWith("conv-1", ["https://e.test/a.png"], []);
+
+        // a conversation without pending state is not flushed
+        putApprovedImagesMock.mockClear();
+        configureImageApprovals("conv-3", [], []);
+        flushPendingImageApprovals();
+        expect(putApprovedImagesMock).not.toHaveBeenCalled();
+    });
+
+    it("drops decisions that would exceed the backend limits", () => {
+        configureImageApprovals("conv", [], []);
+        approveImageUrl("https://e.test/" + "x".repeat(2048) + ".png");
+        expect(getApprovedImageUrls()).toEqual([]);
+
+        for (let index = 0; index < 100; index++) {
+            approveImageUrl(`https://e.test/${index}.png`);
+        }
+        approveImageUrl("https://e.test/overflow.png");
+        expect(getApprovedImageUrls()).toHaveLength(100);
+        configureImageApprovals(null, []);
+    });
+
     it("restores the suspended approvals unless a newer configure happened while suspended", () => {
         configureImageApprovals("conv-1", ["https://approved.example.com/a.png"]);
         suspendImageApprovals();
@@ -324,6 +365,11 @@ describe("stripMarkdownLinks", () => {
         expect(stripMarkdownLinks("<https://evil.example.com>")).toBe("https://evil.example.com");
     });
 
+    it("unwraps uppercase-scheme and email autolinks", () => {
+        expect(stripMarkdownLinks("<HTTPS://evil.example.com/path>")).toBe("HTTPS://evil.example.com/path");
+        expect(stripMarkdownLinks("<person@example.org>")).toBe("person@example.org");
+    });
+
     it("leaves fenced and inline code untouched", () => {
         const markdown = "text [a](https://x.example.com)\n\n```\n[keep](https://code.example.com)\n```\n\ninline `[also kept](y)`";
         const result = stripMarkdownLinks(markdown);
@@ -365,6 +411,11 @@ describe("markdownLinksToPlainText", () => {
 
     it("unwraps autolinks", () => {
         expect(markdownLinksToPlainText("Besuch <https://muenchen.de> heute")).toBe("Besuch https://muenchen.de heute");
+    });
+
+    it("unwraps uppercase-scheme and email autolinks", () => {
+        expect(markdownLinksToPlainText("<HTTPS://muenchen.de/pfad>")).toBe("HTTPS://muenchen.de/pfad");
+        expect(markdownLinksToPlainText("Kontakt <person@example.org>")).toBe("Kontakt person@example.org");
     });
 
     it("resolves reference links via their definitions", () => {

@@ -144,7 +144,14 @@ describe("collectVerbatimRanges parity with the backend mirror", () => {
                 [9, 11],
                 [19, 52]
             ]
-        ]
+        ],
+        // a closing fence may only be followed by spaces or tabs
+        ["```\ncode\n```not-a-close\nafter", [[0, 29]]],
+        // definition labels are literal text: no code span inside them
+        ["[p`x`]: https://evil.example/pixel.png\n![p`x`]", [[42, 45]]],
+        // escaped backticks can neither open nor close a code span
+        ["![\\`Plan\\`](<https://example.com/pixel.png>)", []],
+        ["\\`span\\`", []]
     ];
 
     it.each(vectors)("keeps the same verbatim ranges as the backend for %j", (text, expected) => {

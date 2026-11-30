@@ -700,8 +700,9 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
             }
 
-            // Scope the image-approval store together with the transcript swap.
-            configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
+            // Scope the image-approval store together with the transcript swap;
+            // the backend knows the conversation by its unprefixed id.
+            configureImageApprovals(id.slice(prefix.length), loaded.approvedImages, loaded.rejectedImages);
             cancelToolApproval();
             setError(undefined);
             dispatch({ type: "SET_ANSWERS", payload: chat.messages });

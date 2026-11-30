@@ -4,6 +4,7 @@ import { act } from "react";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Editor } from "@tiptap/core";
+import * as prosemirrorModel from "prosemirror-model";
 
 import { canvasExtensions } from "../components/Canvas/canvasExtensions";
 import { caretMarkdownOffset, markdownStorage, tableSelectionMarkdownAt, useCanvasController, type CanvasControllerInstance } from "./useCanvasController";
@@ -977,5 +978,61 @@ describe("selection markdown and caret offsets with whitelisted HTML", () => {
         const markdown = harness.current.getMarkdown();
         expect(offset).toBe(markdown.indexOf("sser Welt"));
         expect(markdown.slice(offset!, offset! + 3)).toBe("sse");
+    });
+});
+
+describe("image paste handling", () => {
+    const firePaste = (harness: ReturnType<typeof renderController>, text: string) => {
+        const editor = harness.current.editor!;
+        const event = {
+            clipboardData: { getData: () => text },
+            preventDefault: () => {}
+        } as unknown as ClipboardEvent;
+        let handled = false;
+        editor.view.someProp("handlePaste", pasteHandler => {
+            handled = pasteHandler(editor.view, event, prosemirrorModel.Slice.empty) === true;
+            return true;
+        });
+        return handled;
+    };
+
+    it("keeps image-url pastes literal inside a code block", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("```\ncode line\n```");
+            harness.current.setIsOpen(true);
+            const editor = harness.current.editor!;
+            const pos = posOf(editor, "code line") + 2;
+            editor.chain().setTextSelection({ from: pos, to: pos }).run();
+        });
+        expect(firePaste(harness, "https://example.com/plan.png")).toBe(false);
+        // the conversion is skipped: no image node may appear in the code block
+        expect(harness.current.getMarkdown()).not.toContain("![");
+    });
+
+    it("keeps image-url pastes literal inside a code span", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("a `x` b");
+            harness.current.setIsOpen(true);
+            const editor = harness.current.editor!;
+            const pos = posOf(editor, "x") + 1;
+            editor.chain().setTextSelection({ from: pos, to: pos }).run();
+        });
+        expect(firePaste(harness, "https://example.com/plan.png")).toBe(false);
+        expect(harness.current.getMarkdown()).not.toContain("![");
+    });
+
+    it("converts image-url pastes outside code contexts", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("");
+            harness.current.setIsOpen(true);
+        });
+        expect(firePaste(harness, "https://example.com/plan.png")).toBe(true);
+        expect(harness.current.getMarkdown()).toContain("![");
     });
 });

@@ -71,10 +71,10 @@ export const CanvasImage = Node.create({
                 serialize: (state: MarkdownSerializerState, node: ProseMirrorNode) => {
                     const alt = String(node.attrs.alt ?? "");
                     const src = String(node.attrs.src ?? "");
-                    // Angle-wrapped destination: a raw `)` or space in the URL
-                    // would end the destination early and rewrite the image on
-                    // reload; `<`/`>` must be encoded so the wrapper survives.
-                    const destination = src.replace(/%/g, "%25").replace(/</g, "%3C").replace(/>/g, "%3E");
+                    // Angle-wrapped destination: a raw `>` would end the
+                    // destination early and rewrite the image on reload; `<`
+                    // is encoded too. Percent escapes in the URL are preserved.
+                    const destination = src.replace(/</g, "%3C").replace(/>/g, "%3E");
                     state.write(`![${state.esc(alt)}](<${destination}>)`);
                 }
             }

@@ -31,28 +31,31 @@ const subscribe = (listener: () => void) => {
 };
 
 // The conversation row does not exist while the first chat request is still
-// running; a 404 marks the save pending so the caller can flush it once the
-// row exists instead of silently dropping the decisions.
-let persistencePending = false;
+// running; a 404 marks that conversation's save pending so the caller can
+// flush it once the row exists instead of silently dropping the decisions.
+// Tracked per conversation: a late completion of another conversation's save
+// must not clear this one's pending state.
+const persistencePending = new Set<string>();
 
 const persist = (): void => {
     if (!state.conversationId) {
         console.warn("Image approval not persisted: this view has no bound conversation (browser-only chat or preview)");
         return;
     }
-    putApprovedImagesApi(state.conversationId, [...state.approved], [...state.rejected])
+    const conversationId = state.conversationId;
+    putApprovedImagesApi(conversationId, [...state.approved], [...state.rejected])
         .then(() => {
-            persistencePending = false;
+            persistencePending.delete(conversationId);
         })
         .catch((error: unknown) => {
-            if (error instanceof ApiError && error.status === 404) persistencePending = true;
+            if (error instanceof ApiError && error.status === 404) persistencePending.add(conversationId);
             console.warn("Failed to persist image approvals:", error);
         });
 };
 
 /** Re-persist after a 404 once the conversation row exists; called from makeApiRequest. */
 export const flushPendingImageApprovals = (): void => {
-    if (persistencePending) persist();
+    if (state.conversationId && persistencePending.has(state.conversationId)) persist();
 };
 
 let suspended: ApprovalState | null = null;

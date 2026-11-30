@@ -31,26 +31,75 @@
 export const CANVAS_SUPPORTED_HTML_TAGS: readonly string[] = ["u"];
 
 const HTML_TAG_PATTERN = /<\/?([a-zA-Z][a-zA-Z0-9]*)(\s[^<>]*)?\/?>/g;
-const INLINE_CODE_SPAN_PATTERN = /(`+)[\s\S]*?\1/g;
 /** Line-start fences per CommonMark: up to three leading spaces. */
 const FENCE_OPEN_PATTERN = /^ {0,3}(`{3,}|~{3,})/;
+// Reference definitions `[label]: destination` with a URL-like destination;
+// never `[Policy]: text`. Their labels are literal text per CommonMark, so
+// code spans must not be recognized inside them.
+const DEFINITION_LINE_PATTERN = /^ {0,3}\[[^\]]*\]:[ \t]*(?:<[^\s>]*>|[a-z][a-z0-9+.-]*:(?:\/\/)?\S+|\/\S*|\.{1,2}\/\S*)/i;
 
 interface Range {
     start: number;
     end: number;
 }
 
+/** CommonMark: a backslash-escaped backtick can neither open nor close a
+ * code span, so backticks preceded by an odd number of backslashes are no
+ * delimiter candidates. */
+const isEscapedBacktick = (segment: string, index: number): boolean => {
+    let backslashes = 0;
+    let scan = index - 1;
+    while (scan >= 0 && segment[scan] === "\\") {
+        backslashes++;
+        scan--;
+    }
+    return backslashes % 2 === 1;
+};
+
+/** Code spans inside one fence-free segment, mirroring the previous regex
+ * pairing: the longest backtick run pairs with the next occurrence of the
+ * same run, retrying with shorter runs when no closer exists. */
+const collectCodeSpanRanges = (segment: string, offset: number, ranges: Range[]): void => {
+    let index = 0;
+    while (index < segment.length) {
+        if (segment[index] !== "`" || isEscapedBacktick(segment, index)) {
+            index++;
+            continue;
+        }
+        let runEnd = index + 1;
+        while (segment[runEnd] === "`") runEnd++;
+        let closer = -1;
+        for (let length = runEnd - index; length > 0 && closer === -1; length--) {
+            const opener = segment.slice(index, index + length);
+            let cursor = index + length;
+            while (closer === -1) {
+                const close = segment.indexOf(opener, cursor);
+                if (close === -1) break;
+                if (isEscapedBacktick(segment, close)) {
+                    cursor = close + 1;
+                    continue;
+                }
+                closer = close;
+            }
+            if (closer !== -1) {
+                ranges.push({ start: offset + index, end: offset + closer + length });
+                index = closer + length;
+            }
+        }
+        if (closer === -1) index = runEnd;
+    }
+};
+
 /** A closing fence repeats the opening fence character at least `fence.length`
- * times after up to three leading spaces: backtick fences must have no
- * backtick in the rest, tilde fences only whitespace. */
+ * times after up to three leading spaces and may be followed only by spaces
+ * or tabs (CommonMark). */
 const isClosingFence = (line: string, fence: string): boolean => {
     const indent = line.slice(0, line.length - line.trimStart().length);
     if (!/^ {0,3}$/.test(indent)) return false;
     if (!line.startsWith(indent + fence)) return false;
     let end = indent.length + fence.length;
     while (line[end] === fence[0]) end++;
-    const rest = line.slice(end);
-    return fence[0] === "~" ? /^\s*$/.test(rest) : !rest.includes("`");
+    return /^[ \t]*$/.test(line.slice(end));
 };
 
 /** Fenced code block ranges (unterminated fences run to the end). */
@@ -103,13 +152,19 @@ export function collectVerbatimRanges(text: string): Range[] {
     }
     if (cursor < text.length) freeSegments.push({ start: cursor, end: text.length });
     for (const segment of freeSegments) {
-        const segmentText = text.slice(segment.start, segment.end);
-        for (const match of segmentText.matchAll(INLINE_CODE_SPAN_PATTERN)) {
-            const matchStart = segment.start + (match.index ?? 0);
-            codeSpanRanges.push({ start: matchStart, end: matchStart + match[0].length });
-        }
+        collectCodeSpanRanges(text.slice(segment.start, segment.end), segment.start, codeSpanRanges);
     }
-    return [...fenceRanges, ...codeSpanRanges].sort((left, right) => left.start - right.start);
+    // Definition labels are literal text: drop code spans inside them so the
+    // downstream passes see the whole definition line.
+    const definitionLines: Range[] = [];
+    const lines = text.split("\n");
+    let lineOffset = 0;
+    for (const line of lines) {
+        if (DEFINITION_LINE_PATTERN.test(line)) definitionLines.push({ start: lineOffset, end: lineOffset + line.length });
+        lineOffset += line.length + 1;
+    }
+    const filtered = codeSpanRanges.filter(range => !definitionLines.some(definition => range.start < definition.end && range.end > definition.start));
+    return [...fenceRanges, ...filtered].sort((left, right) => left.start - right.start);
 }
 
 /** Escapes every raw HTML tag that is not an attribute-free whitelisted tag. */

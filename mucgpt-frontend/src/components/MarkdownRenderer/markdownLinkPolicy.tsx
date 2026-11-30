@@ -269,8 +269,10 @@ export const INLINE_LINK_RE = new RegExp(`\\[${LABEL_PATTERN}\\]\\([ \\t]*${DEST
 /** Anchored single-image shape (paste detection); same grammar as INLINE_IMAGE_RE. */
 export const INLINE_IMAGE_SHAPE_RE = new RegExp(`^!\\[${LABEL_PATTERN}\\]\\([ \\t]*${DESTINATION_PATTERN}${TITLE_PATTERN}\\)$`, "i");
 
-/** Autolinks `<scheme:rest>`; the scheme list mirrors GFM's understood schemes. */
-export const AUTOLINK_RE = /<((?:https?|mailto|xmpp):[^>\s]+)>/g;
+/** Autolinks per CommonMark: `<scheme:rest>` with any scheme (case-insensitive)
+ * plus `<user@domain>` email forms. */
+export const AUTOLINK_RE =
+    /<((?:[a-zA-Z][a-zA-Z0-9+.-]*:[^\s<>]*)|(?:[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*))>/g;
 
 // `[desc](url "title")` — an angle-wrapped destination keeps its inner value as-is.
 export const destinationOf = (destination: string): string => {

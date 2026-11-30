@@ -43,6 +43,22 @@ export interface CanvasChange {
     newFragmentJson?: unknown;
     /** List wrapper for the new fragment when it consists of list items. */
     newFragmentTag?: "ul" | "ol";
+    /**
+     * Full-context preview of one inline change (static diff surfaces): the
+     * whole paragraph/paragraph list item, with the hunk's word ranges inside
+     * the context text. The review itself decorates live text and ignores this.
+     */
+    previewContext?: {
+        oldText: string;
+        oldJson: unknown;
+        newText: string;
+        newJson?: unknown;
+        tag?: "ul" | "ol";
+        oldStart: number;
+        oldEnd: number;
+        newStart: number;
+        newEnd: number;
+    };
 }
 
 /**
@@ -57,6 +73,12 @@ export interface CanvasDiffPreviewItem {
     oldFragmentTag?: "ul" | "ol";
     newFragmentJson?: unknown;
     newFragmentTag?: "ul" | "ol";
+    /** Full text belonging to oldFragmentJson when the item comes from an inline change. */
+    oldContextText?: string;
+    oldContextRanges?: Array<[number, number]>;
+    /** Full text belonging to newFragmentJson when the item comes from an inline change. */
+    newContextText?: string;
+    newContextRanges?: Array<[number, number]>;
 }
 
 export interface CanvasTextHunk {
@@ -383,7 +405,8 @@ const inlineChanges = (
     newText: string,
     newTextStart: number,
     nextChangeId: () => string,
-    previewPrefix?: string
+    previewPrefix?: string,
+    context?: { oldJson: unknown; newJson: unknown; tag?: "ul" | "ol" }
 ): CanvasChange[] | null => {
     const segments = diffWords(oldText, newText);
     if (!segments) return null;
@@ -408,7 +431,20 @@ const inlineChanges = (
                 newText,
                 previewPrefix,
                 oldFragmentJson,
-                newFragmentJson
+                newFragmentJson,
+                previewContext: context
+                    ? {
+                          oldText,
+                          oldJson: context.oldJson,
+                          newText,
+                          newJson: context.newJson,
+                          tag: context.tag,
+                          oldStart: 0,
+                          oldEnd: oldText.length,
+                          newStart: 0,
+                          newEnd: newText.length
+                      }
+                    : undefined
             }
         ];
     }
@@ -432,7 +468,20 @@ const inlineChanges = (
             newText: hunk.newText,
             previewPrefix,
             oldFragmentJson: hunk.oldText ? baseline.slice(oldTextStart + hunk.oldStart, oldTextStart + hunk.oldEnd).content.toJSON() : undefined,
-            newFragmentJson: hunk.newText ? target.slice(newTextStart + hunk.newStart, newTextStart + hunk.newEnd).content.toJSON() : undefined
+            newFragmentJson: hunk.newText ? target.slice(newTextStart + hunk.newStart, newTextStart + hunk.newEnd).content.toJSON() : undefined,
+            previewContext: context
+                ? {
+                      oldText,
+                      oldJson: context.oldJson,
+                      newText,
+                      newJson: context.newJson,
+                      tag: context.tag,
+                      oldStart: hunk.oldStart,
+                      oldEnd: hunk.oldEnd,
+                      newStart: hunk.newStart,
+                      newEnd: hunk.newEnd
+                  }
+                : undefined
         };
     });
 };
@@ -470,6 +519,27 @@ const blockChange = (
 };
 
 const previewForChange = (change: CanvasChange): CanvasDiffPreviewItem => {
+    if (change.previewContext) {
+        const context = change.previewContext;
+        const lines = (text: string) => (text ? [change.previewPrefix ? `${change.previewPrefix}${text}` : text] : []);
+        // Fallback lines follow the entry's kind: a pure insertion never
+        // displays an old side, a pure deletion never a new one.
+        const showOld = change.kind === "delete" || change.kind === "replace";
+        const showNew = change.kind === "insert" || change.kind === "replace";
+        return {
+            kind: change.kind,
+            oldLines: showOld ? lines(context.oldText) : [],
+            newLines: showNew ? lines(context.newText) : [],
+            oldFragmentJson: context.oldJson,
+            oldFragmentTag: context.tag,
+            newFragmentJson: context.newJson,
+            newFragmentTag: context.tag,
+            oldContextText: context.oldText,
+            newContextText: context.newText,
+            oldContextRanges: context.oldText ? [[context.oldStart, context.oldEnd]] : [],
+            newContextRanges: context.newText ? [[context.newStart, context.newEnd]] : []
+        };
+    }
     const prefix = change.level === "inline" ? change.previewPrefix : undefined;
     const withPrefix = (lines: string[]) => (prefix ? lines.map(line => `${prefix}${line}`) : lines);
     const lines = (text: string): string[] => (change.level === "inline" ? (text ? [text] : []) : text ? text.split("\n") : []);
@@ -497,8 +567,9 @@ const emitChange = (sink: DiffSink, change: CanvasChange) => {
 const emitEqual = (sink: DiffSink, piece: DiffPiece) => {
     const lines = describePiece(piece);
     // Empty filler blocks (e.g. a trailing paragraph after a list) carry no
-    // preview information and would only add blank rows.
-    if (lines.every(line => line.trim() === "")) return;
+    // preview information and would only add blank rows — image-bearing
+    // paragraphs are visible content even without text and stay in.
+    if (lines.every(line => line.trim() === "") && !containsImage(piece.node)) return;
     sink.preview.push({
         kind: "equal",
         oldLines: [],
@@ -506,6 +577,18 @@ const emitEqual = (sink: DiffSink, piece: DiffPiece) => {
         newFragmentJson: [piece.node.toJSON()],
         newFragmentTag: piece.listTag
     });
+};
+
+const containsImage = (node: PMNode): boolean => {
+    let found = false;
+    node.descendants(child => {
+        if (child.type.name === "image") {
+            found = true;
+            return false;
+        }
+        return true;
+    });
+    return found;
 };
 
 const pushPairChange = (
@@ -581,7 +664,8 @@ const diffListPair = (sink: DiffSink, baseline: PMNode, target: PMNode, oldList:
                           newParagraph.textContent,
                           itemTextStart(newItem),
                           nextChangeId,
-                          newItem.prefix
+                          newItem.prefix,
+                          { oldJson: [oldItem.node.toJSON()], newJson: [newItem.node.toJSON()], tag: oldItem.listTag }
                       )
                     : null;
             if (inline) inline.forEach(change => emitChange(sink, change));
@@ -665,7 +749,9 @@ export function diffCanvas(baseline: PMNode, target: PMNode): { changes: CanvasC
                           blockTextStart(oldPiece),
                           newTextblock.textContent,
                           blockTextStart(newPiece),
-                          nextChangeId
+                          nextChangeId,
+                          undefined,
+                          { oldJson: oldTextblock.content.toJSON(), newJson: newTextblock.content.toJSON() }
                       )
                     : null;
             if (inline) inline.forEach(change => emitChange(sink, change));
@@ -679,4 +765,32 @@ export function diffCanvas(baseline: PMNode, target: PMNode): { changes: CanvasC
 export const computeCanvasChanges = (baseline: PMNode, target: PMNode): CanvasChange[] => diffCanvas(baseline, target).changes;
 
 /** Ordered static preview (versions drawer); identical grouping to the review. */
-export const describeCanvasDiff = (baseline: PMNode, target: PMNode): CanvasDiffPreviewItem[] => diffCanvas(baseline, target).preview;
+/**
+ * Ordered static preview (versions drawer); identical grouping to the review.
+ * Consecutive inline changes from the same paragraph/paragraph item coalesce
+ * into one entry with all word ranges, so the context does not repeat per hunk.
+ */
+export const describeCanvasDiff = (baseline: PMNode, target: PMNode): CanvasDiffPreviewItem[] => coalesceInlinePreview(diffCanvas(baseline, target).preview);
+
+const coalesceInlinePreview = (preview: CanvasDiffPreviewItem[]): CanvasDiffPreviewItem[] => {
+    const merged: CanvasDiffPreviewItem[] = [];
+    for (const item of preview) {
+        const last = merged[merged.length - 1];
+        const coalesceable =
+            last &&
+            item.newContextText !== undefined &&
+            last.newContextText === item.newContextText &&
+            last.oldContextText === item.oldContextText &&
+            last.newFragmentJson === item.newFragmentJson &&
+            last.oldFragmentJson === item.oldFragmentJson;
+        if (coalesceable) {
+            last.oldContextRanges!.push(...(item.oldContextRanges ?? []));
+            last.newContextRanges!.push(...(item.newContextRanges ?? []));
+            last.kind =
+                last.oldContextRanges!.length > 0 && last.newContextRanges!.length > 0 ? "replace" : last.oldContextRanges!.length > 0 ? "delete" : "insert";
+            continue;
+        }
+        merged.push({ ...item });
+    }
+    return merged;
+};

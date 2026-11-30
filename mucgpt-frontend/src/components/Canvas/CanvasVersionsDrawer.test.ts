@@ -8,7 +8,7 @@ vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: "de" } })
 }));
 
-import { CanvasVersionsDrawer, revisionPreviewPurify } from "./CanvasVersionsDrawer";
+import { CanvasVersionsDrawer } from "./CanvasVersionsDrawer";
 import { canvasExtensions } from "./canvasExtensions";
 import { getSchema } from "@tiptap/core";
 import { parseCanvasRevisions, type CanvasRevisions } from "../../service/canvasStorage";
@@ -144,6 +144,59 @@ describe("CanvasVersionsDrawer", () => {
         expect(text).not.toContain("Aktueller Text");
     });
 
+    it("marks the changed words inside an otherwise unchanged bullet item", () => {
+        const schema = getSchema(canvasExtensions());
+        const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+        const currentDoc = schema.nodeFromJSON({
+            type: "doc",
+            content: [paragraph("Bleibt"), { type: "bulletList", content: [{ type: "listItem", content: [paragraph("Der Hund läuft schnell.")] }] }]
+        });
+        const revisionDocJson = {
+            type: "doc",
+            content: [paragraph("Bleibt"), { type: "bulletList", content: [{ type: "listItem", content: [paragraph("Der Hund rennt schnell.")] }] }]
+        };
+
+        renderDrawerWith({
+            revisions: { auto: [{ revision: 1, doc_json: revisionDocJson, timestamp: 1, source: "agent" }], manual: [] },
+            restore: () => {},
+            editor: { state: { doc: currentDoc, schema } }
+        } as unknown as CanvasControllerInstance);
+
+        // Both sides keep the whole item (marker + unchanged words), only
+        // "läuft" (current deletion/red) and "rennt" (added from older/green) are marked.
+        const redWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="delete"]')).map(node => node.textContent);
+        const greenWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="insert"]')).map(node => node.textContent);
+        expect(redWords).toEqual(["läuft"]);
+        expect(greenWords).toEqual(["rennt"]);
+        const redEntry = document.querySelector('[data-canvas-diff-kind="delete"]');
+        expect(redEntry?.textContent).toContain("Der Hund läuft schnell.");
+        expect(redEntry?.querySelector("ul li")).not.toBeNull();
+    });
+
+    it("coalesces several word ranges of one paragraph into one diff entry", () => {
+        const schema = getSchema(canvasExtensions());
+        const textWithWords = (a: string, b: string) => ({
+            type: "paragraph",
+            content: [{ type: "text", text: `Erste ${a} und viele weitere Worte dann ${b} als Ende.` }]
+        });
+        const currentDoc = schema.nodeFromJSON({ type: "doc", content: [textWithWords("eins", "zwei")] });
+        const revisionDocJson = { type: "doc", content: [textWithWords("drei", "vier")] };
+
+        renderDrawerWith({
+            revisions: { auto: [{ revision: 1, doc_json: revisionDocJson, timestamp: 1, source: "agent" }], manual: [] },
+            restore: () => {},
+            editor: { state: { doc: currentDoc, schema } }
+        } as unknown as CanvasControllerInstance);
+
+        // One context entry per side with both word ranges marked, not two
+        // repetitions of the paragraph.
+        expect(document.querySelectorAll('[data-canvas-diff-kind="delete"]')).toHaveLength(1);
+        expect(document.querySelectorAll('[data-canvas-diff-kind="insert"]')).toHaveLength(1);
+        expect(document.querySelectorAll('[data-canvas-diff-word="delete"]').length).toBe(2);
+        expect(document.querySelectorAll('[data-canvas-diff-word="insert"]').length).toBe(2);
+        expect(document.querySelector('[data-canvas-diff-kind="delete"]')?.textContent).toBe("Erste eins und viele weitere Worte dann zwei als Ende.");
+    });
+
     it("renders removed list content formatted in the diff", () => {
         const schema = getSchema(canvasExtensions());
         const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -178,8 +231,9 @@ describe("CanvasVersionsDrawer", () => {
 
         const lines = (kind: string) => Array.from(document.querySelectorAll(`[data-canvas-diff-kind="${kind}"]`)).map(node => node.textContent);
         expect(lines("equal")).toEqual(["Bleibt"]);
-        expect(lines("delete")).toEqual(["Aktueller"]);
-        expect(lines("insert")).toEqual(["Alter"]);
+        // Inline changes show the complete context with only the changed words marked.
+        expect(lines("delete")).toEqual(["Aktueller Text"]);
+        expect(lines("insert")).toEqual(["Alter Text"]);
         // Added text is shown before the removed text (matches the ✓/✕ order).
         const order = Array.from(document.querySelectorAll("[data-canvas-diff-kind]")).map(node => node.getAttribute("data-canvas-diff-kind"));
         expect(order).toEqual(["equal", "insert", "delete"]);
@@ -203,14 +257,7 @@ describe("CanvasVersionsDrawer", () => {
         expect(previewOf(articles[0])).toContain("Valid entry");
     });
 
-    it("strips the href of anchors surviving sanitization so they cannot navigate", () => {
-        const sanitized = revisionPreviewPurify.sanitize('<a href="https://example.com">link</a>', { USE_PROFILES: { html: true } });
-        expect(sanitized).toContain("<a");
-        expect(sanitized).toContain("link");
-        expect(sanitized).not.toContain("href");
-    });
-
-    it("renders a revision containing a link mark without a navigable href", () => {
+    it("renders a revision containing a link mark without a navigable anchor", () => {
         const articles = renderDrawer({
             auto: [
                 {
@@ -232,8 +279,9 @@ describe("CanvasVersionsDrawer", () => {
         });
         expect(articles).toHaveLength(1);
         const preview = previewOf(articles[0]);
-        expect(preview).toContain("<a");
+        // Anchors are unwrapped entirely: the text stays, nothing can navigate.
         expect(preview).toContain("link");
+        expect(preview).not.toContain("<a");
         expect(preview).not.toContain("href");
     });
 
@@ -265,13 +313,5 @@ describe("CanvasVersionsDrawer", () => {
         expect(preview).not.toContain("d=1");
         expect(preview).toContain("Plan");
         expect(preview).toContain("https://example.com/p");
-    });
-
-    it("leaves SVG-namespace anchors untouched by the HTML-only href-stripping hook", () => {
-        const sanitized = revisionPreviewPurify.sanitize('<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"><text>x</text></a></svg>', {
-            USE_PROFILES: { svg: true }
-        });
-        expect(sanitized).toContain("<a");
-        expect(sanitized).not.toContain('rel="noopener noreferrer"');
     });
 });

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import DOMPurify from "dompurify";
+import { getSchema } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
-import { generateHTML } from "@tiptap/html";
 import { Button, DrawerBody, DrawerHeader, DrawerHeaderTitle, OverlayDrawer } from "@fluentui/react-components";
 import { ArrowUndo24Regular, Dismiss24Regular } from "@fluentui/react-icons";
 import { useTranslation } from "react-i18next";
@@ -10,26 +9,15 @@ import { useConfigContext } from "../../context/ConfigContext";
 import type { CanvasRevision } from "../../service/canvasStorage";
 import type { CanvasControllerInstance } from "../../hooks/useCanvasController";
 import { canvasExtensions } from "./canvasExtensions";
-import { withPolicyLinkMarks } from "./canvasLinkPolicy";
-import { flattenImagesToText } from "./canvasLinkNeutralization";
 import { describeCanvasDiff, type CanvasDiffPreviewItem } from "./canvasDiff";
-import { appendDiffFragment } from "./canvasDiffMarkup";
+import { appendDiffFragment, appendStaticContent } from "./canvasDiffMarkup";
 import styles from "./CanvasVersionsDrawer.module.css";
 
-// Revision previews are rendered via dangerouslySetInnerHTML, so links must
-// not navigate anywhere (issue #228: markdown injection): their href is
-// stripped, the link text stays visible. The hook must live on an isolated
-// DOMPurify instance: hooks persist across every sanitize call of the shared
-// instance and would strip the hrefs from all canvas export links.
-const revisionPreviewPurify = DOMPurify(window);
-revisionPreviewPurify.addHook("afterSanitizeAttributes", node => {
-    const element = node as Element;
-    if (element.namespaceURI === "http://www.w3.org/1999/xhtml" && element.tagName === "A") {
-        element.removeAttribute("href");
-        element.removeAttribute("xlink:href");
-    }
-});
-export { revisionPreviewPurify };
+// Previews render through the static materializer, which needs a schema even
+// when no editor is mounted (controller without editor); the fallback matches
+// the editor schema.
+let previewSchemaFallback: Schema | undefined;
+const previewSchemaOf = (live?: Schema): Schema => live ?? (previewSchemaFallback ??= getSchema(canvasExtensions()));
 
 interface Props {
     open: boolean;
@@ -51,6 +39,8 @@ interface DiffEntry {
     fragmentJson?: unknown;
     listTag?: "ul" | "ol";
     lines: string[];
+    /** Word ranges marked as inserted/deleted inside the rendered fragment. */
+    ranges?: Array<[number, number]>;
 }
 
 const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] =>
@@ -59,12 +49,72 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] =>
         : [
               // Added text first (matches the accept/reject control order), then the removed text.
               ...(item.newLines.length > 0 || item.newFragmentJson
-                  ? [{ kind: "insert" as const, fragmentJson: item.newFragmentJson, listTag: item.newFragmentTag, lines: item.newLines }]
+                  ? [
+                        {
+                            kind: "insert" as const,
+                            fragmentJson: item.newFragmentJson,
+                            listTag: item.newFragmentTag,
+                            lines: item.newLines,
+                            ranges: item.newContextRanges
+                        }
+                    ]
                   : []),
               ...(item.oldLines.length > 0 || item.oldFragmentJson
-                  ? [{ kind: "delete" as const, fragmentJson: item.oldFragmentJson, listTag: item.oldFragmentTag, lines: item.oldLines }]
+                  ? [
+                        {
+                            kind: "delete" as const,
+                            fragmentJson: item.oldFragmentJson,
+                            listTag: item.oldFragmentTag,
+                            lines: item.oldLines,
+                            ranges: item.oldContextRanges
+                        }
+                    ]
                   : [])
           ];
+
+/**
+ * Marks word ranges inside a rendered static fragment: walks the container's
+ * text nodes (their concatenation equals the context text the offsets index)
+ * and wraps each range in a styled span. Ranges are processed last-to-first so
+ * earlier offsets stay valid while the DOM is edited.
+ */
+const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>, kind: "insert" | "delete") => {
+    if (ranges.length === 0) return;
+    try {
+        const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+        const locate = (position: number): [Text, number] => {
+            let offset = 0;
+            for (let next = walker.nextNode(); next; next = walker.nextNode()) {
+                const node = next as Text;
+                const end = offset + node.data.length;
+                if (position <= end) return [node, position - offset];
+                offset = end;
+            }
+            throw new Error("Diff range outside rendered text");
+        };
+        for (const [from, to] of [...ranges].filter(([start, end]) => end > start).sort((left, right) => right[0] - left[0])) {
+            const segments: Array<{ node: Text; localStart: number; localEnd: number }> = [];
+            let position = from;
+            while (position < to) {
+                const [node, localStart] = locate(position);
+                const localEnd = Math.min(to - position, node.data.length - localStart) + localStart;
+                segments.push({ node, localStart, localEnd });
+                position += localEnd - localStart;
+            }
+            for (const { node, localStart, localEnd } of segments.reverse()) {
+                if (localEnd < node.data.length) node.splitText(localEnd);
+                const mid = node.data ? node.splitText(localStart) : node;
+                const span = document.createElement("span");
+                span.setAttribute("data-canvas-diff-word", kind);
+                span.className = kind === "insert" ? styles.diffWordInsertion : styles.diffWordDeletion;
+                mid.replaceWith(span);
+                span.append(mid);
+            }
+        }
+    } catch (error) {
+        console.error("Marking the diff word ranges failed:", error);
+    }
+};
 
 /** Renders one diff entry as formatted ProseMirror DOM, falling back to plain lines. */
 const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; schema?: Schema; allowedDomains: readonly string[] }) => {
@@ -73,7 +123,10 @@ const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; sc
         const container = ref.current;
         if (!container) return;
         container.replaceChildren();
-        if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag, allowedDomains)) return;
+        if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag, allowedDomains)) {
+            if (entry.kind !== "equal" && entry.ranges) wrapDiffRanges(container, entry.ranges, entry.kind);
+            return;
+        }
         for (const line of entry.lines) {
             const lineElement = document.createElement("div");
             lineElement.textContent = line || "\u00a0";
@@ -128,18 +181,12 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
     const formatSource = (source: CanvasRevision["source"]) => t(`canvas.versions.source_${source}`);
 
     const previewHtml = (docJson: unknown) => {
-        try {
-            // The preview must fetch nothing: images render as their
-            // "alt (url)" text, links keep their text without a href.
-            const rawHtml = flattenImagesToText(
-                generateHTML(withPolicyLinkMarks(docJson, allowedDomains) as Parameters<typeof generateHTML>[0], canvasExtensions()),
-                allowedDomains
-            );
-            return revisionPreviewPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } });
-        } catch (error) {
-            console.error("Canvas revision preview failed:", error);
-            return "";
-        }
+        // The same static rules as the diff view: images render as their
+        // "alt (url)" text, anchors are unwrapped so links keep their text
+        // without navigating (issue #228: markdown injection).
+        const container = document.createElement("div");
+        if (!appendStaticContent(container, previewSchemaOf(schema), docJson, allowedDomains)) return "";
+        return container.innerHTML;
     };
 
     return (
@@ -184,7 +231,7 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
                                                     </div>
                                                 </>
                                             ) : diff ? (
-                                                <p className={styles.noDifference}>{t("canvas.versions.no_difference")}</p>
+                                                <p className={styles.diffCaption}>{t("canvas.versions.no_difference")}</p>
                                             ) : (
                                                 <div
                                                     className={styles.preview}

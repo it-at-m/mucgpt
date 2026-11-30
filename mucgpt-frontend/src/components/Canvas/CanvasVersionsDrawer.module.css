@@ -14,11 +14,6 @@
     color: var(--colorNeutralForeground3);
 }
 
-.noDifference {
-    margin: var(--spacingVerticalS) 0 0;
-    color: var(--colorNeutralForeground3);
-}
-
 .revision {
     border: 1px solid var(--colorNeutralStroke2);
     border-radius: var(--borderRadiusMedium);
@@ -127,6 +122,20 @@
     background-color: var(--colorStatusSuccessBackground2);
     border-radius: var(--borderRadiusSmall);
     white-space: pre-wrap;
+}
+
+/* Word-level ranges inside an otherwise unchanged context: quiet tint bands,
+   dotted underline instead of a full replacement so the unchanged text
+   around them remains readable. Same tokens as the review markup. */
+.diffWordInsertion {
+    background-color: var(--colorStatusSuccessBackground2);
+    border-bottom: 1px dotted var(--colorStatusSuccessForeground1);
+}
+
+.diffWordDeletion {
+    background-color: var(--colorStatusDangerBackground2);
+    color: var(--colorStatusDangerForeground1);
+    text-decoration: line-through;
 }
 
 .diffDeletion {

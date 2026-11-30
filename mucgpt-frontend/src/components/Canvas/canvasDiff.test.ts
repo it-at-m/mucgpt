@@ -246,7 +246,14 @@ describe("computeCanvasChanges", () => {
             docFrom(editor, "- Der Hund rennt schnell\n- Zweiter Punkt")
         );
         expect(items.map(item => item.kind)).toEqual(["replace", "equal"]);
-        expect(items[0]).toMatchObject({ kind: "replace", oldLines: ["• läuft"], newLines: ["• rennt"] });
+        // Inline item changes carry the full item as context, not just the hunk.
+        expect(items[0]).toMatchObject({
+            kind: "replace",
+            oldLines: ["• Der Hund läuft schnell"],
+            newLines: ["• Der Hund rennt schnell"],
+            oldFragmentTag: "ul",
+            oldContextText: "Der Hund läuft schnell"
+        });
         expect(items[1].newLines).toEqual(["• Zweiter Punkt"]);
     });
 
@@ -311,9 +318,28 @@ describe("describeCanvasDiff", () => {
 
         expect(items.map(item => item.kind)).toEqual(["equal", "insert", "insert", "equal"]);
         expect(items[0].newLines).toEqual(["Header"]);
-        expect(items[1]).toMatchObject({ kind: "insert", oldLines: [], newLines: [" neu"] });
-        expect(items[2]).toMatchObject({ kind: "insert", oldLines: [], newLines: [" neu"] });
+        expect(items[1]).toMatchObject({ kind: "insert", oldLines: [], newLines: ["Eins neu"] });
+        expect(items[2]).toMatchObject({ kind: "insert", oldLines: [], newLines: ["Zwei neu"] });
         expect(items[3].newLines).toEqual(["Footer"]);
+    });
+
+    it("keeps image-bearing paragraphs in the preview even without text", () => {
+        const schema = editorFor().state.schema;
+        const imageParagraph = { type: "paragraph", content: [{ type: "image", attrs: { src: "https://example.com/bild.png", alt: "Bild" } }] };
+        const baseline = schema.nodeFromJSON({
+            type: "doc",
+            content: [imageParagraph, { type: "paragraph", content: [{ type: "text", text: "Alter Text" }] }]
+        });
+        const target = schema.nodeFromJSON({
+            type: "doc",
+            content: [imageParagraph, { type: "paragraph", content: [{ type: "text", text: "Neuer Text" }] }]
+        });
+
+        const items = describeCanvasDiff(baseline, target);
+        expect(items.map(item => item.kind)).toEqual(["equal", "replace"]);
+        // The unchanged image paragraph is not dropped as an "empty filler"
+        // block: its fragment renders the visible image.
+        expect(items[0].newFragmentJson).toEqual([imageParagraph]);
     });
 
     it("keeps merge/split runs as one grouped item", () => {

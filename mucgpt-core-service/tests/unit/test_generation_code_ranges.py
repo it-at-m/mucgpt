@@ -4,7 +4,7 @@ identical ranges for the same inputs — keep both suites' vectors in sync."""
 
 import pytest
 
-from api.routers.generation_router import _code_ranges
+from core.markdown_links import _code_ranges
 
 VECTORS: list[tuple[str, list[tuple[int, int]]]] = [
     ("```\ncode\n```\ntext", [(0, 13)]),

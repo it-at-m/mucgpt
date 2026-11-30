@@ -1,6 +1,25 @@
 .dialog {
-    width: min(70rem, calc(100vw - 2rem));
-    max-width: 70rem;
+    box-sizing: border-box;
+    width: min(50vw, 80rem);
+    min-width: min(40rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
+    height: calc(100dvh - 2rem);
+    max-height: calc(100dvh - 2rem);
+}
+
+.dialogBody {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+}
+
+.content {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    max-height: none;
+    overflow-y: auto;
 }
 
 .notice {
@@ -9,14 +28,16 @@
 
 .reviewLayout {
     display: grid;
+    flex: 1;
     grid-template-columns: minmax(0, 1.5fr) minmax(16rem, 1fr);
     gap: var(--spacingHorizontalL);
+    min-height: 0;
     margin-block-start: var(--spacingVerticalM);
 }
 
 .textRegion {
     min-width: 0;
-    max-height: 50vh;
+    min-height: 0;
     overflow: auto;
     padding: var(--spacingVerticalM) var(--spacingHorizontalM);
     border: 1px solid var(--colorNeutralStrokeAccessible);
@@ -40,7 +61,7 @@
 .findings {
     display: flex;
     min-width: 0;
-    max-height: 50vh;
+    min-height: 0;
     flex-direction: column;
     gap: var(--spacingVerticalS);
     overflow: auto;
@@ -64,12 +85,15 @@
 }
 
 @media (max-width: 720px) {
-    .reviewLayout {
-        grid-template-columns: minmax(0, 1fr);
+    .dialog {
+        width: calc(100vw - 1rem);
+        min-width: 0;
+        height: calc(100dvh - 1rem);
+        max-height: calc(100dvh - 1rem);
     }
 
-    .textRegion,
-    .findings {
-        max-height: 34vh;
+    .reviewLayout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
     }
 }

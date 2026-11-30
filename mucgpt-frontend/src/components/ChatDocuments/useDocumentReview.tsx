@@ -165,11 +165,17 @@ export function useDocumentReview(scope?: string) {
     const canConfirm = Boolean(active) && (active!.snapshot.occurrences.length === 0 || submittedRevision === active!.snapshot.revision);
 
     const dialog = active && (
-        <Dialog open onOpenChange={(_, data) => !data.open && !busy && void cancel()}>
+        <Dialog
+            open
+            modalType="modal"
+            onOpenChange={(event, data) => {
+                if (!data.open) event.preventDefault();
+            }}
+        >
             <DialogSurface className={styles.dialog}>
-                <DialogBody>
+                <DialogBody className={styles.dialogBody}>
                     <DialogTitle>{t("document_library.review_title", { name: active.snapshot.filename })}</DialogTitle>
-                    <DialogContent>
+                    <DialogContent className={styles.content}>
                         <Body1>{t("document_library.review_intro")}</Body1>
                         {active.snapshot.redacted && (
                             <MessageBar intent="success" className={styles.notice}>

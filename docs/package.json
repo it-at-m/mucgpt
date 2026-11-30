@@ -1,0 +1,22 @@
+{
+    "name": "mucgpt-docs",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vitepress dev",
+        "build": "vitepress build",
+        "preview": "vitepress preview",
+        "lint": "prettier . --check",
+        "fix": "prettier . --write"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "devDependencies": {
+        "medium-zoom": "^1.1.2",
+        "prettier": "3.9.10",
+        "vitepress": "1.6.4",
+        "vitepress-plugin-llms": "^1.15.0"
+    }
+}

@@ -1,0 +1,109 @@
+:root {
+    --muc-logo-filter: invert(0);
+    /* official rit colors */
+    --vp-home-hero-name-color: #1e6cff;
+    --vp-button-brand-hover-bg: var(--vp-c-brand-soft);
+    --vp-nav-logo-height: 28px; /* bigger size for the logo */
+}
+
+/* Dark mode specific configurations */
+.dark {
+    --muc-logo-filter: invert(1);
+    --vp-button-alt-bg: transparent; /* alt button is transparent on dark mode */
+}
+
+/* Enables the custom site footer on all pages */
+.site-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 64px;
+    border-top: 1px solid var(--vp-c-gutter);
+}
+
+/* Make the footer sections take equal width */
+.footer-left,
+.footer-center {
+    flex: 1 1 0; /* grow | shrink | basis -> equal share */
+    min-width: 0; /* allow items to shrink inside flex containers */
+}
+
+/* Align content inside each section */
+.footer-left {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+}
+
+.footer-center {
+    display: flex;
+    gap: 18px;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+}
+
+.footer-left img {
+    height: 32px;
+    width: auto;
+    max-width: 100%;
+    filter: var(--muc-logo-filter);
+}
+
+/* medium-zoom overlay above all VitePress chrome */
+.medium-zoom-overlay {
+    backdrop-filter: blur(5rem);
+}
+
+.medium-zoom-overlay,
+.medium-zoom-image--opened {
+    z-index: 999;
+}
+
+@media (max-width: 768px) {
+    .site-footer {
+        flex-direction: column;
+        gap: 12px;
+        text-align: center;
+        padding-left: 24px;
+    }
+
+    .footer-left img {
+        height: 32px;
+        width: auto;
+        max-width: 100%;
+    }
+}
+
+/* Added from vitepress site theme: https://github.com/vuejs/vitepress/blob/main/docs/.vitepress/theme/styles.css */
+.dark {
+    --vp-home-hero-image-background-image: linear-gradient(90deg, #1e6cff);
+    --vp-home-hero-image-filter: blur(66px);
+}
+
+@media (min-width: 640px) {
+    .dark {
+        --vp-home-hero-image-filter: blur(78px);
+    }
+}
+
+@media (min-width: 960px) {
+    .dark {
+        --vp-home-hero-image-filter: blur(90px);
+    }
+}
+
+.VPHero .VPImage {
+    filter: drop-shadow(-2px 4px 6px rgba(0, 0, 0, 0.2));
+    padding: 18px;
+}
+
+/* Show only the image variant matching the active theme */
+html.dark .light-only {
+    display: none !important;
+}
+
+html:not(.dark) .dark-only {
+    display: none !important;
+}

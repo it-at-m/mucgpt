@@ -1,3 +1,7 @@
+---
+title: Virtual file system
+---
+
 # Virtual filesystem and document library
 
 Status: implemented in `mucgpt-core-service` (Deep Agents 0.7.34 per `uv.lock`).

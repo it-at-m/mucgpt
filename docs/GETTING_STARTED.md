@@ -3,7 +3,7 @@
 > **Local development and demo only:** The Docker Compose instructions in this guide are intended exclusively for isolated local development and demonstrations. Do not use this setup unchanged for production or test systems; those systems require a separate, non-public and appropriately secured deployment procedure.
 
 - Install uv: <https://docs.astral.sh/uv/getting-started/installation/>
-    - [Using UV during development](https://github.com/it-at-m/mucgpt/blob/main/dev-docs/DEVELOPMENT.md)
+    - [Using UV during development](./development/workflow.md#working-with-uv)
 - Install [Node.js 22+](https://nodejs.org/en/download/package-manager)
 
 ## ⚙️ Configure the environment

@@ -1,3 +1,7 @@
+---
+title: Conversation persistence
+---
+
 # Conversation persistence and deletion
 
 ## Request and transcript behavior
@@ -213,7 +217,7 @@ npx vitest run src/service/conversationHistory.test.ts src/service/chatMigration
 ```
 
 Actual runs, environment blockers, browser scenario evidence, and outstanding PR
-review work are recorded in [the PR #1314 action plan](PR_1314_CODERABBIT_ACTION_PLAN.md).
+review work are recorded in [the PR #1314 action plan](https://github.com/it-at-m/mucgpt/pull/1314).
 CodeRabbit's docstring assessment measures documentation on the reviewed diff;
 it is separate from test coverage and needs a fresh assessment after updated code
 is published.

@@ -1,3 +1,7 @@
+---
+title: AG-UI chat contract
+---
+
 # AG-UI chat contract (request side)
 
 MUCGPT's chat endpoint streams AG-UI events and — since the adoption of the

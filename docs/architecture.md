@@ -27,4 +27,4 @@ The core service connects to any **OpenAI-compatible LLM gateway or provider**, 
 
 ## Deep dive
 
-Detailed runtime diagrams (AG-UI streaming, the Deep Agent runtime, and tools/MCP) live in the repository's developer documentation: [dev-docs/architecture](https://github.com/it-at-m/mucgpt/tree/main/dev-docs/architecture).
+Detailed runtime diagrams live in the development section: [AG-UI streaming](./development/ag-ui-streaming.md), the [Deep-Agent runtime](./development/deep-agent-runtime.md), and [Tools & MCP](./development/tools-mcp.md).

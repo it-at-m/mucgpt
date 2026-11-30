@@ -76,6 +76,19 @@ export default defineConfig({
                     { text: "Architecture", link: "/architecture" },
                     { text: "Roadmap", link: "https://github.com/it-at-m/mucgpt#roadmap" }
                 ]
+            },
+            {
+                text: "Development",
+                items: [
+                    { text: "Overview", link: "/development/" },
+                    { text: "Development guide", link: "/development/workflow" },
+                    { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
+                    { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
+                    { text: "Tools & MCP", link: "/development/tools-mcp" },
+                    { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
+                    { text: "Conversation persistence", link: "/development/conversation-persistence" },
+                    { text: "Virtual file system", link: "/development/virtual-file-system" }
+                ]
             }
         ],
         outline: { level: [2, 3], label: "On this page" },

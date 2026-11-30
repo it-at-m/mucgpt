@@ -418,6 +418,13 @@ describe("markdownLinksToPlainText", () => {
         expect(markdownLinksToPlainText("Kontakt <person@example.org>")).toBe("Kontakt person@example.org");
     });
 
+    it("keeps the label when it only differs from the destination by scheme or normalization", () => {
+        // a reloaded bare www.-link: the mark serialized invents the scheme
+        expect(markdownLinksToPlainText("[www.google.de](http://www.google.de/)")).toBe("www.google.de");
+        expect(markdownLinksToPlainText("[muenchen.de](https://muenchen.de)")).toBe("muenchen.de");
+        expect(markdownLinksToPlainText("[Doku](https://muenchen.de/doku)")).toBe("Doku (https://muenchen.de/doku)");
+    });
+
     it("resolves reference links via their definitions", () => {
         const result = markdownLinksToPlainText(
             "Siehe [Anleitung][doc] und [Formular][form].\n\n[doc]: https://muenchen.de/doku\n[form]: https://muenchen.de/form"

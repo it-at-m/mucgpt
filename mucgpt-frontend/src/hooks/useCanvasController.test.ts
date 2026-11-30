@@ -1036,3 +1036,23 @@ describe("image paste handling", () => {
         expect(harness.current.getMarkdown()).toContain("![");
     });
 });
+
+describe("bare www link reload stability", () => {
+    it("does not duplicate the invented-scheme URL when reloading stored canvas markdown", async () => {
+        // simulates the persisted TipTap serialization of an agent-written
+        // bare www.-link with its invented http:// mark
+        loadCanvasStateMock.mockResolvedValue("[www.google.de](http://www.google.de/)");
+        loadCanvasRevisionsMock.mockResolvedValue(emptyRevisions());
+
+        const harness = renderController();
+        harness.render(undefined);
+        await harness.rerender("conv-1");
+
+        const editor = harness.current.editor!;
+        // the visible text stays the label; the click-mark pass re-marks it
+        expect(editor.getText()).toBe("www.google.de");
+        // a second ingest of the re-serialized markdown is text-stable
+        harness.current.setMarkdown(harness.current.getMarkdown());
+        expect(harness.current.editor!.getText()).toBe("www.google.de");
+    });
+});

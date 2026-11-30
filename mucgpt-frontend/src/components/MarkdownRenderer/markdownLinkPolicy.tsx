@@ -301,7 +301,12 @@ const flattenPart = (part: string, definitions: Map<string, string>, options: Re
     // Definition lines go first: their destinations must not turn into
     // resolved shortcut references below
     text = text.replace(DEFINITION_RE, "");
-    const withDestination = (label: string, url: string): string => (options.keepDestinations ? describeLinkText(label, url) : label);
+    // A destination that only differs from its label by scheme/normalization
+    // (e.g. a reloaded bare www.-link) keeps the label: appending the URL
+    // would redundantly re-render what the click-mark pass already makes
+    // clickable.
+    const withDestination = (label: string, url: string): string =>
+        options.keepDestinations && !linkTextRedundant(label, url) ? describeLinkText(label, url) : label;
     const resolveReference = (label: string, ref: string): string => {
         const url = definitions.get(referenceKey(ref || label));
         return url ? withDestination(label, url) : label;

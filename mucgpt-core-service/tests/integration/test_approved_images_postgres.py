@@ -10,7 +10,7 @@ import unittest
 from uuid import uuid4
 
 import psycopg
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from psycopg.conninfo import make_conninfo
 from tests.postgres import isolated_postgres_database
 
@@ -57,14 +57,14 @@ class ApprovedImagesPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.owner,
         )
 
-        conversations = await list_conversations(self.owner)
+        conversations = await list_conversations(self.owner, Response())
         persisted = [
             row for row in conversations if row.conversation_id == self.conversation_id
         ]
         self.assertEqual(1, len(persisted))
         self.assertEqual(approved, persisted[0].approved_images)
         self.assertEqual(rejected, persisted[0].rejected_images)
-        self.assertEqual([], await list_conversations(self.other))
+        self.assertEqual([], await list_conversations(self.other, Response()))
 
     async def test_put_is_rejected_for_foreign_users(self):
         request = ApprovedImagesUpsertRequest(approved_images=["https://x.test/a.png"])
@@ -75,7 +75,7 @@ class ApprovedImagesPostgresTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(403, raised.exception.status_code)
-        self.assertEqual([], await list_conversations(self.other))
+        self.assertEqual([], await list_conversations(self.other, Response()))
 
     async def test_erase_clears_the_persisted_lists(self):
         approved = ["https://muenchen.test/logo.png"]

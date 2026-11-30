@@ -18,6 +18,21 @@
     flex: 0 0 auto;
     display: flex;
     justify-content: center;
+    min-width: 0;
+    width: 100%;
+}
+
+.assistantTab {
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+.assistantTabLabel {
+    display: block;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .list {
@@ -123,6 +138,9 @@
 }
 
 .chatName {
+    display: block;
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

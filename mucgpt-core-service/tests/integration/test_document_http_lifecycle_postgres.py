@@ -1,5 +1,6 @@
 """Real PostgreSQL HTTP coverage for the complete document-library lifecycle."""
 
+import json
 import os
 from uuid import UUID
 
@@ -34,10 +35,19 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
 ) -> None:
     """Upload, restart, authorize, delete, and reuse a real document slot."""
     async with postgres_http_harness(monkeypatch) as harness:
-        extracted_text = "Council decision\nDurable extracted detail"
+        extracted_text = "Council decision\ncontact@example.org"
         harness.parser.text = extracted_text
 
-        uploaded = await harness.upload_document("council-decision.txt", b"source")
+        warning = await harness.upload_document("council-decision.txt", b"source")
+        assert warning.status_code == 409
+        detail = warning.json()["detail"]
+        assert detail["code"] == "guardrail_confirmation_required"
+        assert (await harness.client.get("/v1/documents")).json() == []
+        uploaded = await harness.client.post(
+            "/v1/documents",
+            files={"file": ("council-decision.txt", b"source", "text/plain")},
+            data={"confirmation_fingerprint": detail["fingerprint"]},
+        )
 
         assert uploaded.status_code == 201
         metadata = uploaded.json()
@@ -48,11 +58,34 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
             "mime_type": "text/plain",
             "original_size": len(b"source"),
             "text_length": len(extracted_text),
-            "preview": "Council decision\nDurable extracted detail",
+            "preview": extracted_text,
+            "guardrails": {
+                "sensitive_content": {
+                    "findings": detail["findings"],
+                    "occurrences": [
+                        {
+                            "category": "email",
+                            "kind": "pii",
+                            "confidence": "certain",
+                            "start": extracted_text.index("contact@example.org"),
+                            "end": extracted_text.index("contact@example.org")
+                            + len("contact@example.org"),
+                            "provenance": {
+                                "guardrail": "sensitive_content",
+                                "detector": "email",
+                            },
+                        }
+                    ],
+                    "confirmed_at": metadata["guardrails"]["sensitive_content"][
+                        "confirmed_at"
+                    ],
+                },
+            },
             "preview_kind": "initial_excerpt",
             "path": f"/documents/{document_id}.txt",
             "created_at": metadata["created_at"],
         }
+        assert metadata["guardrails"]["sensitive_content"]["confirmed_at"]
         assert metadata["created_at"]
 
         catalog_document = await _catalog_document(harness.owner.user_id, document_id)
@@ -95,6 +128,7 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
         assert restarted_stored_document is not None
         assert restarted_stored_document.value["content"] == extracted_text
 
+        harness.parser.text = "Ordinary text"
         for number in range(1, DOCUMENT_LIMIT):
             response = await harness.upload_document(
                 f"additional-document-{number}.txt", b"source"
@@ -121,3 +155,52 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
         documents_after_replacement = await harness.client.get("/v1/documents")
         assert documents_after_replacement.status_code == 200
         assert len(documents_after_replacement.json()) == DOCUMENT_LIMIT
+
+
+@pytest.mark.asyncio
+async def test_confirmation_fingerprint_binds_reviewed_occurrences(monkeypatch) -> None:
+    """A changed extraction must be reviewed again before its offsets are stored."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        filename = "reviewed.txt"
+        harness.parser.text = "😀 Contact: first@example.org"
+        first_review = await harness.upload_document(filename, b"source")
+
+        assert first_review.status_code == 409
+        first_detail = first_review.json()["detail"]
+        assert first_detail["code"] == "guardrail_confirmation_required"
+
+        harness.parser.text = "😀 Contact: second@example.org"
+        changed_review = await harness.client.post(
+            "/v1/documents",
+            files={"file": (filename, b"source", "text/plain")},
+            data={"confirmation_fingerprint": first_detail["fingerprint"]},
+        )
+
+        assert changed_review.status_code == 409
+        changed_detail = changed_review.json()["detail"]
+        assert changed_detail["fingerprint"] != first_detail["fingerprint"]
+        assert (await harness.client.get("/v1/documents")).json() == []
+
+        saved = await harness.client.post(
+            "/v1/documents",
+            files={"file": (filename, b"source", "text/plain")},
+            data={"confirmation_fingerprint": changed_detail["fingerprint"]},
+        )
+
+        assert saved.status_code == 201
+        guardrail = saved.json()["guardrails"]["sensitive_content"]
+        assert guardrail["findings"] == changed_detail["findings"]
+        assert guardrail["occurrences"] == [
+            {
+                "category": "email",
+                "kind": "pii",
+                "confidence": "certain",
+                "start": 11,
+                "end": 29,
+                "provenance": {
+                    "guardrail": "sensitive_content",
+                    "detector": "email",
+                },
+            }
+        ]
+        assert "second@example.org" not in json.dumps(guardrail)

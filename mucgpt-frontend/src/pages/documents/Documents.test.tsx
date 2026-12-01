@@ -361,6 +361,24 @@ it("lets the user reload the current review after a save error", async () => {
     expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
 });
 
+it("retries staged upload review without uploading the document again", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "pending-document", filename: "Flagged.txt", status: "pending_review" });
+    vi.mocked(startDocumentReviewApi).mockRejectedValueOnce(new Error("temporary review failure")).mockResolvedValue(reviewSnapshot());
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["text"], "Flagged.txt")] }
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.retry_upload" }));
+
+    await screen.findByRole("dialog");
+    expect(uploadDocumentApi).toHaveBeenCalledTimes(1);
+    expect(startDocumentReviewApi).toHaveBeenNthCalledWith(1, "pending-document");
+    expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "pending-document");
+});
+
 it("cancels only the selected upload and ignores its late result", async () => {
     const completed = entry({ id: "b", filename: "B.txt" });
     vi.mocked(listDocumentsApi).mockResolvedValueOnce([]).mockResolvedValueOnce([completed]);

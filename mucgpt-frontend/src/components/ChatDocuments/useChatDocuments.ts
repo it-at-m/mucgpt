@@ -59,9 +59,13 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
         (pending: UploadingChatDocument, controller: AbortController) => {
             const uploadGeneration = conversationGenerationRef.current;
             void (async () => {
+                let pendingReviewDocumentId = pending.pendingReviewDocumentId;
                 try {
-                    const uploaded = await uploadDocumentApi(pending.file, controller.signal);
+                    const uploaded = pendingReviewDocumentId
+                        ? { id: pendingReviewDocumentId, filename: pending.name, status: "pending_review" as const }
+                        : await uploadDocumentApi(pending.file, controller.signal);
                     if (controller.signal.aborted || uploadControllersRef.current.get(pending.id) !== controller) return;
+                    if (isPendingDocumentReviewReference(uploaded)) pendingReviewDocumentId = uploaded.id;
                     if (isPendingDocumentReviewReference(uploaded) && uploadGeneration !== conversationGenerationRef.current) return;
                     const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id, controller.signal) : uploaded;
                     if (!document) {
@@ -79,7 +83,7 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                     }
                     console.error("Failed to upload document:", error);
                     const errorMessage = t(getUploadErrorKey(error));
-                    const failed: ChatDocument = { ...pending, status: "failed", errorMessage };
+                    const failed: ChatDocument = { ...pending, pendingReviewDocumentId, status: "failed", errorMessage };
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? failed : entry)));
                     announce(t("document_library.upload_failed_named", { name: pending.name, reason: errorMessage }), { alert: true });
                 } finally {
@@ -199,7 +203,14 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
         (id: string) => {
             const document = latestDocumentsRef.current.find(entry => entry.id === id);
             if (document?.status !== "failed") return;
-            const retried: UploadingChatDocument = { status: "uploading", id, file: document.file, name: document.name, size: document.size };
+            const retried: UploadingChatDocument = {
+                status: "uploading",
+                id,
+                file: document.file,
+                name: document.name,
+                size: document.size,
+                pendingReviewDocumentId: document.pendingReviewDocumentId
+            };
             const controller = new AbortController();
             uploadControllersRef.current.set(id, controller);
             setDocuments(current => current.map(entry => (entry.id === id ? retried : entry)));

@@ -26,6 +26,8 @@ export interface PendingUpload {
     errorMessage?: string;
     /** Set once the upload succeeded; the row is removed when the reloaded list contains this document. */
     documentId?: string;
+    /** Server-side staged upload to resume if review initialization previously failed. */
+    pendingReviewDocumentId?: string;
 }
 
 interface DocumentRowProps {

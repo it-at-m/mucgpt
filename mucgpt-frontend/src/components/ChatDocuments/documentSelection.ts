@@ -13,6 +13,8 @@ interface PendingUpload {
     file: File;
     name: string;
     size: number;
+    /** Server-side staged upload to resume if review initialization previously failed. */
+    pendingReviewDocumentId?: string;
 }
 
 interface AttachedLibraryDocument {

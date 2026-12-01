@@ -170,6 +170,20 @@ describe("QuestionInput sensitive documents", () => {
         expect(startDocumentReviewApi).not.toHaveBeenCalled();
     });
 
+    it("retries review initialization without uploading a second pending document", async () => {
+        vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "pending-document", filename: "Flagged.txt", status: "pending_review" });
+        vi.mocked(startDocumentReviewApi).mockRejectedValueOnce(new Error("temporary review failure")).mockResolvedValue(reviewSnapshot());
+        render(<Harness />);
+        dropFiles([new File(["text"], "Flagged.txt")]);
+
+        fireEvent.click(await screen.findByRole("button", { name: "document_library.retry_upload" }));
+
+        await screen.findByRole("dialog");
+        expect(uploadDocumentApi).toHaveBeenCalledTimes(1);
+        expect(startDocumentReviewApi).toHaveBeenNthCalledWith(1, "pending-document");
+        expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "pending-document");
+    });
+
     it("allows a saved flagged document in a second chat and exposes badge details on focus", async () => {
         render(
             <Harness

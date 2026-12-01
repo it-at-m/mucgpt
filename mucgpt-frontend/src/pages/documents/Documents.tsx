@@ -92,9 +92,13 @@ const DocumentsContent = () => {
         async (upload: PendingUpload) => {
             const controller = new AbortController();
             uploadControllersRef.current.set(upload.id, controller);
+            let pendingReviewDocumentId = upload.pendingReviewDocumentId;
             try {
-                const uploaded = await uploadDocumentApi(upload.file, controller.signal);
+                const uploaded = pendingReviewDocumentId
+                    ? { id: pendingReviewDocumentId, filename: upload.file.name, status: "pending_review" as const }
+                    : await uploadDocumentApi(upload.file, controller.signal);
                 if (controller.signal.aborted || uploadControllersRef.current.get(upload.id) !== controller) return;
+                if (isPendingDocumentReviewReference(uploaded)) pendingReviewDocumentId = uploaded.id;
                 const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id, controller.signal) : uploaded;
                 if (!document) {
                     setUploads(current => current.filter(entry => entry.id !== upload.id));
@@ -112,7 +116,9 @@ const DocumentsContent = () => {
                     return;
                 }
                 console.error("Failed to upload document:", error);
-                setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, errorMessage: t(getUploadErrorKey(error)) } : entry)));
+                setUploads(current =>
+                    current.map(entry => (entry.id === upload.id ? { ...entry, pendingReviewDocumentId, errorMessage: t(getUploadErrorKey(error)) } : entry))
+                );
             } finally {
                 if (uploadControllersRef.current.get(upload.id) === controller) uploadControllersRef.current.delete(upload.id);
             }

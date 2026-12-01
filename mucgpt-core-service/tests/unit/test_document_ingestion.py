@@ -642,6 +642,23 @@ async def test_review_is_owner_only_and_rejects_stale_revisions(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_review_hides_lock_state_from_non_owners(ingestion):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    sessions.locked_ids.add(pending.id)
+
+    with pytest.raises(services.DocumentUnavailableError):
+        await review.start_or_resume(user("another-owner"), pending.id)
+    with pytest.raises(services.DocumentProcessingError):
+        await review.start_or_resume(user(), pending.id)
+
+
+@pytest.mark.asyncio
 async def test_cancelling_manual_review_restores_previous_ready_document(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"

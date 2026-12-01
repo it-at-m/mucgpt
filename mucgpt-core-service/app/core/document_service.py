@@ -732,6 +732,7 @@ class DocumentReviewService:
         self, user_info: AuthenticationResult, document_id: str
     ) -> DocumentReviewSnapshot:
         document_id = str(UUID(document_id))
+        await self._get_owned_row(user_info.user_id, document_id)
         async with document_work_lock(self.session_factory, document_id) as acquired:
             if not acquired:
                 raise DocumentProcessingError("Document is busy. Retry review.")
@@ -806,6 +807,7 @@ class DocumentReviewService:
         self, user_info: AuthenticationResult, document_id: str
     ) -> DocumentReviewSnapshot:
         document_id = str(UUID(document_id))
+        await self._get_owned_row(user_info.user_id, document_id)
         async with document_work_lock(self.session_factory, document_id) as acquired:
             if not acquired:
                 raise DocumentProcessingError("Document is busy. Retry review.")
@@ -827,6 +829,7 @@ class DocumentReviewService:
         decisions: list[dict[str, Any]],
     ) -> DocumentReviewSnapshot:
         document_id = str(UUID(document_id))
+        await self._get_owned_row(user_info.user_id, document_id)
         async with document_work_lock(self.session_factory, document_id) as acquired:
             if not acquired:
                 raise DocumentProcessingError("Document is busy. Retry review.")
@@ -912,6 +915,7 @@ class DocumentReviewService:
         revision: str,
     ) -> SelectedDocument:
         document_id = str(UUID(document_id))
+        await self._get_owned_row(user_info.user_id, document_id)
         async with document_work_lock(self.session_factory, document_id) as acquired:
             if not acquired:
                 raise DocumentProcessingError("Document is busy. Retry review.")
@@ -1027,6 +1031,7 @@ class DocumentReviewService:
 
     async def cancel(self, user_info: AuthenticationResult, document_id: str) -> None:
         document_id = str(UUID(document_id))
+        await self._get_owned_row(user_info.user_id, document_id)
         async with document_work_lock(self.session_factory, document_id) as acquired:
             if not acquired:
                 raise DocumentProcessingError("Document is busy. Retry cancellation.")
@@ -1070,12 +1075,16 @@ class DocumentReviewService:
                 )
 
     async def _get_pending_row(self, user_id: str, document_id: str) -> Document:
+        row = await self._get_owned_row(user_id, document_id)
+        if row.status != "pending_review" or not row.review_state:
+            raise DocumentReviewUnavailableError("Document has no pending review.")
+        return row
+
+    async def _get_owned_row(self, user_id: str, document_id: str) -> Document:
         async with self.session_factory() as session:
             row = await DocumentRepository(session).get_document(user_id, document_id)
         if row is None:
             raise DocumentUnavailableError("Document is unavailable.")
-        if row.status != "pending_review" or not row.review_state:
-            raise DocumentReviewUnavailableError("Document has no pending review.")
         return row
 
     async def _cleanup_draft_keys(

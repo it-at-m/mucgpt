@@ -39,6 +39,47 @@ type ReviewTask = {
 };
 
 type ReviewDecision = "accept" | "redact";
+const REDACTION_TEXT = "[REDACTED]";
+const REDACTION_TEXT_LENGTH = REDACTION_TEXT.length;
+
+const getOccurrenceText = (text: string, occurrence: SensitiveContentOccurrence) => Array.from(text).slice(occurrence.start, occurrence.end).join("");
+
+const getOccurrenceKey = (text: string, occurrence: SensitiveContentOccurrence) =>
+    JSON.stringify([occurrence.category, occurrence.kind, occurrence.confidence, occurrence.provenance.detector, getOccurrenceText(text, occurrence)]);
+
+export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next: DocumentReviewSnapshot, decisions: Record<number, ReviewDecision>) => {
+    const redactedSpans = previous.occurrences
+        .filter((_, index) => decisions[index] === "redact")
+        .map(occurrence => [occurrence.start, occurrence.end] as const)
+        .sort(([leftStart], [rightStart]) => leftStart - rightStart)
+        .reduce<Array<[number, number]>>((merged, [start, end]) => {
+            const previousSpan = merged.at(-1);
+            if (previousSpan && start <= previousSpan[1]) previousSpan[1] = Math.max(previousSpan[1], end);
+            else merged.push([start, end]);
+            return merged;
+        }, []);
+    const acceptedCounts = new Map<string, number>();
+    previous.occurrences.forEach((occurrence, index) => {
+        if (decisions[index] !== "accept") return;
+        let adjustedStart = occurrence.start;
+        for (const [start, end] of redactedSpans) {
+            if (start < occurrence.end && end > occurrence.start) return;
+            if (end <= occurrence.start) adjustedStart += REDACTION_TEXT_LENGTH - (end - start);
+        }
+        const key = `${adjustedStart}:${getOccurrenceKey(previous.text, occurrence)}`;
+        acceptedCounts.set(key, (acceptedCounts.get(key) ?? 0) + 1);
+    });
+
+    const preserved: Record<number, ReviewDecision> = {};
+    next.occurrences.forEach((occurrence, index) => {
+        const key = `${occurrence.start}:${getOccurrenceKey(next.text, occurrence)}`;
+        const count = acceptedCounts.get(key) ?? 0;
+        if (count === 0) return;
+        preserved[index] = "accept";
+        acceptedCounts.set(key, count - 1);
+    });
+    return preserved;
+};
 
 const renderReviewedText = (text: string, occurrences: SensitiveContentOccurrence[]) => {
     const characters = Array.from(text);
@@ -176,8 +217,9 @@ export function useDocumentReview(scope?: string) {
         try {
             const next = await submitDocumentReviewDecisionsApi(active.snapshot.id, active.snapshot.revision, reviewDecisions);
             const redacted = reviewDecisions.some(decision => decision.decision === "redact");
+            const preservedDecisions = redacted ? preserveAcceptedDecisions(active.snapshot, next, decisions) : {};
             setActive({ ...active, snapshot: next });
-            setDecisions({});
+            setDecisions(preservedDecisions);
             setSubmittedRevision(!redacted ? next.revision : next.occurrences.length === 0 ? next.revision : undefined);
         } catch {
             setError(true);

@@ -15,6 +15,7 @@ import {
 } from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
 import type { DocumentLibraryEntry, DocumentMetadata } from "../../api/models";
+import { preserveAcceptedDecisions } from "../../components/ChatDocuments/useDocumentReview";
 import { DEFAULT_APP_CONFIG } from "../../constants";
 import { ConfigContext } from "../../context/ConfigContext";
 import Documents from "./Documents";
@@ -96,6 +97,48 @@ const reviewSnapshot = () => ({
     findings: [{ category: "phone" as const, kind: "pii" as const, confidence: "likely" as const, count: 1 }],
     revision: "r1-test",
     redacted: false
+});
+
+it("preserves only explicitly accepted matching findings after a redacted rescan", () => {
+    const values = Array.from({ length: 20 }, (_, index) => `555-${String(1000 + index)}`);
+    const text = values.map(value => `Phone ${value}`).join("\n");
+    const occurrences = values.map(value => {
+        const start = text.indexOf(value);
+        return { ...reviewSnapshot().occurrences[0], start, end: start + value.length };
+    });
+    const previous = { ...reviewSnapshot(), text, occurrences };
+    const acceptedIndices = new Set([15, 16, 17, 18, 19]);
+    const decisions = values.reduce<Record<number, "accept" | "redact">>((result, _, index) => {
+        result[index] = acceptedIndices.has(index) ? "accept" : "redact";
+        return result;
+    }, {});
+    const redactedText = values.map((value, index) => `Phone ${acceptedIndices.has(index) ? value : "[REDACTED]"}`).join("\n");
+    const remainingOccurrences = values
+        .filter((_, index) => acceptedIndices.has(index))
+        .map(value => {
+            const start = redactedText.indexOf(value);
+            return { ...reviewSnapshot().occurrences[0], start, end: start + value.length };
+        });
+    const newValue = "a@example.com";
+    const nextText = `${redactedText}\nEmail ${newValue}`;
+    const newValueStart = nextText.indexOf(newValue);
+    const next = {
+        ...previous,
+        text: nextText,
+        occurrences: [
+            ...remainingOccurrences,
+            {
+                ...reviewSnapshot().occurrences[0],
+                category: "email" as const,
+                start: newValueStart,
+                end: newValueStart + newValue.length
+            }
+        ],
+        revision: "r2-test",
+        redacted: true
+    };
+
+    expect(preserveAcceptedDecisions(previous, next, decisions)).toEqual({ 0: "accept", 1: "accept", 2: "accept", 3: "accept", 4: "accept" });
 });
 
 it("allows deleting stale processing documents so a crash cannot block the quota", async () => {

@@ -180,8 +180,9 @@ const DocumentsContent = () => {
         });
     };
 
-    const reviewLibraryDocument = (document: DocumentLibraryEntry) =>
-        withBusy(document.id, async () => {
+    const reviewLibraryDocument = (document: DocumentLibraryEntry) => {
+        setActionError(undefined);
+        return withBusy(document.id, async () => {
             try {
                 await reviewDocument(document.id);
             } catch (error) {
@@ -190,6 +191,7 @@ const DocumentsContent = () => {
             }
             await loadDocuments();
         });
+    };
 
     const migrateLegacyDocument = (document: StoredParsedDocument) => {
         setActionError(undefined);

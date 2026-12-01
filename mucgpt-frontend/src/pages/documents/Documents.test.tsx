@@ -390,6 +390,21 @@ it("retries staged upload review without uploading the document again", async ()
     expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "pending-document");
 });
 
+it("clears a previous action error when retrying a library review", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([entry()]);
+    vi.mocked(startDocumentReviewApi).mockRejectedValueOnce(new Error("temporary failure")).mockResolvedValue(reviewSnapshot());
+    renderPage();
+    await screen.findByText("Policy.txt");
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    await screen.findByText("document_library.review_error");
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    await screen.findByRole("dialog");
+
+    expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
+});
+
 it("cancels only the selected upload and ignores its late result", async () => {
     const completed = entry({ id: "b", filename: "B.txt" });
     vi.mocked(listDocumentsApi).mockResolvedValueOnce([]).mockResolvedValueOnce([completed]);

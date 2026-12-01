@@ -721,6 +721,31 @@ async def test_cancelling_manual_review_restores_previous_ready_document(ingesti
     )
 
 
+@pytest.mark.asyncio
+async def test_failed_manual_review_transition_tracks_written_draft(ingestion):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Plain extracted text"
+    service.settings.guardrails.sensitive_content.enabled = True
+    ready = await service.ingest_document(user(), upload())
+    assert isinstance(ready, services.SelectedDocument)
+    sessions.fail_commit = sessions.phases + 2
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await review.start_or_resume(user(), ready.id)
+
+    row = sessions.rows()[0]
+    assert row.status == "ready"
+    assert len(row.retired_storage_keys) == 1
+    draft_key = row.retired_storage_keys[0]
+    assert (
+        store.get(get_document_namespace(user().user_id), draft_key).value["content"]
+        == "Plain extracted text"
+    )
+
+
 def test_redaction_offsets_are_unicode_code_point_offsets():
     text = "🙂 user@example.org"
     start = text.index("user")

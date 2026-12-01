@@ -152,9 +152,16 @@ class DocumentRepository:
         *,
         review_state: dict[str, Any],
         from_status: str = "processing",
+        retired_storage_keys: list[str] | None = None,
     ) -> bool:
         """Publish a review draft without making it attachable."""
         get_document_namespace(user_id)
+        values: dict[str, Any] = {
+            "status": "pending_review",
+            "review_state": review_state,
+        }
+        if retired_storage_keys is not None:
+            values["retired_storage_keys"] = retired_storage_keys
         result = await self.session.execute(
             update(Document)
             .where(
@@ -162,10 +169,23 @@ class DocumentRepository:
                 Document.user_id == user_id,
                 Document.status == from_status,
             )
-            .values(status="pending_review", review_state=review_state)
+            .values(**values)
             .returning(Document.id)
         )
         return result.scalar_one_or_none() is not None
+
+    async def record_retired_storage_key(
+        self, user_id: str, document_id: str, storage_key: str
+    ) -> bool:
+        """Track an uncommitted replacement before its body is written."""
+        row = await self.get_document(user_id, document_id)
+        if row is None or row.status != "ready":
+            return False
+        keys = list(row.retired_storage_keys or [])
+        if storage_key not in keys:
+            keys.append(storage_key)
+        row.retired_storage_keys = keys
+        return True
 
     async def update_review_state(
         self, user_id: str, document_id: str, review_state: dict[str, Any]

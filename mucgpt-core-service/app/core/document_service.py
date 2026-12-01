@@ -792,6 +792,13 @@ class DocumentReviewService:
                     "retired_storage_keys": row.retired_storage_keys or [],
                 },
             }
+            async with self.session_factory.begin() as session:
+                if not await DocumentRepository(session).record_retired_storage_key(
+                    user_info.user_id, document_id, draft_key
+                ):
+                    raise DocumentReviewConflictError(
+                        "Document changed before review could start."
+                    )
             await write_document_storage_text(user_info.user_id, draft_key, text)
             try:
                 async with self.session_factory.begin() as session:
@@ -800,6 +807,7 @@ class DocumentReviewService:
                         document_id,
                         review_state=state,
                         from_status="ready",
+                        retired_storage_keys=row.retired_storage_keys or [],
                     )
                     if not published:
                         raise DocumentReviewConflictError(

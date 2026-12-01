@@ -71,8 +71,20 @@ class DocumentStorageError(RuntimeError):
     """The body write or catalog finalization did not succeed."""
 
 
-def create_initial_excerpt(text: str, settings: DocumentConfig) -> str:
+def create_initial_excerpt(
+    text: str,
+    settings: DocumentConfig,
+    occurrences: Sequence[dict[str, Any]] = (),
+) -> str:
     """Return first N characters of the document text to inject into system prompt"""
+    excerpt_end = min(len(text), settings.preview_max_chars)
+    affected = {
+        index
+        for index, occurrence in enumerate(occurrences)
+        if occurrence.get("start", excerpt_end) < excerpt_end
+    }
+    if affected:
+        text = _redact_occurrences(text, list(occurrences), affected)
     return text[: settings.preview_max_chars]
 
 
@@ -1007,7 +1019,10 @@ class DocumentReviewService:
                 }
             }
             preview = await to_thread.run_sync(
-                create_initial_excerpt, snapshot.text, self.settings
+                create_initial_excerpt,
+                snapshot.text,
+                self.settings,
+                [item.model_dump() for item in snapshot.occurrences],
             )
             async with self.session_factory.begin() as session:
                 repository = DocumentRepository(session)

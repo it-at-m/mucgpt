@@ -630,6 +630,41 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_accepted_sensitive_value_is_excluded_from_document_previews(ingestion):
+    service, sessions, store, parser = ingestion
+    text = "Contact user@example.org for assistance."
+    parser.parse.return_value = text
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    decisions = [
+        {"occurrence_index": index, "decision": "accept"}
+        for index in range(len(snapshot.occurrences))
+    ]
+    decided = await review.submit_decisions(
+        user(), pending.id, snapshot.revision, decisions
+    )
+    metadata = await review.confirm(user(), pending.id, decided.revision)
+    listed = await services.DocumentLibraryService(
+        cast("async_sessionmaker[AsyncSession]", sessions)
+    ).list_documents(user())
+
+    assert (
+        store.get(get_document_namespace(user().user_id), metadata.storage_key).value[
+            "content"
+        ]
+        == text
+    )
+    assert "user@example.org" not in metadata.preview
+    assert listed[0].preview is not None
+    assert "user@example.org" not in listed[0].preview
+    assert "[REDACTED]" in metadata.preview
+
+
+@pytest.mark.asyncio
 async def test_failed_redaction_state_update_tracks_staged_draft(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT

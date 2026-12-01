@@ -111,7 +111,10 @@ async def delete_document(
     responses={
         400: {"description": "Invalid upload or parser rejected the document"},
         409: {"description": "Document library limit reached"},
-        202: {"description": "Upload is stored but requires document review"},
+        202: {
+            "model": PendingDocumentReviewReference,
+            "description": "Upload is stored but requires document review",
+        },
         413: {"description": "Upload or extracted text exceeds its byte limit"},
         415: {"description": "Parser does not support the document format"},
         422: {"description": "Missing file, invalid extraction, or no usable text"},

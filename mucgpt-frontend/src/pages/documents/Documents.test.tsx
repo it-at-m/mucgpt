@@ -141,6 +141,17 @@ it("preserves only explicitly accepted matching findings after a redacted rescan
     expect(preserveAcceptedDecisions(previous, next, decisions)).toEqual({ 0: "accept", 1: "accept", 2: "accept", 3: "accept", 4: "accept" });
 });
 
+it("preserves accepted occurrences using code-point offsets after emoji", () => {
+    const text = "🙂 Phone 555-1234";
+    const characters = Array.from(text);
+    const start = characters.indexOf("5");
+    const occurrence = { ...reviewSnapshot().occurrences[0], start, end: start + 8 };
+    const previous = { ...reviewSnapshot(), text, occurrences: [occurrence] };
+    const next = { ...previous, occurrences: [{ ...occurrence }] };
+
+    expect(preserveAcceptedDecisions(previous, next, { 0: "accept" })).toEqual({ 0: "accept" });
+});
+
 it("allows deleting stale processing documents so a crash cannot block the quota", async () => {
     // The backend distinguishes stale from active workers via the document lock
     // (409 while busy), so the delete button must stay available for processing rows.

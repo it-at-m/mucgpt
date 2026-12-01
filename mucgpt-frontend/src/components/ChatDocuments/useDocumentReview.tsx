@@ -42,12 +42,14 @@ type ReviewDecision = "accept" | "redact";
 const REDACTION_TEXT = "[REDACTED]";
 const REDACTION_TEXT_LENGTH = REDACTION_TEXT.length;
 
-const getOccurrenceText = (text: string, occurrence: SensitiveContentOccurrence) => Array.from(text).slice(occurrence.start, occurrence.end).join("");
+const getOccurrenceText = (characters: string[], occurrence: SensitiveContentOccurrence) => characters.slice(occurrence.start, occurrence.end).join("");
 
-const getOccurrenceKey = (text: string, occurrence: SensitiveContentOccurrence) =>
-    JSON.stringify([occurrence.category, occurrence.kind, occurrence.confidence, occurrence.provenance.detector, getOccurrenceText(text, occurrence)]);
+const getOccurrenceKey = (characters: string[], occurrence: SensitiveContentOccurrence) =>
+    JSON.stringify([occurrence.category, occurrence.kind, occurrence.confidence, occurrence.provenance.detector, getOccurrenceText(characters, occurrence)]);
 
 export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next: DocumentReviewSnapshot, decisions: Record<number, ReviewDecision>) => {
+    const previousCharacters = Array.from(previous.text);
+    const nextCharacters = Array.from(next.text);
     const redactedSpans = previous.occurrences
         .filter((_, index) => decisions[index] === "redact")
         .map(occurrence => [occurrence.start, occurrence.end] as const)
@@ -66,13 +68,13 @@ export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next
             if (start < occurrence.end && end > occurrence.start) return;
             if (end <= occurrence.start) adjustedStart += REDACTION_TEXT_LENGTH - (end - start);
         }
-        const key = `${adjustedStart}:${getOccurrenceKey(previous.text, occurrence)}`;
+        const key = `${adjustedStart}:${getOccurrenceKey(previousCharacters, occurrence)}`;
         acceptedCounts.set(key, (acceptedCounts.get(key) ?? 0) + 1);
     });
 
     const preserved: Record<number, ReviewDecision> = {};
     next.occurrences.forEach((occurrence, index) => {
-        const key = `${occurrence.start}:${getOccurrenceKey(next.text, occurrence)}`;
+        const key = `${occurrence.start}:${getOccurrenceKey(nextCharacters, occurrence)}`;
         const count = acceptedCounts.get(key) ?? 0;
         if (count === 0) return;
         preserved[index] = "accept";

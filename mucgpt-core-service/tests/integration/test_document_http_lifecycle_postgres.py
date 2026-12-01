@@ -146,6 +146,7 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
                     "confirmed_at": metadata["guardrails"]["sensitive_content"][
                         "confirmed_at"
                     ],
+                    "redacted": False,
                 },
             },
             "preview_kind": "initial_excerpt",

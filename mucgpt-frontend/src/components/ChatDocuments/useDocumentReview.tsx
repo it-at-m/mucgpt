@@ -217,7 +217,7 @@ export function useDocumentReview(scope?: string) {
         try {
             const next = await submitDocumentReviewDecisionsApi(active.snapshot.id, active.snapshot.revision, reviewDecisions);
             const redacted = reviewDecisions.some(decision => decision.decision === "redact");
-            const preservedDecisions = redacted ? preserveAcceptedDecisions(active.snapshot, next, decisions) : {};
+            const preservedDecisions = redacted ? preserveAcceptedDecisions(active.snapshot, next, decisions) : decisions;
             setActive({ ...active, snapshot: next });
             setDecisions(preservedDecisions);
             setSubmittedRevision(!redacted ? next.revision : next.occurrences.length === 0 ? next.revision : undefined);
@@ -274,6 +274,7 @@ export function useDocumentReview(scope?: string) {
 
     const allDecisionsMade = Boolean(active) && active!.snapshot.occurrences.every((_, index) => decisions[index] !== undefined);
     const canConfirm = Boolean(active) && (active!.snapshot.occurrences.length === 0 || submittedRevision === active!.snapshot.revision);
+    const isFinalReviewStep = Boolean(active) && submittedRevision === active!.snapshot.revision;
     const reviewedCount = active
         ? submittedRevision === active.snapshot.revision
             ? active.snapshot.occurrences.length
@@ -288,6 +289,12 @@ export function useDocumentReview(scope?: string) {
         target.scrollIntoView?.({ block: "center" });
     };
 
+    const returnToFindings = () => {
+        setSubmittedRevision(undefined);
+        setError(false);
+        textRegion.current?.focus();
+    };
+
     const dialog = active && (
         <Dialog
             open
@@ -300,8 +307,8 @@ export function useDocumentReview(scope?: string) {
                 <DialogBody className={styles.dialogBody}>
                     <DialogTitle>{t("document_library.review_title", { name: active.snapshot.filename })}</DialogTitle>
                     <DialogContent className={styles.content}>
-                        <Body1>{t("document_library.review_intro")}</Body1>
-                        {active.snapshot.redacted && (
+                        <Body1>{t(isFinalReviewStep ? "document_library.review_final_intro" : "document_library.review_intro")}</Body1>
+                        {active.snapshot.redacted && !isFinalReviewStep && (
                             <MessageBar intent={active.snapshot.occurrences.length > 0 ? "warning" : "success"} className={styles.notice}>
                                 <MessageBarBody>
                                     {t(
@@ -314,8 +321,10 @@ export function useDocumentReview(scope?: string) {
                         )}
                         {cancelConfirmationOpen && (
                             <MessageBar intent="warning" className={styles.notice}>
-                                <MessageBarTitle>{t("document_library.review_cancel_confirmation_title")}</MessageBarTitle>
-                                <MessageBarBody>{t("document_library.review_cancel_confirmation_message")}</MessageBarBody>
+                                <MessageBarBody>
+                                    <MessageBarTitle>{t("document_library.review_cancel_confirmation_title")}</MessageBarTitle>
+                                    {t("document_library.review_cancel_confirmation_message")}
+                                </MessageBarBody>
                             </MessageBar>
                         )}
                         {error && (
@@ -328,52 +337,95 @@ export function useDocumentReview(scope?: string) {
                                 </MessageBarActions>
                             </MessageBar>
                         )}
-                        <div className={styles.reviewLayout}>
-                            <div className={styles.textRegion} ref={textRegion} role="region" aria-label={t("document_library.review_text_label")} tabIndex={0}>
+                        <div className={`${styles.reviewLayout} ${isFinalReviewStep ? styles.reviewLayoutFinal : ""}`}>
+                            <div
+                                className={styles.textRegion}
+                                ref={textRegion}
+                                role="region"
+                                aria-label={t(isFinalReviewStep ? "document_library.review_final_text_label" : "document_library.review_text_label")}
+                                tabIndex={0}
+                            >
                                 <pre>{renderReviewedText(active.snapshot.text, active.snapshot.occurrences)}</pre>
                             </div>
-                            <section className={styles.findings} aria-labelledby="document-review-findings-title">
-                                <div className={styles.findingsHeader}>
-                                    <div className={styles.findingsHeading}>
-                                        <Subtitle2 as="h3" id="document-review-findings-title">
-                                            {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
-                                        </Subtitle2>
-                                        {active.snapshot.occurrences.length > 0 && (
-                                            <Caption1 className={styles.progress} role="status" aria-live="polite">
-                                                {t("document_library.review_progress", {
-                                                    reviewed: reviewedCount,
-                                                    total: active.snapshot.occurrences.length
-                                                })}
-                                            </Caption1>
+                            {!isFinalReviewStep && (
+                                <section className={styles.findings} aria-labelledby="document-review-findings-title">
+                                    <div className={styles.findingsHeader}>
+                                        <div className={styles.findingsHeading}>
+                                            <Subtitle2 as="h3" id="document-review-findings-title">
+                                                {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
+                                            </Subtitle2>
+                                            {active.snapshot.occurrences.length > 0 && (
+                                                <Caption1 className={styles.progress} role="status" aria-live="polite">
+                                                    {t("document_library.review_progress", {
+                                                        reviewed: reviewedCount,
+                                                        total: active.snapshot.occurrences.length
+                                                    })}
+                                                </Caption1>
+                                            )}
+                                        </div>
+                                        {active.snapshot.occurrences.length > 1 && (
+                                            <div className={styles.findingNavigation}>
+                                                <FluentButton
+                                                    appearance="subtle"
+                                                    size="small"
+                                                    disabled={activeFindingIndex <= 0}
+                                                    aria-label={t("document_library.review_previous")}
+                                                    onClick={() => focusFinding(activeFindingIndex - 1)}
+                                                >
+                                                    {t("document_library.review_previous")}
+                                                </FluentButton>
+                                                <FluentButton
+                                                    appearance="subtle"
+                                                    size="small"
+                                                    disabled={activeFindingIndex >= active.snapshot.occurrences.length - 1}
+                                                    aria-label={t("document_library.review_next")}
+                                                    onClick={() => focusFinding(activeFindingIndex + 1)}
+                                                >
+                                                    {t("document_library.review_next")}
+                                                </FluentButton>
+                                            </div>
                                         )}
                                     </div>
-                                    {active.snapshot.occurrences.length > 1 && (
-                                        <div className={styles.findingNavigation}>
-                                            <FluentButton
-                                                appearance="subtle"
-                                                size="small"
-                                                disabled={activeFindingIndex <= 0}
-                                                aria-label={t("document_library.review_previous")}
-                                                onClick={() => focusFinding(activeFindingIndex - 1)}
-                                            >
-                                                {t("document_library.review_previous")}
-                                            </FluentButton>
-                                            <FluentButton
-                                                appearance="subtle"
-                                                size="small"
-                                                disabled={activeFindingIndex >= active.snapshot.occurrences.length - 1}
-                                                aria-label={t("document_library.review_next")}
-                                                onClick={() => focusFinding(activeFindingIndex + 1)}
-                                            >
-                                                {t("document_library.review_next")}
-                                            </FluentButton>
-                                        </div>
-                                    )}
-                                </div>
-                                <div className={styles.findingList}>
+                                    <div className={styles.findingList}>
+                                        {active.snapshot.occurrences.map((occurrence, index) => {
+                                            const category = t(`document_library.guardrails_category_${occurrence.category}`);
+                                            const label = t("document_library.review_occurrence", { number: index + 1, category });
+                                            return (
+                                                <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
+                                                    <FluentButton
+                                                        appearance="subtle"
+                                                        className={styles.locationButton}
+                                                        aria-current={activeFindingIndex === index ? "location" : undefined}
+                                                        onClick={() => focusFinding(index)}
+                                                    >
+                                                        {label}
+                                                    </FluentButton>
+                                                    <RadioGroup
+                                                        layout="horizontal"
+                                                        value={decisions[index] ?? ""}
+                                                        disabled={busy}
+                                                        aria-label={t("document_library.review_decision_label", { number: index + 1, category })}
+                                                        onChange={(_, data) => setDecision(index, data.value as ReviewDecision)}
+                                                    >
+                                                        <Radio value="accept" label={t("document_library.review_accept")} />
+                                                        <Radio value="redact" label={t("document_library.review_redact")} />
+                                                    </RadioGroup>
+                                                </div>
+                                            );
+                                        })}
+                                        {active.snapshot.occurrences.length === 0 && <Caption1>{t("document_library.review_no_findings")}</Caption1>}
+                                    </div>
+                                </section>
+                            )}
+                        </div>
+                        {isFinalReviewStep && active.snapshot.occurrences.length > 0 && (
+                            <section className={styles.finalSummary} aria-labelledby="document-review-findings-title">
+                                <Subtitle2 as="h3" id="document-review-findings-title">
+                                    {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
+                                </Subtitle2>
+                                <div className={styles.finalSummaryList}>
                                     {active.snapshot.occurrences.map((occurrence, index) => {
                                         const category = t(`document_library.guardrails_category_${occurrence.category}`);
-                                        const label = t("document_library.review_occurrence", { number: index + 1, category });
                                         return (
                                             <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
                                                 <FluentButton
@@ -382,25 +434,15 @@ export function useDocumentReview(scope?: string) {
                                                     aria-current={activeFindingIndex === index ? "location" : undefined}
                                                     onClick={() => focusFinding(index)}
                                                 >
-                                                    {label}
+                                                    {t("document_library.review_occurrence", { number: index + 1, category })}
                                                 </FluentButton>
-                                                <RadioGroup
-                                                    layout="horizontal"
-                                                    value={decisions[index] ?? ""}
-                                                    disabled={busy}
-                                                    aria-label={t("document_library.review_decision_label", { number: index + 1, category })}
-                                                    onChange={(_, data) => setDecision(index, data.value as ReviewDecision)}
-                                                >
-                                                    <Radio value="accept" label={t("document_library.review_accept")} />
-                                                    <Radio value="redact" label={t("document_library.review_redact")} />
-                                                </RadioGroup>
+                                                <Caption1 className={styles.finalDecision}>{t("document_library.review_final_decision")}</Caption1>
                                             </div>
                                         );
                                     })}
-                                    {active.snapshot.occurrences.length === 0 && <Caption1>{t("document_library.review_no_findings")}</Caption1>}
                                 </div>
                             </section>
-                        </div>
+                        )}
                         {active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision && (
                             <Text className={styles.status} role="status">
                                 {allDecisionsMade ? t("document_library.review_decisions_ready") : t("document_library.review_decisions_required")}
@@ -427,15 +469,20 @@ export function useDocumentReview(scope?: string) {
                             </>
                         ) : (
                             <>
-                                <Button ref={cancelButton} appearance="secondary" disabled={busy} onClick={() => setCancelConfirmationOpen(true)}>
+                                <Button key="cancel" ref={cancelButton} appearance="secondary" disabled={busy} onClick={() => setCancelConfirmationOpen(true)}>
                                     {t("document_library.review_cancel")}
                                 </Button>
+                                {isFinalReviewStep && (
+                                    <Button key="back" appearance="secondary" disabled={busy} onClick={returnToFindings}>
+                                        {t("document_library.review_back")}
+                                    </Button>
+                                )}
                                 {active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision && (
-                                    <Button appearance="secondary" disabled={busy || !allDecisionsMade} onClick={() => void submitDecisions()}>
+                                    <Button key="apply" appearance="secondary" disabled={busy || !allDecisionsMade} onClick={() => void submitDecisions()}>
                                         {t("document_library.review_apply_decisions")}
                                     </Button>
                                 )}
-                                <Button appearance="primary" disabled={busy || !canConfirm} onClick={() => void confirm()}>
+                                <Button key="confirm" appearance="primary" disabled={busy || !canConfirm} onClick={() => void confirm()}>
                                     {t("document_library.review_confirm")}
                                 </Button>
                             </>

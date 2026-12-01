@@ -35,6 +35,10 @@
     margin-block-start: var(--spacingVerticalM);
 }
 
+.reviewLayoutFinal {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .textRegion {
     min-width: 0;
     min-height: 0;
@@ -115,6 +119,20 @@
     border-block-end: 1px solid var(--colorNeutralStroke2);
 }
 
+.finalDecision {
+    color: var(--colorNeutralForeground2);
+}
+
+.finalSummary {
+    margin-block-start: var(--spacingVerticalM);
+}
+
+.finalSummaryList {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+}
+
 .locationButton {
     justify-self: start;
     text-align: start;
@@ -140,6 +158,10 @@
     .reviewLayout {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: minmax(12rem, 2fr) minmax(11rem, 1fr);
+    }
+
+    .reviewLayoutFinal {
+        grid-template-rows: minmax(0, 1fr);
     }
 
     .findingsHeader {

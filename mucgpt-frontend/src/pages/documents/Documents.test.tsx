@@ -273,7 +273,7 @@ it("keeps a flagged upload pending on cancel and publishes only after review", a
     expect(saved).toHaveLength(0);
     start();
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole("radio", { name: "document_library.review_accept" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
     fireEvent.click(screen.getByRole("radio", { name: "document_library.review_redact" }));
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
@@ -320,6 +320,26 @@ it("shows finding progress and navigates between findings", async () => {
 
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_previous" }));
     expect(firstFinding).toHaveAttribute("aria-current", "location");
+});
+
+it("returns from the final review step to findings without losing decisions", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["text"], "Flagged.txt")] }
+    });
+
+    fireEvent.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    await screen.findByText("document_library.review_final_intro");
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_back" }));
+
+    expect(screen.getByText("document_library.review_intro")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "document_library.review_accept" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "document_library.review_apply_decisions" })).toBeEnabled();
 });
 
 it("lets the user reload the current review after a save error", async () => {

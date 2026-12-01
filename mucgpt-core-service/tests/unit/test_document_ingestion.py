@@ -494,6 +494,37 @@ async def test_failed_body_cleanup_retains_tracking_and_slot_then_retry_frees_it
 
 
 @pytest.mark.asyncio
+async def test_failed_pending_upload_cleanup_tracks_review_draft_for_library_retry(
+    ingestion, monkeypatch
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    sessions.fail_commit = 2
+    real_delete = InMemoryStore.adelete
+    monkeypatch.setattr(
+        InMemoryStore,
+        "adelete",
+        AsyncMock(side_effect=RuntimeError("delete unavailable")),
+    )
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await service.ingest_document(user(), upload())
+
+    row = sessions.rows()[0]
+    draft_key = row.retired_storage_keys[0]
+    assert row.status == "deleting"
+    assert store.get(get_document_namespace(user().user_id), draft_key)
+
+    monkeypatch.setattr(InMemoryStore, "adelete", real_delete)
+    library = services.DocumentLibraryService(
+        cast("async_sessionmaker[AsyncSession]", sessions)
+    )
+    await library.delete_document(user(), row.id)
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "phase, status, body_present", [(3, "processing", True), (4, "deleting", False)]
 )

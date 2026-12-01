@@ -699,7 +699,15 @@ class DocumentIngestionService:
         # First hide even an ambiguously committed ready row. Never free capacity
         # before an uncertain/partial write has been deleted successfully.
         async with self.session_factory.begin() as session:
-            await DocumentRepository(session).mark_deleting(user_id, document_id)
+            await DocumentRepository(session).mark_deleting(
+                user_id,
+                document_id,
+                cleanup_keys=(
+                    ()
+                    if written_keys is True or written_keys is False
+                    else tuple(written_keys)
+                ),
+            )
         storage_keys = (
             {get_document_storage_key(document_id)}
             if written_keys is True

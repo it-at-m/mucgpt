@@ -269,22 +269,32 @@ class DocumentRepository:
         return result.scalar_one_or_none() is not None
 
     async def mark_deleting(
-        self, user_id: str, document_id: str, *, allow_processing: bool = True
+        self,
+        user_id: str,
+        document_id: str,
+        *,
+        allow_processing: bool = True,
+        cleanup_keys: Sequence[str] = (),
     ) -> bool:
         """Make owned metadata unavailable before cleanup; retryable on failure."""
         get_document_namespace(user_id)
-        statement = update(Document).where(
-            Document.id == str(UUID(document_id)), Document.user_id == user_id
+        result = await self.session.execute(
+            select(Document)
+            .where(Document.id == str(UUID(document_id)), Document.user_id == user_id)
+            .execution_options(populate_existing=True)
         )
+        row = result.scalar_one_or_none()
+        if row is None:
+            return False
         if not allow_processing:
             # Public deletion must not release capacity while ingestion can still write.
-            statement = statement.where(
-                Document.status.in_(("ready", "pending_review", "deleting"))
-            )
-        result = await self.session.execute(
-            statement.values(status="deleting").returning(Document.id)
+            if row.status not in ("ready", "pending_review", "deleting"):
+                return False
+        row.retired_storage_keys = list(
+            dict.fromkeys([*(row.retired_storage_keys or []), *cleanup_keys])
         )
-        return result.scalar_one_or_none() is not None
+        row.status = "deleting"
+        return True
 
     async def remove_after_cleanup(self, user_id: str, document_id: str) -> bool:
         """Free an owned deleting slot after storage cleanup, including failed uploads."""

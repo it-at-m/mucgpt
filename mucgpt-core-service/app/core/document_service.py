@@ -1024,20 +1024,30 @@ class DocumentReviewService:
                 self.settings,
                 [item.model_dump() for item in snapshot.occurrences],
             )
-            async with self.session_factory.begin() as session:
-                repository = DocumentRepository(session)
-                if not await repository.publish_review(
-                    user_info.user_id,
+            try:
+                async with self.session_factory.begin() as session:
+                    repository = DocumentRepository(session)
+                    if not await repository.publish_review(
+                        user_info.user_id,
+                        document_id,
+                        storage_key=draft_key,
+                        text_length=len(snapshot.text),
+                        preview=preview,
+                        guardrails=guardrails,
+                        retired_storage_keys=retired,
+                    ):
+                        raise DocumentReviewConflictError(
+                            "Document could not be published. Review it again."
+                        )
+            except DocumentReviewConflictError:
+                raise
+            except Exception as exc:
+                logger.error(
+                    "Document publication failed for %s (%s)",
                     document_id,
-                    storage_key=draft_key,
-                    text_length=len(snapshot.text),
-                    preview=preview,
-                    guardrails=guardrails,
-                    retired_storage_keys=retired,
-                ):
-                    raise DocumentReviewConflictError(
-                        "Document could not be published. Review it again."
-                    )
+                    type(exc).__name__,
+                )
+                raise DocumentStorageError("Document could not be published.") from None
             for storage_key in retired:
                 if storage_key == draft_key:
                     continue

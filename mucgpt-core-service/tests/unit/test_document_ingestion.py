@@ -665,6 +665,40 @@ async def test_accepted_sensitive_value_is_excluded_from_document_previews(inges
 
 
 @pytest.mark.asyncio
+async def test_publication_database_failure_does_not_log_sensitive_values(
+    ingestion, monkeypatch
+):
+    service, sessions, _, parser = ingestion
+    sensitive_value = "user@example.org"
+    parser.parse.return_value = f"Contact {sensitive_value} for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    decisions = [
+        {"occurrence_index": index, "decision": "accept"}
+        for index in range(len(snapshot.occurrences))
+    ]
+    decided = await review.submit_decisions(
+        user(), pending.id, snapshot.revision, decisions
+    )
+    safe_log = MagicMock()
+    monkeypatch.setattr(services.logger, "error", safe_log)
+    monkeypatch.setattr(
+        DocumentRepository,
+        "publish_review",
+        AsyncMock(side_effect=RuntimeError(sensitive_value)),
+    )
+
+    with pytest.raises(services.DocumentStorageError, match="could not be published"):
+        await review.confirm(user(), pending.id, decided.revision)
+
+    assert sensitive_value not in str(safe_log.call_args)
+
+
+@pytest.mark.asyncio
 async def test_failed_redaction_state_update_tracks_staged_draft(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT

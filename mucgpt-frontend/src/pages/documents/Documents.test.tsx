@@ -184,7 +184,9 @@ it("returns focus to the empty-state upload button when the last upload is cance
     fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
         target: { files: [new File(["a"], "A.txt")] }
     });
-    fireEvent.click(screen.getByRole("button", { name: "document_library.cancel_upload" }));
+    const cancel = screen.getByRole("button", { name: "document_library.cancel_upload" });
+    cancel.focus();
+    fireEvent.click(cancel);
 
     expect(screen.getByText("document_library.empty_title")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "document_library.upload" })).toHaveFocus();
@@ -214,7 +216,7 @@ it("does not offer cancellation after upload succeeds while the list is reloadin
     expect(screen.getByText("A.txt")).toBeInTheDocument();
 });
 
-it("moves focus to the page header if uploading remains disabled", async () => {
+it("moves focus to the page heading if uploading remains disabled", async () => {
     vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(() => {}));
     renderPage();
@@ -223,10 +225,12 @@ it("moves focus to the page header if uploading remains disabled", async () => {
         target: { files: Array.from({ length: 11 }, (_, index) => new File(["a"], `${index}.txt`)) }
     });
     const firstRow = screen.getByText("0.txt").closest("li")!;
-    fireEvent.click(within(firstRow).getByRole("button", { name: "document_library.cancel_upload" }));
+    const cancel = within(firstRow).getByRole("button", { name: "document_library.cancel_upload" });
+    cancel.focus();
+    fireEvent.click(cancel);
 
     expect(screen.getByRole("button", { name: "document_library.upload" })).toBeDisabled();
-    expect(screen.getByRole("banner")).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "document_library.page_title" })).toHaveFocus();
 });
 
 it("uses a fresh signal on retry and ignores a late cancellation failure", async () => {
@@ -241,7 +245,9 @@ it("uses a fresh signal on retry and ignores a late cancellation failure", async
     fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
         target: { files: [new File(["a"], "A.txt")] }
     });
-    fireEvent.click(await screen.findByRole("button", { name: "document_library.retry_upload" }));
+    const retry = await screen.findByRole("button", { name: "document_library.retry_upload" });
+    retry.focus();
+    fireEvent.click(retry);
     const firstSignal = vi.mocked(uploadDocumentApi).mock.calls[0][2];
     const retrySignal = vi.mocked(uploadDocumentApi).mock.calls[1][2];
     expect(retrySignal).not.toBe(firstSignal);
@@ -300,6 +306,32 @@ it("keeps focus on the upload row's remove button after an ordinary failure", as
 
     const row = screen.getByText("A.txt").closest("li")!;
     expect(within(row).getByRole("button", { name: "document_library.remove" })).toHaveFocus();
+    log.mockRestore();
+});
+
+it("does not move focus when retrying or removing an upload from outside its row", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    let failUpload: (error: Error) => void = () => {};
+    let finishRetry: () => void = () => {};
+    vi.mocked(uploadDocumentApi)
+        .mockReturnValueOnce(new Promise((_resolve, reject) => (failUpload = reject)))
+        .mockReturnValueOnce(new Promise(resolve => (finishRetry = () => resolve(entry({ id: "a", filename: "A.txt" }) as DocumentMetadata))));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["a"], "A.txt")] }
+    });
+    await act(async () => failUpload(new ApiError("Upload failed", 500)));
+
+    const heading = screen.getByRole("heading", { name: "document_library.page_title" });
+    heading.focus();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.retry_upload" }));
+    expect(heading).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.cancel_upload" }));
+    expect(heading).toHaveFocus();
+    await act(async () => finishRetry());
     log.mockRestore();
 });
 

@@ -56,14 +56,13 @@ const DocumentsContent = () => {
     const loadRequestIdRef = useRef(0);
     const uploadControllersRef = useRef(new Map<string, AbortController>());
     const uploadButtonRef = useRef<HTMLButtonElement>(null);
-    const headerRef = useRef<HTMLElement>(null);
     const restoreFocusRef = useRef(false);
 
     useEffect(() => {
         if (!restoreFocusRef.current || isConfirmationOpen) return;
         restoreFocusRef.current = false;
         if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
-        else headerRef.current?.focus();
+        else document.getElementById("document-library-title")?.focus();
     }, [isConfirmationOpen, uploads]);
 
     const restoreUploadFocusIfNeeded = useCallback((id: string) => {
@@ -128,7 +127,7 @@ const DocumentsContent = () => {
 
     const retryUpload = (upload: PendingUpload) => {
         const retried = { ...upload, errorMessage: undefined };
-        restoreFocusRef.current = true;
+        restoreUploadFocusIfNeeded(upload.id);
         setUploads(current => current.map(entry => (entry.id === upload.id ? retried : entry)));
         void runUpload(retried);
     };
@@ -142,7 +141,7 @@ const DocumentsContent = () => {
             controller.abort();
             announce(t("document_library.announce_upload_cancelled", { name: upload.file.name }), { polite: true });
         }
-        restoreFocusRef.current = true;
+        restoreUploadFocusIfNeeded(upload.id);
         setUploads(current => current.filter(entry => entry.id !== upload.id));
     };
 
@@ -221,8 +220,8 @@ const DocumentsContent = () => {
     return (
         <main className={styles.page} {...dropZoneProps}>
             <div className={mergeClasses(styles.content, isDragActive && !isEmpty && styles.dragActive)}>
-                <header className={styles.header} ref={headerRef} tabIndex={-1} aria-labelledby="document-library-title">
-                    <Title2 as="h1" className={styles.title} id="document-library-title">
+                <header className={styles.header}>
+                    <Title2 as="h1" className={styles.title} id="document-library-title" tabIndex={-1}>
                         {t("document_library.page_title")}
                     </Title2>
                     {documents !== null && !isEmpty && (

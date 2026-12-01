@@ -172,7 +172,7 @@ async def get_documents_for_agent(
         async with AsyncExitStack() as stack:
             for document_id in sorted(selection.document_ids):
                 acquired = await stack.enter_async_context(
-                    document_work_lock(session_factory, document_id)
+                    document_work_lock(session_factory, document_id, shared=True)
                 )
                 if not acquired:
                     raise HTTPException(

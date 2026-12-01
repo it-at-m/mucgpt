@@ -89,7 +89,7 @@ async def test_selection_uses_authenticated_service_and_closes_session(
     monkeypatch.setattr(
         virtual_file_system_helper,
         "document_work_lock",
-        lambda *_args: _successful_work_lock(),
+        lambda *_args, **_kwargs: _successful_work_lock(),
     )
     monkeypatch.setattr(
         virtual_file_system_helper,

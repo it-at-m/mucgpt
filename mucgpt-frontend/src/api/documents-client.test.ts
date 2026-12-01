@@ -37,6 +37,41 @@ it("uploads a file as multipart FormData without a manual Content-Type", async (
     expect((init?.headers as Headers).get("Content-Type")).toBeNull();
 });
 
+it("passes the abort signal to the upload request", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(
+        (_url, init) =>
+            new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+            })
+    );
+
+    const upload = uploadDocumentApi(new File(["text"], "report.txt"), undefined, controller.signal);
+    expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
+    controller.abort();
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("does not start an already cancelled upload", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(uploadDocumentApi(new File(["text"], "report.txt"), undefined, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("preserves cancellation when response parsing fails after abort", async () => {
+    const controller = new AbortController();
+    const response = new Response("{}", { status: 200 });
+    vi.spyOn(response, "json").mockImplementation(async () => {
+        controller.abort();
+        throw controller.signal.reason;
+    });
+    fetchMock.mockResolvedValue(response);
+
+    await expect(uploadDocumentApi(new File(["text"], "report.txt"), undefined, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+});
+
 it("deletes a document with an encoded id and tolerates any ok response", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(deleteDocumentApi("doc/1")).resolves.toBeUndefined();
@@ -73,9 +108,11 @@ it.each([true, false])("resubmits a flagged file only when confirmed (save=%s)",
     );
     fetchMock.mockResolvedValueOnce(Response.json({ id: "saved" }));
     const confirm = vi.fn().mockResolvedValue(save);
-    const upload = uploadDocumentApi(file, confirm);
+    const controller = new AbortController();
+    const upload = uploadDocumentApi(file, confirm, controller.signal);
     if (save) {
         await expect(upload).resolves.toEqual({ id: "saved" });
+        expect(fetchMock.mock.calls.map(([, init]) => init?.signal)).toEqual([controller.signal, controller.signal]);
         const body = fetchMock.mock.calls[1][1]?.body as FormData;
         expect(body.get("file")).toBe(file);
         expect(body.get("confirmation_fingerprint")).toBe("v1-review");
@@ -84,6 +121,51 @@ it.each([true, false])("resubmits a flagged file only when confirmed (save=%s)",
         expect(fetchMock).toHaveBeenCalledTimes(1);
     }
     expect(confirm).toHaveBeenCalledExactlyOnceWith(file.name, findings);
+});
+
+it("does not resubmit if cancelled during confirmation", async () => {
+    const controller = new AbortController();
+    fetchMock.mockResolvedValueOnce(
+        Response.json(
+            { detail: { code: "guardrail_confirmation_required", guardrail: "sensitive_content", fingerprint: "v1-review", findings: [] } },
+            { status: 409 }
+        )
+    );
+    const confirm = vi.fn(async () => {
+        controller.abort();
+        return true;
+    });
+
+    await expect(uploadDocumentApi(new File(["text"], "report.txt"), confirm, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it("ignores a sensitive-content warning that arrives after cancellation", async () => {
+    const controller = new AbortController();
+    let resolveFetch!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise(resolve => (resolveFetch = resolve)));
+    const confirm = vi.fn();
+    const upload = uploadDocumentApi(new File(["text"], "report.txt"), confirm, controller.signal);
+
+    controller.abort();
+    resolveFetch(
+        Response.json(
+            {
+                detail: {
+                    code: "guardrail_confirmation_required",
+                    guardrail: "sensitive_content",
+                    fingerprint: "v2-review",
+                    findings: [{ category: "email", kind: "pii", confidence: "certain", count: 1 }]
+                }
+            },
+            { status: 409 }
+        )
+    );
+
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("passes quota conflicts through without prompting", async () => {

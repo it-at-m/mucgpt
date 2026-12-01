@@ -9,30 +9,44 @@ export function listDocumentsApi(): Promise<DocumentLibraryEntry[]> {
 
 export async function uploadDocumentApi(
     file: File,
-    confirm?: (name: string, findings: SensitiveContentFinding[]) => Promise<boolean>
+    confirm?: (name: string, findings: SensitiveContentFinding[]) => Promise<boolean>,
+    signal?: AbortSignal
 ): Promise<DocumentMetadata> {
     const body = new FormData();
     body.append("file", file);
-    for (;;) {
-        const response = await fetch(DOCUMENTS_URL, postFormDataConfig(body));
-        handleRedirect(response, true);
-        if (response.status === 409 && confirm) {
-            const { detail } = await response
-                .clone()
-                .json()
-                .catch(() => ({}));
-            if (
-                detail?.code === "guardrail_confirmation_required" &&
-                detail?.guardrail === "sensitive_content" &&
-                typeof detail.fingerprint === "string" &&
-                Array.isArray(detail.findings)
-            ) {
-                if (!(await confirm(file.name, detail.findings))) throw new DOMException("Upload cancelled", "AbortError");
-                body.set("confirmation_fingerprint", detail.fingerprint);
-                continue;
+    try {
+        for (;;) {
+            signal?.throwIfAborted();
+            const response = await fetch(DOCUMENTS_URL, { ...postFormDataConfig(body), signal });
+            signal?.throwIfAborted();
+            handleRedirect(response, true);
+            if (response.status === 409 && confirm) {
+                const { detail } = await response
+                    .clone()
+                    .json()
+                    .catch(() => ({}));
+                signal?.throwIfAborted();
+                if (
+                    detail?.code === "guardrail_confirmation_required" &&
+                    detail?.guardrail === "sensitive_content" &&
+                    typeof detail.fingerprint === "string" &&
+                    Array.isArray(detail.findings)
+                ) {
+                    const confirmed = await confirm(file.name, detail.findings);
+                    signal?.throwIfAborted();
+                    if (!confirmed) throw new DOMException("Upload cancelled", "AbortError");
+                    body.set("confirmation_fingerprint", detail.fingerprint);
+                    continue;
+                }
             }
+            const document = await handleApiRequest<DocumentMetadata>(() => Promise.resolve(response), "Failed to upload document");
+            signal?.throwIfAborted();
+            return document;
         }
-        return handleApiRequest(() => Promise.resolve(response), "Failed to upload document");
+    } catch (error) {
+        // Response helpers may turn an aborted body read into a generic parse error.
+        signal?.throwIfAborted();
+        throw error;
     }
 }
 

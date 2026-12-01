@@ -1,6 +1,6 @@
 import { Overflow, OverflowItem, Tooltip, mergeClasses, useOverflowMenu } from "@fluentui/react-components";
 import { ArrowClockwise16Regular, Dismiss16Regular, ErrorCircle16Regular, Warning16Regular } from "@fluentui/react-icons";
-import { useCallback, useEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -73,6 +73,15 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
     const listRef = useRef<HTMLUListElement>(null);
     const focusCandidatesRef = useRef<string[] | null>(null);
     const shouldFocusToggleRef = useRef(false);
+    const focusedUploadRef = useRef<string | null>(null);
+
+    // An upload can replace its focused chip without a user action (success or duplicate match).
+    useLayoutEffect(() => {
+        const focusedId = focusedUploadRef.current;
+        if (!focusedId || documents.some(entry => entry.id === focusedId && entry.status === "uploading")) return;
+        focusedUploadRef.current = null;
+        if (!focusCandidatesRef.current && document.activeElement === document.body) onFocusLeave();
+    }, [documents, onFocusLeave]);
 
     // Removing or retrying a document unmounts the focused button, so focus moves to the nearest chip that still has one.
     useEffect(() => {
@@ -114,7 +123,14 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
         const statusText = getStatusText(document, t);
         // Removing a document the agent may already have read only stops future reads.
         const stopsFutureUse = document.status === "ready" && document.usedInChat;
-        const removeLabel = t(stopsFutureUse ? "document_library.chip_stop_using" : "document_library.remove", { name: document.name });
+        const removeLabel = t(
+            document.status === "uploading"
+                ? "document_library.cancel_upload"
+                : stopsFutureUse
+                  ? "document_library.chip_stop_using"
+                  : "document_library.remove",
+            { name: document.name }
+        );
 
         return (
             <li key={document.id} className={styles.chipSlot} data-document-id={document.id}>
@@ -142,22 +158,26 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
                             />
                         </Tooltip>
                     )}
-                    {document.status !== "uploading" && (
-                        <Tooltip
-                            content={stopsFutureUse ? t("document_library.chip_stop_using_hint") : removeLabel}
-                            relationship={stopsFutureUse ? "description" : "label"}
-                            positioning="above"
-                        >
-                            <Button
-                                appearance="transparent"
-                                size="small"
-                                icon={<Dismiss16Regular />}
-                                aria-label={removeLabel}
-                                disabled={disabled}
-                                onClick={() => runChipAction(document.id, onRemove)}
-                            />
-                        </Tooltip>
-                    )}
+                    <Tooltip
+                        content={stopsFutureUse ? t("document_library.chip_stop_using_hint") : removeLabel}
+                        relationship={stopsFutureUse ? "description" : "label"}
+                        positioning="above"
+                    >
+                        <Button
+                            appearance="transparent"
+                            size="small"
+                            icon={<Dismiss16Regular />}
+                            aria-label={removeLabel}
+                            disabled={disabled}
+                            onFocus={() => {
+                                if (document.status === "uploading") focusedUploadRef.current = document.id;
+                            }}
+                            onBlur={() => {
+                                if (focusedUploadRef.current === document.id) focusedUploadRef.current = null;
+                            }}
+                            onClick={() => runChipAction(document.id, onRemove)}
+                        />
+                    </Tooltip>
                 </div>
             </li>
         );

@@ -48,7 +48,7 @@
 .textRegion pre {
     margin: 0;
     color: var(--colorNeutralForeground1);
-    font-family: var(--fontFamilyMonospace);
+    font-family: var(--fontFamilyBase);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
@@ -56,6 +56,10 @@
 .occurrence {
     color: var(--colorNeutralForeground1);
     background-color: var(--colorStatusWarningBackground1);
+    text-decoration-line: underline;
+    text-decoration-color: var(--colorStatusWarningForeground1);
+    text-decoration-thickness: var(--strokeWidthThick);
+    text-underline-offset: 2px;
 }
 
 .findings {

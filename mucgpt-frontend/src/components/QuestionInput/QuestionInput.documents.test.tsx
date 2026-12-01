@@ -138,6 +138,7 @@ describe("QuestionInput sensitive documents", () => {
             fireEvent.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
         } else {
             fireEvent.click(screen.getByRole("button", { name: "document_library.review_cancel" }));
+            fireEvent.click(await screen.findByRole("button", { name: "document_library.review_cancel_confirm" }));
         }
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         await waitFor(() => expect(Boolean(screen.queryByText("document_library.guardrails_badge"))).toBe(confirm));

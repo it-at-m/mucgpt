@@ -9,7 +9,9 @@ import {
     DialogSurface,
     DialogTitle,
     MessageBar,
+    MessageBarActions,
     MessageBarBody,
+    MessageBarTitle,
     Radio,
     RadioGroup,
     Subtitle2,
@@ -18,7 +20,13 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { cancelDocumentReviewApi, confirmDocumentReviewApi, startDocumentReviewApi, submitDocumentReviewDecisionsApi } from "../../api/documents-client";
+import {
+    cancelDocumentReviewApi,
+    confirmDocumentReviewApi,
+    getDocumentReviewApi,
+    startDocumentReviewApi,
+    submitDocumentReviewDecisionsApi
+} from "../../api/documents-client";
 import type { DocumentMetadata, DocumentReviewDecision, DocumentReviewSnapshot, SensitiveContentOccurrence } from "../../api/models";
 import { Button } from "../../ui/Button";
 import styles from "./DocumentReviewDialog.module.css";
@@ -70,7 +78,17 @@ export function useDocumentReview(scope?: string) {
     const [submittedRevision, setSubmittedRevision] = useState<string>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
+    const [cancelConfirmationOpen, setCancelConfirmationOpen] = useState(false);
     const textRegion = useRef<HTMLDivElement>(null);
+    const cancelButton = useRef<HTMLButtonElement>(null);
+    const keepReviewingButton = useRef<HTMLButtonElement>(null);
+    const hadCancelConfirmation = useRef(false);
+
+    useEffect(() => {
+        if (cancelConfirmationOpen) keepReviewingButton.current?.focus();
+        else if (hadCancelConfirmation.current) cancelButton.current?.focus();
+        hadCancelConfirmation.current = cancelConfirmationOpen;
+    }, [cancelConfirmationOpen]);
 
     const scopeGeneration = useRef(0);
     useEffect(() => {
@@ -82,6 +100,7 @@ export function useDocumentReview(scope?: string) {
                 task.resolve(null);
             });
             setActive(undefined);
+            setCancelConfirmationOpen(false);
         };
     }, [scope]);
 
@@ -103,6 +122,7 @@ export function useDocumentReview(scope?: string) {
                     signal.removeEventListener("abort", task.abortHandler!);
                     if (index === 0) {
                         setActive(queue.current[0]);
+                        setCancelConfirmationOpen(false);
                         setDecisions({});
                         setSubmittedRevision(undefined);
                         setError(false);
@@ -116,6 +136,7 @@ export function useDocumentReview(scope?: string) {
             queue.current.push(task);
             if (queue.current.length === 1) {
                 setActive(task);
+                setCancelConfirmationOpen(false);
                 setDecisions({});
                 setSubmittedRevision(undefined);
                 setError(false);
@@ -129,6 +150,7 @@ export function useDocumentReview(scope?: string) {
         current?.resolve(document);
         const next = queue.current[0];
         setActive(next);
+        setCancelConfirmationOpen(false);
         setDecisions({});
         setSubmittedRevision(undefined);
         setError(false);
@@ -137,6 +159,7 @@ export function useDocumentReview(scope?: string) {
 
     const setDecision = (index: number, decision: ReviewDecision) => {
         setDecisions(current => ({ ...current, [index]: decision }));
+        setSubmittedRevision(undefined);
     };
 
     const submitDecisions = async () => {
@@ -173,6 +196,24 @@ export function useDocumentReview(scope?: string) {
         }
     };
 
+    const reload = async () => {
+        if (!active) return;
+        const task = active;
+        setBusy(true);
+        try {
+            const snapshot = await getDocumentReviewApi(task.snapshot.id);
+            if (queue.current[0]?.resolve !== task.resolve) return;
+            setActive(current => (current?.resolve === task.resolve ? { ...current, snapshot } : current));
+            setDecisions({});
+            setSubmittedRevision(undefined);
+            setError(false);
+        } catch {
+            if (queue.current[0]?.resolve === task.resolve) setError(true);
+        } finally {
+            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
+        }
+    };
+
     const cancel = async () => {
         if (!active) return;
         setBusy(true);
@@ -203,13 +244,30 @@ export function useDocumentReview(scope?: string) {
                     <DialogContent className={styles.content}>
                         <Body1>{t("document_library.review_intro")}</Body1>
                         {active.snapshot.redacted && (
-                            <MessageBar intent="success" className={styles.notice}>
-                                <MessageBarBody>{t("document_library.review_redacted_notice")}</MessageBarBody>
+                            <MessageBar intent={active.snapshot.occurrences.length > 0 ? "warning" : "success"} className={styles.notice}>
+                                <MessageBarBody>
+                                    {t(
+                                        active.snapshot.occurrences.length > 0
+                                            ? "document_library.review_redacted_findings_notice"
+                                            : "document_library.review_redacted_notice"
+                                    )}
+                                </MessageBarBody>
+                            </MessageBar>
+                        )}
+                        {cancelConfirmationOpen && (
+                            <MessageBar intent="warning" className={styles.notice}>
+                                <MessageBarTitle>{t("document_library.review_cancel_confirmation_title")}</MessageBarTitle>
+                                <MessageBarBody>{t("document_library.review_cancel_confirmation_message")}</MessageBarBody>
                             </MessageBar>
                         )}
                         {error && (
                             <MessageBar intent="error" className={styles.notice}>
                                 <MessageBarBody>{t("document_library.review_error")}</MessageBarBody>
+                                <MessageBarActions>
+                                    <FluentButton appearance="secondary" disabled={busy} onClick={() => void reload()}>
+                                        {t(busy ? "document_library.review_reloading" : "document_library.review_reload")}
+                                    </FluentButton>
+                                </MessageBarActions>
                             </MessageBar>
                         )}
                         <div className={styles.reviewLayout}>
@@ -239,6 +297,7 @@ export function useDocumentReview(scope?: string) {
                                             <RadioGroup
                                                 layout="horizontal"
                                                 value={decisions[index] ?? ""}
+                                                disabled={busy}
                                                 aria-label={t("document_library.review_decision_label", { number: index + 1, category })}
                                                 onChange={(_, data) => setDecision(index, data.value as ReviewDecision)}
                                             >
@@ -258,17 +317,38 @@ export function useDocumentReview(scope?: string) {
                         )}
                     </DialogContent>
                     <DialogActions>
-                        <Button appearance="secondary" disabled={busy} onClick={() => void cancel()}>
-                            {t("document_library.review_cancel")}
-                        </Button>
-                        {active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision && (
-                            <Button appearance="secondary" disabled={busy || !allDecisionsMade} onClick={() => void submitDecisions()}>
-                                {t("document_library.review_apply_decisions")}
-                            </Button>
+                        {cancelConfirmationOpen ? (
+                            <>
+                                <Button ref={keepReviewingButton} appearance="secondary" disabled={busy} onClick={() => setCancelConfirmationOpen(false)}>
+                                    {t("document_library.review_keep_reviewing")}
+                                </Button>
+                                <Button
+                                    appearance="secondary"
+                                    tone="danger"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setCancelConfirmationOpen(false);
+                                        void cancel();
+                                    }}
+                                >
+                                    {t("document_library.review_cancel_confirm")}
+                                </Button>
+                            </>
+                        ) : (
+                            <>
+                                <Button ref={cancelButton} appearance="secondary" disabled={busy} onClick={() => setCancelConfirmationOpen(true)}>
+                                    {t("document_library.review_cancel")}
+                                </Button>
+                                {active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision && (
+                                    <Button appearance="secondary" disabled={busy || !allDecisionsMade} onClick={() => void submitDecisions()}>
+                                        {t("document_library.review_apply_decisions")}
+                                    </Button>
+                                )}
+                                <Button appearance="primary" disabled={busy || !canConfirm} onClick={() => void confirm()}>
+                                    {t("document_library.review_confirm")}
+                                </Button>
+                            </>
                         )}
-                        <Button appearance="primary" disabled={busy || !canConfirm} onClick={() => void confirm()}>
-                            {t("document_library.review_confirm")}
-                        </Button>
                     </DialogActions>
                 </DialogBody>
             </DialogSurface>

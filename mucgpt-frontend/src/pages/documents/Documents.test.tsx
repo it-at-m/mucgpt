@@ -7,6 +7,7 @@ import {
     cancelDocumentReviewApi,
     confirmDocumentReviewApi,
     deleteDocumentApi,
+    getDocumentReviewApi,
     listDocumentsApi,
     startDocumentReviewApi,
     submitDocumentReviewDecisionsApi,
@@ -33,6 +34,7 @@ vi.mock("../../api/documents-client", () => ({
     uploadDocumentApi: vi.fn(),
     isPendingDocumentReviewReference: (result: { status?: string }) => result.status === "pending_review",
     startDocumentReviewApi: vi.fn(),
+    getDocumentReviewApi: vi.fn(),
     submitDocumentReviewDecisionsApi: vi.fn(),
     confirmDocumentReviewApi: vi.fn(),
     cancelDocumentReviewApi: vi.fn()
@@ -66,6 +68,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
+    vi.mocked(getDocumentReviewApi).mockResolvedValue(reviewSnapshot());
     vi.mocked(cancelDocumentReviewApi).mockResolvedValue(undefined);
     vi.mocked(confirmDocumentReviewApi).mockResolvedValue({
         ...entry({ id: "Flagged.txt", filename: "Flagged.txt" }),
@@ -220,15 +223,39 @@ it("keeps a flagged upload pending on cancel and publishes only after review", a
     fireEvent.keyDown(reviewDialog, { key: "Escape" });
     expect(reviewDialog).toBeInTheDocument();
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_cancel" }));
+    fireEvent.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
+    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
+    fireEvent.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(saved).toHaveLength(0);
     start();
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("radio", { name: "document_library.review_accept" }));
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    fireEvent.click(screen.getByRole("radio", { name: "document_library.review_redact" }));
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "document_library.review_accept" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
     fireEvent.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
     await waitFor(() => expect(saved).toHaveLength(1));
+});
+
+it("lets the user reload the current review after a save error", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    vi.mocked(submitDocumentReviewDecisionsApi).mockRejectedValueOnce(new Error("conflict"));
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["text"], "Flagged.txt")] }
+    });
+
+    fireEvent.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload" }));
+
+    await waitFor(() => expect(getDocumentReviewApi).toHaveBeenCalledWith("Flagged.txt"));
+    expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
 });
 
 it("cancels only the selected upload and ignores its late result", async () => {
@@ -366,13 +393,15 @@ it("queues pending document reviews and advances when one is cancelled", async (
 
     const firstDialog = await screen.findByRole("dialog");
     expect(startDocumentReviewApi).toHaveBeenCalledWith("A.txt");
-    fireEvent.click(within(firstDialog).getByRole("button", { name: "document_library.review_cancel" }));
+    fireEvent.click(within(firstDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
+    fireEvent.click(within(firstDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
 
-    const secondDialog = await screen.findByRole("dialog");
-    expect(startDocumentReviewApi).toHaveBeenCalledWith("B.txt");
-    expect(screen.getByRole("button", { name: "document_library.upload" })).not.toHaveFocus();
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("B.txt"));
+    const secondDialog = screen.getAllByRole("dialog", { hidden: true }).at(-1)!;
+    expect(screen.getByRole("button", { name: "document_library.upload", hidden: true })).not.toHaveFocus();
 
-    fireEvent.click(within(secondDialog).getByRole("button", { name: "document_library.review_cancel" }));
+    fireEvent.click(within(secondDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
+    fireEvent.click(within(secondDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(cancelDocumentReviewApi).toHaveBeenNthCalledWith(1, "A.txt");
     expect(cancelDocumentReviewApi).toHaveBeenNthCalledWith(2, "B.txt");

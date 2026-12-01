@@ -62,6 +62,7 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                 try {
                     const uploaded = await uploadDocumentApi(pending.file, controller.signal);
                     if (controller.signal.aborted || uploadControllersRef.current.get(pending.id) !== controller) return;
+                    if (isPendingDocumentReviewReference(uploaded) && uploadGeneration !== conversationGenerationRef.current) return;
                     const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id, controller.signal) : uploaded;
                     if (!document) {
                         setDocuments(current => current.filter(entry => entry.id !== pending.id));

@@ -158,6 +158,18 @@ describe("QuestionInput sensitive documents", () => {
         expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
     });
 
+    it("does not start a pending upload review after switching chats", async () => {
+        let finishUpload: (result: { id: string; filename: string; status: "pending_review" }) => void = () => {};
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(resolve => (finishUpload = resolve)));
+        const { rerender } = render(<Harness conversationKey="first" />);
+        dropFiles([new File(["text"], "Flagged.txt")]);
+        rerender(<Harness conversationKey="second" />);
+
+        await act(async () => finishUpload({ id: "pending-document", filename: "Flagged.txt", status: "pending_review" }));
+
+        expect(startDocumentReviewApi).not.toHaveBeenCalled();
+    });
+
     it("allows a saved flagged document in a second chat and exposes badge details on focus", async () => {
         render(
             <Harness

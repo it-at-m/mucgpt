@@ -80,7 +80,7 @@
         "@emnapi/core": "1.11.3",
         "protobufjs": "8.8.1",
         "nanoid": "6.0.2",
-        "cross-spawn": "7.1.0",
+        "cross-spawn": "7.1.2",
         "fast-uri": "4.2.3",
         "global-agent": "4.1.6",
         "glob": "14.0.6",

@@ -162,14 +162,6 @@ to chats. Cancelling a new upload removes it; cancelling a manual review of an
 already-ready document restores its previous ready version. Clean uploads keep
 the existing quick path. A scanner failure returns HTTP 503 and can be retried.
 
-Apply the core database migration `0007_document_review` using the matching
-`mucgpt-core-migrations` image before rolling out the core service and frontend.
-Drain old core writers before running the migration, as described in [Database
-migration ordering](#database-migration-ordering). The migration adds review
-state and expands the document status constraint. It cannot be safely
-downgraded; do not roll back to an older core/frontend release after documents
-have entered pending review. Resolve pending reviews before a planned rollback,
-or use the deployment's approved database recovery procedure.
 
 Configure the document-local guardrail under `documents.guardrails.sensitive_content`:
 

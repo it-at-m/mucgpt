@@ -42,7 +42,7 @@ import { useUploadConfirmation } from "../../components/ChatDocuments/useUploadC
 const DocumentsContent = () => {
     const { t, i18n } = useTranslation();
     const { announce } = useAnnounce();
-    const { createConfirmation, dialog } = useUploadConfirmation();
+    const { createConfirmation, dialog, isOpen: isConfirmationOpen } = useUploadConfirmation();
     const navigate = useNavigate();
     const { document_processing_enabled: isDocumentProcessingEnabled } = useConfigContext();
     const [documents, setDocuments] = useState<DocumentLibraryEntry[] | null>(null);
@@ -60,11 +60,11 @@ const DocumentsContent = () => {
     const restoreFocusRef = useRef(false);
 
     useEffect(() => {
-        if (!restoreFocusRef.current) return;
+        if (!restoreFocusRef.current || isConfirmationOpen) return;
         restoreFocusRef.current = false;
         if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
         else headerRef.current?.focus();
-    }, [uploads]);
+    }, [isConfirmationOpen, uploads]);
 
     const restoreUploadFocusIfNeeded = useCallback((id: string) => {
         if (document.activeElement?.closest("[data-upload-id]")?.getAttribute("data-upload-id") === id) restoreFocusRef.current = true;
@@ -103,11 +103,11 @@ const DocumentsContent = () => {
             } catch (error) {
                 if (controller.signal.aborted || uploadControllersRef.current.get(upload.id) !== controller) return;
                 if (error instanceof DOMException && error.name === "AbortError") {
+                    restoreFocusRef.current = true;
                     setUploads(current => current.filter(entry => entry.id !== upload.id));
                     return;
                 }
                 console.error("Failed to upload document:", error);
-                restoreUploadFocusIfNeeded(upload.id);
                 setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, errorMessage: t(getUploadErrorKey(error)) } : entry)));
             } finally {
                 if (uploadControllersRef.current.get(upload.id) === controller) uploadControllersRef.current.delete(upload.id);

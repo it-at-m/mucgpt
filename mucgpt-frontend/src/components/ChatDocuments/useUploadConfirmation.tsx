@@ -70,5 +70,5 @@ export function useUploadConfirmation(scope?: string) {
             </DialogSurface>
         </Dialog>
     );
-    return { createConfirmation, dialog };
+    return { createConfirmation, dialog, isOpen: current !== undefined };
 }

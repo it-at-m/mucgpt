@@ -256,6 +256,53 @@ it("uses a fresh signal on retry and ignores a late cancellation failure", async
     log.mockRestore();
 });
 
+it("keeps focus in a queued confirmation and restores it after declining the last one", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    const findings = [{ category: "phone", kind: "pii", confidence: "likely", count: 1 }] as const;
+    vi.mocked(uploadDocumentApi).mockImplementation(async (file, confirm) => {
+        if (!(await confirm!(file.name, [...findings]))) throw new DOMException("Cancelled", "AbortError");
+        return entry({ id: file.name, filename: file.name }) as DocumentMetadata;
+    });
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["a"], "A.txt"), new File(["b"], "B.txt")] }
+    });
+
+    const firstDialog = await screen.findByRole("dialog");
+    expect(within(firstDialog).getByText(/A\.txt/)).toBeInTheDocument();
+    fireEvent.click(within(firstDialog).getByRole("button", { name: "common.cancel" }));
+
+    const secondDialog = await screen.findByRole("dialog");
+    expect(within(secondDialog).getByText(/B\.txt/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("A.txt")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "document_library.upload" })).not.toHaveFocus();
+
+    fireEvent.click(within(secondDialog).getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.upload" })).toHaveFocus());
+});
+
+it("keeps focus on the upload row's remove button after an ordinary failure", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    let failUpload: (error: Error) => void = () => {};
+    vi.mocked(uploadDocumentApi).mockReturnValue(new Promise((_resolve, reject) => (failUpload = reject)));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["a"], "A.txt")] }
+    });
+
+    const cancel = await screen.findByRole("button", { name: "document_library.cancel_upload" });
+    cancel.focus();
+    await act(async () => failUpload(new ApiError("Upload failed", 500)));
+
+    const row = screen.getByText("A.txt").closest("li")!;
+    expect(within(row).getByRole("button", { name: "document_library.remove" })).toHaveFocus();
+    log.mockRestore();
+});
+
 it.each(["upload", "legacy"])("keeps a flagged %s unsaved on cancel and saves only on confirmation", async source => {
     const key = "MUCGPT_PARSED_DOCUMENTS_V1";
     const legacy = {

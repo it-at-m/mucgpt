@@ -29,7 +29,7 @@
 .reviewLayout {
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+    grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr);
     gap: var(--spacingHorizontalL);
     min-height: 0;
     margin-block-start: var(--spacingVerticalM);
@@ -75,6 +75,15 @@
     outline-offset: 2px;
 }
 
+.occurrenceActive {
+    outline: 2px solid var(--colorBrandStroke1);
+    outline-offset: 2px;
+}
+
+.occurrence:focus.occurrenceActive {
+    outline-width: 3px;
+}
+
 .findings {
     display: flex;
     min-width: 0;
@@ -85,10 +94,9 @@
 
 .findingsHeader {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacingHorizontalS);
-    padding-block-end: var(--spacingVerticalS);
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+    padding-block-end: var(--spacingVerticalL);
 }
 
 .findingsHeading {
@@ -98,29 +106,30 @@
     gap: var(--spacingVerticalXXS);
 }
 
-.progress {
-    color: var(--colorNeutralForeground2);
-}
-
-.findingNavigation {
-    display: flex;
-    flex: 0 0 auto;
-    gap: var(--spacingHorizontalXS);
+.nextUnreviewed {
+    align-self: stretch;
+    justify-content: center;
 }
 
 .findingList {
     display: flex;
     min-height: 0;
     flex-direction: column;
-    gap: var(--spacingVerticalS);
+    gap: 0;
     overflow: auto;
 }
 
 .finding {
+    box-sizing: border-box;
     display: grid;
     gap: var(--spacingVerticalXS);
-    padding-block: var(--spacingVerticalXS);
+    padding: var(--spacingVerticalS) var(--spacingHorizontalXS);
     border-block-end: 1px solid var(--colorNeutralStroke2);
+}
+
+.findingActive {
+    border: 1px solid var(--colorBrandStroke1);
+    border-radius: var(--borderRadiusMedium);
 }
 
 .finalDecision {
@@ -178,9 +187,5 @@
 
     .reviewLayoutFinalSolo {
         grid-template-rows: minmax(0, 1fr);
-    }
-
-    .findingsHeader {
-        flex-wrap: wrap;
     }
 }

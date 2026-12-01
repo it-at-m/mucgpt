@@ -81,7 +81,13 @@ export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next
     return preserved;
 };
 
-const renderReviewedText = (text: string, occurrences: SensitiveContentOccurrence[]) => {
+const renderReviewedText = (
+    text: string,
+    occurrences: SensitiveContentOccurrence[],
+    activeFindingIndex: number,
+    onFindingActivate: (indices: number[]) => void,
+    getFindingLabel: (index: number) => string
+) => {
     const characters = Array.from(text);
     const sorted = occurrences
         .map((occurrence, index) => ({ start: occurrence.start, end: occurrence.end, index }))
@@ -101,7 +107,24 @@ const renderReviewedText = (text: string, occurrences: SensitiveContentOccurrenc
     for (const chunk of chunks) {
         if (chunk.start > cursor) result.push(characters.slice(cursor, chunk.start).join(""));
         result.push(
-            <mark className={styles.occurrence} data-occurrence-indices={chunk.indices.join(" ")} key={`${chunk.start}-${chunk.end}`} tabIndex={-1}>
+            <mark
+                aria-label={chunk.indices.map(getFindingLabel).join(", ")}
+                aria-current={chunk.indices.includes(activeFindingIndex) ? "location" : undefined}
+                className={`${styles.occurrence} ${chunk.indices.includes(activeFindingIndex) ? styles.occurrenceActive : ""}`}
+                data-occurrence-indices={chunk.indices.join(" ")}
+                key={`${chunk.start}-${chunk.end}`}
+                onClick={() => {
+                    if (window.getSelection()?.isCollapsed === false) return;
+                    onFindingActivate(chunk.indices);
+                }}
+                onKeyDown={event => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    onFindingActivate(chunk.indices);
+                }}
+                role="button"
+                tabIndex={0}
+            >
                 {characters.slice(chunk.start, chunk.end).join("")}
             </mark>
         );
@@ -122,6 +145,7 @@ export function useDocumentReview(scope?: string) {
     const [error, setError] = useState(false);
     const [cancelConfirmationOpen, setCancelConfirmationOpen] = useState(false);
     const textRegion = useRef<HTMLDivElement>(null);
+    const findingListRegion = useRef<HTMLDivElement>(null);
     const cancelButton = useRef<HTMLButtonElement>(null);
     const keepReviewingButton = useRef<HTMLButtonElement>(null);
     const hadCancelConfirmation = useRef(false);
@@ -285,8 +309,34 @@ export function useDocumentReview(scope?: string) {
         const target = textRegion.current?.querySelector<HTMLElement>(`[data-occurrence-indices~="${index}"]`);
         if (!target) return;
         setActiveFindingIndex(index);
-        target.focus();
-        target.scrollIntoView?.({ block: "center" });
+        target.scrollIntoView?.({ block: "center", behavior: "auto" });
+        findingListRegion.current?.querySelector<HTMLElement>(`[data-finding-index="${index}"]`)?.scrollIntoView?.({ block: "nearest", behavior: "auto" });
+    };
+
+    const activateFindingGroup = (indices: number[]) => {
+        const unresolved = indices.filter(index => decisions[index] === undefined);
+        const candidates = unresolved.length > 0 ? unresolved : indices;
+        const next = candidates.find(index => index > activeFindingIndex) ?? candidates[0];
+        if (next !== undefined) focusFinding(next);
+    };
+
+    const focusNextUnreviewedFinding = () => {
+        if (!active) return;
+        const occurrences = active.snapshot.occurrences;
+        for (let offset = 1; offset <= occurrences.length; offset += 1) {
+            const index = (activeFindingIndex + offset) % occurrences.length;
+            if (decisions[index] === undefined) {
+                focusFinding(index);
+                return;
+            }
+        }
+    };
+
+    const getFindingLabel = (index: number) => {
+        const occurrence = active?.snapshot.occurrences[index];
+        if (!occurrence) return "";
+        const category = t(`document_library.guardrails_category_${occurrence.category}`);
+        return t("document_library.review_occurrence", { number: index + 1, category });
     };
 
     const returnToFindings = () => {
@@ -347,53 +397,51 @@ export function useDocumentReview(scope?: string) {
                                 aria-label={t(isFinalReviewStep ? "document_library.review_final_text_label" : "document_library.review_text_label")}
                                 tabIndex={0}
                             >
-                                <pre>{renderReviewedText(active.snapshot.text, active.snapshot.occurrences)}</pre>
+                                <pre>
+                                    {renderReviewedText(
+                                        active.snapshot.text,
+                                        active.snapshot.occurrences,
+                                        activeFindingIndex,
+                                        activateFindingGroup,
+                                        getFindingLabel
+                                    )}
+                                </pre>
                             </div>
                             {!isFinalReviewStep && (
                                 <section className={styles.findings} aria-labelledby="document-review-findings-title">
                                     <div className={styles.findingsHeader}>
                                         <div className={styles.findingsHeading}>
-                                            <Subtitle2 as="h3" id="document-review-findings-title">
-                                                {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
+                                            <Subtitle2 as="h3" id="document-review-findings-title" aria-live="polite" aria-atomic="true">
+                                                {active.snapshot.occurrences.length > 0
+                                                    ? t("document_library.review_findings_progress", {
+                                                          reviewed: reviewedCount,
+                                                          count: active.snapshot.occurrences.length
+                                                      })
+                                                    : t("document_library.review_findings", { count: 0 })}
                                             </Subtitle2>
-                                            {active.snapshot.occurrences.length > 0 && (
-                                                <Caption1 className={styles.progress} role="status" aria-live="polite">
-                                                    {t("document_library.review_progress", {
-                                                        reviewed: reviewedCount,
-                                                        total: active.snapshot.occurrences.length
-                                                    })}
-                                                </Caption1>
-                                            )}
                                         </div>
-                                        {active.snapshot.occurrences.length > 1 && (
-                                            <div className={styles.findingNavigation}>
-                                                <FluentButton
-                                                    appearance="subtle"
-                                                    size="small"
-                                                    disabled={activeFindingIndex <= 0}
-                                                    aria-label={t("document_library.review_previous")}
-                                                    onClick={() => focusFinding(activeFindingIndex - 1)}
-                                                >
-                                                    {t("document_library.review_previous")}
-                                                </FluentButton>
-                                                <FluentButton
-                                                    appearance="subtle"
-                                                    size="small"
-                                                    disabled={activeFindingIndex >= active.snapshot.occurrences.length - 1}
-                                                    aria-label={t("document_library.review_next")}
-                                                    onClick={() => focusFinding(activeFindingIndex + 1)}
-                                                >
-                                                    {t("document_library.review_next")}
-                                                </FluentButton>
-                                            </div>
+                                        {active.snapshot.occurrences.length > 0 && (
+                                            <FluentButton
+                                                appearance="secondary"
+                                                size="small"
+                                                className={styles.nextUnreviewed}
+                                                disabled={reviewedCount === active.snapshot.occurrences.length}
+                                                onClick={focusNextUnreviewedFinding}
+                                            >
+                                                {t("document_library.review_next_unreviewed")}
+                                            </FluentButton>
                                         )}
                                     </div>
-                                    <div className={styles.findingList}>
+                                    <div className={styles.findingList} ref={findingListRegion}>
                                         {active.snapshot.occurrences.map((occurrence, index) => {
                                             const category = t(`document_library.guardrails_category_${occurrence.category}`);
                                             const label = t("document_library.review_occurrence", { number: index + 1, category });
                                             return (
-                                                <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
+                                                <div
+                                                    className={`${styles.finding} ${activeFindingIndex === index ? styles.findingActive : ""}`}
+                                                    data-finding-index={index}
+                                                    key={`${occurrence.start}-${occurrence.end}-${index}`}
+                                                >
                                                     <FluentButton
                                                         appearance="subtle"
                                                         className={styles.locationButton}
@@ -424,11 +472,15 @@ export function useDocumentReview(scope?: string) {
                                     <Subtitle2 as="h3" id="document-review-findings-title">
                                         {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
                                     </Subtitle2>
-                                    <div className={styles.finalSummaryList}>
+                                    <div className={styles.finalSummaryList} ref={findingListRegion}>
                                         {active.snapshot.occurrences.map((occurrence, index) => {
                                             const category = t(`document_library.guardrails_category_${occurrence.category}`);
                                             return (
-                                                <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
+                                                <div
+                                                    className={`${styles.finding} ${activeFindingIndex === index ? styles.findingActive : ""}`}
+                                                    data-finding-index={index}
+                                                    key={`${occurrence.start}-${occurrence.end}-${index}`}
+                                                >
                                                     <FluentButton
                                                         appearance="subtle"
                                                         className={styles.locationButton}

@@ -309,16 +309,17 @@ it("shows finding progress and navigates between findings", async () => {
     });
 
     await screen.findByRole("dialog", { name: "document_library.review_title" });
-    expect(screen.getByText("document_library.review_progress")).toBeInTheDocument();
-    const [firstFinding, secondFinding] = screen.getAllByRole("button", { name: "document_library.review_occurrence" });
+    expect(screen.getByRole("heading", { name: "document_library.review_findings_progress" })).toBeInTheDocument();
+    const [firstFinding, secondFinding] = screen
+        .getAllByRole("button", { name: "document_library.review_occurrence" })
+        .filter(button => button.closest("[data-finding-index]"));
     expect(firstFinding).toHaveAttribute("aria-current", "location");
     expect(secondFinding).not.toHaveAttribute("aria-current");
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_next" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_next_unreviewed" }));
     expect(secondFinding).toHaveAttribute("aria-current", "location");
-    expect(screen.getByRole("button", { name: "document_library.review_next" })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_previous" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_next_unreviewed" }));
     expect(firstFinding).toHaveAttribute("aria-current", "location");
 });
 

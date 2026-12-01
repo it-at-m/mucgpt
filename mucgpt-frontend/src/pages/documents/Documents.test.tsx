@@ -240,6 +240,45 @@ it("keeps a flagged upload pending on cancel and publishes only after review", a
     await waitFor(() => expect(saved).toHaveLength(1));
 });
 
+it("shows finding progress and navigates between findings", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    const text = "Phone 555-1234 and email a@example.com.";
+    const baseOccurrence = reviewSnapshot().occurrences[0];
+    vi.mocked(startDocumentReviewApi).mockResolvedValue({
+        ...reviewSnapshot(),
+        text,
+        occurrences: [
+            { ...baseOccurrence, start: text.indexOf("555-1234"), end: text.indexOf("555-1234") + "555-1234".length },
+            {
+                ...baseOccurrence,
+                category: "email",
+                start: text.indexOf("a@example.com"),
+                end: text.indexOf("a@example.com") + "a@example.com".length
+            }
+        ]
+    });
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File([text], "Flagged.txt")] }
+    });
+
+    await screen.findByRole("dialog", { name: "document_library.review_title" });
+    expect(screen.getByText("document_library.review_progress")).toBeInTheDocument();
+    const [firstFinding, secondFinding] = screen.getAllByRole("button", { name: "document_library.review_occurrence" });
+    expect(firstFinding).toHaveAttribute("aria-current", "location");
+    expect(secondFinding).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_next" }));
+    expect(secondFinding).toHaveAttribute("aria-current", "location");
+    expect(screen.getByRole("button", { name: "document_library.review_next" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_previous" }));
+    expect(firstFinding).toHaveAttribute("aria-current", "location");
+});
+
 it("lets the user reload the current review after a save error", async () => {
     vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });

@@ -76,6 +76,7 @@ export function useDocumentReview(scope?: string) {
     const [active, setActive] = useState<ReviewTask>();
     const [decisions, setDecisions] = useState<Record<number, ReviewDecision>>({});
     const [submittedRevision, setSubmittedRevision] = useState<string>();
+    const [activeFindingIndex, setActiveFindingIndex] = useState(0);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
     const [cancelConfirmationOpen, setCancelConfirmationOpen] = useState(false);
@@ -83,6 +84,8 @@ export function useDocumentReview(scope?: string) {
     const cancelButton = useRef<HTMLButtonElement>(null);
     const keepReviewingButton = useRef<HTMLButtonElement>(null);
     const hadCancelConfirmation = useRef(false);
+
+    useEffect(() => setActiveFindingIndex(0), [active]);
 
     useEffect(() => {
         if (cancelConfirmationOpen) keepReviewingButton.current?.focus();
@@ -229,6 +232,19 @@ export function useDocumentReview(scope?: string) {
 
     const allDecisionsMade = Boolean(active) && active!.snapshot.occurrences.every((_, index) => decisions[index] !== undefined);
     const canConfirm = Boolean(active) && (active!.snapshot.occurrences.length === 0 || submittedRevision === active!.snapshot.revision);
+    const reviewedCount = active
+        ? submittedRevision === active.snapshot.revision
+            ? active.snapshot.occurrences.length
+            : active.snapshot.occurrences.reduce((count, _, index) => count + (decisions[index] === undefined ? 0 : 1), 0)
+        : 0;
+
+    const focusFinding = (index: number) => {
+        const target = textRegion.current?.querySelector<HTMLElement>(`[data-occurrence-indices~="${index}"]`);
+        if (!target) return;
+        setActiveFindingIndex(index);
+        target.focus();
+        target.scrollIntoView?.({ block: "center" });
+    };
 
     const dialog = active && (
         <Dialog
@@ -275,39 +291,72 @@ export function useDocumentReview(scope?: string) {
                                 <pre>{renderReviewedText(active.snapshot.text, active.snapshot.occurrences)}</pre>
                             </div>
                             <section className={styles.findings} aria-labelledby="document-review-findings-title">
-                                <Subtitle2 as="h3" id="document-review-findings-title">
-                                    {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
-                                </Subtitle2>
-                                {active.snapshot.occurrences.map((occurrence, index) => {
-                                    const category = t(`document_library.guardrails_category_${occurrence.category}`);
-                                    const label = t("document_library.review_occurrence", { number: index + 1, category });
-                                    return (
-                                        <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
+                                <div className={styles.findingsHeader}>
+                                    <div className={styles.findingsHeading}>
+                                        <Subtitle2 as="h3" id="document-review-findings-title">
+                                            {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
+                                        </Subtitle2>
+                                        {active.snapshot.occurrences.length > 0 && (
+                                            <Caption1 className={styles.progress} role="status" aria-live="polite">
+                                                {t("document_library.review_progress", {
+                                                    reviewed: reviewedCount,
+                                                    total: active.snapshot.occurrences.length
+                                                })}
+                                            </Caption1>
+                                        )}
+                                    </div>
+                                    {active.snapshot.occurrences.length > 1 && (
+                                        <div className={styles.findingNavigation}>
                                             <FluentButton
                                                 appearance="subtle"
-                                                className={styles.locationButton}
-                                                onClick={() => {
-                                                    const target = textRegion.current?.querySelector<HTMLElement>(`[data-occurrence-indices~="${index}"]`);
-                                                    target?.focus();
-                                                    target?.scrollIntoView({ block: "center" });
-                                                }}
+                                                size="small"
+                                                disabled={activeFindingIndex <= 0}
+                                                aria-label={t("document_library.review_previous")}
+                                                onClick={() => focusFinding(activeFindingIndex - 1)}
                                             >
-                                                {label}
+                                                {t("document_library.review_previous")}
                                             </FluentButton>
-                                            <RadioGroup
-                                                layout="horizontal"
-                                                value={decisions[index] ?? ""}
-                                                disabled={busy}
-                                                aria-label={t("document_library.review_decision_label", { number: index + 1, category })}
-                                                onChange={(_, data) => setDecision(index, data.value as ReviewDecision)}
+                                            <FluentButton
+                                                appearance="subtle"
+                                                size="small"
+                                                disabled={activeFindingIndex >= active.snapshot.occurrences.length - 1}
+                                                aria-label={t("document_library.review_next")}
+                                                onClick={() => focusFinding(activeFindingIndex + 1)}
                                             >
-                                                <Radio value="accept" label={t("document_library.review_accept")} />
-                                                <Radio value="redact" label={t("document_library.review_redact")} />
-                                            </RadioGroup>
+                                                {t("document_library.review_next")}
+                                            </FluentButton>
                                         </div>
-                                    );
-                                })}
-                                {active.snapshot.occurrences.length === 0 && <Caption1>{t("document_library.review_no_findings")}</Caption1>}
+                                    )}
+                                </div>
+                                <div className={styles.findingList}>
+                                    {active.snapshot.occurrences.map((occurrence, index) => {
+                                        const category = t(`document_library.guardrails_category_${occurrence.category}`);
+                                        const label = t("document_library.review_occurrence", { number: index + 1, category });
+                                        return (
+                                            <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
+                                                <FluentButton
+                                                    appearance="subtle"
+                                                    className={styles.locationButton}
+                                                    aria-current={activeFindingIndex === index ? "location" : undefined}
+                                                    onClick={() => focusFinding(index)}
+                                                >
+                                                    {label}
+                                                </FluentButton>
+                                                <RadioGroup
+                                                    layout="horizontal"
+                                                    value={decisions[index] ?? ""}
+                                                    disabled={busy}
+                                                    aria-label={t("document_library.review_decision_label", { number: index + 1, category })}
+                                                    onChange={(_, data) => setDecision(index, data.value as ReviewDecision)}
+                                                >
+                                                    <Radio value="accept" label={t("document_library.review_accept")} />
+                                                    <Radio value="redact" label={t("document_library.review_redact")} />
+                                                </RadioGroup>
+                                            </div>
+                                        );
+                                    })}
+                                    {active.snapshot.occurrences.length === 0 && <Caption1>{t("document_library.review_no_findings")}</Caption1>}
+                                </div>
                             </section>
                         </div>
                         {active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision && (

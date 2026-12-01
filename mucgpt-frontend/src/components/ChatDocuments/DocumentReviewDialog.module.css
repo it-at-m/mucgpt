@@ -1,7 +1,7 @@
 .dialog {
     box-sizing: border-box;
-    width: min(50vw, 80rem);
-    min-width: min(40rem, calc(100vw - 2rem));
+    width: min(90vw, 90rem);
+    min-width: min(48rem, calc(100vw - 2rem));
     max-width: calc(100vw - 2rem);
     height: calc(100dvh - 2rem);
     max-height: calc(100dvh - 2rem);
@@ -29,7 +29,7 @@
 .reviewLayout {
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, 1.5fr) minmax(16rem, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
     gap: var(--spacingHorizontalL);
     min-height: 0;
     margin-block-start: var(--spacingVerticalM);
@@ -62,9 +62,46 @@
     text-underline-offset: 2px;
 }
 
+.occurrence:focus {
+    outline: 2px solid var(--colorBrandStroke1);
+    outline-offset: 2px;
+}
+
 .findings {
     display: flex;
     min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.findingsHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalS);
+    padding-block-end: var(--spacingVerticalS);
+}
+
+.findingsHeading {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--spacingVerticalXXS);
+}
+
+.progress {
+    color: var(--colorNeutralForeground2);
+}
+
+.findingNavigation {
+    display: flex;
+    flex: 0 0 auto;
+    gap: var(--spacingHorizontalXS);
+}
+
+.findingList {
+    display: flex;
     min-height: 0;
     flex-direction: column;
     gap: var(--spacingVerticalS);
@@ -83,6 +120,10 @@
     text-align: start;
 }
 
+.locationButton[aria-current="location"] {
+    color: var(--colorBrandForeground1);
+}
+
 .status {
     display: block;
     margin-block-start: var(--spacingVerticalM);
@@ -98,6 +139,10 @@
 
     .reviewLayout {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-rows: minmax(12rem, 2fr) minmax(11rem, 1fr);
+    }
+
+    .findingsHeader {
+        flex-wrap: wrap;
     }
 }

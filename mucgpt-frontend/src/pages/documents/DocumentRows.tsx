@@ -38,10 +38,11 @@ interface DocumentRowProps {
     metaRole?: "status" | "alert";
     status?: "uploading" | "error";
     actions?: ReactNode;
+    uploadId?: string;
 }
 
-const DocumentRow = ({ icon, name, badge, meta, metaRole, status, actions }: DocumentRowProps) => (
-    <li className={styles.row} data-status={status}>
+const DocumentRow = ({ icon, name, badge, meta, metaRole, status, actions, uploadId }: DocumentRowProps) => (
+    <li className={styles.row} data-status={status} data-upload-id={uploadId}>
         <span className={styles.rowIcon} aria-hidden="true">
             {icon}
         </span>
@@ -73,18 +74,21 @@ export const UploadRow = ({ upload, onRetry, onRemove }: UploadRowProps) => {
 
     return (
         <DocumentRow
+            uploadId={upload.id}
             icon={hasFailed ? <ErrorCircle20Regular /> : <EdelweissSpinner size="tiny" labelPosition="after" />}
             name={name}
             meta={upload.errorMessage ?? t("document_library.loading")}
             metaRole={hasFailed ? "alert" : "status"}
             status={hasFailed ? "error" : "uploading"}
             actions={
-                hasFailed && (
+                !upload.documentId && (
                     <>
-                        <Tooltip content={t("document_library.retry_upload", { name })} relationship="label">
-                            <Button appearance="subtle" icon={<ArrowClockwise16Regular />} onClick={onRetry} />
-                        </Tooltip>
-                        <Tooltip content={t("document_library.remove", { name })} relationship="label">
+                        {hasFailed && (
+                            <Tooltip content={t("document_library.retry_upload", { name })} relationship="label">
+                                <Button appearance="subtle" icon={<ArrowClockwise16Regular />} onClick={onRetry} />
+                            </Tooltip>
+                        )}
+                        <Tooltip content={t(hasFailed ? "document_library.remove" : "document_library.cancel_upload", { name })} relationship="label">
                             <Button appearance="subtle" icon={<Dismiss16Regular />} onClick={onRemove} />
                         </Tooltip>
                     </>

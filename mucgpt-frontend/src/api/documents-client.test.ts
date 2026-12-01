@@ -46,6 +46,41 @@ it("uploads a file as multipart FormData without a manual Content-Type", async (
     expect((init?.headers as Headers).get("Content-Type")).toBeNull();
 });
 
+it("passes the abort signal to the upload request", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(
+        (_url, init) =>
+            new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+            })
+    );
+
+    const upload = uploadDocumentApi(new File(["text"], "report.txt"), controller.signal);
+    expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
+    controller.abort();
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("does not start an already cancelled upload", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(uploadDocumentApi(new File(["text"], "report.txt"), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("preserves cancellation when response parsing fails after abort", async () => {
+    const controller = new AbortController();
+    const response = new Response("{}", { status: 200 });
+    vi.spyOn(response, "json").mockImplementation(async () => {
+        controller.abort();
+        throw controller.signal.reason;
+    });
+    fetchMock.mockResolvedValue(response);
+
+    await expect(uploadDocumentApi(new File(["text"], "report.txt"), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+});
+
 it("deletes a document with an encoded id and tolerates any ok response", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(deleteDocumentApi("doc/1")).resolves.toBeUndefined();
@@ -78,6 +113,19 @@ it("returns a pending-review reference for a flagged upload instead of resubmitt
     await expect(uploadDocumentApi(file)).resolves.toEqual(pending);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((fetchMock.mock.calls[0][1]?.body as FormData).get("file")).toBe(file);
+});
+
+it("ignores a completed response that arrives after cancellation", async () => {
+    const controller = new AbortController();
+    let resolveFetch!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise(resolve => (resolveFetch = resolve)));
+    const upload = uploadDocumentApi(new File(["text"], "report.txt"), controller.signal);
+
+    controller.abort();
+    resolveFetch(Response.json({ id: "doc-1", filename: "report.txt", status: "pending_review" }, { status: 202 }));
+
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("passes quota conflicts through without prompting", async () => {

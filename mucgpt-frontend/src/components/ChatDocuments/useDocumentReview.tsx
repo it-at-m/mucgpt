@@ -26,6 +26,8 @@ import styles from "./DocumentReviewDialog.module.css";
 type ReviewTask = {
     snapshot: DocumentReviewSnapshot;
     resolve: (document: DocumentMetadata | null) => void;
+    signal?: AbortSignal;
+    abortHandler?: () => void;
 };
 
 type ReviewDecision = "accept" | "redact";
@@ -75,20 +77,42 @@ export function useDocumentReview(scope?: string) {
         scopeGeneration.current += 1;
         return () => {
             scopeGeneration.current += 1;
-            queue.current.splice(0).forEach(task => task.resolve(null));
+            queue.current.splice(0).forEach(task => {
+                if (task.signal && task.abortHandler) task.signal.removeEventListener("abort", task.abortHandler);
+                task.resolve(null);
+            });
             setActive(undefined);
         };
     }, [scope]);
 
-    const reviewDocument = useCallback(async (documentId: string): Promise<DocumentMetadata | null> => {
+    const reviewDocument = useCallback(async (documentId: string, signal?: AbortSignal): Promise<DocumentMetadata | null> => {
         const generation = scopeGeneration.current;
         const snapshot = await startDocumentReviewApi(documentId);
         return new Promise(resolve => {
-            if (generation !== scopeGeneration.current) {
+            if (generation !== scopeGeneration.current || signal?.aborted) {
+                if (signal?.aborted) void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
                 resolve(null);
                 return;
             }
-            const task = { snapshot, resolve };
+            const task: ReviewTask = { snapshot, resolve, signal };
+            if (signal) {
+                task.abortHandler = () => {
+                    const index = queue.current.indexOf(task);
+                    if (index === -1) return;
+                    queue.current.splice(index, 1);
+                    signal.removeEventListener("abort", task.abortHandler!);
+                    if (index === 0) {
+                        setActive(queue.current[0]);
+                        setDecisions({});
+                        setSubmittedRevision(undefined);
+                        setError(false);
+                    }
+                    setBusy(false);
+                    void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
+                    resolve(null);
+                };
+                signal.addEventListener("abort", task.abortHandler, { once: true });
+            }
             queue.current.push(task);
             if (queue.current.length === 1) {
                 setActive(task);
@@ -101,6 +125,7 @@ export function useDocumentReview(scope?: string) {
 
     const finish = useCallback((document: DocumentMetadata | null) => {
         const current = queue.current.shift();
+        if (current?.signal && current.abortHandler) current.signal.removeEventListener("abort", current.abortHandler);
         current?.resolve(document);
         const next = queue.current[0];
         setActive(next);
@@ -250,5 +275,5 @@ export function useDocumentReview(scope?: string) {
         </Dialog>
     );
 
-    return { reviewDocument, dialog };
+    return { reviewDocument, dialog, isOpen: Boolean(active) };
 }

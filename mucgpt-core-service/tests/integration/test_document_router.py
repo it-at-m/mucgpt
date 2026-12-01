@@ -1,5 +1,6 @@
 """HTTP upload contract, identity, and real ingestion compensation without infra."""
 
+import json
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -12,6 +13,7 @@ from langgraph.store.memory import InMemoryStore
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+from tests.document_disconnect import upload_disconnected_during_extraction
 
 from api.routers import document_router
 from backend import api_app, backend
@@ -19,7 +21,10 @@ from config.settings import DocumentConfig, SSOSettings, get_sso_settings
 from core import document_service as services
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
-from core.virtual_file_system_helper import FileStoreManager, get_document_namespace
+from core.virtual_file_system_helper import (
+    FileStoreManager,
+    get_document_namespace,
+)
 from database.database_models import Base, Document
 from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
 
@@ -338,6 +343,41 @@ def test_flagged_upload_is_pending_until_owner_reviews_and_confirms(upload_api):
     assert guardrail["confirmed_at"]
     assert guardrail["findings"][0]["category"] == "email"
     assert rows(engine)[0].status == "ready"
+
+
+@pytest.mark.asyncio
+async def test_disconnected_flagged_upload_remains_pending_for_review(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, store, owner, _ = upload_api
+
+    async def check_processing():
+        assert len(rows(engine)) == 1
+        assert rows(engine)[0].status == "processing"
+        assert store.search(get_document_namespace(owner.user_id)) == []
+
+    attempts = await upload_disconnected_during_extraction(
+        client.app, "/api/v1/documents", parser, monkeypatch, check_processing
+    )
+
+    assert (
+        next(
+            message for message in attempts if message["type"] == "http.response.start"
+        )["status"]
+        == 202
+    )
+    body = b"".join(message.get("body", b"") for message in attempts)
+    pending = json.loads(body)
+    assert pending["status"] == "pending_review"
+    assert b"user@example.org" not in body
+    row = rows(engine)[0]
+    assert row.status == "pending_review"
+    namespace = get_document_namespace(owner.user_id)
+    assert (
+        store.get(namespace, row.review_state["draft_storage_key"]).value["content"]
+        == "Contact: user@example.org"
+    )
+    assert store.get(namespace, row.storage_key) is None
 
 
 def test_pending_review_cleanup_failure_returns_safe_server_error(

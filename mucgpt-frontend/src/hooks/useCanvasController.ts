@@ -30,8 +30,6 @@ interface PreChatDraftCaptureData {
 export interface CanvasController {
     isOpen: boolean;
     setIsOpen(open: boolean): void;
-    /** Sets an open request that survives a pending fresh-chat reset. */
-    requestOpen(): void;
     /** Captures the current editor content for the failed-request draft
      * recovery. The page calls it synchronously when a fresh conversation's
      * first request starts, before any await in between can replace the
@@ -475,10 +473,6 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         if (previous !== "uninitialized" && previous !== conversationId) {
             preChatSessionRef.current += 1;
         }
-        // An open request made before a fresh-chat reset stays pending while the
-        // switch runs; it is consumed as soon as the new chat has an id.
-        const pendingOpen = pendingOpenRef.current;
-        if (conversationId) pendingOpenRef.current = false;
         // The flag announced by beginAdoption is consumed by the id
         // assignment of the fresh conversation adopting the captured pre-chat
         // content (its first request already carried it): keep everything;
@@ -499,8 +493,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             // or another tab). It belongs to a later pre-chat draft and must
             // survive this request's adoption.
             if (stored === null || stored === captured?.markdown) clearCanvasDraft();
-            // A canvas explicitly closed before the send stays closed: the
-            // pending open request is not honored across the adoption.
+            // A canvas explicitly closed before the send stays closed.
             return;
         }
         // Switching away — including to persisted chats — keeps the draft
@@ -549,21 +542,14 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                     }
                     const stored = await loadCanvasState(loadedServerId);
                     const editor = editorRef.current;
-                    if (cancelled || !editor || stored === null) {
-                        if (pendingOpen && !cancelled) setIsOpen(true);
-                        return;
-                    }
+                    if (cancelled || !editor || stored === null) return;
                     if (!stored.trim()) {
                         const latestRevision = [...rings.auto, ...rings.manual].sort((left, right) => right.revision - left.revision)[0];
                         if (latestRevision) {
                             editor.commands.setContent(latestRevision.doc_json as Content);
                             editor.view.dispatch(editor.state.tr.setMeta(CANVAS_PERSISTENCE_RESET, true));
                             setIsOpen(true);
-                            return;
                         }
-                        // An open request of a fresh chat reopens the canvas even
-                        // when there is nothing to restore yet.
-                        if (pendingOpen && !cancelled) setIsOpen(true);
                         return;
                     }
                     editor.commands.setContent(sanitize(stored));
@@ -587,15 +573,6 @@ export function useCanvasController(conversationId: string | undefined, serverCo
     const setIsOpen = useCallback((open: boolean) => {
         isOpenRef.current = open;
         setIsOpenState(open);
-    }, []);
-
-    // Partnership between the page and the switch effect: a canvas-open request
-    // must survive a pending fresh-chat reset (the switch effect clears the
-    // editor and closes the canvas), then reopen the canvas for the new chat.
-    const pendingOpenRef = useRef(false);
-    const requestOpen = useCallback(() => {
-        pendingOpenRef.current = true;
-        setIsOpen(true);
     }, []);
 
     // See the interface docs: capture happens at request start, arming at the
@@ -853,7 +830,6 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         () => ({
             isOpen,
             setIsOpen,
-            requestOpen,
             beginAdoption,
             capturePreChatDraft,
             snapshotPreChatDraft,
@@ -875,7 +851,6 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         [
             isOpen,
             setIsOpen,
-            requestOpen,
             beginAdoption,
             capturePreChatDraft,
             snapshotPreChatDraft,

@@ -5,11 +5,13 @@ import os
 from uuid import UUID
 
 import pytest
+from tests.document_disconnect import upload_disconnected_during_extraction
 from tests.integration.postgres_http_harness import postgres_http_harness
 
 from core.virtual_file_system_helper import (
     FileStoreManager,
     get_document_namespace,
+    get_document_storage_key,
 )
 from database.document_catalog import DocumentCatalogManager
 from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
@@ -26,6 +28,60 @@ pytestmark = [
 async def _catalog_document(user_id: str, document_id: str):
     async with DocumentCatalogManager.get_session_factory()() as session:
         return await DocumentRepository(session).get_document(user_id, document_id)
+
+
+@pytest.mark.asyncio
+async def test_disconnected_flagged_upload_remains_pending_for_review(
+    monkeypatch,
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        processing_ids: list[str] = []
+        processing_slots: list[int] = []
+        original_parse = harness.parser.parse
+
+        async def check_processing() -> None:
+            documents = (await harness.client.get("/v1/documents")).json()
+            assert len(documents) == 1
+            assert documents[0]["status"] == "processing"
+            processing_ids.append(documents[0]["id"])
+            row = await _catalog_document(harness.owner.user_id, processing_ids[0])
+            assert row is not None
+            processing_slots.append(row.slot)
+
+        attempts = await upload_disconnected_during_extraction(
+            harness.app, "/v1/documents", harness.parser, monkeypatch, check_processing
+        )
+
+        assert (
+            next(
+                message
+                for message in attempts
+                if message["type"] == "http.response.start"
+            )["status"]
+            == 202
+        )
+        body = b"".join(message.get("body", b"") for message in attempts)
+        pending = json.loads(body)
+        assert pending["status"] == "pending_review"
+        assert b"user@example.org" not in body
+        row = await _catalog_document(harness.owner.user_id, processing_ids[0])
+        assert row is not None and row.status == "pending_review"
+        assert row.slot == processing_slots[0]
+        library = await harness.client.get("/v1/documents")
+        assert library.status_code == 200
+        assert library.json()[0]["status"] == "pending_review"
+        assert b"user@example.org" not in library.content
+        store = FileStoreManager.get_store()
+        namespace = get_document_namespace(harness.owner.user_id)
+        assert (
+            await store.aget(namespace, get_document_storage_key(processing_ids[0]))
+            is None
+        )
+        draft = await store.aget(namespace, row.review_state["draft_storage_key"])
+        assert (
+            draft is not None and draft.value["content"] == "Contact: user@example.org"
+        )
+        monkeypatch.setattr(harness.parser, "parse", original_parse)
 
 
 @pytest.mark.asyncio

@@ -11,11 +11,24 @@ export function isPendingDocumentReviewReference(result: DocumentMetadata | Pend
     return "status" in result && result.status === "pending_review";
 }
 
-export async function uploadDocumentApi(file: File): Promise<DocumentMetadata | PendingDocumentReviewReference> {
+export async function uploadDocumentApi(file: File, signal?: AbortSignal): Promise<DocumentMetadata | PendingDocumentReviewReference> {
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch(DOCUMENTS_URL, postFormDataConfig(body));
-    return handleApiRequest(() => Promise.resolve(response), "Failed to upload document");
+    try {
+        signal?.throwIfAborted();
+        const response = await fetch(DOCUMENTS_URL, { ...postFormDataConfig(body), signal });
+        signal?.throwIfAborted();
+        const uploaded = await handleApiRequest<DocumentMetadata | PendingDocumentReviewReference>(
+            () => Promise.resolve(response),
+            "Failed to upload document"
+        );
+        signal?.throwIfAborted();
+        return uploaded;
+    } catch (error) {
+        // Preserve cancellation when response parsing fails after the request is aborted.
+        signal?.throwIfAborted();
+        throw error;
+    }
 }
 
 export async function startDocumentReviewApi(documentId: string): Promise<DocumentReviewSnapshot> {

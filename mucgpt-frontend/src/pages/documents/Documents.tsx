@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+    AriaLiveAnnouncer,
     Body1,
     Caption1,
     Dialog,
@@ -15,7 +16,8 @@ import {
     Text,
     Title2,
     Title3,
-    mergeClasses
+    mergeClasses,
+    useAnnounce
 } from "@fluentui/react-components";
 import { ArrowClockwise16Regular, ArrowUpload20Regular, ArrowUpload32Regular, Dismiss20Regular } from "@fluentui/react-icons";
 import { useNavigate } from "react-router-dom";
@@ -36,9 +38,10 @@ import { toIntlLocale } from "../../utils/locale";
 import { LegacyDocumentRow, LibraryDocumentRow, UploadRow, type PendingUpload } from "./DocumentRows";
 import styles from "./Documents.module.css";
 
-const Documents = () => {
+const DocumentsContent = () => {
     const { t, i18n } = useTranslation();
-    const { reviewDocument, dialog } = useDocumentReview();
+    const { announce } = useAnnounce();
+    const { reviewDocument, dialog, isOpen: isReviewOpen } = useDocumentReview();
     const navigate = useNavigate();
     const { document_processing_enabled: isDocumentProcessingEnabled } = useConfigContext();
     const [documents, setDocuments] = useState<DocumentLibraryEntry[] | null>(null);
@@ -50,6 +53,20 @@ const Documents = () => {
     const [legacyDocuments, setLegacyDocuments] = useState<StoredParsedDocument[]>(getStoredParsedDocuments);
 
     const loadRequestIdRef = useRef(0);
+    const uploadControllersRef = useRef(new Map<string, AbortController>());
+    const uploadButtonRef = useRef<HTMLButtonElement>(null);
+    const restoreFocusRef = useRef(false);
+
+    useEffect(() => {
+        if (!restoreFocusRef.current || isReviewOpen) return;
+        restoreFocusRef.current = false;
+        if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
+        else document.getElementById("document-library-title")?.focus();
+    }, [isReviewOpen, uploads]);
+
+    const restoreUploadFocusIfNeeded = useCallback((id: string) => {
+        if (document.activeElement?.closest("[data-upload-id]")?.getAttribute("data-upload-id") === id) restoreFocusRef.current = true;
+    }, []);
 
     // Parallel uploads each reload the list; only the latest request reflects every finished upload.
     const loadDocuments = useCallback(async () => {
@@ -73,23 +90,35 @@ const Documents = () => {
 
     const runUpload = useCallback(
         async (upload: PendingUpload) => {
+            const controller = new AbortController();
+            uploadControllersRef.current.set(upload.id, controller);
             try {
-                const uploaded = await uploadDocumentApi(upload.file);
-                const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id) : uploaded;
+                const uploaded = await uploadDocumentApi(upload.file, controller.signal);
+                if (controller.signal.aborted || uploadControllersRef.current.get(upload.id) !== controller) return;
+                const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id, controller.signal) : uploaded;
                 if (!document) {
                     setUploads(current => current.filter(entry => entry.id !== upload.id));
                     await loadDocuments();
                     return;
                 }
                 // The row stays until the reloaded list contains the document, so it never disappears in between.
-                setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, documentId: document.id } : entry)));
+                restoreUploadFocusIfNeeded(upload.id);
+                setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, documentId: uploaded.id } : entry)));
             } catch (error) {
+                if (controller.signal.aborted || uploadControllersRef.current.get(upload.id) !== controller) return;
+                if (error instanceof DOMException && error.name === "AbortError") {
+                    restoreFocusRef.current = true;
+                    setUploads(current => current.filter(entry => entry.id !== upload.id));
+                    return;
+                }
                 console.error("Failed to upload document:", error);
                 setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, errorMessage: t(getUploadErrorKey(error)) } : entry)));
+            } finally {
+                if (uploadControllersRef.current.get(upload.id) === controller) uploadControllersRef.current.delete(upload.id);
             }
             await loadDocuments();
         },
-        [loadDocuments, reviewDocument, t]
+        [loadDocuments, reviewDocument, restoreUploadFocusIfNeeded, t]
     );
 
     const uploadFiles = useCallback(
@@ -103,11 +132,23 @@ const Documents = () => {
 
     const retryUpload = (upload: PendingUpload) => {
         const retried = { ...upload, errorMessage: undefined };
+        restoreUploadFocusIfNeeded(upload.id);
         setUploads(current => current.map(entry => (entry.id === upload.id ? retried : entry)));
         void runUpload(retried);
     };
 
-    const removeUpload = (upload: PendingUpload) => setUploads(current => current.filter(entry => entry.id !== upload.id));
+    const removeUpload = (upload: PendingUpload) => {
+        const controller = uploadControllersRef.current.get(upload.id);
+        // A successful upload waiting for the list to refresh can no longer be cancelled.
+        if (!upload.errorMessage && !controller) return;
+        if (controller) {
+            uploadControllersRef.current.delete(upload.id);
+            controller.abort();
+            announce(t("document_library.announce_upload_cancelled", { name: upload.file.name }), { polite: true });
+        }
+        restoreUploadFocusIfNeeded(upload.id);
+        setUploads(current => current.filter(entry => entry.id !== upload.id));
+    };
 
     const { openFilePicker, inputProps: fileInputProps } = useFilePicker(uploadFiles);
 
@@ -197,13 +238,13 @@ const Documents = () => {
         <main className={styles.page} {...dropZoneProps}>
             <div className={mergeClasses(styles.content, isDragActive && !isEmpty && styles.dragActive)}>
                 <header className={styles.header}>
-                    <Title2 as="h1" className={styles.title}>
+                    <Title2 as="h1" className={styles.title} id="document-library-title" tabIndex={-1}>
                         {t("document_library.page_title")}
                     </Title2>
                     {documents !== null && !isEmpty && (
                         <div className={styles.headerActions}>
                             <Text className={styles.quota}>{t("document_library.quota", usage)}</Text>
-                            <Button appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
+                            <Button ref={uploadButtonRef} appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
                                 {t("document_library.upload")}
                             </Button>
                         </div>
@@ -255,7 +296,7 @@ const Documents = () => {
                         </span>
                         <Subtitle2 as="h2">{t("document_library.empty_title")}</Subtitle2>
                         <Body1>{t("document_library.empty_message")}</Body1>
-                        <Button appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
+                        <Button ref={uploadButtonRef} appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
                             {t("document_library.upload")}
                         </Button>
                         {legacyDocuments.length > 0 && <Caption1 className={styles.emptyHint}>{t("document_library.empty_browser_hint")}</Caption1>}
@@ -331,5 +372,11 @@ const Documents = () => {
         </main>
     );
 };
+
+const Documents = () => (
+    <AriaLiveAnnouncer>
+        <DocumentsContent />
+    </AriaLiveAnnouncer>
+);
 
 export default Documents;

@@ -630,6 +630,36 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_failed_redaction_state_update_tracks_staged_draft(ingestion):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    sessions.fail_commit = sessions.phases + 2
+    decisions = [
+        {"occurrence_index": index, "decision": "redact"}
+        for index in range(len(snapshot.occurrences))
+    ]
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await review.submit_decisions(user(), pending.id, snapshot.revision, decisions)
+
+    row = sessions.rows()[0]
+    active_key = row.review_state["draft_storage_key"]
+    staged_keys = row.review_state["draft_cleanup_keys"]
+    assert len(staged_keys) == 1 and staged_keys[0] != active_key
+    assert store.get(get_document_namespace(user().user_id), staged_keys[0])
+
+    await review.cancel(user(), pending.id)
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
+
+
+@pytest.mark.asyncio
 async def test_cancel_new_review_removes_pending_document(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT

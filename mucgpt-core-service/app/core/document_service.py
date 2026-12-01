@@ -901,6 +901,19 @@ class DocumentReviewService:
                 state["decisions_revision"] = (
                     state["revision"] if not occurrences else None
                 )
+                staged_state = dict(row.review_state or {})
+                staged_state["draft_cleanup_keys"] = list(
+                    dict.fromkeys(
+                        [*staged_state.get("draft_cleanup_keys", []), draft_key]
+                    )
+                )
+                async with self.session_factory.begin() as session:
+                    if not await DocumentRepository(session).update_review_state(
+                        user_info.user_id, document_id, staged_state
+                    ):
+                        raise DocumentReviewConflictError(
+                            "The document changed. Review it again."
+                        )
                 await write_document_storage_text(
                     user_info.user_id, draft_key, updated_text
                 )

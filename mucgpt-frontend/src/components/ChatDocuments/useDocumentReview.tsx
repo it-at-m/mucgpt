@@ -171,6 +171,7 @@ export function useDocumentReview(scope?: string) {
             });
             setActive(undefined);
             setCancelConfirmationOpen(false);
+            setBusy(false);
         };
     }, [scope]);
 
@@ -234,6 +235,7 @@ export function useDocumentReview(scope?: string) {
 
     const submitDecisions = async () => {
         if (!active) return;
+        const task = active;
         const reviewDecisions: DocumentReviewDecision[] = active.snapshot.occurrences.map((_, index) => ({
             occurrence_index: index,
             decision: decisions[index] ?? "accept"
@@ -241,29 +243,32 @@ export function useDocumentReview(scope?: string) {
         setBusy(true);
         setError(false);
         try {
-            const next = await submitDocumentReviewDecisionsApi(active.snapshot.id, active.snapshot.revision, reviewDecisions);
+            const next = await submitDocumentReviewDecisionsApi(task.snapshot.id, task.snapshot.revision, reviewDecisions);
+            if (queue.current[0]?.resolve !== task.resolve) return;
             const redacted = reviewDecisions.some(decision => decision.decision === "redact");
-            const preservedDecisions = redacted ? preserveAcceptedDecisions(active.snapshot, next, decisions) : decisions;
-            setActive({ ...active, snapshot: next });
+            const preservedDecisions = redacted ? preserveAcceptedDecisions(task.snapshot, next, decisions) : decisions;
+            setActive({ ...task, snapshot: next });
             setDecisions(preservedDecisions);
             setSubmittedRevision(!redacted ? next.revision : next.occurrences.length === 0 ? next.revision : undefined);
         } catch {
-            setError(true);
+            if (queue.current[0]?.resolve === task.resolve) setError(true);
         } finally {
-            setBusy(false);
+            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
         }
     };
 
     const confirm = async () => {
         if (!active) return;
+        const task = active;
         setBusy(true);
         setError(false);
         try {
-            const document = await confirmDocumentReviewApi(active.snapshot.id, active.snapshot.revision);
-            finish(document);
+            const document = await confirmDocumentReviewApi(task.snapshot.id, task.snapshot.revision);
+            if (queue.current[0]?.resolve === task.resolve) finish(document);
         } catch {
-            setError(true);
-            setBusy(false);
+            if (queue.current[0]?.resolve === task.resolve) setError(true);
+        } finally {
+            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
         }
     };
 
@@ -287,14 +292,16 @@ export function useDocumentReview(scope?: string) {
 
     const cancel = async () => {
         if (!active) return;
+        const task = active;
         setBusy(true);
         setError(false);
         try {
-            await cancelDocumentReviewApi(active.snapshot.id);
-            finish(null);
+            await cancelDocumentReviewApi(task.snapshot.id);
+            if (queue.current[0]?.resolve === task.resolve) finish(null);
         } catch {
-            setError(true);
-            setBusy(false);
+            if (queue.current[0]?.resolve === task.resolve) setError(true);
+        } finally {
+            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
         }
     };
 

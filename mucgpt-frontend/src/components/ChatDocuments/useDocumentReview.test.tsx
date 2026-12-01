@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import type { DocumentReviewSnapshot } from "../../api/models";
+import type { DocumentMetadata, DocumentReviewSnapshot } from "../../api/models";
 import { useDocumentReview } from "./useDocumentReview";
 
 vi.mock("react-i18next", () => ({
@@ -25,7 +25,7 @@ vi.mock("../../api/documents-client", () => ({
     submitDocumentReviewDecisionsApi: vi.fn()
 }));
 
-import { startDocumentReviewApi } from "../../api/documents-client";
+import { confirmDocumentReviewApi, startDocumentReviewApi } from "../../api/documents-client";
 
 const snapshot: DocumentReviewSnapshot = {
     id: "review-1",
@@ -46,6 +46,17 @@ function ReviewHarness() {
     return (
         <>
             <button onClick={() => void reviewDocument("document-1")}>Open review</button>
+            {dialog}
+        </>
+    );
+}
+
+function QueuedReviewHarness({ scope }: { scope: string }) {
+    const { reviewDocument, dialog } = useDocumentReview(scope);
+    return (
+        <>
+            <button onClick={() => void reviewDocument("document-a")}>Open A</button>
+            <button onClick={() => void reviewDocument("document-b")}>Open B</button>
             {dialog}
         </>
     );
@@ -73,6 +84,27 @@ it("synchronizes text highlights and findings in both directions, including over
     expect(thirdFinding).toHaveAttribute("aria-current", "location");
     expect(document.querySelector('[data-occurrence-indices="2"]')).toHaveAttribute("aria-current", "location");
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+});
+
+it("ignores a confirmation completion after its queued task loses ownership", async () => {
+    const firstSnapshot = { ...snapshot, id: "document-a", filename: "A.txt", text: "A review", occurrences: [] };
+    const secondSnapshot = { ...snapshot, id: "document-b", filename: "B.txt", text: "B review", occurrences: [] };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(firstSnapshot).mockResolvedValueOnce(secondSnapshot);
+    let finishConfirmation: (document: DocumentMetadata) => void = () => {};
+    vi.mocked(confirmDocumentReviewApi).mockReturnValue(new Promise(resolve => (finishConfirmation = resolve)));
+    const { rerender } = render(<QueuedReviewHarness scope="first" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open A" }));
+    await screen.findByText("A review");
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+    rerender(<QueuedReviewHarness scope="second" />);
+    fireEvent.click(screen.getByRole("button", { name: "Open B" }));
+    await screen.findByText("B review");
+
+    await act(async () => finishConfirmation({ id: "document-a" } as DocumentMetadata));
+
+    expect(screen.getByText("B review")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
 });
 
 it("moves directly to the next unreviewed finding and wraps around reviewed items", async () => {

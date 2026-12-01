@@ -271,7 +271,7 @@ it("keeps a flagged upload pending on cancel and publishes only after review", a
     start();
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalled());
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
-    const backdrop = reviewDialog.parentElement?.querySelector('[class*="DialogSurface__backdrop"]');
+    const backdrop = document.getElementById("document-review-backdrop");
     expect(backdrop).toBeInTheDocument();
     fireEvent.click(backdrop!);
     fireEvent.keyDown(reviewDialog, { key: "Escape" });

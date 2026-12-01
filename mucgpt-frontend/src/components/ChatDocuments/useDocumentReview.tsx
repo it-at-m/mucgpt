@@ -362,7 +362,7 @@ export function useDocumentReview(scope?: string) {
                 if (!data.open) event.preventDefault();
             }}
         >
-            <DialogSurface className={styles.dialog}>
+            <DialogSurface className={styles.dialog} backdrop={{ id: "document-review-backdrop" }}>
                 <DialogBody className={styles.dialogBody}>
                     <DialogTitle>{t("document_library.review_title", { name: active.snapshot.filename })}</DialogTitle>
                     <DialogContent className={styles.content}>

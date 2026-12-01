@@ -141,6 +141,33 @@ it("does not resubmit if cancelled during confirmation", async () => {
     expect(fetchMock).toHaveBeenCalledOnce();
 });
 
+it("ignores a sensitive-content warning that arrives after cancellation", async () => {
+    const controller = new AbortController();
+    let resolveFetch!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise(resolve => (resolveFetch = resolve)));
+    const confirm = vi.fn();
+    const upload = uploadDocumentApi(new File(["text"], "report.txt"), confirm, controller.signal);
+
+    controller.abort();
+    resolveFetch(
+        Response.json(
+            {
+                detail: {
+                    code: "guardrail_confirmation_required",
+                    guardrail: "sensitive_content",
+                    fingerprint: "v2-review",
+                    findings: [{ category: "email", kind: "pii", confidence: "certain", count: 1 }]
+                }
+            },
+            { status: 409 }
+        )
+    );
+
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+});
+
 it("passes quota conflicts through without prompting", async () => {
     const confirm = vi.fn();
     fetchMock.mockResolvedValueOnce(Response.json({ detail: "Library full" }, { status: 409 }));

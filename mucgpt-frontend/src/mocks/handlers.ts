@@ -867,7 +867,6 @@ async function submitMockDocumentReview({ request, params }: { request: Request;
     const snapshot = makeMockReview(document, updatedText, mockScan(updatedText), true);
     review.snapshot = snapshot;
     review.decisionsRevision = snapshot.occurrences.length ? undefined : snapshot.revision;
-    mockDocumentText.set(documentId, updatedText);
     return HttpResponse.json(snapshot);
 }
 

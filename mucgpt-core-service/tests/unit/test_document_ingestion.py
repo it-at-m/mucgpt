@@ -769,6 +769,7 @@ async def test_cancelling_manual_review_restores_previous_ready_document(ingesti
 
     row = sessions.rows()[0]
     assert row.status == "ready"
+    assert row.retired_storage_keys == []
     assert row.storage_key == ready.storage_key
     assert row.text_length == ready.text_length
     assert row.preview == ready.preview
@@ -778,6 +779,45 @@ async def test_cancelling_manual_review_restores_previous_ready_document(ingesti
         ]
         == original_body
     )
+
+
+@pytest.mark.asyncio
+async def test_failed_manual_review_cancel_retains_draft_for_library_cleanup(
+    ingestion, monkeypatch
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Plain extracted text"
+    service.settings.guardrails.sensitive_content.enabled = True
+    ready = await service.ingest_document(user(), upload())
+    assert isinstance(ready, services.SelectedDocument)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    await review.start_or_resume(user(), ready.id)
+    row = sessions.rows()[0]
+    draft_key = row.review_state["draft_storage_key"]
+    real_delete = InMemoryStore.adelete
+    monkeypatch.setattr(
+        InMemoryStore,
+        "adelete",
+        AsyncMock(side_effect=RuntimeError("delete unavailable")),
+    )
+
+    with pytest.raises(RuntimeError, match="delete unavailable"):
+        await review.cancel(user(), ready.id)
+
+    row = sessions.rows()[0]
+    assert row.status == "ready" and row.review_state is None
+    assert draft_key in row.retired_storage_keys
+    assert store.get(get_document_namespace(user().user_id), draft_key)
+
+    monkeypatch.setattr(InMemoryStore, "adelete", real_delete)
+    library = services.DocumentLibraryService(
+        cast("async_sessionmaker[AsyncSession]", sessions)
+    )
+    await library.delete_document(user(), ready.id)
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
 
 
 @pytest.mark.asyncio

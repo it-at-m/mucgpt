@@ -1073,6 +1073,10 @@ class DocumentReviewService:
                 raise DocumentStorageError("Review draft is unavailable")
             if state.get("mode") == "manual":
                 previous = state.get("previous") or {}
+                retired = list(row.retired_storage_keys or [])
+                for key in [draft_key, *state.get("draft_cleanup_keys", [])]:
+                    if key not in retired:
+                        retired.append(key)
                 async with self.session_factory.begin() as session:
                     restored = await DocumentRepository(session).restore_review(
                         user_info.user_id,
@@ -1081,16 +1085,20 @@ class DocumentReviewService:
                         text_length=previous["text_length"],
                         preview=previous["preview"],
                         guardrails=previous.get("guardrails"),
+                        retired_storage_keys=retired,
                     )
                     if not restored:
                         raise DocumentReviewConflictError(
                             "The document could not be restored. Retry cancellation."
                         )
-                await _delete_document_key(user_info.user_id, document_id, draft_key)
-                for cleanup_key in state.get("draft_cleanup_keys", []):
+                for storage_key in retired:
                     await _delete_document_key(
-                        user_info.user_id, document_id, cleanup_key
+                        user_info.user_id, document_id, storage_key
                     )
+                    async with self.session_factory.begin() as session:
+                        await DocumentRepository(session).remove_retired_storage_key(
+                            user_info.user_id, document_id, storage_key
+                        )
                 return
             async with self.session_factory.begin() as session:
                 await DocumentRepository(session).mark_deleting(

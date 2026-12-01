@@ -265,6 +265,7 @@ class DocumentRepository:
         text_length: int,
         preview: str,
         guardrails: dict[str, Any] | None,
+        retired_storage_keys: list[str],
     ) -> bool:
         """Restore a previously-ready document after cancelling a re-review."""
         get_document_namespace(user_id)
@@ -283,6 +284,7 @@ class DocumentRepository:
                 preview_kind="initial_excerpt",
                 guardrails=guardrails,
                 review_state=None,
+                retired_storage_keys=retired_storage_keys,
             )
             .returning(Document.id)
         )

@@ -1064,7 +1064,9 @@ class DocumentReviewService:
         async with document_work_lock(self.session_factory, document_id) as acquired:
             if not acquired:
                 raise DocumentProcessingError("Document is busy. Retry cancellation.")
-            row = await self._get_pending_row(user_info.user_id, document_id)
+            row = await self._get_pending_row(
+                user_info.user_id, document_id, allow_deleting_new=True
+            )
             state = row.review_state or {}
             draft_key = state.get("draft_storage_key")
             if not isinstance(draft_key, str):
@@ -1103,9 +1105,23 @@ class DocumentReviewService:
                     user_info.user_id, document_id
                 )
 
-    async def _get_pending_row(self, user_id: str, document_id: str) -> Document:
+    async def _get_pending_row(
+        self,
+        user_id: str,
+        document_id: str,
+        *,
+        allow_deleting_new: bool = False,
+    ) -> Document:
         row = await self._get_owned_row(user_id, document_id)
-        if row.status != "pending_review" or not row.review_state:
+        resumable_new_deletion = (
+            allow_deleting_new
+            and row.status == "deleting"
+            and row.review_state
+            and row.review_state.get("mode") == "new"
+        )
+        if (
+            row.status != "pending_review" and not resumable_new_deletion
+        ) or not row.review_state:
             raise DocumentReviewUnavailableError("Document has no pending review.")
         return row
 

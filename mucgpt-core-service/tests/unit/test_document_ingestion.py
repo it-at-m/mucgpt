@@ -676,6 +676,35 @@ async def test_cancel_new_review_removes_pending_document(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_cancel_new_review_retries_cleanup_of_deleting_row(
+    ingestion, monkeypatch
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    real_delete = InMemoryStore.adelete
+    monkeypatch.setattr(
+        InMemoryStore,
+        "adelete",
+        AsyncMock(side_effect=RuntimeError("delete unavailable")),
+    )
+
+    with pytest.raises(RuntimeError, match="delete unavailable"):
+        await review.cancel(user(), pending.id)
+    row = sessions.rows()[0]
+    assert row.status == "deleting" and row.review_state["mode"] == "new"
+
+    monkeypatch.setattr(InMemoryStore, "adelete", real_delete)
+    await review.cancel(user(), pending.id)
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
+
+
+@pytest.mark.asyncio
 async def test_review_is_owner_only_and_rejects_stale_revisions(ingestion):
     service, sessions, _, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT

@@ -176,6 +176,10 @@
         grid-template-rows: minmax(0, 3fr) minmax(8rem, 1fr);
     }
 
+    .reviewLayoutFinalSolo {
+        grid-template-rows: minmax(0, 1fr);
+    }
+
     .findingsHeader {
         flex-wrap: wrap;
     }

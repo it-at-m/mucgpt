@@ -337,7 +337,9 @@ export function useDocumentReview(scope?: string) {
                                 </MessageBarActions>
                             </MessageBar>
                         )}
-                        <div className={`${styles.reviewLayout} ${isFinalReviewStep ? styles.reviewLayoutFinal : ""}`}>
+                        <div
+                            className={`${styles.reviewLayout} ${isFinalReviewStep ? styles.reviewLayoutFinal : ""} ${isFinalReviewStep && active.snapshot.occurrences.length === 0 ? styles.reviewLayoutFinalSolo : ""}`}
+                        >
                             <div
                                 className={`${styles.textRegion} ${isFinalReviewStep && active.snapshot.occurrences.length === 0 ? styles.textRegionFinalOnly : ""}`}
                                 ref={textRegion}

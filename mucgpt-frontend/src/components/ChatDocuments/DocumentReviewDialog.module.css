@@ -36,7 +36,7 @@
 }
 
 .reviewLayoutFinal {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 4fr) minmax(14rem, 1fr);
 }
 
 .textRegion {
@@ -47,6 +47,10 @@
     border: 1px solid var(--colorNeutralStrokeAccessible);
     border-radius: var(--borderRadiusMedium);
     background-color: var(--colorNeutralBackground2);
+}
+
+.textRegionFinalOnly {
+    grid-column: 1 / -1;
 }
 
 .textRegion pre {
@@ -124,13 +128,20 @@
 }
 
 .finalSummary {
-    margin-block-start: var(--spacingVerticalM);
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+    overflow: hidden;
 }
 
 .finalSummaryList {
     display: flex;
+    min-height: 0;
     flex-direction: column;
     gap: var(--spacingVerticalS);
+    overflow: auto;
 }
 
 .locationButton {
@@ -161,7 +172,8 @@
     }
 
     .reviewLayoutFinal {
-        grid-template-rows: minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 3fr) minmax(8rem, 1fr);
     }
 
     .findingsHeader {

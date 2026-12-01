@@ -339,7 +339,7 @@ export function useDocumentReview(scope?: string) {
                         )}
                         <div className={`${styles.reviewLayout} ${isFinalReviewStep ? styles.reviewLayoutFinal : ""}`}>
                             <div
-                                className={styles.textRegion}
+                                className={`${styles.textRegion} ${isFinalReviewStep && active.snapshot.occurrences.length === 0 ? styles.textRegionFinalOnly : ""}`}
                                 ref={textRegion}
                                 role="region"
                                 aria-label={t(isFinalReviewStep ? "document_library.review_final_text_label" : "document_library.review_text_label")}
@@ -417,32 +417,32 @@ export function useDocumentReview(scope?: string) {
                                     </div>
                                 </section>
                             )}
+                            {isFinalReviewStep && active.snapshot.occurrences.length > 0 && (
+                                <section className={styles.finalSummary} aria-labelledby="document-review-findings-title">
+                                    <Subtitle2 as="h3" id="document-review-findings-title">
+                                        {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
+                                    </Subtitle2>
+                                    <div className={styles.finalSummaryList}>
+                                        {active.snapshot.occurrences.map((occurrence, index) => {
+                                            const category = t(`document_library.guardrails_category_${occurrence.category}`);
+                                            return (
+                                                <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
+                                                    <FluentButton
+                                                        appearance="subtle"
+                                                        className={styles.locationButton}
+                                                        aria-current={activeFindingIndex === index ? "location" : undefined}
+                                                        onClick={() => focusFinding(index)}
+                                                    >
+                                                        {t("document_library.review_occurrence", { number: index + 1, category })}
+                                                    </FluentButton>
+                                                    <Caption1 className={styles.finalDecision}>{t("document_library.review_final_decision")}</Caption1>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </section>
+                            )}
                         </div>
-                        {isFinalReviewStep && active.snapshot.occurrences.length > 0 && (
-                            <section className={styles.finalSummary} aria-labelledby="document-review-findings-title">
-                                <Subtitle2 as="h3" id="document-review-findings-title">
-                                    {t("document_library.review_findings", { count: active.snapshot.occurrences.length })}
-                                </Subtitle2>
-                                <div className={styles.finalSummaryList}>
-                                    {active.snapshot.occurrences.map((occurrence, index) => {
-                                        const category = t(`document_library.guardrails_category_${occurrence.category}`);
-                                        return (
-                                            <div className={styles.finding} key={`${occurrence.start}-${occurrence.end}-${index}`}>
-                                                <FluentButton
-                                                    appearance="subtle"
-                                                    className={styles.locationButton}
-                                                    aria-current={activeFindingIndex === index ? "location" : undefined}
-                                                    onClick={() => focusFinding(index)}
-                                                >
-                                                    {t("document_library.review_occurrence", { number: index + 1, category })}
-                                                </FluentButton>
-                                                <Caption1 className={styles.finalDecision}>{t("document_library.review_final_decision")}</Caption1>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </section>
-                        )}
                         {active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision && (
                             <Text className={styles.status} role="status">
                                 {allDecisionsMade ? t("document_library.review_decisions_ready") : t("document_library.review_decisions_required")}

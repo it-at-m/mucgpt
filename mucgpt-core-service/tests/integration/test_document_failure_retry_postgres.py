@@ -103,12 +103,12 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
             "mark_pending_review",
             AsyncMock(return_value=False),
         )
-        original_delete = document_service.delete_document_body
+        original_delete_key = document_service.delete_document_storage_key
         original_remove = DocumentRepository.remove_after_cleanup
         if cleanup_failure == "body":
             monkeypatch.setattr(
                 document_service,
-                "delete_document_body",
+                "delete_document_storage_key",
                 AsyncMock(side_effect=RuntimeError("body cleanup failed")),
             )
         else:
@@ -128,7 +128,9 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
             cleanup_failure == "body"
         )
         await _assert_lock_released(document_id)
-        monkeypatch.setattr(document_service, "delete_document_body", original_delete)
+        monkeypatch.setattr(
+            document_service, "delete_document_storage_key", original_delete_key
+        )
         monkeypatch.setattr(
             DocumentRepository,
             "mark_pending_review",

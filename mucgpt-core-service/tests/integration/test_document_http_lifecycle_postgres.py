@@ -147,6 +147,9 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
                         "confirmed_at"
                     ],
                     "redacted": False,
+                    "edited": False,
+                    "edited_by": None,
+                    "edited_at": None,
                 },
             },
             "preview_kind": "initial_excerpt",

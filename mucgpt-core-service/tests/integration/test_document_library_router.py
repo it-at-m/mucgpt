@@ -284,6 +284,9 @@ def test_listing_exposes_sensitive_content_findings_without_values(library_api):
             "occurrences": None,
             "confirmed_at": None,
             "redacted": False,
+            "edited": False,
+            "edited_by": None,
+            "edited_at": None,
         }
     }
     assert entries[clean]["guardrails"] == {
@@ -292,6 +295,9 @@ def test_listing_exposes_sensitive_content_findings_without_values(library_api):
             "occurrences": [],
             "confirmed_at": None,
             "redacted": False,
+            "edited": False,
+            "edited_by": None,
+            "edited_at": None,
         }
     }
     assert entries[incomplete]["guardrails"]["sensitive_content"]["findings"] is None

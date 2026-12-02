@@ -981,18 +981,21 @@ class DocumentReviewService:
                 draft_key = get_document_review_storage_key(document_id)
                 original_key = state.get("original_storage_key", previous_draft_key)
                 state["draft_storage_key"] = draft_key
+                discard_previous_draft = previous_draft_key != original_key or (
+                    state.get("mode") == "new"
+                )
                 state["draft_cleanup_keys"] = list(
                     dict.fromkeys(
                         [
                             *state.get("draft_cleanup_keys", []),
-                            *(
-                                [previous_draft_key]
-                                if previous_draft_key != original_key
-                                else []
-                            ),
+                            *([previous_draft_key] if discard_previous_draft else []),
                         ]
                     )
                 )
+                if state.get("mode") == "new":
+                    # A redaction supersedes the unreviewed upload. Do not keep
+                    # the original sensitive draft as the review baseline.
+                    state["original_storage_key"] = draft_key
                 state["occurrences"] = occurrences
                 state["findings"] = [item.model_dump() for item in report.findings]
                 state["revision"] = document_review_revision(
@@ -1093,6 +1096,11 @@ class DocumentReviewService:
             draft_key = state.get("draft_storage_key")
             if not isinstance(draft_key, str):
                 raise DocumentStorageError("Review draft is unavailable")
+            publish_key = (
+                get_document_storage_key(document_id)
+                if state.get("mode") == "new"
+                else draft_key
+            )
             previous = state.get("previous") or {}
             retired = list(row.retired_storage_keys or [])
             retired.extend(
@@ -1101,17 +1109,19 @@ class DocumentReviewService:
             old_key = previous.get("storage_key")
             if (
                 isinstance(old_key, str)
-                and old_key != draft_key
+                and old_key != publish_key
                 and old_key not in retired
             ):
                 retired.append(old_key)
             original_key = state.get("original_storage_key")
             if (
                 isinstance(original_key, str)
-                and original_key != draft_key
+                and original_key != publish_key
                 and original_key not in retired
             ):
                 retired.append(original_key)
+            if draft_key != publish_key and draft_key not in retired:
+                retired.append(draft_key)
             now = datetime.now(UTC)
             old_guardrails = previous.get("guardrails") or row.guardrails or {}
             old_sensitive = old_guardrails.get("sensitive_content", {})
@@ -1142,6 +1152,24 @@ class DocumentReviewService:
                     "review_history": history,
                 }
             }
+            if publish_key != draft_key:
+                # Track a canonical body before writing it. If storage succeeds
+                # but publication fails ambiguously, retry or cancellation can
+                # still find and clean up the uncommitted object.
+                staged_state = dict(state)
+                staged_state["draft_cleanup_keys"] = list(
+                    dict.fromkeys([*state.get("draft_cleanup_keys", []), publish_key])
+                )
+                async with self.session_factory.begin() as session:
+                    if not await DocumentRepository(session).update_review_state(
+                        user_info.user_id, document_id, staged_state
+                    ):
+                        raise DocumentReviewConflictError(
+                            "The document changed. Review it again."
+                        )
+                await write_document_storage_text(
+                    user_info.user_id, publish_key, snapshot.text
+                )
             preview = await to_thread.run_sync(
                 create_initial_excerpt,
                 snapshot.text,
@@ -1154,7 +1182,7 @@ class DocumentReviewService:
                     if not await repository.publish_review(
                         user_info.user_id,
                         document_id,
-                        storage_key=draft_key,
+                        storage_key=publish_key,
                         text_length=len(snapshot.text),
                         preview=preview,
                         guardrails=guardrails,
@@ -1173,7 +1201,7 @@ class DocumentReviewService:
                 )
                 raise DocumentStorageError("Document could not be published.") from None
             for storage_key in retired:
-                if storage_key == draft_key:
+                if storage_key == publish_key:
                     continue
                 try:
                     await _delete_document_key(
@@ -1204,7 +1232,7 @@ class DocumentReviewService:
                         guardrails["sensitive_content"]
                     )
                 ),
-                storage_key=draft_key,
+                storage_key=publish_key,
             )
 
     async def cancel(self, user_info: AuthenticationResult, document_id: str) -> None:

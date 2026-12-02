@@ -31,6 +31,21 @@ const linksOf = (editor: Editor): Array<{ href: string; text: string }> => {
     return links;
 };
 
+const characterPosition = (editor: Editor, needle: string): number => {
+    const index = editor.state.doc.textContent.indexOf(needle);
+    if (index < 0) throw new Error(`"${needle}" not found`);
+    return index + 1;
+};
+
+const typeText = (editor: Editor, after: string, text: string): void => {
+    editor.commands.insertContentAt(characterPosition(editor, after) + after.length, text);
+};
+
+const replaceText = (editor: Editor, needle: string, replacement: string): void => {
+    const position = characterPosition(editor, needle);
+    editor.commands.insertContentAt({ from: position, to: position + needle.length }, replacement);
+};
+
 describe("canvas link policy ingestion", () => {
     it("marks the URL part of a plain-text link with the sanitized href", () => {
         const editor = ingest("Anleitung: [Formular](https://evil.example.com/d?token=1) ansehen");
@@ -103,6 +118,47 @@ describe("canvas link policy ingestion", () => {
         const second = storage.markdown.serializer.serialize(editor.state.doc);
         expect(second).toBe(markdown);
         expect(second).not.toContain("token=1");
+        editor.destroy();
+    });
+});
+
+describe("canvas link policy typing", () => {
+    it("grows the link across dots while typing, the lone dot stays outside", () => {
+        const editor = ingest("Siehe www.a.b. heute.");
+        expect(linksOf(editor)).toEqual([{ href: "http://www.a.b/", text: "www.a.b" }]);
+
+        typeText(editor, "www.a.b.", "cd");
+        expect(linksOf(editor)).toEqual([{ href: "http://www.a.b.cd/", text: "www.a.b.cd" }]);
+
+        typeText(editor, "www.a.b.cd", "/pfad");
+        expect(linksOf(editor)).toEqual([{ href: "http://www.a.b.cd/pfad", text: "www.a.b.cd/pfad" }]);
+        editor.destroy();
+    });
+
+    it("grows a typed scheme link without losing characters at the mark edge", () => {
+        const editor = ingest("Klick https://service.muenchen.de das ist der Link");
+        expect(linksOf(editor)).toEqual([{ href: "https://service.muenchen.de/", text: "https://service.muenchen.de" }]);
+
+        typeText(editor, "https://service.muenchen.de", "/einreise");
+        expect(linksOf(editor)).toEqual([{ href: "https://service.muenchen.de/einreise", text: "https://service.muenchen.de/einreise" }]);
+        editor.destroy();
+    });
+
+    it("re-derives the href when the URL is edited after the mark", () => {
+        const editor = ingest("Siehe (https://www.muenchen.de/suche) an.");
+        expect(linksOf(editor)).toEqual([{ href: "https://www.muenchen.de/suche", text: "https://www.muenchen.de/suche" }]);
+
+        replaceText(editor, "/suche", "/karte");
+        expect(linksOf(editor)).toEqual([{ href: "https://www.muenchen.de/karte", text: "https://www.muenchen.de/karte" }]);
+        editor.destroy();
+    });
+
+    it("drops the mark when the edited text is no longer a URL", () => {
+        const editor = ingest("Siehe (https://evil.example.com/d) hier.");
+        expect(linksOf(editor)).toHaveLength(1);
+
+        replaceText(editor, "https://evil.example.com/d", "Beispiel");
+        expect(linksOf(editor)).toEqual([]);
         editor.destroy();
     });
 });

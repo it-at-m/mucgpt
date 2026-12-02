@@ -18,6 +18,7 @@ import { isCanvasToolCall, parseCanvasStreamEvent, type CanvasStreamEvent } from
 import { buildToolApprovalResume, toToolApprovalRequests, type ToolApprovalHandler } from "../utils/toolApproval";
 import { fromAgUiRunError, ChatProviderError } from "../utils/providerError";
 import { deleteConversationApi } from "../api/conversations-client";
+import { bindImageApprovals, flushPendingImageApprovals } from "../components/MarkdownRenderer/imageApprovals";
 import { scrollIntoNearestContainer } from "../utils/scrollIntoNearestContainer";
 import { getConversationActionCapabilities } from "../utils/conversationActions";
 
@@ -464,6 +465,13 @@ export const makeApiRequest = async (
         };
     };
 
+    if (persist) {
+        // The backend row exists from this turn on: bind the image decision
+        // store to the conversation so decisions issued before the next
+        // reopen are persisted immediately.
+        bindImageApprovals(conversationId);
+    }
+
     // Build the API request object
     const request: ChatRequest = {
         history: [...history, { user: question, assistant: undefined }],
@@ -728,6 +736,10 @@ export const makeApiRequest = async (
     if (!persist) {
         return;
     }
+
+    // The backend row exists from this turn on: flush image decisions whose
+    // bind-time save hit the not-yet-created row.
+    flushPendingImageApprovals();
 
     // Save the chat to storage
     if (activeChatRef.current) {

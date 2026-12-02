@@ -229,6 +229,8 @@ class TestSettings:
             '["*.de"]',
             '["srv*.de"]',
             '["company.de*"]',
+            '["münchen.de"]',
+            '[""]',
         ):
             with patch.dict(
                 os.environ,

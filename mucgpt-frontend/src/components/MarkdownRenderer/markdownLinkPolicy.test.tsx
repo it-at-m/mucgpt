@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExternalLinkDialog } from "./ExternalLinkDialog";
 import { ApiError } from "../../api/fetch-utils";
+import { ConfigContext } from "../../context/ConfigContext";
+import { DEFAULT_APP_CONFIG } from "../../constants";
 import { classifyImageUrl, classifyUrl, markdownLinksToPlainText, safeMarkdownComponents, stripMarkdownLinks } from "./markdownLinkPolicy";
 import {
     approveImageUrl,
@@ -30,9 +32,11 @@ vi.mock("../../api/conversations-client", () => ({
 
 const renderMarkdown = (markdown: string): string =>
     renderToStaticMarkup(
-        <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
-            {markdown}
-        </Markdown>
+        <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+            <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                {markdown}
+            </Markdown>
+        </ConfigContext.Provider>
     );
 
 const DOMAIN = "www.muenchen.de";
@@ -348,12 +352,12 @@ describe("markdownLinkPolicy", () => {
 
     it("does not ask for confirmation for allowlisted links", () => {
         render(
-            <>
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
                 <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
                     [Stadt](https://www.muenchen.de)
                 </Markdown>
                 <ExternalLinkDialog />
-            </>
+            </ConfigContext.Provider>
         );
         fireEvent.click(screen.getByRole("link"));
         expect(screen.queryByText("external_link.title")).toBeNull();

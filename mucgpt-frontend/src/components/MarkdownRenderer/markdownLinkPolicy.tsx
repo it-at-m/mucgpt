@@ -71,8 +71,8 @@ const escapeRegExpPart = (part: string): string => part.replace(/[.*+?^${}()|[\]
  * Glob host patterns mirror the backend validation: '*' matches any sequence
  * of characters, everything else is a literal; the translation is anchored as
  * a full match of the URL hostname (punycode/lowercase, never scheme, port,
- * userinfo or path). Invalid regex output would mean a config bug the core
- * rejects at startup — but keep matching defensive, never throw on render.
+ * userinfo or path). Every part is escaped, so the constructed pattern can
+ * never throw.
  */
 const hostPatternCache = new WeakMap<readonly string[], RegExp[]>();
 
@@ -82,13 +82,7 @@ const hostMatchesAllowlist = (hostname: string, patterns: readonly string[]): bo
         compiled = patterns.map(pattern => new RegExp(`^(?:${pattern.split("*").map(escapeRegExpPart).join(".*")})$`));
         hostPatternCache.set(patterns, compiled);
     }
-    return compiled.some(pattern => {
-        try {
-            return pattern.test(hostname);
-        } catch {
-            return false;
-        }
-    });
+    return compiled.some(pattern => pattern.test(hostname));
 };
 
 /**

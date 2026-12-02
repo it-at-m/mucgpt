@@ -7,9 +7,8 @@ same allowlist that makes those hosts' links clickable — validates every
 redirect hop, requires image content types and bounds the response size.
 """
 
+import re
 from functools import lru_cache
-from re import compile as re_compile
-from re import escape as re_escape
 from time import monotonic
 from urllib.parse import urlparse
 
@@ -35,12 +34,12 @@ IMAGE_DATA_MIMES = frozenset(
 
 
 @lru_cache(maxsize=1)
-def _compiled_patterns(hosts: tuple[str, ...]) -> tuple:
+def _compiled_patterns(hosts: tuple[str, ...]) -> tuple[re.Pattern[str], ...]:
     """Glob-to-regex translation of the allowlist: '*' becomes '.*', every
     other character is a literal (re.escape). The frontend runs the same
     translation with a full-match anchor on the URL hostname."""
     return tuple(
-        re_compile(".*".join(re_escape(part) for part in host.split("*")))
+        re.compile(".*".join(re.escape(part) for part in host.split("*")))
         for host in hosts
     )
 

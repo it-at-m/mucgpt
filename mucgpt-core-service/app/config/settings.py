@@ -36,8 +36,8 @@ _HTML_TAG_NAME = re.compile(r"^[a-z][a-z0-9]*$")
 
 # allowed_link_domains sanity check: entries are glob-style patterns and
 # everything except '*' is interpreted literally, so even regex syntax never
-# escapes it — only the typo shapes that would silently never match a
-# hostname (scheme, port, userinfo, path) fail.
+# escapes it — only the typo shapes that can never match a hostname (scheme,
+# port, userinfo, path, whitespace) fail.
 _LINK_PATTERN_INVALID = re.compile(r"[\s:/@]")
 
 # Raw HTML tags the canvas editor schema understands (mirrors
@@ -720,16 +720,11 @@ class Settings(BaseSettings):
     # HTML in the canvas entirely.
     canvas_allowed_html_tags: list[str] = ["u"]
 
-    # Glob-style host patterns whose links the frontend renders clickable
-    # without URL sanitization ('*' matches any sequence of characters, all
-    # other characters are literal; matched in full against the URL hostname,
-    # so scheme, port, userinfo and path never enter the match). An entry
-    # like "www.company.de" matches exactly that host; "*.company.de"
-    # matches all subdomains but not the apex, which needs its own entry. A
-    # '*' must be followed by at least two dots (the fixed TLD and label),
-    # so trailing or label-level wildcards fail validation. All other links
-    # keep their desc (url) display but lose query string, fragment and
-    # userinfo before becoming clickable.
+    # Glob-style host patterns ('*' matches any sequence of characters,
+    # everything else is literal) whose links render clickable without URL
+    # sanitization; matched in full against the URL hostname. "*.company.de"
+    # covers subdomains, the apex needs its own entry; invalid shapes fail
+    # startup validation.
     allowed_link_domains: list[str] = []
 
     # Nested sub-configurations
@@ -802,29 +797,30 @@ class Settings(BaseSettings):
         """Glob pattern sanity: the frontend ports the same '*' translation,
         so arbitrary regex syntax is a harmless literal — but entries
         containing scheme/port/userinfo/path characters can never match a
-        hostname, and a '*' whose remainder holds fewer than two dots
-        (trailing or label-level wildcards like 'company.de*') reaches
-        lookalike hosts such as 'evil-company.de', always a config mistake."""
+        hostname, non-ASCII entries can never match (URL hosts are punycode),
+        and a '*' whose remainder holds fewer than two dots reaches lookalike
+        hosts such as 'evil-company.de', always a config mistake."""
         for domain in settings.allowed_link_domains:
-            # '*' optional: without one the entry is an exact hostname and
-            # the two-dot rule does not apply ("company.de" stays valid).
-            remainder = (
-                domain[domain.rfind("*") + 1 :]
-                if isinstance(domain, str) and "*" in domain
-                else None
-            )
             if (
                 not isinstance(domain, str)
+                or not domain
+                or not domain.isascii()
                 or _LINK_PATTERN_INVALID.search(domain)
-                or (remainder is not None and remainder.count(".") < 2)
             ):
                 raise ValueError(
                     f"Invalid allowed_link_domains entry {domain!r}: entries are "
                     "glob-style host patterns like '*.company.de' where '*' matches "
-                    "any sequence of characters. Lowercase hostnames only — scheme, "
-                    "port, userinfo, path and whitespace never match — and a '*' must "
-                    "be followed by at least two dots so the pattern ends in a fixed "
+                    "any sequence of characters. Lowercase ASCII hostnames only (use "
+                    "punycode 'xn--' A-labels for IDN) — empty entries, scheme, port, "
+                    "userinfo, path and whitespace never match — and a '*' must be "
+                    "followed by at least two dots so the pattern ends in a fixed "
                     "domain ('*.de' or 'company.de*' are not allowed)."
+                )
+            if "*" in domain and domain[domain.rfind("*") + 1 :].count(".") < 2:
+                raise ValueError(
+                    f"Invalid allowed_link_domains entry {domain!r}: a '*' must be "
+                    "followed by at least two dots ('*.de' or 'company.de*' would "
+                    "also match lookalike hosts)."
                 )
         return settings
 

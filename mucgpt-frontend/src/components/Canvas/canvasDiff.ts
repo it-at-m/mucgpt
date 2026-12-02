@@ -58,7 +58,15 @@ export interface CanvasChange {
         oldEnd: number;
         newStart: number;
         newEnd: number;
+        /** Removed content of the change, shown struck inside the new context (preview only). */
+        deletions: PreviewDeletion[];
     };
+}
+
+interface PreviewDeletion {
+    /** Offset into the context's new text where the removed words sat. */
+    at: number;
+    text: string;
 }
 
 /**
@@ -79,6 +87,8 @@ export interface CanvasDiffPreviewItem {
     /** Full text belonging to newFragmentJson when the item comes from an inline change. */
     newContextText?: string;
     newContextRanges?: Array<[number, number]>;
+    /** Removed words shown struck inside the new context at `at` (inline changes). */
+    deletions?: PreviewDeletion[];
 }
 
 export interface CanvasTextHunk {
@@ -417,7 +427,8 @@ const inlineChanges = (
                       oldStart: hunk.oldStart,
                       oldEnd: hunk.oldEnd,
                       newStart: hunk.newStart,
-                      newEnd: hunk.newEnd
+                      newEnd: hunk.newEnd,
+                      deletions: hunk.oldText ? [{ at: hunk.newStart, text: hunk.oldText }] : []
                   }
                 : undefined
         };
@@ -475,7 +486,8 @@ const previewForChange = (change: CanvasChange): CanvasDiffPreviewItem => {
             oldContextText: context.oldText,
             newContextText: context.newText,
             oldContextRanges: context.oldText ? [[context.oldStart, context.oldEnd]] : [],
-            newContextRanges: context.newText ? [[context.newStart, context.newEnd]] : []
+            newContextRanges: context.newText ? [[context.newStart, context.newEnd]] : [],
+            deletions: context.deletions ?? []
         };
     }
     const prefix = change.level === "inline" ? change.previewPrefix : undefined;
@@ -723,6 +735,7 @@ const coalesceInlinePreview = (preview: CanvasDiffPreviewItem[]): CanvasDiffPrev
         if (coalesceable) {
             last.oldContextRanges!.push(...(item.oldContextRanges ?? []));
             last.newContextRanges!.push(...(item.newContextRanges ?? []));
+            last.deletions!.push(...(item.deletions ?? []));
             last.kind =
                 last.oldContextRanges!.length > 0 && last.newContextRanges!.length > 0 ? "replace" : last.oldContextRanges!.length > 0 ? "delete" : "insert";
             continue;

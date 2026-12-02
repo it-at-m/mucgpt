@@ -172,10 +172,10 @@ describe("CanvasVersionsDrawer", () => {
         const greenSpan = document.querySelectorAll('[data-canvas-diff-word="insert"]');
         expect(greenSpan).toHaveLength(1);
         expect(greenSpan[0].textContent).toBe("without");
-        // No band styling on the entry: only the word carries the mark.
-        const insertEntry = document.querySelector('[data-canvas-diff-kind="insert"]');
-        expect(insertEntry?.className).not.toContain("diffInsertion");
-        expect(insertEntry?.textContent).toBe("Test without different alt");
+        // No band styling on the entry: only the words carry the marks.
+        const mergedEntry = document.querySelector('[data-canvas-diff-kind="replace"]')!;
+        expect(mergedEntry?.className).not.toContain("diffInsertion");
+        expect(mergedEntry.textContent).toBe("Test withwithout different alt");
     });
 
     it("marks the changed words inside an otherwise unchanged bullet item", () => {
@@ -196,15 +196,17 @@ describe("CanvasVersionsDrawer", () => {
             editor: { state: { doc: currentDoc, schema } }
         } as unknown as CanvasControllerInstance);
 
-        // Both sides keep the whole item (marker + unchanged words), only
-        // "läuft" (current deletion/red) and "rennt" (added from older/green) are marked.
+        // One inline-pass entry (review parity): the item shows once, with the
+        // removed "läuft" struck before the added "rennt"; marker and context
+        // words stay unmarked.
+        expect(document.querySelectorAll('[data-canvas-diff-kind]:not([data-canvas-diff-kind="equal"])')).toHaveLength(1);
         const redWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="delete"]')).map(node => node.textContent);
         const greenWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="insert"]')).map(node => node.textContent);
         expect(redWords).toEqual(["läuft"]);
         expect(greenWords).toEqual(["rennt"]);
-        const redEntry = document.querySelector('[data-canvas-diff-kind="delete"]');
-        expect(redEntry?.textContent).toContain("Der Hund läuft schnell.");
-        expect(redEntry?.querySelector("ul li")).not.toBeNull();
+        const mergedEntry = document.querySelector('[data-canvas-diff-kind="replace"]')!;
+        expect(mergedEntry.textContent).toBe("Der Hund läuftrennt schnell.");
+        expect(mergedEntry.querySelector("ul li")).not.toBeNull();
     });
 
     it("coalesces several word ranges of one paragraph into one diff entry", () => {
@@ -222,13 +224,12 @@ describe("CanvasVersionsDrawer", () => {
             editor: { state: { doc: currentDoc, schema } }
         } as unknown as CanvasControllerInstance);
 
-        // One context entry per side with both word ranges marked, not two
-        // repetitions of the paragraph.
-        expect(document.querySelectorAll('[data-canvas-diff-kind="delete"]')).toHaveLength(1);
-        expect(document.querySelectorAll('[data-canvas-diff-kind="insert"]')).toHaveLength(1);
+        // One inline-pass entry with both word pairs struck/marked; equal
+        // entries stay single.
+        expect(document.querySelectorAll('[data-canvas-diff-kind="replace"]')).toHaveLength(1);
         expect(document.querySelectorAll('[data-canvas-diff-word="delete"]').length).toBe(2);
         expect(document.querySelectorAll('[data-canvas-diff-word="insert"]').length).toBe(2);
-        expect(document.querySelector('[data-canvas-diff-kind="delete"]')?.textContent).toBe("Erste eins und viele weitere Worte dann zwei als Ende.");
+        expect(document.querySelector('[data-canvas-diff-kind="replace"]')?.textContent).toBe("Erste einsdrei und viele weitere Worte dann zweivier als Ende.");
     });
 
     it("renders removed list content formatted in the diff", () => {
@@ -265,12 +266,13 @@ describe("CanvasVersionsDrawer", () => {
 
         const lines = (kind: string) => Array.from(document.querySelectorAll(`[data-canvas-diff-kind="${kind}"]`)).map(node => node.textContent);
         expect(lines("equal")).toEqual(["Bleibt"]);
-        // Inline changes show the complete context with only the changed words marked.
-        expect(lines("delete")).toEqual(["Aktueller Text"]);
-        expect(lines("insert")).toEqual(["Alter Text"]);
-        // Added text is shown before the removed text (matches the ✓/✕ order).
+        // Inline changes render in one inline pass: struck old word before the added word.
+        expect(lines("replace")).toEqual(["AktuellerAlter Text"]);
+        expect(document.querySelectorAll('[data-canvas-diff-word="delete"]')).toHaveLength(1);
+        expect(document.querySelectorAll('[data-canvas-diff-word="insert"]')).toHaveLength(1);
+        // Equal entries stay plain, no repetition of the changed block.
         const order = Array.from(document.querySelectorAll("[data-canvas-diff-kind]")).map(node => node.getAttribute("data-canvas-diff-kind"));
-        expect(order).toEqual(["equal", "insert", "delete"]);
+        expect(order).toEqual(["equal", "replace"]);
     });
 
     it("drops malformed-timestamp entries before render and renders the valid ones", () => {

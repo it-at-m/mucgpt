@@ -35,42 +35,106 @@ interface RevisionGroup {
 const revisionKey = (revision: CanvasRevision): string => `${revision.source}-${revision.revision}`;
 
 interface DiffEntry {
-    kind: "equal" | "insert" | "delete";
+    kind: "equal" | "insert" | "delete" | "replace";
     fragmentJson?: unknown;
     listTag?: "ul" | "ol";
     lines: string[];
-    /** Word ranges marked as inserted/deleted inside the rendered fragment. */
+    /** Word ranges marked as inserted inside the rendered fragment. */
     ranges?: Array<[number, number]>;
+    /** Removed text injected as struck spans at their offsets inside the fragment. */
+    deletions?: { at: number; text: string }[];
 }
 
-const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] =>
-    item.kind === "equal"
-        ? [{ kind: "equal", fragmentJson: item.newFragmentJson, listTag: item.newFragmentTag, lines: item.newLines }]
-        : [
-              // Added text first (matches the accept/reject control order), then the removed text.
-              ...(item.newLines.length > 0 || item.newFragmentJson
-                  ? [
-                        {
-                            kind: "insert" as const,
-                            fragmentJson: item.newFragmentJson,
-                            listTag: item.newFragmentTag,
-                            lines: item.newLines,
-                            ranges: item.newContextRanges
-                        }
-                    ]
-                  : []),
-              ...(item.oldLines.length > 0 || item.oldFragmentJson
-                  ? [
-                        {
-                            kind: "delete" as const,
-                            fragmentJson: item.oldFragmentJson,
-                            listTag: item.oldFragmentTag,
-                            lines: item.oldLines,
-                            ranges: item.oldContextRanges
-                        }
-                    ]
-                  : [])
-          ];
+const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
+    if (item.kind === "equal") {
+        return [{ kind: "equal", fragmentJson: item.newFragmentJson, listTag: item.newFragmentTag, lines: item.newLines }];
+    }
+    if (item.newContextText !== undefined) {
+        // Inline changes render in one pass (review parity): the current text
+        // with struck removed words injected and added words marked inserted.
+        const deletions = item.deletions ?? [];
+        const deletionsSorted = [...deletions].sort((left, right) => left.at - right.at);
+        const fallbackText = (text: string): string[] => {
+            let merged = "";
+            let position = 0;
+            for (const deletion of deletionsSorted) {
+                merged += text.slice(position, deletion.at) + deletion.text;
+                position = Math.max(position, deletion.at);
+            }
+            return [merged + text.slice(position)];
+        };
+        return [
+            {
+                kind: item.kind,
+                fragmentJson: item.newFragmentJson,
+                listTag: item.newFragmentTag,
+                lines: fallbackText(item.newContextText),
+                ranges: item.newContextRanges,
+                deletions
+            }
+        ];
+    }
+    return [
+        // Added text first (matches the accept/reject control order), then the removed text.
+        ...(item.newLines.length > 0 || item.newFragmentJson
+            ? [
+                  {
+                      kind: "insert" as const,
+                      fragmentJson: item.newFragmentJson,
+                      listTag: item.newFragmentTag,
+                      lines: item.newLines,
+                      ranges: item.newContextRanges
+                  }
+              ]
+            : []),
+        ...(item.oldLines.length > 0 || item.oldFragmentJson
+            ? [
+                  {
+                      kind: "delete" as const,
+                      fragmentJson: item.oldFragmentJson,
+                      listTag: item.oldFragmentTag,
+                      lines: item.oldLines,
+                      ranges: item.oldContextRanges
+                  }
+              ]
+            : [])
+    ];
+};
+
+/** Collects the container's text nodes and resolves offsets into them. */
+const diffTextNodes = (container: HTMLElement): { locate: (position: number) => [Text, number] } => {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    const locate = (position: number): [Text, number] => {
+        let index = 0;
+        let offset = 0;
+        while (index < nodes.length) {
+            const node = nodes[index];
+            const end = offset + node.data.length;
+            if (position < end) return [node, position - offset];
+            // An offset at a node boundary must step into the following node,
+            // otherwise the segment scan stalls.
+            if (position === end && index + 1 < nodes.length && nodes[index + 1].data.length > 0) return [nodes[index + 1], 0];
+            if (position === end && node.data.length > 0) return [node, node.data.length];
+            offset = end;
+            index++;
+        }
+        throw new Error("Diff range outside rendered text");
+    };
+    return { locate };
+};
+
+/**
+ * Shifts insert ranges by the struck text injected before them: a deletion's
+ * offset is its hunk's start, so every deletion at or before a range start
+ * pushes that range deeper into the final text.
+ */
+const shiftedDiffRanges = (ranges: Array<[number, number]>, deletions: { at: number; text: string }[]): Array<[number, number]> =>
+    ranges.map(([from, to]) => {
+        const shift = deletions.filter(deletion => deletion.at <= from).reduce((size, deletion) => size + deletion.text.length, 0);
+        return [from + shift, to + shift] as [number, number];
+    });
 
 /**
  * Marks word ranges inside a rendered static fragment: walks the container's
@@ -81,27 +145,7 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] =>
 const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>, kind: "insert" | "delete") => {
     if (ranges.length === 0) return;
     try {
-        // All text nodes collected once: a stateful TreeWalker would continue a
-        // stale cursor across ranges and mark later/earlier bounds wrongly.
-        const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-        const nodes: Text[] = [];
-        while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-        const locate = (position: number): [Text, number] => {
-            let index = 0;
-            let offset = 0;
-            while (index < nodes.length) {
-                const node = nodes[index];
-                const end = offset + node.data.length;
-                if (position < end) return [node, position - offset];
-                // A range starting at a node boundary must step into the
-                // following node, otherwise the segment scan stalls.
-                if (position === end && index + 1 < nodes.length && nodes[index + 1].data.length > 0) return [nodes[index + 1], 0];
-                if (position === end && node.data.length > 0) return [node, node.data.length];
-                offset = end;
-                index++;
-            }
-            throw new Error("Diff range outside rendered text");
-        };
+        const { locate } = diffTextNodes(container);
         for (const [from, to] of [...ranges].filter(([start, end]) => end > start).sort((left, right) => right[0] - left[0])) {
             const segments: Array<{ node: Text; localStart: number; localEnd: number }> = [];
             let position = from;
@@ -127,6 +171,29 @@ const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>,
     }
 };
 
+/**
+ * Injects removed words as struck spans at their offsets inside the rendered
+ * new-context fragment, so one diff entry shows the change inline (review
+ * parity). Processed last-to-first to keep earlier offsets valid.
+ */
+const injectDiffDeletions = (container: HTMLElement, deletions: { at: number; text: string }[]) => {
+    if (deletions.length === 0) return;
+    try {
+        const { locate } = diffTextNodes(container);
+        for (const { at, text } of [...deletions].filter(deletion => deletion.text).sort((left, right) => right.at - left.at)) {
+            const [node, offset] = locate(at);
+            const span = document.createElement("span");
+            span.setAttribute("data-canvas-diff-word", "delete");
+            span.className = styles.diffWordDeletion;
+            span.textContent = text;
+            if (offset === 0) node.parentNode!.insertBefore(span, node);
+            else node.parentNode!.insertBefore(span, node.splitText(offset));
+        }
+    } catch (error) {
+        console.error("Injecting the diff deletions failed:", error);
+    }
+};
+
 /** Renders one diff entry as formatted ProseMirror DOM, falling back to plain lines. */
 const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; schema?: Schema; allowedDomains: readonly string[] }) => {
     const ref = useRef<HTMLDivElement | null>(null);
@@ -135,7 +202,13 @@ const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; sc
         if (!container) return;
         container.replaceChildren();
         if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag, allowedDomains)) {
-            if (entry.kind !== "equal" && entry.ranges) wrapDiffRanges(container, entry.ranges, entry.kind);
+            if (entry.kind !== "equal") {
+                // Deletions go first: their struck spans sit before the added
+                // words, and the insert ranges shift by the injected lengths
+                // (deletion offsets are their hunk starts, never mid-range).
+                if (entry.deletions) injectDiffDeletions(container, entry.deletions);
+                if (entry.ranges) wrapDiffRanges(container, shiftedDiffRanges(entry.ranges, entry.deletions ?? []), "insert");
+            }
             return;
         }
         for (const line of entry.lines) {
@@ -146,9 +219,10 @@ const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; sc
     }, [entry, schema, allowedDomains]);
     const entryClass = () => {
         if (entry.kind === "equal") return styles.diffEqual;
-        // Word-range entries render review parity: plain context text, only
+        // Word-marked entries render review parity: plain context text, only
         // the changed words carry the insert/delete styling inside.
         if (entry.ranges && entry.ranges.length > 0) return styles.diffContext;
+        if (entry.deletions && entry.deletions.length > 0) return styles.diffContext;
         return entry.kind === "insert" ? styles.diffInsertion : styles.diffDeletion;
     };
     return <div ref={ref} data-canvas-diff-kind={entry.kind} className={entryClass()} />;

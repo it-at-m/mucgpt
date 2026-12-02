@@ -7,6 +7,7 @@ import { LanguageContext } from "../../components/LanguageSelector/LanguageConte
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
+import { configureImageApprovals } from "../../components/MarkdownRenderer/imageApprovals";
 import { CHAT_STORE, CREATIVITY_LOW } from "../../constants";
 import { DBMessage, StorageService } from "../../service/storage";
 import { AnswerList } from "../../components/AnswerList/AnswerList";
@@ -202,7 +203,8 @@ const Chat = () => {
                 cancelToolApproval();
                 ++documentSelectionRequestTokenRef.current;
                 setError(undefined);
-                const chat = await loadConversation(storageService, id, id, { system: "", creativity: CREATIVITY_LOW });
+                const loaded = await loadConversation(storageService, id, id, { system: "", creativity: CREATIVITY_LOW });
+                const chat = loaded.chat;
                 if (chat) {
                     // The transcript must load even when the document library is
                     // unreachable: fall back to an empty selection with a warning.
@@ -213,6 +215,10 @@ const Chat = () => {
                         console.error("Could not restore document selection:", restoreError);
                         showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
                     }
+                    // Scope the image-approval store together with the transcript
+                    // swap: the previous transcript stayed visible while the
+                    // document selection restored.
+                    configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
                     dispatch({ type: "SET_ANSWERS", payload: chat.messages });
                     dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
                     dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
@@ -243,6 +249,9 @@ const Chat = () => {
         cancelToolApproval();
         lastQuestionRef.current = "";
         setError(undefined);
+        // Image approvals are per conversation; a fresh chat must not write
+        // them to the previously opened conversation.
+        configureImageApprovals(null, []);
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
     }, [lastQuestionRef.current, cancelToolApproval]);

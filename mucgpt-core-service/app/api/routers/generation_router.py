@@ -24,6 +24,7 @@ from core.llm_helpers import (
     read_prompt_file_with_metadata,
 )
 from core.logtools import getLogger
+from core.markdown_links import strip_markdown_links
 from core.persistance_helpers import PersistanceHelpers
 
 logger = getLogger()
@@ -184,8 +185,8 @@ async def generate_assistant_draft(
 
                 result = AssistantDraftResult(
                     title=title,
-                    description=description,
-                    system_prompt=generated_system_prompt,
+                    description=strip_markdown_links(description),
+                    system_prompt=strip_markdown_links(generated_system_prompt),
                 )
                 observation.update(output=result.model_dump())
                 return result

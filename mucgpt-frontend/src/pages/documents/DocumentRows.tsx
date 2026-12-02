@@ -26,6 +26,8 @@ export interface PendingUpload {
     errorMessage?: string;
     /** Set once the upload succeeded; the row is removed when the reloaded list contains this document. */
     documentId?: string;
+    /** Server-side staged upload to resume if review initialization previously failed. */
+    pendingReviewDocumentId?: string;
 }
 
 interface DocumentRowProps {
@@ -38,10 +40,11 @@ interface DocumentRowProps {
     metaRole?: "status" | "alert";
     status?: "uploading" | "error";
     actions?: ReactNode;
+    uploadId?: string;
 }
 
-const DocumentRow = ({ icon, name, badge, meta, metaRole, status, actions }: DocumentRowProps) => (
-    <li className={styles.row} data-status={status}>
+const DocumentRow = ({ icon, name, badge, meta, metaRole, status, actions, uploadId }: DocumentRowProps) => (
+    <li className={styles.row} data-status={status} data-upload-id={uploadId}>
         <span className={styles.rowIcon} aria-hidden="true">
             {icon}
         </span>
@@ -73,18 +76,21 @@ export const UploadRow = ({ upload, onRetry, onRemove }: UploadRowProps) => {
 
     return (
         <DocumentRow
+            uploadId={upload.id}
             icon={hasFailed ? <ErrorCircle20Regular /> : <EdelweissSpinner size="tiny" labelPosition="after" />}
             name={name}
             meta={upload.errorMessage ?? t("document_library.loading")}
             metaRole={hasFailed ? "alert" : "status"}
             status={hasFailed ? "error" : "uploading"}
             actions={
-                hasFailed && (
+                !upload.documentId && (
                     <>
-                        <Tooltip content={t("document_library.retry_upload", { name })} relationship="label">
-                            <Button appearance="subtle" icon={<ArrowClockwise16Regular />} onClick={onRetry} />
-                        </Tooltip>
-                        <Tooltip content={t("document_library.remove", { name })} relationship="label">
+                        {hasFailed && (
+                            <Tooltip content={t("document_library.retry_upload", { name })} relationship="label">
+                                <Button appearance="subtle" icon={<ArrowClockwise16Regular />} onClick={onRetry} />
+                            </Tooltip>
+                        )}
+                        <Tooltip content={t(hasFailed ? "document_library.remove" : "document_library.cancel_upload", { name })} relationship="label">
                             <Button appearance="subtle" icon={<Dismiss16Regular />} onClick={onRemove} />
                         </Tooltip>
                     </>
@@ -99,10 +105,11 @@ interface LibraryDocumentRowProps {
     isBusy: boolean;
     formatDate: (value: string) => string;
     onStartChat: () => void;
+    onReview: () => void;
     onDelete: () => void;
 }
 
-export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, onDelete }: LibraryDocumentRowProps) => {
+export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, onReview, onDelete }: LibraryDocumentRowProps) => {
     const { t } = useTranslation();
     const statusKey = getLibraryStatusKey(document.status);
 
@@ -121,6 +128,11 @@ export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, 
             meta={joinMeta([formatDate(document.created_at), formatFileSize(document.original_size), statusKey && t(statusKey)])}
             actions={
                 <>
+                    {(document.status === "ready" || document.status === "pending_review") && (
+                        <Button appearance="subtle" disabled={isBusy} onClick={onReview}>
+                            {document.status === "pending_review" ? t("document_library.resume_review") : t("document_library.review_action")}
+                        </Button>
+                    )}
                     {document.status === "ready" && (
                         <Button
                             appearance="subtle"

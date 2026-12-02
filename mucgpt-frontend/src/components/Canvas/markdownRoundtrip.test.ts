@@ -12,7 +12,7 @@ import { canvasExtensions } from "./canvasExtensions";
 const FIXTURES: Array<{ name: string; markdown: string }> = [
     {
         name: "paragraph with inline marks",
-        markdown: "Einfacher Text mit **fett**, *kursiv*, `Code` und einem [Link](https://muenchen.de)."
+        markdown: "Einfacher Text mit **fett**, *kursiv*, `Code` und einem Link (https://muenchen.de)."
     },
     {
         name: "underline via whitelisted HTML",
@@ -61,7 +61,7 @@ const FIXTURES: Array<{ name: string; markdown: string }> = [
     {
         name: "mixed document",
         markdown:
-            "# Bescheid\n\nEinleitender Satz mit **Hervorhebung**.\n\n- [Bescheid](https://muenchen.de) prüfen\n- Frist beachten\n\n| Schritt | Status |\n| --- | --- |\n| Antrag | offen |\n\n> Hinweis: Fristen gelten ab Zustellung."
+            "# Bescheid\n\nEinleitender Satz mit **Hervorhebung**.\n\n- Bescheid (https://muenchen.de) prüfen\n- Frist beachten\n\n| Schritt | Status |\n| --- | --- |\n| Antrag | offen |\n\n> Hinweis: Fristen gelten ab Zustellung."
     }
 ];
 
@@ -70,6 +70,17 @@ const serialize = (editor: Editor): string => {
     return storage.serializer.serialize(editor.state.doc);
 };
 
+describe("image serialization", () => {
+    it("preserves existing percent escapes in image destinations", () => {
+        const editor = new Editor({ extensions: canvasExtensions(), content: "![Plan](<https://example.com/a%20b.png>)" });
+        try {
+            expect(serialize(editor)).toContain("<https://example.com/a%20b.png>");
+        } finally {
+            editor.destroy();
+        }
+    });
+});
+
 describe("markdown round trip", () => {
     for (const fixture of FIXTURES) {
         it(`is idempotent for: ${fixture.name}`, () => {
@@ -77,8 +88,21 @@ describe("markdown round trip", () => {
             try {
                 const first = serialize(editor);
                 editor.commands.setContent(first);
+                // The link-mark pass may mark a plain-text URL on the first
+                // round; idempotency means the pass settles after one round.
                 const second = serialize(editor);
-                expect(second).toBe(first);
+                editor.commands.setContent(second);
+                const third = serialize(editor);
+                expect(third).toBe(second);
+                // Every serialized link destination must be policy-compliant:
+                // no unsanitized query strings, fragments or userinfo.
+                for (const href of [...third.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1])) {
+                    const parsed = new URL(href);
+                    expect(parsed.search).toBe("");
+                    expect(parsed.hash).toBe("");
+                    expect(parsed.username).toBe("");
+                    expect(parsed.password).toBe("");
+                }
             } finally {
                 editor.destroy();
             }

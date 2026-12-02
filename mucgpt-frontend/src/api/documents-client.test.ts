@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "./fetch-utils";
-import { deleteDocumentApi, listDocumentsApi, uploadDocumentApi } from "./documents-client";
+import {
+    cancelDocumentReviewApi,
+    confirmDocumentReviewApi,
+    deleteDocumentApi,
+    getDocumentReviewApi,
+    listDocumentsApi,
+    startDocumentReviewApi,
+    submitDocumentReviewDecisionsApi,
+    uploadDocumentApi
+} from "./documents-client";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -37,6 +46,41 @@ it("uploads a file as multipart FormData without a manual Content-Type", async (
     expect((init?.headers as Headers).get("Content-Type")).toBeNull();
 });
 
+it("passes the abort signal to the upload request", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(
+        (_url, init) =>
+            new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+            })
+    );
+
+    const upload = uploadDocumentApi(new File(["text"], "report.txt"), controller.signal);
+    expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
+    controller.abort();
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("does not start an already cancelled upload", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(uploadDocumentApi(new File(["text"], "report.txt"), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("preserves cancellation when response parsing fails after abort", async () => {
+    const controller = new AbortController();
+    const response = new Response("{}", { status: 200 });
+    vi.spyOn(response, "json").mockImplementation(async () => {
+        controller.abort();
+        throw controller.signal.reason;
+    });
+    fetchMock.mockResolvedValue(response);
+
+    await expect(uploadDocumentApi(new File(["text"], "report.txt"), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+});
+
 it("deletes a document with an encoded id and tolerates any ok response", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(deleteDocumentApi("doc/1")).resolves.toBeUndefined();
@@ -62,33 +106,44 @@ it("falls back to the default message when the error body has no string detail",
     await expect(deleteDocumentApi("doc-1")).rejects.toMatchObject({ message: "Failed to delete document", status: 500 });
 });
 
-it.each([true, false])("resubmits a flagged file only when confirmed (save=%s)", async save => {
+it("returns a pending-review reference for a flagged upload instead of resubmitting the file", async () => {
     const file = new File(["text"], "report.txt");
-    const findings = [{ category: "phone", kind: "pii", confidence: "likely", count: 1 }];
-    fetchMock.mockResolvedValueOnce(
-        Response.json(
-            { detail: { code: "guardrail_confirmation_required", guardrail: "sensitive_content", fingerprint: "v1-review", findings } },
-            { status: 409 }
-        )
-    );
-    fetchMock.mockResolvedValueOnce(Response.json({ id: "saved" }));
-    const confirm = vi.fn().mockResolvedValue(save);
-    const upload = uploadDocumentApi(file, confirm);
-    if (save) {
-        await expect(upload).resolves.toEqual({ id: "saved" });
-        const body = fetchMock.mock.calls[1][1]?.body as FormData;
-        expect(body.get("file")).toBe(file);
-        expect(body.get("confirmation_fingerprint")).toBe("v1-review");
-    } else {
-        await expect(upload).rejects.toMatchObject({ name: "AbortError" });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-    }
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(file.name, findings);
+    const pending = { id: "pending", filename: file.name, status: "pending_review" };
+    fetchMock.mockResolvedValueOnce(Response.json(pending, { status: 202 }));
+    await expect(uploadDocumentApi(file)).resolves.toEqual(pending);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0][1]?.body as FormData).get("file")).toBe(file);
+});
+
+it("ignores a completed response that arrives after cancellation", async () => {
+    const controller = new AbortController();
+    let resolveFetch!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise(resolve => (resolveFetch = resolve)));
+    const upload = uploadDocumentApi(new File(["text"], "report.txt"), controller.signal);
+
+    controller.abort();
+    resolveFetch(Response.json({ id: "doc-1", filename: "report.txt", status: "pending_review" }, { status: 202 }));
+
+    await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("passes quota conflicts through without prompting", async () => {
-    const confirm = vi.fn();
     fetchMock.mockResolvedValueOnce(Response.json({ detail: "Library full" }, { status: 409 }));
-    await expect(uploadDocumentApi(new File(["x"], "x.txt"), confirm)).rejects.toMatchObject({ status: 409, message: "Library full" });
-    expect(confirm).not.toHaveBeenCalled();
+    await expect(uploadDocumentApi(new File(["x"], "x.txt"))).rejects.toMatchObject({ status: 409, message: "Library full" });
+});
+
+it("uses owner review endpoints and sends revision-bound decisions", async () => {
+    const snapshot = { id: "doc-1", filename: "x.txt", text: "safe", occurrences: [], findings: [], revision: "r1", redacted: false };
+    fetchMock.mockResolvedValueOnce(Response.json(snapshot));
+    await expect(startDocumentReviewApi("doc-1")).resolves.toEqual(snapshot);
+    fetchMock.mockResolvedValueOnce(Response.json(snapshot));
+    await expect(getDocumentReviewApi("doc-1")).resolves.toEqual(snapshot);
+    fetchMock.mockResolvedValueOnce(Response.json(snapshot));
+    await expect(submitDocumentReviewDecisionsApi("doc-1", "r1", [])).resolves.toEqual(snapshot);
+    expect(fetchMock.mock.calls[2][1]?.body).toBe(JSON.stringify({ revision: "r1", decisions: [] }));
+    fetchMock.mockResolvedValueOnce(Response.json({ id: "doc-1" }));
+    await confirmDocumentReviewApi("doc-1", "r1");
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await cancelDocumentReviewApi("doc-1");
 });

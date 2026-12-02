@@ -8,6 +8,7 @@ MUCGPT is an assistant-first product. Assistants are reusable, workflow-specific
 
 ![Chat](/docs/chatscreen.png)
 The chat provides a clear space to work with the underlying language model on almost any topic.
+
 - Configure a system instruction to guide responses and adjust temperature to balance factual vs. creative output.
 - Multi-turn conversations are supported. Your chat history is saved to your account, so you can continue past conversations on any device. Favorites are kept in your browser for quick access.
 - Chats that so far only existed in your browser are uploaded to your account automatically the next time you open MUCGPT. Chats whose answers all failed stay in the browser.
@@ -15,10 +16,12 @@ The chat provides a clear space to work with the underlying language model on al
 ## Canvas
 
 Work side by side with the agent: open a rich-text canvas panel next to any chat and draft documents together.
+
 - Toggle the canvas at any time, mid-conversation; on small screens it opens as an overlay so the chat stays usable.
 - The agent can start or edit the canvas while it is closed: the view opens automatically as soon as the agent writes.
 - Large documents are supported up to a size limit: content beyond the warning threshold is greyed out and is not read by the agent; content up to the hard cap is still saved with the conversation, and oversized pastes are clipped to the limit. The export shows progress feedback and confirms completion.
 - Write and format text yourself (headings, lists, tables, underline, undo/redo). The agent can write and edit the canvas directly — the editor locks while the agent works and changes appear live as they are generated, using GFM plus the deployment's whitelisted raw HTML tags (e.g. `<u>` for underline).
+- Links and images follow a sanitization policy: links are shown as `description (url)` with the URL part clickable — links on the deployment's allowlisted domains keep their full URL, all other links lose their query string, fragment and userinfo, and non-allowlisted links ask for confirmation before they open (with an option to remember that for the session). Destinations the policy blocks (e.g. `javascript:`) are not clickable and render as plain text. Images from allowlisted domains load automatically; any other image shows a placeholder with its URL and loads only after you have seen and approved it (approvals are saved with the conversation). Exports embed approved images and images on the deployment's allowlisted domains when their fetch succeeds; failing fetches (size limits, timeouts, unsupported formats) degrade the image to its description. Everything else keeps its `description (url)` text form — in PDF and Word with the URL part clickable, in Excel as plain text. The same policy applies to chat answers, canvas, and assistant descriptions.
 - Select a passage to quote it into the chat or to ask the agent to revise exactly that text.
 - Save versions manually and review an automatic history of agent edits. Restoring an older version is non-destructive and can be undone like any edit.
 - The canvas is saved with the conversation, so your document survives reloads and device switches.
@@ -39,6 +42,7 @@ Share assistants with selected teams or wider audiences. MUCGPT makes ownership,
 
 ![Tools](/docs/tools.png)
 Assistants can use built-in and extendable tools. Examples include:
+
 - Summarization for condensing long texts.
 - Brainstorming to generate mind maps that can be exported and refined.
 - Easy Language to translate complex text into simpler language.
@@ -74,16 +78,16 @@ Dictate directly into the chat input: a microphone button appears next to the in
 
 Available models (deployments select exactly one — the line-up grows over time):
 
-| Model | Languages | Requirements |
-|---|---|---|
-| Whisper Small | Multilingual (incl. German) | None (runs on CPU/WASM) |
-| Whisper Large v3 Turbo | Multilingual (incl. German) | WebGPU |
-| Whisper Large v3 Turbo German | German | WebGPU |
-| Distil-Whisper Large v3 German | German | None (runs on CPU/WASM) |
-| NVIDIA Canary 180M Flash | English, German, French, Spanish | None (runs on CPU/WASM) |
-| NVIDIA Parakeet TDT 0.6B v3 | 25 languages, automatic detection (incl. Ukrainian) | None (runs on CPU/WASM) |
-| NVIDIA Parakeet Ultra | 25 languages, automatic detection (incl. Ukrainian), punctuation & capitalization | None (runs on CPU/WASM) |
-| NVIDIA Parakeet Redux (ternary) | 25 languages, automatic detection (incl. Ukrainian) | None (runs on CPU/WASM) |
+| Model                           | Languages                                                                         | Requirements            |
+| ------------------------------- | --------------------------------------------------------------------------------- | ----------------------- |
+| Whisper Small                   | Multilingual (incl. German)                                                       | None (runs on CPU/WASM) |
+| Whisper Large v3 Turbo          | Multilingual (incl. German)                                                       | WebGPU                  |
+| Whisper Large v3 Turbo German   | German                                                                            | WebGPU                  |
+| Distil-Whisper Large v3 German  | German                                                                            | None (runs on CPU/WASM) |
+| NVIDIA Canary 180M Flash        | English, German, French, Spanish                                                  | None (runs on CPU/WASM) |
+| NVIDIA Parakeet TDT 0.6B v3     | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
+| NVIDIA Parakeet Ultra           | 25 languages, automatic detection (incl. Ukrainian), punctuation & capitalization | None (runs on CPU/WASM) |
+| NVIDIA Parakeet Redux (ternary) | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
 
 The feature must be enabled per deployment; if the microphone button is missing, your administrator has not activated it yet.
 

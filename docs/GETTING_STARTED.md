@@ -148,9 +148,20 @@ personal data (IBAN, Steuer-ID, Sozialversicherungsnummer, ID card numbers,
 credit cards, dates of birth, email addresses, phone numbers) and secrets
 (private keys, access tokens, JWTs, connection strings, credential
 assignments). Detection uses patterns plus checksums; it does not detect names
-or addresses. The scan report stores categories and counts. Matched values stay in the document itself.
+or addresses. The report contains categories and value-free character offsets;
+the matched values are shown only in the extracted text during the owner's
+review.
 
-A flagged upload returns HTTP 409 with code `guardrail_confirmation_required` and `guardrail: "sensitive_content"`, then releases the quota reservation. The warning lists the categories. Selecting **Save document** resubmits the file with its confirmation fingerprint. The service scans again before storing the text and recording the confirmation time. The library and attached document retain a badge, and the owner can reuse the document in another chat without confirming again. Cancelling leaves the file unsaved. A scanner failure returns HTTP 503 and can be retried. Apply core database migrations before rolling out the service and frontend.
+An upload with findings is retained as **pending review** and occupies a
+document-library quota slot, but cannot be attached to a chat. The owner can
+resume the review from the library, inspect the extracted text and each
+highlighted match, then accept it as-is or redact it. Redactions replace the
+selected spans with `[REDACTED]` and the edited text is scanned again. The owner
+must confirm the exact current revision before the document becomes available
+to chats. Cancelling a new upload removes it; cancelling a manual review of an
+already-ready document restores its previous ready version. Clean uploads keep
+the existing quick path. A scanner failure returns HTTP 503 and can be retried.
+
 
 Configure the document-local guardrail under `documents.guardrails.sensitive_content`:
 
@@ -164,7 +175,9 @@ documents:
 ```
 
 Documents uploaded before the scan existed, or while it was disabled, are not
-flagged.
+automatically flagged. Owners can start a manual review from the document
+library; the document remains unavailable to chats until the review is
+confirmed, and cancelling restores the prior ready version.
 
 ### Virtual filesystem for selected documents
 
@@ -232,6 +245,18 @@ canvas_allowed_html_tags: ["u"] # default; [] disables raw HTML entirely
 ```
 
 The list is exposed to the frontend via `/config`, embeds the allowed tags into the `canvas_write`/`canvas_edit` tool descriptions, and the frontend sanitizer escapes every other raw HTML tag to literal text. Tags may not carry attributes. Entries must be lowercase plain tag names — and must be part of the release's supported set (`SUPPORTED_CANVAS_HTML_TAGS` in `mucgpt-core-service/app/config/settings.py`, mirroring `CANVAS_SUPPORTED_HTML_TAGS` in `mucgpt-frontend/src/components/Canvas/canvasHtmlWhitelist.ts`): the config may only **restrict**, never extend — a tag the editor schema does not understand cannot be rendered, serialized, or exported, so referencing one fails core startup. Extending the whitelist requires a core+frontend release.
+
+### Link domain allowlist (YAML)
+
+Markdown links in chat and canvas are sanitized against a domain allowlist (default: `www.muenchen.de`):
+
+```yaml
+allowed_link_domains: ["www.muenchen.de"] # default; [] leaves no link unsanitized
+```
+
+Matching is exact host: no subdomains, ports or userinfo in the URL; allowlisted hosts are treated as https endpoints, so a clickable link that names one of them as a bare `http://` host is upgraded to `https://`. The list is exposed to the frontend via `/config`. Links are displayed as `description (url)` with the URL part clickable — allowlisted hosts keep their full URL; every other link stays clickable but loses its query string, fragment and userinfo (the channels that could transmit conversation data to a server). Images from allowlisted hosts load automatically; any other image shows a placeholder with the sanitized URL and is fetched only after the user approves it. Approvals are stored per conversation in the `chats` table (`approved_images`/`rejected_images` columns).
+
+The approval lists are enforced where images render: the browser decides which images display in chat and inlines approved images as data URIs into the export request. The server-side image fetch during PDF/DOCX export checks only `allowed_link_domains` — never the per-conversation approvals — so the core service never fetches a user-approved arbitrary host (that would make the export endpoint an SSRF proxy). During export the core service downloads images hosted on the allowlisted domains server-side (the browser cannot read their bytes because they do not send CORS headers): HTTPS only, redirects re-validated against the allowlist, a 5 MiB per-image response cap, a 10 s timeout and `image/*` content types required — the core service therefore needs outbound HTTPS access to these hosts. Export links carry only `http`/`https`/`mailto` schemes; anything else is dropped server-side before the converters run.
 
 ### Models Configuration (Environment Variable)
 

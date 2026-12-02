@@ -80,19 +80,24 @@
         "@emnapi/core": "1.11.3",
         "protobufjs": "8.8.1",
         "nanoid": "6.0.2",
+        "cross-spawn": "7.1.2",
         "fast-uri": "4.2.3",
         "global-agent": "4.1.6",
-        "glob": "14.0.3",
+        "glob": "14.0.6",
         "filelist": "2.0.2",
-        "minimatch@^10.0.0": "11.0.1",
         "katex": "0.19.1",
         "markdown-it": "15.0.3",
-        "minimatch": "11.0.4",
+        "minimatch": "11.0.8",
         "deepmerge": "4.3.1",
         "sharp": "0.35.5",
         "zod": "4.6.7",
         "happy-dom": "21.0.4",
         "serialize-javascript": "7.1.4",
+        "@typescript-eslint/typescript-estree": {
+            "minimatch": "^11.0.8"
+        },
+        "terser": "5.51.3",
+        "ws": "8.23.0",
         "cheerio": {
             "undici": "6.29.1"
         }
@@ -121,5 +126,5 @@
         "watch": "tsc && vite build --watch"
     },
     "type": "module",
-    "version": "1.16.0"
+    "version": "1.20.0"
 }

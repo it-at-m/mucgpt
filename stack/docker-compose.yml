@@ -137,7 +137,7 @@ services:
   # #### Gateway ####
   #
   refarch-gateway:
-    image: ghcr.io/it-at-m/refarch/refarch-gateway:1.10.0@sha256:85157f2b6899bd3c4c46792ad539f63956a5aec0684ebd0acd51b40cda52c609
+    image: ghcr.io/it-at-m/refarch/refarch-gateway:1.10.2@sha256:549f0e48cfa31ce83ff8b77dbb114a4469e14f116cb71406d55957920dac18aa
     depends_on:
       init-keycloak:
         condition: service_completed_successfully

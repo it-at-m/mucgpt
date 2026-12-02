@@ -156,6 +156,11 @@ async def init_agent(
         backend = create_backend(
             user_id=user_info.user_id,
             selected_document_ids=selected_document_ids,
+            selected_document_snapshots={
+                doc.id: doc.text_snapshot
+                for doc in document_selection or []
+                if doc.text_snapshot is not None
+            },
         )
         document_permissions = create_permissions(
             selected_document_ids=selected_document_ids

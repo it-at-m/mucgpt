@@ -129,13 +129,16 @@ export function toChatTurns(messages: ConversationMessage[]): DBMessage<ChatResp
  * Refresh a transcript from the server and cache it, preserving matching local-only metadata.
  * A nonempty cache is used on 404, or on 403 only for browser-only chats. Other
  * failures propagate; known persisted chats never fall back on authorization denial.
+ * The returned approval lists must be published to the image-approval store
+ * together with the transcript swap — configuring them earlier would let the
+ * still-visible previous transcript render its images under the new store.
  */
 export async function loadConversation<C>(
     storage: StorageService<ChatResponse, C>,
     id: string,
     conversationId: string,
     defaultConfig: C
-): Promise<DBObject<ChatResponse, C>> {
+): Promise<{ chat: DBObject<ChatResponse, C>; approvedImages: string[]; rejectedImages: string[] }> {
     const cached = await storage.get(id);
     let messages: ConversationMessage[];
     try {
@@ -145,7 +148,8 @@ export async function loadConversation<C>(
         // missing checkpoint. Allow legacy browser-only history in either case;
         // known server chats must still surface authorization failures.
         if (error instanceof ApiError && cached?.messages.length && (error.status === 404 || (error.status === 403 && !cached.backendPersisted))) {
-            return cached;
+            const approvals = await fetchImageApprovalsFromServer(conversationId);
+            return { chat: cached, ...approvals };
         }
         throw error;
     }
@@ -180,5 +184,17 @@ export async function loadConversation<C>(
     } finally {
         db.close();
     }
-    return chat;
+    return {
+        chat,
+        approvedImages: metadata.approved_images ?? [],
+        rejectedImages: metadata.rejected_images ?? []
+    };
+}
+
+/** Fetch the conversation's persisted approvals. Failures propagate: degrading
+ * to empty lists would let the next approval overwrite the server lists and
+ * drop the persisted decisions. */
+async function fetchImageApprovalsFromServer(conversationId: string): Promise<{ approvedImages: string[]; rejectedImages: string[] }> {
+    const metadata = (await listConversationsApi()).find(conversation => conversation.conversation_id === conversationId);
+    return { approvedImages: metadata?.approved_images ?? [], rejectedImages: metadata?.rejected_images ?? [] };
 }

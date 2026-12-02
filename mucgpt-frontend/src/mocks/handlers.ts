@@ -745,7 +745,7 @@ const mockFindings = (occurrences: SensitiveContentOccurrence[]): SensitiveConte
     );
 
 /** Mocked document library upload: mirrors the backend's quota, size and format rejections. */
-async function uploadDocumentHandler({ request }: { request: Request }) {
+export async function uploadDocumentHandler({ request }: { request: Request }) {
     await delay(1500);
 
     const formData = await request.formData();
@@ -814,7 +814,7 @@ function makeMockReview(document: DocumentLibraryEntry, text: string, occurrence
     };
 }
 
-async function startMockDocumentReview(documentId: string) {
+export async function startMockDocumentReview(documentId: string) {
     const current = mockReviews.get(documentId);
     if (current) return HttpResponse.json(current.snapshot);
     const document = mockDocuments.find(item => item.id === documentId);
@@ -832,7 +832,7 @@ async function startMockDocumentReview(documentId: string) {
     return HttpResponse.json(snapshot);
 }
 
-async function submitMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
+export async function submitMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
     const documentId = params.documentId as string;
     const review = mockReviews.get(documentId);
     if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
@@ -861,9 +861,15 @@ async function submitMockDocumentReview({ request, params }: { request: Request;
         if (last && start <= last[1]) last[1] = Math.max(last[1], end);
         else merged.push([start, end]);
     }
-    let updatedText = characters.join("");
-    for (const [start, end] of merged.reverse())
-        updatedText = `${Array.from(updatedText).slice(0, start).join("")}[REDACTED]${Array.from(updatedText).slice(end).join("")}`;
+    const redactedCharacters: string[] = [];
+    let cursor = 0;
+    for (const [start, end] of merged) {
+        while (cursor < start) redactedCharacters.push(characters[cursor++]);
+        redactedCharacters.push("[REDACTED]");
+        cursor = end;
+    }
+    while (cursor < characters.length) redactedCharacters.push(characters[cursor++]);
+    const updatedText = redactedCharacters.join("");
     const document = mockDocuments.find(item => item.id === documentId)!;
     const snapshot = makeMockReview(document, updatedText, mockScan(updatedText), true);
     review.snapshot = snapshot;

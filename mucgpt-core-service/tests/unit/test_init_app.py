@@ -2,7 +2,6 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from deepagents.backends.utils import create_file_data
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
@@ -54,7 +53,6 @@ class TestInitApp:
         mock_get_tools,
         mock_get_model,
         monkeypatch: pytest.MonkeyPatch,
-        document_store,
         selection_kind,
     ):
         # Arrange
@@ -79,6 +77,7 @@ class TestInitApp:
         document.path = f"/documents/{document.id}.txt"
         document.text_length = 10000
         document.preview = "Server-resolved initial excerpt"
+        document.text_snapshot = "owner document"
         selection_kwargs = {
             "omitted": {},
             "empty": {"document_selection": []},
@@ -108,11 +107,6 @@ class TestInitApp:
         assert kwargs["checkpointer"] is checkpointer
         assert kwargs["permissions"] == create_permissions(
             [document.id] if selection_kind == "selected" else []
-        )
-        await document_store.aput(
-            ("user_documents", "demo-user-5"),
-            f"/{document.id}.txt",
-            create_file_data("owner document"),
         )
         read_result = await kwargs["backend"].aread(f"/documents/{document.id}.txt")
         if selection_kind == "selected":

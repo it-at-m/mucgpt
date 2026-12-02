@@ -148,9 +148,20 @@ personal data (IBAN, Steuer-ID, Sozialversicherungsnummer, ID card numbers,
 credit cards, dates of birth, email addresses, phone numbers) and secrets
 (private keys, access tokens, JWTs, connection strings, credential
 assignments). Detection uses patterns plus checksums; it does not detect names
-or addresses. The scan report stores categories and counts. Matched values stay in the document itself.
+or addresses. The report contains categories and value-free character offsets;
+the matched values are shown only in the extracted text during the owner's
+review.
 
-A flagged upload returns HTTP 409 with code `guardrail_confirmation_required` and `guardrail: "sensitive_content"`, then releases the quota reservation. The warning lists the categories. Selecting **Save document** resubmits the file with its confirmation fingerprint. The service scans again before storing the text and recording the confirmation time. The library and attached document retain a badge, and the owner can reuse the document in another chat without confirming again. Cancelling leaves the file unsaved. A scanner failure returns HTTP 503 and can be retried. Apply core database migrations before rolling out the service and frontend.
+An upload with findings is retained as **pending review** and occupies a
+document-library quota slot, but cannot be attached to a chat. The owner can
+resume the review from the library, inspect the extracted text and each
+highlighted match, then accept it as-is or redact it. Redactions replace the
+selected spans with `[REDACTED]` and the edited text is scanned again. The owner
+must confirm the exact current revision before the document becomes available
+to chats. Cancelling a new upload removes it; cancelling a manual review of an
+already-ready document restores its previous ready version. Clean uploads keep
+the existing quick path. A scanner failure returns HTTP 503 and can be retried.
+
 
 Configure the document-local guardrail under `documents.guardrails.sensitive_content`:
 
@@ -164,7 +175,9 @@ documents:
 ```
 
 Documents uploaded before the scan existed, or while it was disabled, are not
-flagged.
+automatically flagged. Owners can start a manual review from the document
+library; the document remains unavailable to chats until the review is
+confirmed, and cancelling restores the prior ready version.
 
 ### Virtual filesystem for selected documents
 

@@ -26,6 +26,8 @@ export interface PendingUpload {
     errorMessage?: string;
     /** Set once the upload succeeded; the row is removed when the reloaded list contains this document. */
     documentId?: string;
+    /** Server-side staged upload to resume if review initialization previously failed. */
+    pendingReviewDocumentId?: string;
 }
 
 interface DocumentRowProps {
@@ -103,10 +105,11 @@ interface LibraryDocumentRowProps {
     isBusy: boolean;
     formatDate: (value: string) => string;
     onStartChat: () => void;
+    onReview: () => void;
     onDelete: () => void;
 }
 
-export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, onDelete }: LibraryDocumentRowProps) => {
+export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, onReview, onDelete }: LibraryDocumentRowProps) => {
     const { t } = useTranslation();
     const statusKey = getLibraryStatusKey(document.status);
 
@@ -125,6 +128,11 @@ export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, 
             meta={joinMeta([formatDate(document.created_at), formatFileSize(document.original_size), statusKey && t(statusKey)])}
             actions={
                 <>
+                    {(document.status === "ready" || document.status === "pending_review") && (
+                        <Button appearance="subtle" disabled={isBusy} onClick={onReview}>
+                            {document.status === "pending_review" ? t("document_library.resume_review") : t("document_library.review_action")}
+                        </Button>
+                    )}
                     {document.status === "ready" && (
                         <Button
                             appearance="subtle"

@@ -101,6 +101,7 @@ export type SensitiveContentGuardrail = {
     findings: SensitiveContentFinding[] | null;
     occurrences: SensitiveContentOccurrence[] | null;
     confirmed_at: string | null;
+    redacted?: boolean;
 };
 
 export type DocumentGuardrails = {
@@ -124,7 +125,28 @@ export type DocumentLibraryEntry = Omit<DocumentMetadata, "text_length" | "previ
     text_length: number | null;
     preview: string | null;
     preview_kind: string | null;
-    status: "processing" | "ready" | "deleting";
+    status: "processing" | "pending_review" | "ready" | "deleting";
+};
+
+export type PendingDocumentReviewReference = {
+    id: string;
+    filename: string;
+    status: "pending_review";
+};
+
+export type DocumentReviewSnapshot = {
+    id: string;
+    filename: string;
+    text: string;
+    occurrences: SensitiveContentOccurrence[];
+    findings: SensitiveContentFinding[];
+    revision: string;
+    redacted: boolean;
+};
+
+export type DocumentReviewDecision = {
+    occurrence_index: number;
+    decision: "accept" | "redact";
 };
 
 export type ChatRequest = {

@@ -11,12 +11,12 @@ an assistant is compliant.
 The screening evaluates the assistant's **system prompt** independently against
 four categories:
 
-| Category ID | Area |
-| --- | --- |
+| Category ID               | Area                                  |
+| ------------------------- | ------------------------------------- |
 | `migration_asylum_border` | Migration, asylum, and border control |
-| `public_services_access` | Access to essential public services |
-| `hr_employment` | Employment and workforce decisions |
-| `education` | Education and vocational training |
+| `public_services_access`  | Access to essential public services   |
+| `hr_employment`           | Employment and workforce decisions    |
+| `education`               | Education and vocational training     |
 
 Each category returns `passed` or `high_risk_detected`. The overall result is
 `high_risk_detected` if any category detects a high-risk use case. A failed model
@@ -99,12 +99,12 @@ intended only for controlled development or migration scenarios.
 Assistant versions are immutable. The compliance result and lifecycle state are
 stored on the version that was screened, not on a mutable assistant-level record.
 
-| Compliance result | Initial version state | Meaning |
-| --- | --- | --- |
-| No high-risk category detected | `active` | The version can be used according to normal access rules. |
-| At least one high-risk category detected, with legal review enabled | `pending_legal_review` | The version is held for an administrator/legal decision. |
-| At least one high-risk category detected, with legal review disabled | `active` | The result is persisted, but the version remains usable according to normal access rules. |
-| Check failed | Not persisted | The version cannot be saved as verified. |
+| Compliance result                                                    | Initial version state  | Meaning                                                                                   |
+| -------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------- |
+| No high-risk category detected                                       | `active`               | The version can be used according to normal access rules.                                 |
+| At least one high-risk category detected, with legal review enabled  | `pending_legal_review` | The version is held for an administrator/legal decision.                                  |
+| At least one high-risk category detected, with legal review disabled | `active`               | The result is persisted, but the version remains usable according to normal access rules. |
+| Check failed                                                         | Not persisted          | The version cannot be saved as verified.                                                  |
 
 ```mermaid
 stateDiagram-v2
@@ -202,7 +202,7 @@ updates.
 
 The category prompts are maintained in the core-service prompt pool and can be
 evaluated with the compliance experiment documented in
-[`mucgpt-core-service/docs/compliance-experiments.md`](../mucgpt-core-service/docs/compliance-experiments.md).
+[`mucgpt-core-service/docs/compliance-experiments.md`](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md).
 
 The committed category prompts are a general example implementation of this
 screening. They are not legal advice and not a guarantee of compliance;
@@ -231,6 +231,6 @@ in use.
 
 ## Related Documentation
 
-- [Getting Started: configuration setup](GETTING_STARTED.md)
-- [Compliance experiment and evaluation workflow](../mucgpt-core-service/docs/compliance-experiments.md)
-- [User-facing feature overview](FEATURES.md)
+- [Getting Started: configuration setup](operations/configuration.md)
+- [Compliance experiment and evaluation workflow](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md)
+- [User-facing feature overview](features.md)

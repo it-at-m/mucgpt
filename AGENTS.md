@@ -97,7 +97,7 @@ Source priority (core): constructor/init (tests) > env vars > `config.yaml` > `s
 
 Secrets doctrine: real secrets (passwords, API keys, tokens) belong in **environment variables** (prefix + `__`), never in `config.yaml` (ConfigMap/etcd/Git leak risk). Provider API keys are configured per provider and are env-overridable via `MUCGPT_CORE_PROVIDERS__<PROVIDER>__API_KEY`; whole sections can be replaced via the `MUCGPT_CORE_PROVIDERS` / `MUCGPT_CORE_MODELS` JSON env vars.
 
-Migration notes for older configs: (a) lowercase the `config.yaml` keys, (b) move model endpoint/api_key into `providers` and reference them via `provider: <key>`, (c) switch `MUCGPT_CORE_LANGFUSE__*` to the standard `LANGFUSE_*` env vars (see `docs/GETTING_STARTED.md`).
+Migration notes for older configs: (a) lowercase the `config.yaml` keys, (b) move model endpoint/api_key into `providers` and reference them via `provider: <key>`, (c) switch `MUCGPT_CORE_LANGFUSE__*` to the standard `LANGFUSE_*` env vars (see `docs/getting-started.md`).
 
 ## Core service architecture (`mucgpt-core-service/app/`)
 
@@ -105,7 +105,7 @@ Entry: `app.py` → `backend.py` builds the FastAPI app, mounts `api_app` at `/a
 
 **Agent** (`agent/`): `deep_agent.py::MUCGPTAgent` wraps LangChain **Deep Agents** (`deepagents.create_deep_agent`) in `_ConfiguredLangChainDeepAgentGraph`; `init_agent()` builds it per request. `DefaultAgentState` is always the state schema (per-request schema selection is no longer supported — see comment after PR #1177; `agent/tools/tools.py::select_agent_state_schema` still exists but its result is not used for the graph). Model-specific Deep Agents built-ins and extra middleware (summarization, todo list, tool-call limits, sub-agent) come from a harness profile registered per model at startup (`config/harness_profiles.py`). `agent_executor.py::run_agui_with_streaming` drives the agent and emits AG-UI events with Langfuse tracing; the only chat endpoint is `POST /v1/chat/v2/completions` (AG-UI SSE). The OpenAI-style `run_with_streaming`/`run_without_streaming` methods still exist but no router calls them.
 
-- **Chats are persisted server-side** (`persist=true`, the default): `init_agent` attaches `PersistanceHelpers`' `FencedPostgresSaver` as checkpointer, ownership/metadata live in the `chats` table, and IndexedDB is only a browser cache. The first persisted turn seeds the checkpoint with the client history, later turns append only the newest user message. `persist=false` (assistant previews) runs stateless on the full client history. Details: `docs/conversation-persistence.md`.
+- **Chats are persisted server-side** (`persist=true`, the default): `init_agent` attaches `PersistanceHelpers`' `FencedPostgresSaver` as checkpointer, ownership/metadata live in the `chats` table, and IndexedDB is only a browser cache. The first persisted turn seeds the checkpoint with the client history, later turns append only the newest user message. `persist=false` (assistant previews) runs stateless on the full client history. Details: `docs/development/conversation-persistence.md`.
 - **The system prompt is request-scoped and never stored.** `_prepare_run` moves the request's `SystemMessage`s into `RequestContext.system_prompt`; `ContextMiddleware` swaps the *leading* stored system messages for it on every model call, so edited assistant/custom prompts reach existing chats. Don't strip system messages further down the history — deepagents inserts its own there. A HITL resume has no graph input messages: the router passes the request's prompt to `astream(system_prompt=…)` — never via `configurable`, LangGraph copies those values into checkpoint metadata. `system_prompt=None` (request without any messages) keeps whatever is stored.
 - **`app/chat_migration/` is temporary**: one-time import of browser-only chats (`POST /v1/conversations/import`, frontend `src/service/chatMigration/`). Delete both folders and the lines marked `TODO: remove after the browser chat migration` once the migration window is over.
 - Request-specific settings (`model`, `extra_body`, `user`, temperature, `enabled_tools`, `data_sources`) flow through `RequestContext` (the graph's `context_schema`); `middleware.py` (`ContextMiddleware`, `ToolStatusMiddleware`, `ToolErrorMiddleware`, `TokenUsageMiddleware`) applies them per model request. `ContextMiddleware` injects request `data_sources` into the prompt. `ToolStatusMiddleware` adds a required `status_message` argument to every tool definition and strips it again before the tool runs (the frontend shows it as the live activity label) — it must stay **after** `ContextMiddleware`, which filters tools as `BaseTool` objects; from there on tools are flat `{name, description, parameters}` dicts.
@@ -131,7 +131,6 @@ Standard FastAPI + SQLAlchemy (async) + Postgres. Routers in `api/routers/` (`as
 
 - API clients in `src/api/` (`core-client`, `assistant-client`, `user-client`); MSW handlers in `src/mocks/` back mocked dev mode. Pages in `src/pages/`, shared UI in `src/components/`.
 - The dev server proxies `/api` → `http://localhost:8083` (the gateway), so `dev-no-mock` needs the stack running.
-- GitHub Pages builds use base `/mucgpt/` (`npm run build:ghpages` / `deploy`).
 
 ## Conventions
 
@@ -142,8 +141,8 @@ Standard FastAPI + SQLAlchemy (async) + Postgres. Routers in `api/routers/` (`as
 
 ## Release / deploy
 
-Images are released per component by pushing a tag `mucgpt-{frontend,core,core-migrations,assistant,assistant-migrations}-<version>` (triggers the matching `docker-release-*.yml` workflow); a frontend tag also redeploys GitHub Pages. Use the interactive `tag-version.ps1` (bumps the manifest version via `uv version`/package.json and creates+pushes the tag) or tag manually per `docs/DEVELOPMENT.md`.
+Images are released per component by pushing a tag `mucgpt-{frontend,core,core-migrations,assistant,assistant-migrations}-<version>` (triggers the matching `docker-release-*.yml` workflow). Use the interactive `tag-version.ps1` (bumps the manifest version via `uv version`/package.json and creates+pushes the tag) or tag manually per `docs/development/workflow.md`.
 
 ## Docs worth reading
 
-`docs/GETTING_STARTED.md` (config, LDAP, SSO, MCP setup), `docs/DEVELOPMENT.md` (uv workflow, release tags, MCP credential security note), `stack/README.md` (compose topology, ports — gateway :8083, Keycloak :8100 `admin/admin`, needs a `keycloak` hosts entry), `mucgpt-core-service/app/agent/tools/README.md` (tool handling), `DESIGN.md`. Note: `docs/FEATURES.md` is the user-facing view — the technical truth is in the sections above; `docs/conversation-persistence.md` covers chat persistence, deletion and the browser chat migration.
+`docs/getting-started.md` (config, LDAP, SSO, MCP setup), `docs/development/workflow.md` (uv workflow, release tags, MCP credential security note), `stack/README.md` (compose topology, ports — gateway :8083, Keycloak :8100 `admin/admin`, needs a `keycloak` hosts entry), `mucgpt-core-service/app/agent/tools/README.md` (tool handling), `DESIGN.md`. Note: `docs/features.md` is the user-facing view — the technical truth is in the sections above; `docs/development/conversation-persistence.md` covers chat persistence, deletion and the browser chat migration.

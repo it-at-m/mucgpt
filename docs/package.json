@@ -1,0 +1,29 @@
+{
+    "name": "mucgpt-docs",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vitepress dev",
+        "build": "vitepress build",
+        "preview": "vitepress preview",
+        "lint": "prettier . --check",
+        "fix": "prettier . --write"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "devDependencies": {
+        "vitepress-plugin-lightbox": "1.0.3",
+        "mermaid": "^11.17.2",
+        "prettier": "3.9.10",
+        "vitepress": "1.6.4",
+        "vitepress-plugin-llms": "^1.15.0",
+        "vitepress-plugin-mermaid": "^2.0.17"
+    },
+    "overrides": {
+        "vite": "^6.4.4",
+        "esbuild": "^0.25.0",
+        "katex": "^0.18.2"
+    }
+}

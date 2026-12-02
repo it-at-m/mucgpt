@@ -26,7 +26,8 @@
     display: grid;
     flex: 1;
     grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr);
-    gap: var(--spacingHorizontalL);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: var(--spacingVerticalM) var(--spacingHorizontalL);
     min-height: 0;
     margin-block-start: var(--spacingVerticalS);
 }
@@ -160,26 +161,13 @@
     color: var(--colorBrandForeground1);
 }
 
-.footer {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: stretch;
-    gap: var(--spacingHorizontalM);
-    flex-shrink: 0;
-    min-height: 3.5rem;
-}
-
 .footerActions {
     display: flex;
     align-items: center;
     gap: var(--spacingHorizontalS);
     min-width: 0;
     min-height: 3rem;
-}
-
-.footerActions {
     flex-wrap: wrap;
-    align-content: center;
     justify-content: flex-end;
 }
 
@@ -219,32 +207,23 @@
 
     .reviewLayout {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(12rem, 2fr) minmax(11rem, 1fr);
+        grid-template-rows: minmax(12rem, 2fr) minmax(11rem, 1fr) auto auto;
     }
 
     .reviewLayoutFinal {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(0, 3fr) minmax(8rem, 1fr);
+        grid-template-rows: minmax(0, 3fr) minmax(8rem, 1fr) auto auto;
     }
 
     .reviewLayoutFinalSolo {
-        grid-template-rows: minmax(0, 1fr);
-    }
-
-    .footer {
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--spacingVerticalS);
+        grid-template-rows: minmax(0, 1fr) auto auto;
     }
 
     .footerStatus {
-        grid-row: 1;
-        grid-column: 1 / -1;
+        grid-column: 1;
     }
 
     .footerActions {
-        grid-row: 2;
         grid-column: 1;
-        flex-wrap: wrap;
-        justify-content: flex-end;
     }
 }

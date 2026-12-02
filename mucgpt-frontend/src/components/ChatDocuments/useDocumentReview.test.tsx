@@ -124,8 +124,14 @@ it("keeps review status in the footer, saves plain-text edits and accepts the re
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     await screen.findByRole("dialog");
     expect(document.querySelector("details")).toBeNull();
-    expect(screen.getByTestId("document-review-status")).toBeInTheDocument();
+    const status = screen.getByTestId("document-review-status");
     const footerActions = screen.getByTestId("document-review-actions");
+    const editorRegion = screen.getByRole("region", { name: "document_library.review_text_label" });
+    const findings = screen.getByRole("heading", { name: "0 of 3 reviewed" }).closest("section");
+    expect(editorRegion.parentElement).toBe(status.parentElement);
+    expect(findings?.parentElement).toBe(status.parentElement);
+    expect(footerActions.parentElement).toBe(status.parentElement);
+    expect(Array.from(status.parentElement!.children)).toEqual([editorRegion, findings, status, footerActions]);
     expect(within(footerActions).getByRole("button", { name: "document_library.review_cancel" })).toBeInTheDocument();
     const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
     expect(editor).toHaveTextContent("email phone");

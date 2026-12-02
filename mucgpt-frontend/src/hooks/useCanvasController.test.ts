@@ -4,6 +4,7 @@ import { act } from "react";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Editor } from "@tiptap/core";
+import * as prosemirrorModel from "prosemirror-model";
 
 import { canvasExtensions } from "../components/Canvas/canvasExtensions";
 import { caretMarkdownOffset, markdownStorage, tableSelectionMarkdownAt, useCanvasController, type CanvasControllerInstance } from "./useCanvasController";
@@ -365,6 +366,35 @@ describe("loading stored revisions", () => {
         expect(harness.current.isOpen).toBe(true);
         expect(harness.current.getMarkdown()).toBe("Newest");
     });
+
+    it("re-scenes stored link marks against the policy when loading revisions", async () => {
+        loadCanvasStateMock.mockResolvedValue("");
+        loadCanvasRevisionsMock.mockResolvedValue({
+            auto: [
+                {
+                    revision: 1,
+                    doc_json: {
+                        type: "doc",
+                        content: [
+                            { type: "paragraph", content: [{ type: "text", text: "Label", marks: [{ type: "link", attrs: { href: "https://example.com" } }] }] }
+                        ]
+                    },
+                    timestamp: 1,
+                    source: "agent"
+                }
+            ],
+            manual: []
+        });
+
+        const harness = renderController();
+        harness.render(undefined);
+
+        await harness.rerender("conv-1");
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(harness.current.isOpen).toBe(true);
+        expect(harness.current.getMarkdown()).toBe("[Label](https://example.com/)");
+    });
 });
 
 describe("conversation id assignment", () => {
@@ -415,23 +445,23 @@ describe("conversation id assignment", () => {
         expect(harness.current.getMarkdown()).toBe("# Mine");
     });
 
-    it("keeps a pending open request across a fresh-chat reset and reopens for the new chat", async () => {
+    it("keeps the canvas closed while content is typed and clears it on conversation switch", async () => {
         loadCanvasStateMock.mockResolvedValue(null);
         loadCanvasRevisionsMock.mockResolvedValue(emptyRevisions());
 
         const harness = renderController();
-        harness.render("old-conv");
-        await harness.rerender("old-conv");
-        act(() => harness.current.requestOpen());
-        expect(harness.current.isOpen).toBe(true);
-
-        // startFreshChat resets the active chat: the switch effect closes the canvas
-        await harness.rerender(undefined);
+        harness.render("conv-1");
+        await harness.rerender("conv-1");
         expect(harness.current.isOpen).toBe(false);
 
-        // the fresh chat's first prompt assigns its id: the pending request reopens
-        await harness.rerender("new-conv");
-        expect(harness.current.isOpen).toBe(true);
+        act(() => harness.current.setMarkdown("# Draft"));
+        expect(harness.current.isOpen).toBe(false);
+        expect(harness.current.getMarkdown()).toBe("# Draft");
+
+        // switching to a conversation without a stored canvas clears it
+        await harness.rerender("conv-2");
+        expect(harness.current.getMarkdown()).toBe("");
+        expect(harness.current.isOpen).toBe(false);
     });
 
     it("clears a canvas holding only a horizontal rule when switching conversations", async () => {
@@ -948,5 +978,81 @@ describe("selection markdown and caret offsets with whitelisted HTML", () => {
         const markdown = harness.current.getMarkdown();
         expect(offset).toBe(markdown.indexOf("sser Welt"));
         expect(markdown.slice(offset!, offset! + 3)).toBe("sse");
+    });
+});
+
+describe("image paste handling", () => {
+    const firePaste = (harness: ReturnType<typeof renderController>, text: string) => {
+        const editor = harness.current.editor!;
+        const event = {
+            clipboardData: { getData: () => text },
+            preventDefault: () => {}
+        } as unknown as ClipboardEvent;
+        let handled = false;
+        editor.view.someProp("handlePaste", pasteHandler => {
+            handled = pasteHandler(editor.view, event, prosemirrorModel.Slice.empty) === true;
+            return true;
+        });
+        return handled;
+    };
+
+    it("keeps image-url pastes literal inside a code block", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("```\ncode line\n```");
+            harness.current.setIsOpen(true);
+            const editor = harness.current.editor!;
+            const pos = posOf(editor, "code line") + 2;
+            editor.chain().setTextSelection({ from: pos, to: pos }).run();
+        });
+        expect(firePaste(harness, "https://example.com/plan.png")).toBe(false);
+        // the conversion is skipped: no image node may appear in the code block
+        expect(harness.current.getMarkdown()).not.toContain("![");
+    });
+
+    it("keeps image-url pastes literal inside a code span", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("a `x` b");
+            harness.current.setIsOpen(true);
+            const editor = harness.current.editor!;
+            const pos = posOf(editor, "x") + 1;
+            editor.chain().setTextSelection({ from: pos, to: pos }).run();
+        });
+        expect(firePaste(harness, "https://example.com/plan.png")).toBe(false);
+        expect(harness.current.getMarkdown()).not.toContain("![");
+    });
+
+    it("converts image-url pastes outside code contexts", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("");
+            harness.current.setIsOpen(true);
+        });
+        expect(firePaste(harness, "https://example.com/plan.png")).toBe(true);
+        expect(harness.current.getMarkdown()).toContain("![");
+    });
+});
+
+describe("bare www link reload stability", () => {
+    it("does not duplicate the invented-scheme URL when reloading stored canvas markdown", async () => {
+        // simulates the persisted TipTap serialization of an agent-written
+        // bare www.-link with its invented http:// mark
+        loadCanvasStateMock.mockResolvedValue("[www.google.de](http://www.google.de/)");
+        loadCanvasRevisionsMock.mockResolvedValue(emptyRevisions());
+
+        const harness = renderController();
+        harness.render(undefined);
+        await harness.rerender("conv-1");
+
+        const editor = harness.current.editor!;
+        // the visible text stays the label; the click-mark pass re-marks it
+        expect(editor.getText()).toBe("www.google.de");
+        // a second ingest of the re-serialized markdown is text-stable
+        harness.current.setMarkdown(harness.current.getMarkdown());
+        expect(harness.current.editor!.getText()).toBe("www.google.de");
     });
 });

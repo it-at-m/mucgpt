@@ -101,6 +101,7 @@ export type SensitiveContentGuardrail = {
     findings: SensitiveContentFinding[] | null;
     occurrences: SensitiveContentOccurrence[] | null;
     confirmed_at: string | null;
+    redacted?: boolean;
 };
 
 export type DocumentGuardrails = {
@@ -124,7 +125,28 @@ export type DocumentLibraryEntry = Omit<DocumentMetadata, "text_length" | "previ
     text_length: number | null;
     preview: string | null;
     preview_kind: string | null;
-    status: "processing" | "ready" | "deleting";
+    status: "processing" | "pending_review" | "ready" | "deleting";
+};
+
+export type PendingDocumentReviewReference = {
+    id: string;
+    filename: string;
+    status: "pending_review";
+};
+
+export type DocumentReviewSnapshot = {
+    id: string;
+    filename: string;
+    text: string;
+    occurrences: SensitiveContentOccurrence[];
+    findings: SensitiveContentFinding[];
+    revision: string;
+    redacted: boolean;
+};
+
+export type DocumentReviewDecision = {
+    occurrence_index: number;
+    decision: "accept" | "redact";
 };
 
 export type ChatRequest = {
@@ -179,6 +201,8 @@ export interface ApplicationConfig {
     canvas_editor_max_chars: number;
     /** HTML tag names allowed inside canvas markdown (e.g. "u"); everything else is escaped to literal text by the canvas sanitizer. */
     canvas_allowed_html_tags: string[];
+    /** Hostnames whose links render clickable without URL sanitization (exact host match). Other links lose query string, fragment and userinfo but stay clickable. */
+    allowed_link_domains: string[];
     footer_link_url?: string;
     footer_label?: string;
     faq_url?: string;

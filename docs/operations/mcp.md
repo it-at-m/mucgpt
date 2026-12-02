@@ -13,7 +13,6 @@ mcp:
     sources:
         "<source_id>":
             url: "http://mcpdoc-server:8088/sse"
-            forward_token: true
             transport: "sse"
     cache_ttl: 43200 # seconds, default: 12h
 ```
@@ -21,7 +20,7 @@ mcp:
 Or via environment variable:
 
 ```bash
-export MUCGPT_CORE_MCP__SOURCES='{"<source_id>": {"url": "...", "forward_token": true, "transport": "sse"}}'
+export MUCGPT_CORE_MCP__SOURCES='{"<source_id>": {"url": "...", "transport": "sse"}}'
 export MUCGPT_CORE_MCP__CACHE_TTL=43200
 ```
 

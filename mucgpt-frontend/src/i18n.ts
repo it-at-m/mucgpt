@@ -22,7 +22,7 @@ i18n
                         description: "Diese Verlinkung führt zu einer Website außerhalb der zugelassenen Domänen.",
                         open: "Öffnen",
                         cancel: "Abbrechen",
-                        allow_session: "Für diese Sitzung erlauben"
+                        allow_session: "Für diese URL nicht mehr fragen (diese Sitzung)"
                     },
                     document_library: documentLibraryTranslations.DE,
                     header: {
@@ -1038,7 +1038,7 @@ i18n
                         description: "This link leads to a website outside the allowed domains.",
                         open: "Open",
                         cancel: "Cancel",
-                        allow_session: "Allow for this session"
+                        allow_session: "Don't ask again for this URL (this session)"
                     },
                     document_library: documentLibraryTranslations.EN,
                     header: {
@@ -2038,7 +2038,7 @@ i18n
                         description: "Der Link führt auf a Seitn außerhalb von de erlaubten Domänen.",
                         open: "Affanga",
                         cancel: "Obbrecha",
-                        allow_session: "Für de Sitzung erlauben"
+                        allow_session: "Für die URL nimmer nagfrong (dere Sitzung)"
                     },
                     document_library: documentLibraryTranslations.BA,
                     header: {
@@ -3019,7 +3019,7 @@ i18n
                         description: "Ce lien mène à un site en dehors des domaines autorisés.",
                         open: "Ouvrir",
                         cancel: "Annuler",
-                        allow_session: "Autoriser pour cette session"
+                        allow_session: "Ne plus demander pour cette URL (cette session)"
                     },
                     document_library: documentLibraryTranslations.FR,
                     header: {
@@ -4003,7 +4003,7 @@ i18n
                         description: "Це посилання веде на сайт поза дозволеними доменами.",
                         open: "Відкрити",
                         cancel: "Скасувати",
-                        allow_session: "Дозволити на цю сесію"
+                        allow_session: "Більше не питати для цього URL (у цій сесії)"
                     },
                     document_library: documentLibraryTranslations.UK,
                     header: {

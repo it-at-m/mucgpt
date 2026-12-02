@@ -1,5 +1,6 @@
 """HTTP upload contract, identity, and real ingestion compensation without infra."""
 
+import json
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -12,6 +13,7 @@ from langgraph.store.memory import InMemoryStore
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+from tests.document_disconnect import upload_disconnected_during_extraction
 
 from api.routers import document_router
 from backend import api_app, backend
@@ -301,6 +303,36 @@ def test_flagged_upload_requires_confirmation_before_publication(upload_api):
     guardrail = saved.json()["guardrails"]["sensitive_content"]
     assert guardrail["confirmed_at"]
     assert guardrail["findings"] == detail["findings"]
+
+
+@pytest.mark.asyncio
+async def test_disconnected_upload_still_scans_and_releases_reservation(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, store, owner, _ = upload_api
+
+    async def check_processing():
+        assert len(rows(engine)) == 1
+        assert rows(engine)[0].status == "processing"
+        assert store.search(get_document_namespace(owner.user_id)) == []
+
+    attempts = await upload_disconnected_during_extraction(
+        client.app, "/api/v1/documents", parser, monkeypatch, check_processing
+    )
+
+    assert (
+        next(
+            message for message in attempts if message["type"] == "http.response.start"
+        )["status"]
+        == 409
+    )
+    body = b"".join(message.get("body", b"") for message in attempts)
+    detail = json.loads(body)["detail"]
+    assert detail["code"] == "guardrail_confirmation_required"
+    assert any(finding["category"] == "email" for finding in detail["findings"])
+    assert b"user@example.org" not in body
+    assert rows(engine) == []
+    assert store.search(get_document_namespace(owner.user_id)) == []
 
 
 def test_confirmation_cleanup_failure_returns_safe_server_error(

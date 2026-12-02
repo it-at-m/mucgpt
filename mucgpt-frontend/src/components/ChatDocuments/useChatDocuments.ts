@@ -38,6 +38,8 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
     // Uploads finish independently of renders, so state changes always go through updater functions;
     // this ref is only read for decisions that tolerate a value from the last render.
     const latestDocumentsRef = useRef(documents);
+    // Controllers exist from placeholder creation, including the duplicate-check phase.
+    const uploadControllersRef = useRef(new Map<string, AbortController>());
     // Bumped on every chat switch so a duplicate check that started in the previous chat is discarded.
     const conversationGenerationRef = useRef(0);
 
@@ -54,13 +56,15 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
     const isSendBlocked = isSendBlockedByDocuments(documents);
 
     const upload = useCallback(
-        (pending: UploadingChatDocument) => {
-            uploadDocumentApi(pending.file, createConfirmation())
+        (pending: UploadingChatDocument, controller: AbortController) => {
+            uploadDocumentApi(pending.file, createConfirmation(controller.signal), controller.signal)
                 .then(document => {
+                    if (controller.signal.aborted || uploadControllersRef.current.get(pending.id) !== controller) return;
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? toChatDocument(document) : entry)));
                     announce(t("document_library.announce_ready", { name: pending.name }), { polite: true });
                 })
                 .catch(error => {
+                    if (controller.signal.aborted || uploadControllersRef.current.get(pending.id) !== controller) return;
                     if (error?.name === "AbortError") {
                         setDocuments(current => current.filter(entry => entry.id !== pending.id));
                         return;
@@ -70,6 +74,9 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                     const failed: ChatDocument = { ...pending, status: "failed", errorMessage };
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? failed : entry)));
                     announce(t("document_library.upload_failed_named", { name: pending.name, reason: errorMessage }), { alert: true });
+                })
+                .finally(() => {
+                    if (uploadControllersRef.current.get(pending.id) === controller) uploadControllersRef.current.delete(pending.id);
                 });
         },
         [announce, createConfirmation, setDocuments, t]
@@ -88,6 +95,8 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
             if (pendingUploads.length === 0) return;
 
             // The chips appear before the duplicate check so the drop is acknowledged immediately.
+            const controllers = new Map(pendingUploads.map(pending => [pending.id, new AbortController()]));
+            controllers.forEach((controller, id) => uploadControllersRef.current.set(id, controller));
             setDocuments(current => [...current, ...pendingUploads]);
 
             const generation = conversationGenerationRef.current;
@@ -101,15 +110,23 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                 }
             }
             // The chat was switched meanwhile: its placeholders are gone, so neither upload nor report duplicates.
-            if (generation !== conversationGenerationRef.current) return;
+            if (generation !== conversationGenerationRef.current) {
+                controllers.forEach((controller, id) => {
+                    if (uploadControllersRef.current.get(id) === controller) uploadControllersRef.current.delete(id);
+                });
+                return;
+            }
 
             const duplicates: DuplicateUpload[] = [];
             for (const pending of pendingUploads) {
+                const controller = controllers.get(pending.id)!;
+                if (controller.signal.aborted) continue;
                 const duplicate = findLibraryDuplicate(pending.file, library);
                 if (!duplicate) {
-                    upload(pending);
+                    upload(pending, controller);
                     continue;
                 }
+                uploadControllersRef.current.delete(pending.id);
                 const isDuplicate = (document: ChatDocument) => isLibraryDocument(document) && document.id === duplicate.id;
                 const alreadyAttached = latestDocumentsRef.current.some(isDuplicate);
                 // The placeholder turns into the existing document unless that one is attached already.
@@ -156,8 +173,16 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
     const removeDocument = useCallback(
         (id: string) => {
             const removed = latestDocumentsRef.current.find(document => document.id === id);
+            const controller = uploadControllersRef.current.get(id);
+            if (controller) {
+                uploadControllersRef.current.delete(id);
+                controller.abort();
+            }
             setDocuments(current => current.filter(document => document.id !== id));
-            if (removed) announce(t("document_library.announce_removed", { name: removed.name }), { polite: true });
+            if (removed)
+                announce(t(controller ? "document_library.announce_upload_cancelled" : "document_library.announce_removed", { name: removed.name }), {
+                    polite: true
+                });
         },
         [announce, setDocuments, t]
     );
@@ -167,8 +192,10 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
             const document = latestDocumentsRef.current.find(entry => entry.id === id);
             if (document?.status !== "failed") return;
             const retried: UploadingChatDocument = { status: "uploading", id, file: document.file, name: document.name, size: document.size };
+            const controller = new AbortController();
+            uploadControllersRef.current.set(id, controller);
             setDocuments(current => current.map(entry => (entry.id === id ? retried : entry)));
-            upload(retried);
+            upload(retried, controller);
         },
         [setDocuments, upload]
     );

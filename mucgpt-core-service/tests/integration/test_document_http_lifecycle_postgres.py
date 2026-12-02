@@ -5,6 +5,7 @@ import os
 from uuid import UUID
 
 import pytest
+from tests.document_disconnect import upload_disconnected_during_extraction
 from tests.integration.postgres_http_harness import postgres_http_harness
 
 from core.virtual_file_system_helper import (
@@ -27,6 +28,60 @@ pytestmark = [
 async def _catalog_document(user_id: str, document_id: str):
     async with DocumentCatalogManager.get_session_factory()() as session:
         return await DocumentRepository(session).get_document(user_id, document_id)
+
+
+@pytest.mark.asyncio
+async def test_disconnected_upload_with_pii_releases_postgres_reservation(
+    monkeypatch,
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        processing_ids: list[str] = []
+        processing_slots: list[int] = []
+        original_parse = harness.parser.parse
+
+        async def check_processing() -> None:
+            documents = (await harness.client.get("/v1/documents")).json()
+            assert len(documents) == 1
+            assert documents[0]["status"] == "processing"
+            processing_ids.append(documents[0]["id"])
+            row = await _catalog_document(harness.owner.user_id, processing_ids[0])
+            assert row is not None
+            processing_slots.append(row.slot)
+
+        attempts = await upload_disconnected_during_extraction(
+            harness.app, "/v1/documents", harness.parser, monkeypatch, check_processing
+        )
+
+        assert (
+            next(
+                message
+                for message in attempts
+                if message["type"] == "http.response.start"
+            )["status"]
+            == 409
+        )
+        body = b"".join(message.get("body", b"") for message in attempts)
+        detail = json.loads(body)["detail"]
+        assert detail["code"] == "guardrail_confirmation_required"
+        assert any(finding["category"] == "email" for finding in detail["findings"])
+        assert b"user@example.org" not in body
+        assert await _catalog_document(harness.owner.user_id, processing_ids[0]) is None
+        assert (await harness.client.get("/v1/documents")).json() == []
+        assert (
+            await FileStoreManager.get_store().aget(
+                get_document_namespace(harness.owner.user_id),
+                get_document_storage_key(processing_ids[0]),
+            )
+            is None
+        )
+        # A new upload can use the released quota slot.
+        harness.parser.text = "Ordinary text"
+        monkeypatch.setattr(harness.parser, "parse", original_parse)
+        replacement = await harness.upload_document("replacement.txt", b"source")
+        assert replacement.status_code == 201
+        row = await _catalog_document(harness.owner.user_id, replacement.json()["id"])
+        assert row is not None
+        assert row.slot == processing_slots[0]
 
 
 @pytest.mark.asyncio

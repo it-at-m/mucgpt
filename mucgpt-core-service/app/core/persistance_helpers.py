@@ -372,7 +372,7 @@ class PersistanceHelpers:
                     "UPDATE chats SET deleted_at = COALESCE(deleted_at, now()), "
                     "chat_title = 'New Chat', assistant_id = NULL, "
                     "document_ids = '[]', document_names = '{}', "
-                    "approved_images = '[]', rejected_images = '[]' "
+                    "approved_images = '[]', rejected_images = '[]', favorite = false "
                     "WHERE conversation_id = %s",
                     (conversation_id,),
                 )
@@ -433,6 +433,15 @@ class PersistanceHelpers:
         async with factory.begin() as session:
             return await ConversationRepository(session).set_approved_images(
                 user_id, conversation_id, approved_images, rejected_images
+            )
+
+    @staticmethod
+    async def set_favorite(user_id: str, conversation_id: str, favorite: bool) -> bool:
+        """Update favorite state for a live conversation owned by user_id."""
+        factory = PersistanceHelpers._get_session_factory()
+        async with factory.begin() as session:
+            return await ConversationRepository(session).set_favorite(
+                user_id, conversation_id, favorite
             )
 
     @staticmethod

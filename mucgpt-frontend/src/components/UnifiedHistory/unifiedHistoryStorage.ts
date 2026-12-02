@@ -3,7 +3,7 @@ import { StorageService, type DBObject } from "../../service/storage";
 import { ASSISTANT_STORE, CHAT_STORE } from "../../constants";
 import type { Assistant, ChatResponse } from "../../api";
 import { getOwnedCommunityAssistants } from "../../api/assistant-client";
-import { deleteConversationApi, renameConversationApi } from "../../api/conversations-client";
+import { deleteConversationApi, putConversationFavoriteApi, renameConversationApi } from "../../api/conversations-client";
 import { syncConversationHistory } from "../../service/conversationHistory";
 
 interface StoredChatOptions {
@@ -127,6 +127,13 @@ export class UnifiedHistoryStorage {
     }
 
     async changeFavourite(entry: UnifiedHistoryEntry, favorite: boolean): Promise<void> {
+        const storage = entry.kind === "assistant" ? this.assistantChatStorage : this.chatStorage;
+        const cached = await storage.get(entry.id);
+        if (cached?.backendPersisted) {
+            const conversationId = entry.assistantId ? entry.id.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(entry.assistantId).length) : entry.id;
+            await putConversationFavoriteApi(conversationId, favorite);
+        }
+
         if (entry.kind === "assistant") {
             const updated = await this.assistantChatStorage.changeFavouritesInDb(entry.id, favorite);
             if (!updated) {

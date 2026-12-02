@@ -129,7 +129,18 @@ async def test_new_chat_is_imported(monkeypatch, saver, chats):
     row = _row(chats)
     assert row.chat_title == "Kita Gebühren"
     assert row.assistant_id == "assistant-1"
+    assert row.favorite is False
     assert row.updated_at.replace(tzinfo=None) == LAST_EDITED.replace(tzinfo=None)
+
+
+@pytest.mark.asyncio
+async def test_import_preserves_a_local_favorite(monkeypatch, saver, chats):
+    _ownership(monkeypatch, owned=False)
+    _add_row(chats)
+
+    assert await import_chat(_request(favorite=True), "owner") == "imported"
+
+    assert _row(chats).favorite is True
 
 
 @pytest.mark.asyncio

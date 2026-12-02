@@ -65,6 +65,7 @@ class ConversationRepository:
                 Chat.document_names,
                 Chat.approved_images,
                 Chat.rejected_images,
+                Chat.favorite,
             )
             .where(Chat.user_id == user_id, Chat.deleted_at.is_(None))
             .order_by(Chat.updated_at.desc())
@@ -109,6 +110,22 @@ class ConversationRepository:
         result = await self.session.execute(
             update(Chat)
             .values(approved_images=approved_images, rejected_images=rejected_images)
+            .where(
+                Chat.conversation_id == conversation_id,
+                Chat.user_id == user_id,
+                Chat.deleted_at.is_(None),
+            )
+            .returning(Chat.conversation_id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def set_favorite(
+        self, user_id: str, conversation_id: str, favorite: bool
+    ) -> bool:
+        """Set a live owned conversation's favorite without refreshing activity."""
+        result = await self.session.execute(
+            update(Chat)
+            .values(favorite=favorite)
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,

@@ -730,6 +730,12 @@ class ConversationAssistantRebindRequest(BaseModel):
     )
 
 
+class ConversationFavoriteRequest(BaseModel):
+    """Whether the conversation should be protected as a user favorite."""
+
+    favorite: bool
+
+
 class ConversationMetadata(BaseModel):
     """One row of the caller's conversation list (metadata only, no messages)."""
 
@@ -746,7 +752,7 @@ class ConversationMetadata(BaseModel):
     )
     updated_at: datetime = Field(
         ...,
-        description="Last activity on the conversation (new message or title change).",
+        description="Last activity timestamp used to order the conversation history.",
     )
     document_ids: list[str] = Field(
         default_factory=list,
@@ -763,6 +769,10 @@ class ConversationMetadata(BaseModel):
     rejected_images: list[str] = Field(
         default_factory=list,
         description="Image URLs the user declined; they render as plain text in this conversation.",
+    )
+    favorite: bool = Field(
+        default=False,
+        description="Whether the user has favorited this conversation.",
     )
 
     @field_validator("title", mode="before")

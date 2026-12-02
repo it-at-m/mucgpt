@@ -55,9 +55,11 @@ Question-text deduplication is unsuitable because repeated questions can be legi
 
 ## Browser cache and cleanup
 
-History sync downloads metadata, retaining local-only chats and browser settings,
-names, and favorites. Previously synchronized chats absent from the authoritative
-server list are removed locally. Concurrent sync callers share one in-flight operation;
+History sync downloads metadata, retaining local-only chats and browser settings
+and names. Favorite state is persisted on the server and synchronized between
+devices; an initial frontend sync imports legacy browser favorites. Previously
+synchronized chats absent from the authoritative server list are removed locally.
+Concurrent sync callers share one in-flight operation;
 a failed sync can be retried.
 
 Transcript loading refreshes from the server. It falls back to a nonempty cache for

@@ -528,3 +528,46 @@ class TestConversationApprovedImages:
         )
 
         assert response.status_code == 422, response.text
+
+
+class TestConversationFavorite:
+    def test_put_favorite_persists_the_owner_setting(
+        self, monkeypatch: pytest.MonkeyPatch, test_client: TestClient
+    ) -> None:
+        from core.persistance_helpers import PersistanceHelpers
+
+        monkeypatch.setattr(
+            PersistanceHelpers, "conversation_exists", AsyncMock(return_value=True)
+        )
+        store = AsyncMock(return_value=True)
+        monkeypatch.setattr(PersistanceHelpers, "set_favorite", store)
+
+        response = test_client.put(
+            f"/v1/conversations/{DUMMY_CONVERSATION_ID}/favorite",
+            json={"favorite": True},
+        )
+
+        assert response.status_code == 204, response.text
+        store.assert_awaited_once_with("test_user_123", DUMMY_CONVERSATION_ID, True)
+
+    def test_put_favorite_rejects_foreign_conversations(
+        self, monkeypatch: pytest.MonkeyPatch, test_client: TestClient
+    ) -> None:
+        from core.persistance_helpers import PersistanceHelpers
+
+        monkeypatch.setattr(
+            PersistanceHelpers, "conversation_exists", AsyncMock(return_value=True)
+        )
+        monkeypatch.setattr(
+            PersistanceHelpers, "is_user_in_conversation", AsyncMock(return_value=False)
+        )
+        store = AsyncMock(return_value=True)
+        monkeypatch.setattr(PersistanceHelpers, "set_favorite", store)
+
+        response = test_client.put(
+            f"/v1/conversations/{DUMMY_CONVERSATION_ID}/favorite",
+            json={"favorite": False},
+        )
+
+        assert response.status_code == 403
+        store.assert_not_awaited()

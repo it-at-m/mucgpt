@@ -764,7 +764,6 @@ export function diffCanvas(baseline: PMNode, target: PMNode): { changes: CanvasC
 
 export const computeCanvasChanges = (baseline: PMNode, target: PMNode): CanvasChange[] => diffCanvas(baseline, target).changes;
 
-/** Ordered static preview (versions drawer); identical grouping to the review. */
 /**
  * Ordered static preview (versions drawer); identical grouping to the review.
  * Consecutive inline changes from the same paragraph/paragraph item coalesce

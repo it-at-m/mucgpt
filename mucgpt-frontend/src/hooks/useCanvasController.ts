@@ -125,8 +125,8 @@ const pushCapped = (ring: CanvasRevision[], revision: CanvasRevision, cap: numbe
  * equals the newest ring entry merges into it instead of storing twice —
  * and when the arriving entry is an agent baseline, the label of the existing
  * entry switches to "state before an agent change": the same document now
- * occupies both roles. Marker entries (cleared) and conflict/local entries
- * keep their label because their source carries load-path semantics.
+ * occupies both roles. The cleared marker keeps its label: it alone tells the
+ * load path that the empty content was an intentional clear.
  */
 const pushAutoDeduped = (ring: CanvasRevision[], schema: Schema | undefined, revision: CanvasRevision): CanvasRevision[] => {
     const newest = ring[ring.length - 1];

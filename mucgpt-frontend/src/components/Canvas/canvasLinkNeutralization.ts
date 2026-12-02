@@ -40,19 +40,6 @@ export const flattenImagesIn = (root: ParentNode, allowedDomains: readonly strin
 };
 
 /**
- * Replace every image representation in HTML with its "alt (url)" text at
- * the same position, using the policy URL (blocked destinations keep their
- * raw form, like in the chat policy). Used for paste flattening and for the
- * versions-drawer preview, which must fetch nothing.
- */
-export const flattenImagesToText = (html: string, allowedDomains: readonly string[]): string => {
-    if (!/data-canvas-image-src/i.test(html) && !/<img[\s>]/i.test(html)) return html;
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    flattenImagesIn(doc, allowedDomains);
-    return doc.body.innerHTML;
-};
-
-/**
  * Paste-ready image markup: sanitize each img destination via the policy;
  * sanitized/allowed images survive as clean <img src alt> elements that the
  * editor parses into approval-gated image nodes (parse DOM is detached, the

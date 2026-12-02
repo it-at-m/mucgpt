@@ -145,13 +145,7 @@ const inListContext = (doc: PMNode, position: number): boolean => {
     return name === "bulletList" || name === "orderedList";
 };
 
-const inlineDecorations = (
-    change: CanvasChange,
-    labels: CanvasReviewLabels,
-    list: boolean,
-    schema: Schema,
-    allowedDomains: readonly string[]
-): Decoration[] => {
+const inlineDecorations = (change: CanvasChange, labels: CanvasReviewLabels, schema: Schema, allowedDomains: readonly string[]): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
         decorations.push(
@@ -166,7 +160,7 @@ const inlineDecorations = (
     // Order matches the accept/reject controls: new text, removed text, buttons.
     if (change.oldText.trim()) {
         decorations.push(
-            Decoration.widget(change.to, deletionWidget(change, labels, false, list, schema, allowedDomains), {
+            Decoration.widget(change.to, deletionWidget(change, labels, false, false, schema, allowedDomains), {
                 side: -1,
                 key: `${change.id}-old`,
                 stopEvent: () => true,
@@ -175,7 +169,7 @@ const inlineDecorations = (
         );
     }
     decorations.push(
-        Decoration.widget(change.to, controlsWidget(change, labels, false, list), {
+        Decoration.widget(change.to, controlsWidget(change, labels, false, false), {
             side: 1,
             key: `${change.id}-controls`,
             stopEvent: () => true,
@@ -267,7 +261,7 @@ export function buildReviewDecorations(
         const list = inListContext(doc, change.to);
         decorations.push(
             ...(change.level === "inline"
-                ? inlineDecorations(change, labels, list, schema, allowedDomains)
+                ? inlineDecorations(change, labels, schema, allowedDomains)
                 : blockDecorations(doc, change, labels, list, schema, allowedDomains))
         );
     }

@@ -245,11 +245,7 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
                                             ) : diff ? (
                                                 <p className={styles.diffCaption}>{t("canvas.versions.no_difference")}</p>
                                             ) : (
-                                                <div
-                                                    className={styles.preview}
-                                                    // Preview of our own editor output, sanitized as defense in depth.
-                                                    dangerouslySetInnerHTML={{ __html: previewHtml(revision.doc_json) }}
-                                                />
+                                                <div className={styles.preview} dangerouslySetInnerHTML={{ __html: previewHtml(revision.doc_json) }} />
                                             )}
                                             <div className={styles.revisionActions}>
                                                 <Button

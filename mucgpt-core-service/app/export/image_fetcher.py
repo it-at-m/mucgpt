@@ -2,11 +2,14 @@
 
 The export converters embed allowlisted-host images that the browser cannot
 inline (no CORS headers on the deployment's own image hosts). The fetcher
-enforces https, exact-host matching against `allowed_link_domains` — the same
-allowlist that makes those hosts' links clickable — validates every redirect
-hop, requires image content types and bounds the response size.
+enforces https, glob-pattern matching against `allowed_link_domains` — the
+same allowlist that makes those hosts' links clickable — validates every
+redirect hop, requires image content types and bounds the response size.
 """
 
+from functools import lru_cache
+from re import compile as re_compile
+from re import escape as re_escape
 from time import monotonic
 from urllib.parse import urlparse
 
@@ -31,15 +34,31 @@ IMAGE_DATA_MIMES = frozenset(
 )
 
 
+@lru_cache(maxsize=1)
+def _compiled_patterns(hosts: tuple[str, ...]) -> tuple:
+    """Glob-to-regex translation of the allowlist: '*' becomes '.*', every
+    other character is a literal (re.escape). The frontend runs the same
+    translation with a full-match anchor on the URL hostname."""
+    return tuple(
+        re_compile(".*".join(re_escape(part) for part in host.split("*")))
+        for host in hosts
+    )
+
+
 def _host_allowed(url: str, hosts: list[str]) -> bool:
     try:
         parsed = urlparse(url)
+        hostname = parsed.hostname
         return (
             parsed.scheme == "https"
             and not parsed.username
             and not parsed.password
             and not parsed.port
-            and parsed.hostname in hosts
+            and hostname is not None
+            and any(
+                pattern.fullmatch(hostname)
+                for pattern in _compiled_patterns(tuple(hosts))
+            )
         )
     except ValueError:
         return False

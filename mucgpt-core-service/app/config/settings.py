@@ -34,11 +34,11 @@ MODEL_INFO_TIMEOUT_SECONDS = 8.0
 # Plain HTML tag name without attributes or brackets (canvas_allowed_html_tags).
 _HTML_TAG_NAME = re.compile(r"^[a-z][a-z0-9]*$")
 
-# Bare hostname for allowed_link_domains: no scheme, port, path, userinfo or
-# wildcard (IDN A-labels are letters/digits/hyphens, punycode "xn--" included).
-_LINK_DOMAIN = re.compile(
-    r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
-)
+# allowed_link_domains sanity check: entries are glob-style patterns and
+# everything except '*' is interpreted literally, so even regex syntax never
+# escapes it — only the typo shapes that would silently never match a
+# hostname (scheme, port, userinfo, path) fail.
+_LINK_PATTERN_INVALID = re.compile(r"[\s:/@]")
 
 # Raw HTML tags the canvas editor schema understands (mirrors
 # CANVAS_SUPPORTED_HTML_TAGS in mucgpt-frontend canvasHtmlWhitelist.ts;
@@ -720,11 +720,17 @@ class Settings(BaseSettings):
     # HTML in the canvas entirely.
     canvas_allowed_html_tags: list[str] = ["u"]
 
-    # Hostnames whose links the frontend renders clickable without URL
-    # sanitization (exact host match: no subdomains, ports, userinfo or
-    # credentials). All other links keep their desc (url) display but lose
-    # query string, fragment and userinfo before becoming clickable.
-    allowed_link_domains: list[str] = ["www.muenchen.de"]
+    # Glob-style host patterns whose links the frontend renders clickable
+    # without URL sanitization ('*' matches any sequence of characters, all
+    # other characters are literal; matched in full against the URL hostname,
+    # so scheme, port, userinfo and path never enter the match). An entry
+    # like "www.company.de" matches exactly that host; "*.company.de"
+    # matches all subdomains but not the apex, which needs its own entry. A
+    # '*' must be followed by at least two dots (the fixed TLD and label),
+    # so trailing or label-level wildcards fail validation. All other links
+    # keep their desc (url) display but lose query string, fragment and
+    # userinfo before becoming clickable.
+    allowed_link_domains: list[str] = []
 
     # Nested sub-configurations
     sso: SSOConfig = Field(default_factory=SSOConfig)
@@ -793,14 +799,32 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     @staticmethod
     def validate_allowed_link_domains(settings) -> "Settings":
-        """The frontend matches URL hosts byte-for-byte against these entries:
-        deviating shapes (ports, wildcards, path prefixes) would silently
-        weaken the match or never match at all."""
+        """Glob pattern sanity: the frontend ports the same '*' translation,
+        so arbitrary regex syntax is a harmless literal — but entries
+        containing scheme/port/userinfo/path characters can never match a
+        hostname, and a '*' whose remainder holds fewer than two dots
+        (trailing or label-level wildcards like 'company.de*') reaches
+        lookalike hosts such as 'evil-company.de', always a config mistake."""
         for domain in settings.allowed_link_domains:
-            if not isinstance(domain, str) or not _LINK_DOMAIN.match(domain):
+            # '*' optional: without one the entry is an exact hostname and
+            # the two-dot rule does not apply ("company.de" stays valid).
+            remainder = (
+                domain[domain.rfind("*") + 1 :]
+                if isinstance(domain, str) and "*" in domain
+                else None
+            )
+            if (
+                not isinstance(domain, str)
+                or _LINK_PATTERN_INVALID.search(domain)
+                or (remainder is not None and remainder.count(".") < 2)
+            ):
                 raise ValueError(
-                    f"Invalid allowed_link_domains entry {domain!r}: entries must be "
-                    "plain lowercase hostnames without scheme, port, path, userinfo or wildcard."
+                    f"Invalid allowed_link_domains entry {domain!r}: entries are "
+                    "glob-style host patterns like '*.company.de' where '*' matches "
+                    "any sequence of characters. Lowercase hostnames only — scheme, "
+                    "port, userinfo, path and whitespace never match — and a '*' must "
+                    "be followed by at least two dots so the pattern ends in a fixed "
+                    "domain ('*.de' or 'company.de*' are not allowed)."
                 )
         return settings
 

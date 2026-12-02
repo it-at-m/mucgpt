@@ -58,6 +58,33 @@ describe("classifyUrl", () => {
         expect(classifyUrl("https://WWW.MUENCHEN.DE/", [DOMAIN]).kind).toBe("allowed");
     });
 
+    describe("glob allowlist patterns", () => {
+        const GLOB = "*.company.de";
+
+        it("matches every subdomain including the www host", () => {
+            for (const url of ["https://www.company.de/suche?q=1", "https://confluence.company.de/page", "https://it-service.company.de/"]) {
+                expect(classifyUrl(url, [GLOB]).kind).toBe("allowed");
+            }
+        });
+
+        it("does not match the apex host, hyphen lookalikes or foreign ends", () => {
+            for (const url of ["https://company.de/", "https://evil-company.de/", "https://company-de.example.com/", "https://company.de.evil.example.com/"]) {
+                expect(classifyUrl(url, [GLOB]).kind).toBe("sanitized");
+            }
+        });
+
+        it("treats every non-star character as a literal, including regex syntax", () => {
+            expect(classifyUrl("https://evil.de/", ["evil.de/company.de"]).kind).toBe("sanitized");
+            expect(classifyUrl("https://evil.de/", ["(evil|company).de"]).kind).toBe("sanitized");
+            expect(classifyUrl("https://evil.de/", ["\\\\.company.de"]).kind).toBe("sanitized");
+        });
+
+        it("port and userinfo still sanitize on glob-matched hosts", () => {
+            expect(classifyUrl("https://it-service.company.de:8443/", [GLOB]).kind).toBe("sanitized");
+            expect(classifyUrl("https://user@it-service.company.de/", [GLOB]).kind).toBe("sanitized");
+        });
+    });
+
     it("strips query string, fragment and userinfo from other links but keeps them clickable", () => {
         expect(classifyUrl("https://evil.example.com/pixel?d=secret#frag", [])).toEqual({
             kind: "sanitized",

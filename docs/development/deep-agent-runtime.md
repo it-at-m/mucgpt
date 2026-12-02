@@ -11,7 +11,7 @@ How `mucgpt-core-service/app/agent` builds and runs the agent. Model profiles ar
 ## Startup (`warmup_app()`)
 
 - **ModelRegistry** — one chat model per `models[]` entry (see [Models](../operations/models.md)).
-- **Harness profile per model** — enabled Deep Agents built-ins, summarization (80 %, keep 10), TodoList (if `write_todos`), per-tool run limits from `builtin_tool_run_limits` (default: 20 calls for `read_file` and `grep`; configurable per model, `null` disables a limit), sub-agent only if task + `enable_subagents`.
+- **Harness profile per model** — enabled Deep Agents built-ins, summarization (80 %, keep 10) only if `enable_summarization`, TodoList (if `write_todos`), per-tool run limits from `builtin_tool_run_limits` (default: 20 calls for `read_file` and `grep`; configurable per model, `null` disables a limit), sub-agent only if task + `enable_subagents`.
 - **PromptPool** — Langfuse prompts with local `.md` fallbacks (see [Prompts](../operations/prompts.md)).
 - **Postgres** — `FencedPostgresSaver` and `AsyncPostgresStore`.
 

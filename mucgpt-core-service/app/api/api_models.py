@@ -34,6 +34,9 @@ class SensitiveContentGuardrailInfo(BaseModel):
     )
     confirmed_at: datetime | None = None
     redacted: bool = False
+    edited: bool = False
+    edited_by: str | None = None
+    edited_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -92,11 +95,15 @@ class DocumentReviewSnapshot(BaseModel):
 
     id: str
     filename: str
+    original_text: str
     text: str
     occurrences: list[SensitiveContentOccurrence]
     findings: list[SensitiveContentFinding]
     revision: str
     redacted: bool
+    edited: bool
+    edited_by: str | None = None
+    edited_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -112,6 +119,11 @@ class DocumentReviewDecisions(BaseModel):
 
 class DocumentReviewRevision(BaseModel):
     revision: str = Field(min_length=1, max_length=100)
+
+
+class DocumentReviewTextUpdate(BaseModel):
+    revision: str = Field(min_length=1, max_length=100)
+    text: str
 
 
 class SummarizeResult(BaseModel):

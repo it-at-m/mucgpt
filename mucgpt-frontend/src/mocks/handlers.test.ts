@@ -44,8 +44,20 @@ it("does not let stale review requests confirm or submit against a newer review"
     const upload = await uploadDocumentHandler({
         request: new Request("http://mucgpt.test", { method: "POST", body: form })
     });
-    expect(upload.status).toBe(201);
+    expect(upload.status).toBe(202);
     const document = (await upload.json()) as { id: string };
+
+    const initialReviewResponse = await startMockDocumentReview(document.id);
+    const initialReview = (await initialReviewResponse.json()) as DocumentReviewSnapshot;
+    const confirmed = await confirmMockDocumentReview({
+        request: new Request("http://mucgpt.test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: initialReview.revision })
+        }),
+        params: { documentId: document.id }
+    });
+    expect(confirmed.status).toBe(200);
 
     const firstResponse = await startMockDocumentReview(document.id);
     const firstReview = (await firstResponse.json()) as DocumentReviewSnapshot;

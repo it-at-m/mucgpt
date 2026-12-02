@@ -36,11 +36,12 @@ async def _catalog_document(user_id: str, document_id: str) -> Document | None:
 
 
 async def _body_exists(user_id: str, document_id: str) -> bool:
-    return (
-        await FileStoreManager.get_store().aget(
-            get_document_namespace(user_id), get_document_storage_key(document_id)
-        )
-        is not None
+    namespace = get_document_namespace(user_id)
+    canonical_id = str(UUID(document_id))
+    return any(
+        item.key == get_document_storage_key(document_id)
+        or item.key.startswith(f"/{canonical_id}.review-")
+        for item in await FileStoreManager.get_store().asearch(namespace)
     )
 
 
@@ -70,7 +71,9 @@ async def test_failed_upload_phases_leave_no_durable_document(
             )
         else:
             monkeypatch.setattr(
-                DocumentRepository, "mark_ready", AsyncMock(return_value=False)
+                DocumentRepository,
+                "mark_pending_review",
+                AsyncMock(return_value=False),
             )
 
         response = await harness.upload_document()
@@ -94,9 +97,11 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
 ) -> None:
     """A failed compensation keeps its slot until an HTTP deletion retry succeeds."""
     async with postgres_http_harness(monkeypatch) as harness:
-        original_mark_ready = DocumentRepository.mark_ready
+        original_mark_pending_review = DocumentRepository.mark_pending_review
         monkeypatch.setattr(
-            DocumentRepository, "mark_ready", AsyncMock(return_value=False)
+            DocumentRepository,
+            "mark_pending_review",
+            AsyncMock(return_value=False),
         )
         original_delete = document_service.delete_document_body
         original_remove = DocumentRepository.remove_after_cleanup
@@ -124,20 +129,26 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
         )
         await _assert_lock_released(document_id)
         monkeypatch.setattr(document_service, "delete_document_body", original_delete)
-        monkeypatch.setattr(DocumentRepository, "mark_ready", original_mark_ready)
+        monkeypatch.setattr(
+            DocumentRepository,
+            "mark_pending_review",
+            original_mark_pending_review,
+        )
         monkeypatch.setattr(DocumentRepository, "remove_after_cleanup", original_remove)
 
         # The retained deleting row is unavailable and still occupies its quota slot.
         for number in range(1, DOCUMENT_LIMIT):
-            uploaded = await harness.upload_document(f"document-{number}.txt")
-            assert uploaded.status_code == 201
+            uploaded = await harness.upload_confirmed_document(f"document-{number}.txt")
+            assert uploaded.status_code == 200
         assert (await harness.upload_document("over-limit.txt")).status_code == 409
 
         retried = await harness.client.delete(f"/v1/documents/{document_id}")
         assert retried.status_code == 204
         assert await _catalog_document(harness.owner.user_id, document_id) is None
         assert not await _body_exists(harness.owner.user_id, document_id)
-        assert (await harness.upload_document("replacement.txt")).status_code == 201
+        assert (
+            await harness.upload_confirmed_document("replacement.txt")
+        ).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -207,7 +218,9 @@ async def test_deletion_of_ready_document_with_missing_body_frees_its_slot(
         assert deleted.status_code == 204
         assert await _catalog_document(harness.owner.user_id, document_id) is None
         assert not await _body_exists(harness.owner.user_id, document_id)
-        assert (await harness.upload_document("replacement.txt")).status_code == 201
+        assert (
+            await harness.upload_confirmed_document("replacement.txt")
+        ).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -216,8 +229,8 @@ async def test_corrupt_storage_key_never_deletes_an_unrelated_body(
 ) -> None:
     """A catalog corruption remains visible but cannot expand cleanup scope."""
     async with postgres_http_harness(monkeypatch) as harness:
-        uploaded = await harness.upload_document()
-        assert uploaded.status_code == 201
+        uploaded = await harness.upload_confirmed_document()
+        assert uploaded.status_code == 200
         document_id = str(UUID(uploaded.json()["id"]))
         foreign_id = "cf05806a-a8bc-4c4b-b972-617753cfdc04"
         foreign_key = get_document_storage_key(foreign_id)
@@ -247,8 +260,8 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
 ) -> None:
     """A cancelled HTTP caller cannot strand document cleanup or its advisory lock."""
     async with postgres_http_harness(monkeypatch) as harness:
-        uploaded = await harness.upload_document()
-        assert uploaded.status_code == 201
+        uploaded = await harness.upload_confirmed_document()
+        assert uploaded.status_code == 200
         document_id = str(UUID(uploaded.json()["id"]))
         original_delete = document_service.delete_document_body
 

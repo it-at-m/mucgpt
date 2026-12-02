@@ -9,6 +9,7 @@ from api.api_models import (
     DocumentMetadata,
     DocumentReviewDecisions,
     DocumentReviewRevision,
+    DocumentReviewTextUpdate,
     PendingDocumentReviewReference,
 )
 from api.api_models import (
@@ -290,6 +291,47 @@ async def submit_document_review_decisions(
         raise HTTPException(503, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Document review decisions could not be applied")
+        raise HTTPException(500, detail="Document review could not be saved.") from exc
+
+
+@router.put(
+    "/{document_id}/review/text",
+    response_model=DocumentReviewSnapshotModel,
+    summary="Save an edited plain-text review revision and rerun guardrails",
+    responses={
+        404: {"description": "Document unavailable"},
+        409: {"description": "Document busy or revision changed"},
+        413: {"description": "Extracted text exceeds its byte limit"},
+        422: {"description": "Text is empty or invalid"},
+        503: {"description": "A document guardrail scan failed"},
+    },
+)
+async def save_document_review_text(
+    document_id: UUID,
+    update: DocumentReviewTextUpdate,
+    response: Response,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> DocumentReviewSnapshotModel:
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        result = await DocumentReviewService().save_text(
+            user_info, str(document_id), update.revision, update.text
+        )
+        return DocumentReviewSnapshotModel.model_validate(result, from_attributes=True)
+    except DocumentUnavailableError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except (DocumentProcessingError, DocumentReviewConflictError) as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentSizeExceededError as exc:
+        raise HTTPException(413, detail=str(exc)) from exc
+    except (EmptyDocumentExtractionError, InvalidDocumentTextError) as exc:
+        raise HTTPException(422, detail="Edited text is empty or invalid.") from exc
+    except DocumentReviewUnavailableError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentScanError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Document review text could not be saved")
         raise HTTPException(500, detail="Document review could not be saved.") from exc
 
 

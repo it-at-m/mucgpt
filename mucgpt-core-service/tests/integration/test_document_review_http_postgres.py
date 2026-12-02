@@ -374,8 +374,8 @@ async def test_cancelling_manual_review_restores_ready_document(monkeypatch) -> 
     async with postgres_http_harness(monkeypatch) as harness:
         original_text = "Ordinary document text"
         harness.parser.text = original_text
-        upload = await harness.upload_document("ordinary.txt", b"source")
-        assert upload.status_code == 201
+        upload = await harness.upload_confirmed_document("ordinary.txt", b"source")
+        assert upload.status_code == 200
         document_id = str(UUID(upload.json()["id"]))
         before = await _catalog_document(harness.owner.user_id, document_id)
         assert before is not None and before.status == "ready"

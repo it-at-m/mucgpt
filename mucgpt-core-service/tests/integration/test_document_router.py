@@ -104,7 +104,7 @@ def rows(engine):
         return list(session.scalars(select(Document)).all())
 
 
-def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_api):
+def test_clean_upload_can_be_edited_before_becoming_attachable(upload_api):
     client, _, parser, engine, store, owner, _ = upload_api
     received_files = []
 
@@ -125,33 +125,45 @@ def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_
             "id": "forged-id",
         },
     )
-    assert response.status_code == 201
-    metadata = response.json()
-    document_id = str(UUID(metadata["id"]))
-    assert metadata == {
+    assert response.status_code == 202
+    pending = response.json()
+    document_id = str(UUID(pending["id"]))
+    assert pending == {
         "id": document_id,
         "filename": "report.pdf",
-        "mime_type": "application/pdf",
-        "original_size": len(b"original binary"),
-        "text_length": len("First line\r\nSecond line\n"),
-        "preview": "First line",
-        "preview_kind": "initial_excerpt",
-        "path": f"/documents/{document_id}.txt",
-        "created_at": metadata["created_at"],
-        "guardrails": {
-            "sensitive_content": {
-                "findings": [],
-                "occurrences": [],
-                "confirmed_at": None,
-                "redacted": False,
-            },
-        },
+        "status": "pending_review",
     }
-    assert metadata["created_at"]
+    assert "First line" not in response.text
     row = rows(engine)[0]
-    assert row.status == "ready" and row.user_id == owner.user_id
+    assert row.status == "pending_review" and row.user_id == owner.user_id
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review").json()
+    assert snapshot["original_text"] == "First line\r\nSecond line\n"
+    corrected_text = "First line\r\nCorrected 🙂\n"
+    edited = client.put(
+        f"/api/v1/documents/{document_id}/review/text",
+        json={"revision": snapshot["revision"], "text": corrected_text},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["original_text"] == snapshot["original_text"]
+    assert edited.json()["text"] == corrected_text
+    assert edited.json()["edited"] is True
+    assert edited.json()["edited_by"] == owner.user_id
+    assert edited.json()["edited_at"]
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={"revision": edited.json()["revision"]},
+    )
+    assert published.status_code == 200
+    metadata = published.json()
+    assert metadata["text_length"] == len(corrected_text)
+    assert metadata["preview"].startswith("First line")
+    assert metadata["guardrails"]["sensitive_content"]["edited"] is True
+    assert metadata["guardrails"]["sensitive_content"]["edited_by"] == owner.user_id
+    assert metadata["guardrails"]["sensitive_content"]["edited_at"]
+    row = rows(engine)[0]
+    assert row.status == "ready"
     stored = store.get(get_document_namespace(owner.user_id), row.storage_key)
-    assert stored.value["content"] == "First line\r\nSecond line\n"
+    assert stored.value["content"] == corrected_text
     assert store.search(get_document_namespace("foreign-user")) == []
     assert store.search(get_document_namespace(owner.department)) == []
     assert received_files[0].file.closed
@@ -230,7 +242,7 @@ def test_upload_beyond_library_limit_returns_conflict_without_eviction(upload_ap
     }
     assert parser.parse.await_count == DOCUMENT_LIMIT
     assert {row.id for row in rows(engine)} == set(ids)
-    assert all(row.status == "ready" for row in rows(engine))
+    assert all(row.status == "pending_review" for row in rows(engine))
 
 
 @pytest.mark.parametrize("status", [400, 413, 415, 422, 401, 403, 404, 429, 500, 503])

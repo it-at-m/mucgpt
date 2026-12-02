@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { DocumentMetadata, DocumentReviewSnapshot } from "../../api/models";
-import { useDocumentReview } from "./useDocumentReview";
+import { applyReviewTextChanges, useDocumentReview } from "./useDocumentReview";
 
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({
@@ -21,15 +22,17 @@ vi.mock("../../api/documents-client", () => ({
     cancelDocumentReviewApi: vi.fn(),
     confirmDocumentReviewApi: vi.fn(),
     getDocumentReviewApi: vi.fn(),
+    saveDocumentReviewTextApi: vi.fn(),
     startDocumentReviewApi: vi.fn(),
     submitDocumentReviewDecisionsApi: vi.fn()
 }));
 
-import { confirmDocumentReviewApi, startDocumentReviewApi } from "../../api/documents-client";
+import { confirmDocumentReviewApi, saveDocumentReviewTextApi, startDocumentReviewApi, submitDocumentReviewDecisionsApi } from "../../api/documents-client";
 
 const snapshot: DocumentReviewSnapshot = {
     id: "review-1",
     filename: "document.txt",
+    original_text: "email phone",
     text: "email phone",
     occurrences: [
         { category: "email", kind: "pii", confidence: "certain", start: 0, end: 5, provenance: { guardrail: "sensitive_content", detector: "email" } },
@@ -38,8 +41,17 @@ const snapshot: DocumentReviewSnapshot = {
     ],
     findings: [],
     revision: "revision-1",
-    redacted: false
+    redacted: false,
+    edited: false,
+    edited_by: null,
+    edited_at: null
 };
+
+it("preserves unchanged mixed line endings when applying editor steps", () => {
+    expect(applyReviewTextChanges("first\r\nsecond\nthird", [{ from: 6, to: 12, insert: "corrected" }])).toBe("first\r\ncorrected\nthird");
+    expect(applyReviewTextChanges("😀\r\none\rtwo\nend", [{ from: 3, to: 6, insert: "new" }])).toBe("😀\r\nnew\rtwo\nend");
+    expect(applyReviewTextChanges("a\r\nb\nc", [{ from: 2, to: 2, insert: "x\ny" }])).toBe("a\r\nx\r\nyb\nc");
+});
 
 function ReviewHarness() {
     const { reviewDocument, dialog } = useDocumentReview();
@@ -72,7 +84,8 @@ it("synchronizes text highlights and findings in both directions, including over
     render(<ReviewHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
 
-    const overlappingHighlight = await screen.findByRole("button", { name: "Finding 1: email, Finding 2: phone" });
+    await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    const overlappingHighlight = document.querySelector<HTMLElement>('[data-occurrence-indices="0 1"]')!;
     fireEvent.click(overlappingHighlight);
 
     expect(screen.getByRole("button", { name: "Finding 2: phone" })).toHaveAttribute("aria-current", "location");
@@ -82,8 +95,151 @@ it("synchronizes text highlights and findings in both directions, including over
     fireEvent.click(thirdFinding!);
 
     expect(thirdFinding).toHaveAttribute("aria-current", "location");
+    expect(thirdFinding).toHaveAccessibleDescription("phone");
     expect(document.querySelector('[data-occurrence-indices="2"]')).toHaveAttribute("aria-current", "location");
+    expect(screen.getByText("Finding 3: phone: phone")).toHaveAttribute("role", "status");
+    expect(window.getSelection()?.toString()).toBe("phone");
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+});
+
+it("shows the original extraction, saves plain-text edits and accepts the rescanned revision", async () => {
+    const editedSnapshot: DocumentReviewSnapshot = {
+        ...snapshot,
+        text: "corrected email phone",
+        occurrences: [],
+        findings: [],
+        revision: "revision-2",
+        edited: true,
+        edited_by: "owner-1",
+        edited_at: "2026-12-02T12:00:00Z"
+    };
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValue(editedSnapshot);
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    await screen.findByRole("dialog");
+    expect(screen.getByText("document_library.review_original_text_label")).toBeInTheDocument();
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(editor).toHaveTextContent("email phone");
+    fireEvent.paste(editor, { clipboardData: { getData: () => "corrected " } });
+    expect(screen.getByText("document_library.review_dirty_notice")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+    expect(screen.getAllByRole("radio", { name: "document_library.review_accept" })[0]).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+
+    expect(saveDocumentReviewTextApi).toHaveBeenCalledWith("review-1", "revision-1", "corrected email phone");
+    expect(await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("corrected email phone");
+    expect(screen.getByText("document_library.review_edited_notice")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
+});
+
+it("discards unsaved text edits without saving them", async () => {
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    await screen.findByRole("dialog");
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "not saved" } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_edits" }));
+    expect(screen.getByText("document_library.review_unsaved_warning")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_edits" }));
+
+    expect(saveDocumentReviewTextApi).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("email phone");
+});
+
+it("restores a protected finding after a native partial DOM edit", async () => {
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    await act(async () => {
+        editor.replaceChildren(...Array.from(editor.childNodes, node => node.cloneNode(true)));
+    });
+    const finding = editor.querySelector("mark")!;
+    finding.firstChild!.nodeValue = "emxail";
+    fireEvent.input(editor, { inputType: "insertText", data: "x" });
+    await waitFor(() => expect(editor).toHaveTextContent("email phone"));
+    expect(screen.getByText("document_library.review_protected_notice")).toBeInTheDocument();
+});
+
+it("preserves whitespace from native edits when rescanning", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValue({ ...snapshot, text: "plain text", occurrences: [] });
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValue({ ...snapshot, text: "  plain\n  text", occurrences: [], revision: "new" });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    editor.firstChild!.nodeValue = "  plain\n  text";
+    fireEvent.input(editor, { inputType: "insertText" });
+    await screen.findByText("document_library.review_dirty_notice");
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+    expect(saveDocumentReviewTextApi).toHaveBeenCalledWith("review-1", "revision-1", "  plain\n  text");
+});
+
+it("keeps the draft when rescanning fails and prevents release or accidental reload", async () => {
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValue(new Error("scan failed"));
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+
+    expect(await screen.findByText("document_library.review_dirty_error")).toBeInTheDocument();
+    expect(editor).toHaveTextContent("new email phone");
+    expect(screen.getByRole("button", { name: "document_library.review_reload" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+});
+
+it("requires rechecking edits even when the previous scan had no findings", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValue({ ...snapshot, occurrences: [] });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "document_library.review_save_edits" })).toBeEnabled();
+    const beforeUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(beforeUnload);
+    expect(beforeUnload.defaultPrevented).toBe(true);
+});
+
+it("blocks browser-history navigation until unsaved edits are confirmed or kept", async () => {
+    const router = createMemoryRouter(
+        [
+            { path: "/", element: <ReviewHarness /> },
+            { path: "/away", element: <div>Other page</div> }
+        ],
+        { initialEntries: ["/away", "/"], initialIndex: 1 }
+    );
+    render(<RouterProvider router={router} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+
+    await act(async () => {
+        await router.navigate(-1);
+    });
+    expect(await screen.findByText("document_library.review_leave_title")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_keep_reviewing" }));
+    expect(editor).toHaveTextContent("new email phone");
+    expect(router.state.location.pathname).toBe("/");
+
+    await act(async () => {
+        await router.navigate(-1);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_leave_confirm" }));
+    expect(await screen.findByText("Other page")).toBeInTheDocument();
+});
+
+it("invalidates submitted decisions when editing the final review", async () => {
+    vi.mocked(submitDocumentReviewDecisionsApi).mockResolvedValue(snapshot);
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    for (const radio of screen.getAllByRole("radio", { name: "document_library.review_accept" })) fireEvent.click(radio);
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    expect(await screen.findByText("document_library.review_final_intro")).toBeInTheDocument();
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "document_library.review_apply_decisions" })).toBeDisabled();
 });
 
 it("ignores a confirmation completion after its queued task loses ownership", async () => {
@@ -110,7 +266,7 @@ it("ignores a confirmation completion after its queued task loses ownership", as
 it("moves directly to the next unreviewed finding and wraps around reviewed items", async () => {
     render(<ReviewHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
-    await screen.findByRole("button", { name: "Finding 1: email, Finding 2: phone" });
+    await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
 
     fireEvent.click(screen.getAllByRole("radio", { name: "document_library.review_accept" })[0]);
     const nextUnreviewed = screen.getByRole("button", { name: "document_library.review_next_unreviewed" });

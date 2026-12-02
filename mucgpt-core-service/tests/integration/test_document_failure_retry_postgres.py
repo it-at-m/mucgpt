@@ -10,7 +10,6 @@ from sqlalchemy import update
 from tests.integration.postgres_http_harness import postgres_http_harness
 
 import core.document_service as document_service
-from core.document_service import DocumentLibraryService
 from core.virtual_file_system_helper import (
     FileStoreManager,
     create_document_backend,
@@ -263,7 +262,7 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
             monkeypatch.setattr(
                 document_service, "delete_document_body", cancel_after_body
             )
-            await DocumentLibraryService().delete_document(harness.owner, document_id)
+            await harness.client.delete(f"/v1/documents/{document_id}")
 
         assert caller.cancel_called
         assert await _catalog_document(harness.owner.user_id, document_id) is None

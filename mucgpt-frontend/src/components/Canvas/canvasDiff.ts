@@ -107,13 +107,6 @@ interface DiffPiece {
 const MAX_MATRIX_CELLS = 250_000;
 /** Inline word diffs are skipped beyond this combined text length. */
 const MAX_INLINE_TEXT = 60_000;
-/**
- * Share of unchanged text below which a rewritten block becomes one decision
- * (whole old sentence versus whole new sentence) instead of word-level hunks.
- * A low value keeps word-level splits for moderately heavy rewrites; only
- * fundamentally rewritten blocks collapse into a single decision.
- */
-const SIMILARITY_THRESHOLD = 0.3;
 /** Hunks separated by at most this many unchanged words merge into one decision. */
 const MAX_MERGE_GAP_WORDS = 2;
 
@@ -239,23 +232,6 @@ const hunksFromSegments = (oldText: string, newText: string, segments: CanvasDif
 export const diffHunks = (oldText: string, newText: string): CanvasTextHunk[] | null => {
     const segments = diffWords(oldText, newText);
     return segments ? hunksFromSegments(oldText, newText, segments) : null;
-};
-
-/** Share of unchanged characters; heavy rewrites fall below the hunk threshold. */
-const unchangedShare = (segments: CanvasDiffSegment[]): number => {
-    let equal = 0;
-    let oldLength = 0;
-    let newLength = 0;
-    for (const segment of segments) {
-        if (segment.kind === "equal") {
-            equal += segment.text.length;
-            oldLength += segment.text.length;
-            newLength += segment.text.length;
-        } else if (segment.kind === "delete") oldLength += segment.text.length;
-        else newLength += segment.text.length;
-    }
-    const longest = Math.max(oldLength, newLength);
-    return longest === 0 ? 1 : equal / longest;
 };
 
 /** Content as plain lines for the strikethrough/preview text. */
@@ -410,44 +386,6 @@ const inlineChanges = (
 ): CanvasChange[] | null => {
     const segments = diffWords(oldText, newText);
     if (!segments) return null;
-
-    // A fundamental rewrite is one decision between the two complete strings;
-    // word-level fragments would just be noise (and can produce insert-only
-    // hunks without a counterpart).
-    if (unchangedShare(segments) < SIMILARITY_THRESHOLD) {
-        // Fragments carry the real node/marks structure so diff views can render
-        // the removed and added text properly formatted.
-        const oldFragmentJson = oldText ? baseline.slice(oldTextStart, oldTextStart + oldText.length).content.toJSON() : undefined;
-        const newFragmentJson = newText ? target.slice(newTextStart, newTextStart + newText.length).content.toJSON() : undefined;
-        return [
-            {
-                id: nextChangeId(),
-                level: "inline" as const,
-                kind: oldText && newText ? "replace" : newText ? "insert" : "delete",
-                from: newTextStart,
-                to: newTextStart + newText.length,
-                oldSliceJson: oldText ? baseline.slice(oldTextStart, oldTextStart + oldText.length).toJSON() : null,
-                oldText,
-                newText,
-                previewPrefix,
-                oldFragmentJson,
-                newFragmentJson,
-                previewContext: context
-                    ? {
-                          oldText,
-                          oldJson: context.oldJson,
-                          newText,
-                          newJson: context.newJson,
-                          tag: context.tag,
-                          oldStart: 0,
-                          oldEnd: oldText.length,
-                          newStart: 0,
-                          newEnd: newText.length
-                      }
-                    : undefined
-            }
-        ];
-    }
 
     const hunks = hunksFromSegments(oldText, newText, segments);
     // An empty result means nothing visible is left to review (all hunks were

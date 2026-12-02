@@ -286,6 +286,7 @@ i18n
                             source_agent: "Vor Agent-Änderung",
                             source_agent_result: "Nach Agent-Änderung",
                             source_restore: "Wiederhergestellt",
+                            source_restore_before: "Vor Wiederherstellung",
                             source_autosave: "Automatische Sicherung",
                             source_cleared: "Geleert",
                             source_local: "Nur lokal (überschrieben)"
@@ -1316,6 +1317,7 @@ i18n
                             source_agent: "Before agent change",
                             source_agent_result: "After agent change",
                             source_restore: "Restored",
+                            source_restore_before: "Before restore",
                             source_autosave: "Automatic backup",
                             source_cleared: "Cleared",
                             source_local: "Local only (replaced)"
@@ -2375,6 +2377,7 @@ i18n
                             source_agent: "Vor da Agent-Änderung",
                             source_agent_result: "Nach da Agent-Änderung",
                             source_restore: "Wiedahergstellt",
+                            source_restore_before: "Vor da Wiederherstellung",
                             source_autosave: "Automatisch gsichert",
                             source_cleared: "Gleert",
                             source_local: "Nur lokal (überschrieben)"
@@ -3312,6 +3315,7 @@ i18n
                             source_agent: "Avant la modification par l'agent",
                             source_agent_result: "Après la modification par l'agent",
                             source_restore: "Restauré",
+                            source_restore_before: "Avant la restauration",
                             source_autosave: "Sauvegarde automatique",
                             source_cleared: "Vidé",
                             source_local: "Local uniquement (remplacé)"
@@ -4312,6 +4316,7 @@ i18n
                             source_agent: "До зміни агента",
                             source_agent_result: "Після зміни агента",
                             source_restore: "Відновлено",
+                            source_restore_before: "До відновлення",
                             source_autosave: "Автоматичне резервне копіювання",
                             source_cleared: "Очищено",
                             source_local: "Лише локально (перезаписано)"

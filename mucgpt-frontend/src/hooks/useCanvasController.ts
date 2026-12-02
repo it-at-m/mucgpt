@@ -1200,8 +1200,12 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             // against the document it replaced so it can still be rejected.
             clearReview();
             const preRestore = current.state.doc;
+            if (current.schema.nodeFromJSON(docJson).eq(preRestore)) return;
+            // The pre-restore state becomes its own version: once the restore
+            // review is accepted (or settled by the next agent write), it is the
+            // only way back to the state the document had before the restore.
+            snapshot("restore_before", preRestore);
             current.commands.setContent(docJson as Content);
-            if (current.state.doc.eq(preRestore)) return;
             snapshot("restore");
             startReview(preRestore, current);
         },

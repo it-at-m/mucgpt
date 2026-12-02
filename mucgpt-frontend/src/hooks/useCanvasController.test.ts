@@ -1583,4 +1583,39 @@ describe("agent change review", () => {
         expect(harness.current.getMarkdown()).toBe("Version B");
         expect(harness.current.pendingChangeCount).toBe(0);
     });
+
+    it("stores the pre-restore state as its own version pair", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("Version A");
+            harness.current.snapshot("manual");
+            harness.current.setMarkdown("Version B");
+        });
+        const revision = harness.current.revisions.manual[0].revision;
+
+        act(() => {
+            harness.current.restore(revision);
+        });
+        expect(harness.current.revisions.auto).toHaveLength(2);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["restore_before", "restore"]);
+        expect(JSON.stringify(harness.current.revisions.auto[0].doc_json)).toContain("Version B");
+        expect(JSON.stringify(harness.current.revisions.auto[1].doc_json)).toContain("Version A");
+
+        // Accepting the restore keeps the pre-restore state restorable.
+        act(() => {
+            harness.current.acceptAllChanges();
+        });
+        expect(harness.current.getMarkdown()).toBe("Version A");
+        const preRestoreRevision = harness.current.revisions.auto[0].revision;
+        act(() => {
+            harness.current.restore(preRestoreRevision);
+        });
+        expect(harness.current.getMarkdown()).toBe("Version B");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        act(() => {
+            harness.current.acceptAllChanges();
+        });
+        expect(harness.current.getMarkdown()).toBe("Version B");
+    });
 });

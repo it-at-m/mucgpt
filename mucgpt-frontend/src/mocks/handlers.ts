@@ -834,9 +834,9 @@ export async function startMockDocumentReview(documentId: string) {
 
 export async function submitMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
     const documentId = params.documentId as string;
+    const body = (await request.json()) as { revision: string; decisions: DocumentReviewDecision[] };
     const review = mockReviews.get(documentId);
     if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
-    const body = (await request.json()) as { revision: string; decisions: DocumentReviewDecision[] };
     if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
     const indices = body.decisions.map(decision => decision.occurrence_index);
     if (
@@ -877,14 +877,14 @@ export async function submitMockDocumentReview({ request, params }: { request: R
     return HttpResponse.json(snapshot);
 }
 
-async function confirmMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
+export async function confirmMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
     const documentId = params.documentId as string;
+    const body = (await request.json()) as { revision: string };
     const review = mockReviews.get(documentId);
     if (!review) {
         const ready = mockDocuments.find(item => item.id === documentId);
         return ready?.status === "ready" ? HttpResponse.json(ready) : HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
     }
-    const body = (await request.json()) as { revision: string };
     if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
     if (review.snapshot.occurrences.length && review.decisionsRevision !== body.revision)
         return HttpResponse.json({ detail: "Resolve each finding before confirming the document." }, { status: 422 });
@@ -902,6 +902,24 @@ async function confirmMockDocumentReview({ request, params }: { request: Request
     mockDocumentText.set(document.id, review.snapshot.text);
     mockReviews.delete(document.id);
     return HttpResponse.json(document);
+}
+
+export async function cancelMockDocumentReview({ params }: { params: Record<string, unknown> }) {
+    const id = params.documentId as string;
+    const review = mockReviews.get(id);
+    if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    if (review.mode === "manual" && review.previous) {
+        Object.assign(
+            mockDocuments.find(document => document.id === id)!,
+            review.previous
+        );
+    } else {
+        const index = mockDocuments.findIndex(document => document.id === id);
+        if (index !== -1) mockDocuments.splice(index, 1);
+        mockDocumentText.delete(id);
+    }
+    mockReviews.delete(id);
+    return new HttpResponse(null, { status: 204 });
 }
 
 const MOCK_CANVAS_DOCUMENT =
@@ -1945,23 +1963,7 @@ export const handlers = [
     }),
     http.post("/api/backend/v1/documents/:documentId/review/decisions", submitMockDocumentReview),
     http.post("/api/backend/v1/documents/:documentId/review/confirm", confirmMockDocumentReview),
-    http.delete("/api/backend/v1/documents/:documentId/review", ({ params }) => {
-        const id = params.documentId as string;
-        const review = mockReviews.get(id);
-        if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
-        if (review.mode === "manual" && review.previous) {
-            Object.assign(
-                mockDocuments.find(document => document.id === id)!,
-                review.previous
-            );
-        } else {
-            const index = mockDocuments.findIndex(document => document.id === id);
-            if (index !== -1) mockDocuments.splice(index, 1);
-            mockDocumentText.delete(id);
-        }
-        mockReviews.delete(id);
-        return new HttpResponse(null, { status: 204 });
-    }),
+    http.delete("/api/backend/v1/documents/:documentId/review", cancelMockDocumentReview),
     http.delete("/api/backend/v1/documents/:documentId", async ({ params }) => {
         await delay(300);
         const index = mockDocuments.findIndex(document => document.id === params.documentId);

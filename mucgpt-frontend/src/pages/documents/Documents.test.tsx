@@ -387,7 +387,7 @@ it("returns from the final review step to findings without losing decisions", as
 
     await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_back" }));
 
-    expect(screen.getByText("document_library.review_intro")).toBeInTheDocument();
+    expect(within(reviewDialog).getByTestId("document-review-status")).toHaveTextContent("document_library.review_decisions_ready");
     expect(within(reviewDialog).getByRole("radio", { name: "document_library.review_accept" })).toBeChecked();
     expect(within(reviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" })).toBeEnabled();
 });

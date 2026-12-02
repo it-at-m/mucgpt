@@ -1,5 +1,4 @@
 import {
-    Body1,
     Button as FluentButton,
     Caption1,
     Dialog,
@@ -9,14 +8,12 @@ import {
     DialogSurface,
     DialogTitle,
     MessageBar,
-    MessageBarActions,
     MessageBarBody,
-    MessageBarTitle,
     Radio,
     RadioGroup,
-    Subtitle2,
-    Text
+    Subtitle2
 } from "@fluentui/react-components";
+import { Dismiss20Regular } from "@fluentui/react-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -402,80 +399,47 @@ export function useDocumentReview(scope?: string) {
                     open
                     modalType="modal"
                     onOpenChange={(event, data) => {
-                        if (!data.open) event.preventDefault();
+                        if (!data.open) {
+                            event.preventDefault();
+                            if (busy) return;
+                            if (discardConfirmationOpen) {
+                                setDiscardConfirmationOpen(false);
+                                return;
+                            }
+                            if (cancelConfirmationOpen) {
+                                setCancelConfirmationOpen(false);
+                                return;
+                            }
+                            if (blocker?.state === "blocked") {
+                                blocker.reset();
+                                return;
+                            }
+                            setCancelConfirmationOpen(true);
+                        }
                     }}
                 >
                     <DialogSurface className={styles.dialog} backdrop={{ id: "document-review-backdrop" }}>
                         <DialogBody className={styles.dialogBody}>
-                            <DialogTitle>{t("document_library.review_title", { name: active.snapshot.filename })}</DialogTitle>
+                            <DialogTitle
+                                action={
+                                    <Button
+                                        appearance="subtle"
+                                        icon={<Dismiss20Regular />}
+                                        aria-label={t("document_library.review_close")}
+                                        disabled={busy}
+                                        onClick={() => {
+                                            setDiscardConfirmationOpen(false);
+                                            setCancelConfirmationOpen(true);
+                                        }}
+                                    />
+                                }
+                            >
+                                {t("document_library.review_title", { name: active.snapshot.filename })}
+                            </DialogTitle>
                             <DialogContent className={styles.content}>
-                                <Body1>{t(isFinalReviewStep ? "document_library.review_final_intro" : "document_library.review_intro")}</Body1>
-                                <Caption1>{t("document_library.review_inline_hint")}</Caption1>
                                 <span className={styles.screenReaderOnly} role="status" aria-atomic="true">
                                     {findingAnnouncement}
                                 </span>
-                                {active.snapshot.redacted && !isFinalReviewStep && !dirty && (
-                                    <MessageBar intent={active.snapshot.occurrences.length > 0 ? "warning" : "success"} className={styles.notice}>
-                                        <MessageBarBody>
-                                            {t(
-                                                active.snapshot.occurrences.length > 0
-                                                    ? "document_library.review_redacted_findings_notice"
-                                                    : "document_library.review_redacted_notice"
-                                            )}
-                                        </MessageBarBody>
-                                    </MessageBar>
-                                )}
-                                {!dirty && active.snapshot.edited && (
-                                    <MessageBar intent="info" className={styles.notice}>
-                                        <MessageBarBody>{t("document_library.review_edited_notice")}</MessageBarBody>
-                                    </MessageBar>
-                                )}
-                                {cancelConfirmationOpen && (
-                                    <MessageBar intent="warning" className={styles.notice}>
-                                        <MessageBarBody>
-                                            <MessageBarTitle>{t("document_library.review_cancel_confirmation_title")}</MessageBarTitle>
-                                            {t("document_library.review_cancel_confirmation_message")}
-                                            {dirty && ` ${t("document_library.review_unsaved_warning")}`}
-                                        </MessageBarBody>
-                                    </MessageBar>
-                                )}
-                                {blocker?.state === "blocked" && (
-                                    <MessageBar intent="warning" className={styles.notice}>
-                                        <MessageBarBody>
-                                            <MessageBarTitle>{t("document_library.review_leave_title")}</MessageBarTitle>
-                                            {t("document_library.review_unsaved_warning")}
-                                        </MessageBarBody>
-                                    </MessageBar>
-                                )}
-                                {error && (
-                                    <MessageBar intent="error" className={styles.notice}>
-                                        <MessageBarBody>{t(dirty ? "document_library.review_dirty_error" : "document_library.review_error")}</MessageBarBody>
-                                        <MessageBarActions>
-                                            <FluentButton appearance="secondary" disabled={busy || dirty} onClick={() => void reload()}>
-                                                {t(busy ? "document_library.review_reloading" : "document_library.review_reload")}
-                                            </FluentButton>
-                                        </MessageBarActions>
-                                    </MessageBar>
-                                )}
-                                {discardConfirmationOpen && (
-                                    <MessageBar intent="warning" className={styles.notice}>
-                                        <MessageBarBody>{t("document_library.review_unsaved_warning")}</MessageBarBody>
-                                    </MessageBar>
-                                )}
-                                {dirty && (
-                                    <MessageBar intent="warning" className={styles.notice}>
-                                        <MessageBarBody>{t("document_library.review_dirty_notice")}</MessageBarBody>
-                                    </MessageBar>
-                                )}
-                                {editBlocked && (
-                                    <MessageBar intent="warning" className={styles.notice}>
-                                        <MessageBarBody role="status">{t("document_library.review_protected_notice")}</MessageBarBody>
-                                    </MessageBar>
-                                )}
-                                <details className={styles.originalDisclosure}>
-                                    <summary>{t("document_library.review_original_text_label")}</summary>
-                                    <pre className={styles.originalText}>{active.snapshot.original_text}</pre>
-                                </details>
                                 <div
                                     className={`${styles.reviewLayout} ${isFinalReviewStep ? styles.reviewLayoutFinal : ""} ${isFinalReviewStep && active.snapshot.occurrences.length === 0 ? styles.reviewLayoutFinalSolo : ""}`}
                                 >
@@ -546,14 +510,10 @@ export function useDocumentReview(scope?: string) {
                                                                 className={styles.locationButton}
                                                                 aria-current={activeFindingIndex === index ? "location" : undefined}
                                                                 disabled={dirty}
-                                                                aria-describedby={`document-review-excerpt-${index}`}
                                                                 onClick={() => focusFinding(index, true)}
                                                             >
                                                                 {label}
                                                             </FluentButton>
-                                                            <Caption1 id={`document-review-excerpt-${index}`} className={styles.findingExcerpt}>
-                                                                {findingExcerpt(index)}
-                                                            </Caption1>
                                                             <RadioGroup
                                                                 layout="horizontal"
                                                                 value={decisions[index] ?? ""}
@@ -567,9 +527,6 @@ export function useDocumentReview(scope?: string) {
                                                         </div>
                                                     );
                                                 })}
-                                                {active.snapshot.occurrences.length === 0 && !dirty && (
-                                                    <Caption1>{t("document_library.review_no_findings")}</Caption1>
-                                                )}
                                             </div>
                                         </section>
                                     )}
@@ -591,14 +548,10 @@ export function useDocumentReview(scope?: string) {
                                                                 appearance="subtle"
                                                                 className={styles.locationButton}
                                                                 aria-current={activeFindingIndex === index ? "location" : undefined}
-                                                                aria-describedby={`document-review-excerpt-${index}`}
                                                                 onClick={() => focusFinding(index, true)}
                                                             >
                                                                 {t("document_library.review_occurrence", { number: index + 1, category })}
                                                             </FluentButton>
-                                                            <Caption1 id={`document-review-excerpt-${index}`} className={styles.findingExcerpt}>
-                                                                {findingExcerpt(index)}
-                                                            </Caption1>
                                                             <Caption1 className={styles.finalDecision}>{t("document_library.review_final_decision")}</Caption1>
                                                         </div>
                                                     );
@@ -607,117 +560,200 @@ export function useDocumentReview(scope?: string) {
                                         </section>
                                     )}
                                 </div>
-                                {active.snapshot.occurrences.length > 0 && !dirty && submittedRevision !== active.snapshot.revision && (
-                                    <Text className={styles.status} role="status">
-                                        {allDecisionsMade ? t("document_library.review_decisions_ready") : t("document_library.review_decisions_required")}
-                                    </Text>
-                                )}
                             </DialogContent>
-                            <DialogActions>
-                                {blocker?.state === "blocked" ? (
-                                    <>
-                                        <Button
-                                            autoFocus
-                                            appearance="secondary"
-                                            disabled={busy}
-                                            onClick={() => {
-                                                blocker.reset();
-                                                textRegion.current?.focus();
-                                            }}
+                            <DialogActions className={styles.footer}>
+                                <div className={styles.footerStatus} data-testid="document-review-status">
+                                    {blocker?.state === "blocked" ? (
+                                        <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>
+                                                <strong>{t("document_library.review_leave_title")}</strong> {t("document_library.review_unsaved_warning")}
+                                            </MessageBarBody>
+                                        </MessageBar>
+                                    ) : cancelConfirmationOpen ? (
+                                        <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>
+                                                {t("document_library.review_cancel_confirmation_message")}
+                                                {dirty && ` ${t("document_library.review_unsaved_warning")}`}
+                                            </MessageBarBody>
+                                        </MessageBar>
+                                    ) : discardConfirmationOpen ? (
+                                        <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>{t("document_library.review_unsaved_warning")}</MessageBarBody>
+                                        </MessageBar>
+                                    ) : error ? (
+                                        <MessageBar intent="error" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>
+                                                {t(dirty ? "document_library.review_dirty_error" : "document_library.review_error")}
+                                            </MessageBarBody>
+                                        </MessageBar>
+                                    ) : editBlocked ? (
+                                        <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>{t("document_library.review_protected_notice")}</MessageBarBody>
+                                        </MessageBar>
+                                    ) : dirty ? (
+                                        <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>{t("document_library.review_dirty_notice")}</MessageBarBody>
+                                        </MessageBar>
+                                    ) : active.snapshot.redacted && !isFinalReviewStep ? (
+                                        <MessageBar
+                                            intent={active.snapshot.occurrences.length > 0 ? "warning" : "success"}
+                                            role="status"
+                                            aria-live="polite"
+                                            className={styles.footerMessage}
                                         >
-                                            {t("document_library.review_keep_reviewing")}
-                                        </Button>
-                                        <Button appearance="secondary" tone="danger" disabled={busy} onClick={() => blocker.proceed()}>
-                                            {t("document_library.review_leave_confirm")}
-                                        </Button>
-                                    </>
-                                ) : cancelConfirmationOpen ? (
-                                    <>
-                                        <Button
-                                            ref={keepReviewingButton}
-                                            appearance="secondary"
-                                            disabled={busy}
-                                            onClick={() => setCancelConfirmationOpen(false)}
-                                        >
-                                            {t("document_library.review_keep_reviewing")}
-                                        </Button>
-                                        <Button
-                                            appearance="secondary"
-                                            tone="danger"
-                                            disabled={busy}
-                                            onClick={() => {
-                                                setCancelConfirmationOpen(false);
-                                                void cancel();
-                                            }}
-                                        >
-                                            {t("document_library.review_cancel_confirm")}
-                                        </Button>
-                                    </>
-                                ) : discardConfirmationOpen ? (
-                                    <>
-                                        <Button
-                                            ref={keepEditingButton}
-                                            appearance="secondary"
-                                            disabled={busy}
-                                            onClick={() => setDiscardConfirmationOpen(false)}
-                                        >
-                                            {t("document_library.review_keep_reviewing")}
-                                        </Button>
-                                        <Button
-                                            appearance="secondary"
-                                            tone="danger"
-                                            disabled={busy}
-                                            onClick={() => {
-                                                setTextDraft(active.snapshot.text);
-                                                setEditorVersion(value => value + 1);
-                                                setEditBlocked(false);
-                                                setDiscardConfirmationOpen(false);
-                                            }}
-                                        >
-                                            {t("document_library.review_discard_edits")}
-                                        </Button>
-                                    </>
-                                ) : (
-                                    <>
+                                            <MessageBarBody>
+                                                {t(
+                                                    active.snapshot.occurrences.length > 0
+                                                        ? "document_library.review_redacted_findings_notice"
+                                                        : "document_library.review_redacted_notice"
+                                                )}
+                                            </MessageBarBody>
+                                        </MessageBar>
+                                    ) : !dirty && active.snapshot.edited ? (
+                                        <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>{t("document_library.review_edited_notice")}</MessageBarBody>
+                                        </MessageBar>
+                                    ) : isFinalReviewStep ? (
+                                        <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>{t("document_library.review_final_intro")}</MessageBarBody>
+                                        </MessageBar>
+                                    ) : active.snapshot.occurrences.length === 0 ? (
+                                        <MessageBar intent="success" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>{t("document_library.review_no_findings")}</MessageBarBody>
+                                        </MessageBar>
+                                    ) : (
+                                        <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBarBody>
+                                                {t(allDecisionsMade ? "document_library.review_decisions_ready" : "document_library.review_decisions_required")}
+                                            </MessageBarBody>
+                                        </MessageBar>
+                                    )}
+                                </div>
+                                <div className={styles.footerActions} data-testid="document-review-actions">
+                                    {!blocker && !cancelConfirmationOpen && !discardConfirmationOpen && (
                                         <Button
                                             key="cancel"
                                             ref={cancelButton}
-                                            appearance="secondary"
+                                            size="small"
+                                            appearance="subtle"
                                             disabled={busy}
                                             onClick={() => setCancelConfirmationOpen(true)}
                                         >
                                             {t("document_library.review_cancel")}
                                         </Button>
-                                        {isFinalReviewStep && (
-                                            <Button key="back" appearance="secondary" disabled={busy} onClick={returnToFindings}>
-                                                {t("document_library.review_back")}
+                                    )}
+                                    {blocker?.state === "blocked" ? (
+                                        <>
+                                            <Button
+                                                autoFocus
+                                                size="small"
+                                                appearance="secondary"
+                                                disabled={busy}
+                                                onClick={() => {
+                                                    blocker.reset();
+                                                    textRegion.current?.focus();
+                                                }}
+                                            >
+                                                {t("document_library.review_keep_reviewing")}
                                             </Button>
-                                        )}
-                                        {dirty && (
-                                            <Button ref={discardButton} appearance="secondary" disabled={busy} onClick={() => setDiscardConfirmationOpen(true)}>
+                                            <Button size="small" appearance="secondary" tone="danger" disabled={busy} onClick={() => blocker.proceed()}>
+                                                {t("document_library.review_leave_confirm")}
+                                            </Button>
+                                        </>
+                                    ) : cancelConfirmationOpen ? (
+                                        <>
+                                            <Button
+                                                ref={keepReviewingButton}
+                                                size="small"
+                                                appearance="secondary"
+                                                disabled={busy}
+                                                onClick={() => setCancelConfirmationOpen(false)}
+                                            >
+                                                {t("document_library.review_keep_reviewing")}
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                appearance="secondary"
+                                                tone="danger"
+                                                disabled={busy}
+                                                onClick={() => {
+                                                    setCancelConfirmationOpen(false);
+                                                    void cancel();
+                                                }}
+                                            >
+                                                {t("document_library.review_cancel_confirm")}
+                                            </Button>
+                                        </>
+                                    ) : discardConfirmationOpen ? (
+                                        <>
+                                            <Button
+                                                ref={keepEditingButton}
+                                                size="small"
+                                                appearance="secondary"
+                                                disabled={busy}
+                                                onClick={() => setDiscardConfirmationOpen(false)}
+                                            >
+                                                {t("document_library.review_keep_reviewing")}
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                appearance="secondary"
+                                                tone="danger"
+                                                disabled={busy}
+                                                onClick={() => {
+                                                    setTextDraft(active.snapshot.text);
+                                                    setEditorVersion(value => value + 1);
+                                                    setEditBlocked(false);
+                                                    setDiscardConfirmationOpen(false);
+                                                }}
+                                            >
+                                                {t("document_library.review_discard_confirm")}
+                                            </Button>
+                                        </>
+                                    ) : dirty ? (
+                                        <>
+                                            <Button
+                                                ref={discardButton}
+                                                size="small"
+                                                appearance="secondary"
+                                                disabled={busy}
+                                                onClick={() => setDiscardConfirmationOpen(true)}
+                                            >
                                                 {t("document_library.review_discard_edits")}
                                             </Button>
-                                        )}
-                                        {dirty && (
-                                            <Button appearance="secondary" disabled={busy} onClick={() => void saveText()}>
+                                            <Button size="small" appearance="primary" disabled={busy} onClick={() => void saveText()}>
                                                 {t(busy ? "document_library.review_saving_edits" : "document_library.review_save_edits")}
                                             </Button>
-                                        )}
-                                        {active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision && (
-                                            <Button
-                                                key="apply"
-                                                appearance="secondary"
-                                                disabled={busy || dirty || !allDecisionsMade}
-                                                onClick={() => void submitDecisions()}
-                                            >
-                                                {t("document_library.review_apply_decisions")}
-                                            </Button>
-                                        )}
-                                        <Button key="confirm" appearance="primary" disabled={busy || !canConfirm} onClick={() => void confirm()}>
-                                            {t("document_library.review_confirm")}
-                                        </Button>
-                                    </>
-                                )}
+                                        </>
+                                    ) : (
+                                        <>
+                                            {error && (
+                                                <Button size="small" appearance="secondary" disabled={busy} onClick={() => void reload()}>
+                                                    {t(busy ? "document_library.review_reloading" : "document_library.review_reload")}
+                                                </Button>
+                                            )}
+                                            {isFinalReviewStep && (
+                                                <Button size="small" appearance="secondary" disabled={busy} onClick={returnToFindings}>
+                                                    {t("document_library.review_back")}
+                                                </Button>
+                                            )}
+                                            {active.snapshot.occurrences.length > 0 && !isFinalReviewStep ? (
+                                                <Button
+                                                    size="small"
+                                                    appearance="primary"
+                                                    disabled={busy || !allDecisionsMade}
+                                                    onClick={() => void submitDecisions()}
+                                                >
+                                                    {t("document_library.review_apply_decisions")}
+                                                </Button>
+                                            ) : (
+                                                <Button size="small" appearance="primary" disabled={busy || !canConfirm} onClick={() => void confirm()}>
+                                                    {t("document_library.review_confirm")}
+                                                </Button>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
                             </DialogActions>
                         </DialogBody>
                     </DialogSurface>

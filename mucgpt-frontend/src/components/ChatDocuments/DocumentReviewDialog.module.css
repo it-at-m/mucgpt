@@ -1,6 +1,6 @@
 .dialog {
     box-sizing: border-box;
-    width: min(90vw, 90rem);
+    width: min(94vw, 96rem);
     min-width: min(48rem, calc(100vw - 2rem));
     max-width: calc(100vw - 2rem);
     height: calc(100dvh - 2rem);
@@ -22,34 +22,12 @@
     overflow-y: auto;
 }
 
-.notice {
-    margin-block: var(--spacingVerticalM);
-}
-
 .reviewLayout {
     display: grid;
     flex: 1;
     grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr);
     gap: var(--spacingHorizontalL);
     min-height: 0;
-    margin-block-start: var(--spacingVerticalM);
-}
-
-.originalText {
-    margin: 0;
-    color: var(--colorNeutralForeground1);
-    font-family: var(--fontFamilyBase);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
-.originalDisclosure {
-    margin-block-start: var(--spacingVerticalM);
-}
-
-.originalDisclosure pre {
-    max-height: 12rem;
-    overflow: auto;
     margin-block-start: var(--spacingVerticalS);
 }
 
@@ -113,9 +91,11 @@
 
 .findingsHeader {
     display: flex;
-    flex-direction: column;
-    gap: var(--spacingVerticalS);
-    padding-block-end: var(--spacingVerticalL);
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    padding-block-end: var(--spacingVerticalM);
 }
 
 .findingsHeading {
@@ -126,8 +106,7 @@
 }
 
 .nextUnreviewed {
-    align-self: stretch;
-    justify-content: center;
+    flex-shrink: 0;
 }
 
 .findingList {
@@ -181,14 +160,44 @@
     color: var(--colorBrandForeground1);
 }
 
-.status {
-    display: block;
-    margin-block-start: var(--spacingVerticalM);
+.footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: var(--spacingHorizontalM);
+    flex-shrink: 0;
+    min-height: 3.5rem;
 }
 
-.findingExcerpt {
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
+.footerActions {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    min-width: 0;
+    min-height: 3rem;
+}
+
+.footerActions {
+    flex-wrap: wrap;
+    align-content: center;
+    justify-content: flex-end;
+}
+
+.footerStatus {
+    display: flex;
+    min-width: 0;
+    min-height: 3rem;
+    align-items: center;
+}
+
+.footerMessage {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 3rem;
+    margin: 0;
+    align-items: center;
 }
 
 .screenReaderOnly {
@@ -220,5 +229,22 @@
 
     .reviewLayoutFinalSolo {
         grid-template-rows: minmax(0, 1fr);
+    }
+
+    .footer {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--spacingVerticalS);
+    }
+
+    .footerStatus {
+        grid-row: 1;
+        grid-column: 1 / -1;
+    }
+
+    .footerActions {
+        grid-row: 2;
+        grid-column: 1;
+        flex-wrap: wrap;
+        justify-content: flex-end;
     }
 }

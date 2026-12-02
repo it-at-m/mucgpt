@@ -2,8 +2,8 @@
 
 from alembic import op
 
-revision = "0007_document_review"
-down_revision = "0006_guardrail_occurrences"
+revision = "0008_document_review"
+down_revision = "0007_chat_image_decisions"
 branch_labels = None
 depends_on = None
 

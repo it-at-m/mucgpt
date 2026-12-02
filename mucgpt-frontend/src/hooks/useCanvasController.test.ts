@@ -1084,7 +1084,8 @@ describe("agent change review", () => {
         expect(harness.current.getMarkdown()).toBe("Der Hund rennt sehr schnell.");
         expect(harness.current.toCanvasState()?.content).toBe("Der Hund rennt sehr schnell.");
         // One baseline revision (the pre-turn document) is stored per turn.
-        expect(harness.current.revisions.auto).toHaveLength(1);
+        expect(harness.current.revisions.auto).toHaveLength(2);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent", "agent_result"]);
         expect(reviewElement(harness, "accept")).not.toBeNull();
         expect(reviewElement(harness, "reject")).not.toBeNull();
     });
@@ -1106,7 +1107,53 @@ describe("agent change review", () => {
         });
         expect(harness.current.pendingChangeCount).toBe(1);
         expect(harness.current.getMarkdown()).toBe("Noch neuer");
+        // Without user edits between the turns the unchanged state merges:
+        // turn 1's "after" entry is retagged to the new "before" role.
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent", "agent", "agent_result"]);
+    });
+
+    it("stores one generated-content entry for create and immediate agent edit", () => {
+        const harness = renderController();
+        harness.render(undefined);
+
+        // First write into a blank canvas: generated content is the "after" entry.
+        act(() => {
+            harness.current.beginAgentCanvasWrite();
+            harness.current.applyStreamEvent({ state: "UPDATE", content: "Erster Agententwurf", metadata: { canvas_revision: 1 } });
+            harness.current.finishAgentCanvasWrite();
+        });
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent_result"]);
+
+        // Direct agent edit: the unchanged draft retags to the "before" role,
+        // the edit itself becomes the new "after" entry — no duplicate.
+        runCanvasTurn(harness, "Erster Agententwurf", "Erster Agententwurf mit Änderung");
         expect(harness.current.revisions.auto).toHaveLength(2);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent", "agent_result"]);
+    });
+
+    it("keeps the after-entry visible for a fully rejected change", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Alt", "Neu");
+
+        act(() => {
+            harness.current.rejectAllChanges();
+        });
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(harness.current.getMarkdown()).toBe("Alt");
+        // Rejections store nothing new: the raw agent output stays in the ring
+        // and the drawer shows its diff against the reverted document.
+        expect(harness.current.revisions.auto).toHaveLength(2);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent", "agent_result"]);
+    });
+
+    it("stores nothing when an agent write changes nothing", () => {
+        const harness = renderController();
+        harness.render(undefined);
+
+        runCanvasTurn(harness, "Selber Text", "Selber Text");
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(harness.current.revisions.auto).toHaveLength(0);
     });
 
     it("leaves pending changes alone when the run does not touch the canvas", () => {

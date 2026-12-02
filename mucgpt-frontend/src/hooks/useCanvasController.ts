@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Content, Editor } from "@tiptap/core";
 import { useEditor } from "@tiptap/react";
-import { Slice, type Mark, type Node as PMNode } from "@tiptap/pm/model";
+import { Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
@@ -119,6 +119,33 @@ export const markdownStorage = (editor: Editor): MarkdownEditorStorage =>
     (editor.storage as unknown as Record<string, unknown>).markdown as MarkdownEditorStorage;
 
 const pushCapped = (ring: CanvasRevision[], revision: CanvasRevision, cap: number): CanvasRevision[] => [...ring, revision].slice(-cap);
+
+/**
+ * Auto-ring append with adjacency deduplication: a new entry whose content
+ * equals the newest ring entry merges into it instead of storing twice —
+ * and when the arriving entry is an agent baseline, the label of the existing
+ * entry switches to "state before an agent change": the same document now
+ * occupies both roles. Marker entries (cleared) and conflict/local entries
+ * keep their label because their source carries load-path semantics.
+ */
+const pushAutoDeduped = (ring: CanvasRevision[], schema: Schema | undefined, revision: CanvasRevision): CanvasRevision[] => {
+    const newest = ring[ring.length - 1];
+    if (newest && schema) {
+        let identical = false;
+        try {
+            identical = schema.nodeFromJSON(newest.doc_json).eq(schema.nodeFromJSON(revision.doc_json));
+        } catch {
+            identical = false;
+        }
+        if (identical) {
+            if (revision.source === "agent" && (newest.source === "agent_result" || newest.source === "autosave")) {
+                return [...ring.slice(0, -1), { ...newest, source: "agent" }];
+            }
+            return ring;
+        }
+    }
+    return pushAutoCapped(ring, revision, AUTO_RING_CAP);
+};
 
 /**
  * Pushing a pre-clear rollback checkpoint into a full auto ring evicts the
@@ -1093,6 +1120,8 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         // Pre-clear rollback checkpoint: stores the last captured nonempty
         // document (the editor is already empty at clear time). A backup-aware
         // eviction protects agent versions in the shared auto ring.
+        const current = editorRef.current;
+        const schema = current && !current.isDestroyed ? current.state.schema : undefined;
         if (source === "autosave") {
             const docJson = lastNonEmptyDocRef.current;
             if (docJson === null) return;
@@ -1102,10 +1131,9 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                 timestamp: Date.now(),
                 source
             };
-            setRevisions(prev => ({ ...prev, auto: pushAutoCapped(prev.auto, revision, AUTO_RING_CAP) }));
+            setRevisions(prev => ({ ...prev, auto: pushAutoDeduped(prev.auto, schema, revision) }));
             return;
         }
-        const current = editorRef.current;
         if (!current && !doc) return;
         const revision: CanvasRevision = {
             revision: nextRevisionRef.current++,
@@ -1116,7 +1144,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         setRevisions(prev =>
             source === "manual"
                 ? { ...prev, manual: pushCapped(prev.manual, revision, MANUAL_RING_CAP) }
-                : { ...prev, auto: pushAutoCapped(prev.auto, revision, AUTO_RING_CAP) }
+                : { ...prev, auto: pushAutoDeduped(prev.auto, schema, revision) }
         );
     }, []);
 
@@ -1137,16 +1165,18 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         agentBaselineRef.current = null;
         if (!current || current.isDestroyed || !baseline) return;
         // The first write into a canvas without text is not reviewed: approval is
-        // the default and there is no prior content to reject back to. Store the
-        // new document as the recovery revision instead — the empty-server
-        // fallback in the load path uses the newest revision.
+        // the default and there is no prior content to reject back to. The
+        // generated content itself is the "after the agent change" entry.
         if (isBlankCanvas(baseline)) {
-            if (!isBlankCanvas(current.state.doc)) snapshot("agent", current.state.doc);
+            if (!isBlankCanvas(current.state.doc)) snapshot("agent_result", current.state.doc);
             return;
         }
         if (startReview(baseline, current) === 0) return;
-        // The pre-turn document is the single auto revision of a turn.
+        // The turn stores both sides: the pre-turn state and the agent's raw
+        // output. Approvals never change the document text, so nothing more is
+        // stored when the review settles.
         snapshot("agent", baseline);
+        snapshot("agent_result", current.state.doc);
     }, [snapshot, startReview]);
 
     const restore = useCallback(

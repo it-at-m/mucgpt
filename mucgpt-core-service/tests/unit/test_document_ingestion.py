@@ -75,6 +75,31 @@ def user(user_id="demo-user-5"):
     return AuthenticationResult(user_id=user_id, token="test", department="shared")
 
 
+def test_initial_excerpt_redacts_findings_shifted_inside_preview():
+    first_sensitive_value = "a" * 40 + "@example.org"
+    shifted_sensitive_value = "b@example.org"
+    text = (
+        first_sensitive_value
+        + "x" * (1000 - len(first_sensitive_value))
+        + shifted_sensitive_value
+    )
+    occurrences = [
+        {"start": 0, "end": len(first_sensitive_value)},
+        {
+            "start": 1000,
+            "end": 1000 + len(shifted_sensitive_value),
+        },
+    ]
+
+    preview = services.create_initial_excerpt(
+        text, DocumentConfig(preview_max_chars=1000), occurrences
+    )
+
+    assert first_sensitive_value not in preview
+    assert shifted_sensitive_value not in preview
+    assert preview.count("[REDACTED]") == 2
+
+
 def upload(
     body=b"original binary",
     *,

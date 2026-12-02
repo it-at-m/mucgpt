@@ -77,14 +77,12 @@ def create_initial_excerpt(
     occurrences: Sequence[dict[str, Any]] = (),
 ) -> str:
     """Return first N characters of the document text to inject into system prompt"""
-    excerpt_end = min(len(text), settings.preview_max_chars)
-    affected = {
-        index
-        for index, occurrence in enumerate(occurrences)
-        if occurrence.get("start", excerpt_end) < excerpt_end
-    }
-    if affected:
-        text = _redact_occurrences(text, list(occurrences), affected)
+    if occurrences:
+        # Redacting before slicing prevents a later finding from shifting into
+        # the excerpt when an earlier replacement shortens the text.
+        text = _redact_occurrences(
+            text, list(occurrences), set(range(len(occurrences)))
+        )
     return text[: settings.preview_max_chars]
 
 

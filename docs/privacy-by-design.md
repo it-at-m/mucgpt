@@ -36,16 +36,14 @@ better than one.
 
 ## Configurable policy
 
+::: warning Planned
+Configurable policies and risk-appropriate safeguards are still in development.
+Today the levels are configured and displayed centrally; enforcement follows
+step by step.
+
 Your organization defines in a policy how the different protection levels are
 handled: for example, which level applies to a chat, a document or an assistant,
 and what happens when content crosses a boundary.
-
-::: warning Planned
-Configurable policies are still in development. Today the levels are configured
-and displayed centrally; enforcement follows step by step.
-:::
-
-## Risk-appropriate safeguards
 
 Depending on the risk, MUCGPT applies suitable methods to prevent data leakage,
 for example:
@@ -59,6 +57,7 @@ for example:
 
 Together, these safeguards ensure that higher protection levels trigger stricter
 checks.
+:::
 
 ## Current status
 

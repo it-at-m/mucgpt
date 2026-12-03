@@ -36,17 +36,15 @@ beschreiben den Inhalt besser als eine.
 
 ## Einstellbare Richtlinie
 
+::: warning Geplant
+Einstellbare Richtlinien und risikogerechte Schutzmaßnahmen sind noch in
+Entwicklung. Heute werden die Stufen zentral konfiguriert und angezeigt; die
+Durchsetzung folgt Schritt für Schritt.
+
 Wie mit unterschiedlichen Schutzstufen umgegangen wird, legt Ihre Organisation
 in einer Richtlinie fest: zum Beispiel, welche Stufe für einen Chat, ein Dokument
 oder einen Assistenten gilt und was passiert, wenn Inhalte eine Grenze
 überschreiten.
-
-::: warning Geplant
-Einstellbare Richtlinien sind noch in Entwicklung. Heute werden die Stufen
-zentral konfiguriert und angezeigt; die Durchsetzung folgt Schritt für Schritt.
-:::
-
-## Risikogerechte Schutzmaßnahmen
 
 Je nach Risiko wendet MUCGPT passende Methoden an, um Datenabfluss zu verhindern.
 Beispiele:
@@ -60,6 +58,7 @@ Beispiele:
 
 Das Zusammenspiel dieser Maßnahmen sorgt dafür, dass höhere Schutzstufen
 strengere Prüfungen auslösen.
+:::
 
 ## Aktueller Stand
 

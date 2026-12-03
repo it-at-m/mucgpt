@@ -165,4 +165,4 @@ def test_classification_scheme_accepts_empty_levels():
 def test_classifications_reject_unknown_dimensions():
     """Only the two documented dimensions are accepted."""
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        ClassificationsConfig(confidentiality={}, privacy={})
+        ClassificationsConfig.model_validate({"confidentiality": {}, "privacy": {}})

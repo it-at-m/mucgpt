@@ -158,7 +158,8 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, ch
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
             anchor.href = url;
-            anchor.download = `${exportBaseName()}.${EXPORT_FILE_EXTENSIONS[target]}`;
+            const fileName = `${exportBaseName()}.${EXPORT_FILE_EXTENSIONS[target]}`;
+            anchor.download = fileName;
             anchor.click();
             URL.revokeObjectURL(url);
             // Backend counts plus frontend-only failures; the sets are
@@ -185,7 +186,7 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, ch
                 );
                 showWarning(t("canvas.toolbar.export_images_failed_title"), message);
             } else {
-                showSuccess(t("canvas.toolbar.export_started"));
+                showSuccess(t("canvas.toolbar.export_started", { filename: fileName }));
             }
         } catch (error) {
             console.error(`Canvas export to ${target} failed:`, error);

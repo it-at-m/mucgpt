@@ -282,6 +282,7 @@ describe("CanvasToolbar export filename", () => {
             await userEvent.setup().click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
             await userEvent.setup().click(await screen.findByRole("menuitem", { name: "canvas.toolbar.export_pdf" }));
             await waitFor(() => expect(readDownload()).toBe("Kita Gebühren.pdf"));
+            expect(showSuccess).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Kita Gebühren.pdf"}');
         } finally {
             editor.destroy();
         }

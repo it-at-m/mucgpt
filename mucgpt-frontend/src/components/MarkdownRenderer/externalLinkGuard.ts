@@ -30,7 +30,8 @@ const subscribe = (listener: () => void) => {
  */
 export const paramsWereStripped = (rawUrl: string, policyUrl: string): boolean => {
     try {
-        const raw = new URL(rawUrl.trim().startsWith("www.") ? `http://${rawUrl.trim()}` : rawUrl.trim());
+        const trimmed = rawUrl.trim();
+        const raw = new URL(/^www\./i.test(trimmed) ? `http://${trimmed}` : trimmed);
         const policy = new URL(policyUrl);
         return (raw.search !== "" || raw.hash !== "") && policy.search === "" && policy.hash === "";
     } catch {

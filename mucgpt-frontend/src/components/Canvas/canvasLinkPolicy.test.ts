@@ -226,6 +226,15 @@ describe("interceptLinkClicks", () => {
         expect(requestExternalLink).toHaveBeenCalledWith("http://www.evil.com/p", { strippedParams: true });
     });
 
+    it("notes stripped parameters for uppercase www. autolink texts too", () => {
+        const anchor = document.createElement("a");
+        anchor.setAttribute("href", "http://www.evil.com/p");
+        anchor.textContent = "WWW.evil.com/p?c=1";
+        const event = { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
+        expect(requestExternalLink).toHaveBeenCalledWith("http://www.evil.com/p", { strippedParams: true });
+    });
+
     it("confirms mailto links like the chat (the host allowlist cannot match them)", () => {
         const event = makeEvent("mailto:office@muenchen.de");
         expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);

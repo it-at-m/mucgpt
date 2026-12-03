@@ -259,7 +259,7 @@ i18n
                             export_failed_message: "Der Export nach {{target}} ist fehlgeschlagen. Bitte versuche es erneut.",
                             export_images_failed_title: "Einige Bilder fehlen im Export",
                             export_images_failed_message:
-                                "Der Anbieter dieser Bilder erlaubt das automatische Herunterladen nicht, deshalb erscheinen sie im Export nur als Link: {{urls}}",
+                                "Diese Bilder konnten nicht heruntergeladen werden, deshalb erscheinen sie im Export nur als Link: {{urls}}",
                             close: "Canvas schließen"
                         },
                         fragment: {
@@ -1278,8 +1278,7 @@ i18n
                             export_started: "Export created – the file was saved to your downloads.",
                             export_failed_message: "Exporting to {{target}} failed. Please try again.",
                             export_images_failed_title: "Some images are missing in the export",
-                            export_images_failed_message:
-                                "The provider of these images does not allow automatic downloading, so they appear in the export as links only: {{urls}}",
+                            export_images_failed_message: "These images could not be downloaded, so they appear in the export as links only: {{urls}}",
                             close: "Close canvas"
                         },
                         fragment: {
@@ -2328,7 +2327,7 @@ i18n
                             export_failed_message: "Da Export noch {{target}} is feigschlogn. Bitte versuach's no amoi.",
                             export_images_failed_title: "Einige Bilder fejn im Export",
                             export_images_failed_message:
-                                "Da Anbieter von dene Bilder lat's ned zu, dass ma's automatisch obalada duaf, deshalb wern's im Export nua ois Link ozoagt: {{urls}}",
+                                "Dene Bilder konnt'n ned automatisch obalada worn, deshalb wern's im Export nua ois Link ozoagt: {{urls}}",
                             close: "Canvas schließn"
                         },
                         fragment: {
@@ -3255,7 +3254,7 @@ i18n
                             export_failed_message: "L'export vers {{target}} a échoué. Veuillez réessayer.",
                             export_images_failed_title: "Certaines images manquent dans l'export",
                             export_images_failed_message:
-                                "Le fournisseur de ces images n'autorise pas le téléchargement automatique, elles apparaissent donc dans l'export uniquement sous forme de lien : {{urls}}",
+                                "Ces images n'ont pas pu être téléchargées, elles apparaissent donc dans l'export uniquement sous forme de lien : {{urls}}",
                             close: "Fermer le canvas"
                         },
                         fragment: {
@@ -4243,7 +4242,7 @@ i18n
                             export_failed_message: "Не вдалося експортувати в {{target}}. Спробуйте ще раз.",
                             export_images_failed_title: "Деякі зображення відсутні в експорті",
                             export_images_failed_message:
-                                "Постачальник цих зображень не дозволяє автоматичне завантаження, тому в експорті вони відображаються лише як посилання: {{urls}}",
+                                "Ці зображення не вдалося завантажити, тому в експорті вони відображаються лише як посилання: {{urls}}",
                             close: "Закрити canvas"
                         },
                         fragment: {

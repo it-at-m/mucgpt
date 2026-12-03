@@ -32,6 +32,7 @@ describe("externalLinkGuard", () => {
         expect(paramsWereStripped("not a url", "https://example.com/a")).toBe(false);
         expect(paramsWereStripped("www.example.com/a?b=1", "http://www.example.com/a")).toBe(true);
         expect(paramsWereStripped("www.example.com/a", "http://www.example.com/a")).toBe(false);
+        expect(paramsWereStripped("WWW.example.com/a?b=1", "http://www.example.com/a")).toBe(true);
     });
 
     it("opens web targets in a new tab and mailto targets via anchor", () => {

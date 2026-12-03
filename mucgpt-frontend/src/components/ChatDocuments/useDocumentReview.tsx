@@ -190,6 +190,12 @@ export function useDocumentReview(scope?: string) {
     }, [active]);
 
     useEffect(() => {
+        if (active && editorSeedForActive && textDraft === active.snapshot.text) {
+            setEditorSeed(undefined);
+        }
+    }, [active, editorSeedForActive, textDraft]);
+
+    useEffect(() => {
         if (cancelConfirmationOpen) keepReviewingButton.current?.focus();
         else if (hadCancelConfirmation.current) cancelButton.current?.focus();
         hadCancelConfirmation.current = cancelConfirmationOpen;

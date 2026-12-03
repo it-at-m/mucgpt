@@ -238,8 +238,8 @@ it("loads a conflicting revision without misapplying findings or resubmitting th
     };
     const savedSnapshot = {
         ...currentSnapshot,
-        text: "unsaved email phone",
-        occurrences: [{ ...currentSnapshot.occurrences[0], start: 8, end: 13 }],
+        text: "corrected newer email phone",
+        occurrences: [{ ...currentSnapshot.occurrences[0], start: 16, end: 21 }],
         revision: "revision-3"
     };
     vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409)).mockResolvedValueOnce(savedSnapshot);
@@ -266,12 +266,25 @@ it("loads a conflicting revision without misapplying findings or resubmitting th
     expect(reappliedEditor).toHaveTextContent("unsaved email phone");
     expect(reappliedEditor.querySelector("mark")).toBeNull();
 
+    reappliedEditor.textContent = currentSnapshot.text;
+    fireEvent.input(reappliedEditor, { inputType: "insertText" });
+    await waitFor(() => {
+        expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent(currentSnapshot.text);
+        expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" }).querySelector("mark")).toHaveTextContent("email");
+    });
+
+    const restoredEditor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(restoredEditor, { clipboardData: { getData: () => "corrected " } });
+    await waitFor(() =>
+        expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("corrected newer email phone")
+    );
+
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
 
-    await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "unsaved email phone"));
+    await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "corrected newer email phone"));
     await waitFor(() => {
         const savedEditor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
-        expect(savedEditor).toHaveTextContent("unsaved email phone");
+        expect(savedEditor).toHaveTextContent("corrected newer email phone");
         expect(savedEditor.querySelector("mark")).toHaveTextContent("email");
     });
 });

@@ -169,6 +169,8 @@ export function useDocumentReview(scope?: string) {
     const [findingAnnouncement, setFindingAnnouncement] = useState("");
     const dirty = Boolean(active) && textDraft !== active!.snapshot.text;
     const findingCharacters = useMemo(() => (active?.snapshot.occurrences.length ? Array.from(active.snapshot.text) : []), [active?.snapshot]);
+    const editorSeedForActive =
+        active && editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision ? editorSeed : undefined;
 
     useEffect(() => {
         setActiveFindingIndex(0);
@@ -508,12 +510,8 @@ export function useDocumentReview(scope?: string) {
                                         <ReviewTextEditor
                                             ref={editorRef}
                                             key={`${active.snapshot.id}:${active.snapshot.revision}:${editorVersion}`}
-                                            text={
-                                                editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision
-                                                    ? editorSeed.text
-                                                    : active.snapshot.text
-                                            }
-                                            occurrences={active.snapshot.occurrences}
+                                            text={editorSeedForActive?.text ?? active.snapshot.text}
+                                            occurrences={editorSeedForActive ? [] : active.snapshot.occurrences}
                                             label={t("document_library.review_edit_text_label")}
                                             disabled={busy || cancelConfirmationOpen || discardConfirmationOpen || blocker?.state === "blocked"}
                                             onBlocked={() => setEditBlocked(true)}

@@ -229,9 +229,19 @@ it("keeps the draft when rescanning fails and prevents release or accidental rel
     expect(screen.getByRole("button", { name: "document_library.review_save_edits" })).toBeEnabled();
 });
 
-it("loads a conflicting revision without losing or resubmitting the local draft", async () => {
-    const currentSnapshot = { ...snapshot, text: "newer email phone", revision: "revision-2" };
-    const savedSnapshot = { ...currentSnapshot, text: "unsaved email phone", revision: "revision-3" };
+it("loads a conflicting revision without misapplying findings or resubmitting the local draft", async () => {
+    const currentSnapshot = {
+        ...snapshot,
+        text: "newer email phone",
+        occurrences: [{ ...snapshot.occurrences[0], start: 6, end: 11 }],
+        revision: "revision-2"
+    };
+    const savedSnapshot = {
+        ...currentSnapshot,
+        text: "unsaved email phone",
+        occurrences: [{ ...currentSnapshot.occurrences[0], start: 8, end: 13 }],
+        revision: "revision-3"
+    };
     vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409)).mockResolvedValueOnce(savedSnapshot);
     vi.mocked(getDocumentReviewApi).mockResolvedValue(currentSnapshot);
     render(<ReviewHarness />);
@@ -246,14 +256,23 @@ it("loads a conflicting revision without losing or resubmitting the local draft"
     fireEvent.click(reload);
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("newer email phone"));
+    const reloadedEditor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(reloadedEditor.querySelector("mark")).toHaveTextContent("email");
     expect(screen.getByRole("button", { name: "document_library.review_reapply_edits" })).toBeInTheDocument();
     expect(saveDocumentReviewTextApi).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_reapply_edits" }));
-    expect(await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("unsaved email phone");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("unsaved email phone"));
+    const reappliedEditor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(reappliedEditor).toHaveTextContent("unsaved email phone");
+    expect(reappliedEditor.querySelector("mark")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
 
     await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "unsaved email phone"));
-    expect(await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("unsaved email phone");
+    await waitFor(() => {
+        const savedEditor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+        expect(savedEditor).toHaveTextContent("unsaved email phone");
+        expect(savedEditor.querySelector("mark")).toHaveTextContent("email");
+    });
 });
 
 it("requires rechecking edits even when the previous scan had no findings", async () => {

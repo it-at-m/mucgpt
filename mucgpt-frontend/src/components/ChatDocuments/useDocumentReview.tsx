@@ -12,7 +12,15 @@ import {
     RadioGroup,
     Subtitle2
 } from "@fluentui/react-components";
-import { Dismiss20Regular } from "@fluentui/react-icons";
+import {
+    ArrowLeft20Regular,
+    ArrowRedo20Regular,
+    ArrowSync20Regular,
+    ArrowUndo20Regular,
+    Checkmark20Regular,
+    Dismiss20Regular,
+    Save20Regular
+} from "@fluentui/react-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -688,6 +696,7 @@ export function useDocumentReview(scope?: string) {
                                                     autoFocus
                                                     size="small"
                                                     appearance="secondary"
+                                                    icon={<ArrowLeft20Regular />}
                                                     disabled={busy}
                                                     onClick={() => {
                                                         blocker.reset();
@@ -696,7 +705,14 @@ export function useDocumentReview(scope?: string) {
                                                 >
                                                     {t("document_library.review_keep_reviewing")}
                                                 </Button>
-                                                <Button size="small" appearance="secondary" tone="danger" disabled={busy} onClick={() => blocker.proceed()}>
+                                                <Button
+                                                    size="small"
+                                                    appearance="secondary"
+                                                    tone="danger"
+                                                    icon={<Dismiss20Regular />}
+                                                    disabled={busy}
+                                                    onClick={() => blocker.proceed()}
+                                                >
                                                     {t("document_library.review_leave_confirm")}
                                                 </Button>
                                             </>
@@ -706,6 +722,7 @@ export function useDocumentReview(scope?: string) {
                                                     ref={keepReviewingButton}
                                                     size="small"
                                                     appearance="secondary"
+                                                    icon={<ArrowLeft20Regular />}
                                                     disabled={busy}
                                                     onClick={() => setCancelConfirmationOpen(false)}
                                                 >
@@ -715,6 +732,7 @@ export function useDocumentReview(scope?: string) {
                                                     size="small"
                                                     appearance="secondary"
                                                     tone="danger"
+                                                    icon={<Dismiss20Regular />}
                                                     disabled={busy}
                                                     onClick={() => {
                                                         setCancelConfirmationOpen(false);
@@ -730,6 +748,7 @@ export function useDocumentReview(scope?: string) {
                                                     ref={keepEditingButton}
                                                     size="small"
                                                     appearance="secondary"
+                                                    icon={<ArrowLeft20Regular />}
                                                     disabled={busy}
                                                     onClick={() => setDiscardConfirmationOpen(false)}
                                                 >
@@ -739,6 +758,7 @@ export function useDocumentReview(scope?: string) {
                                                     size="small"
                                                     appearance="secondary"
                                                     tone="danger"
+                                                    icon={<ArrowUndo20Regular />}
                                                     disabled={busy}
                                                     onClick={() => {
                                                         setTextDraft(active.snapshot.text);
@@ -756,6 +776,7 @@ export function useDocumentReview(scope?: string) {
                                                     ref={discardButton}
                                                     size="small"
                                                     appearance="secondary"
+                                                    icon={<ArrowUndo20Regular />}
                                                     disabled={busy}
                                                     onClick={() => setDiscardConfirmationOpen(true)}
                                                 >
@@ -765,6 +786,7 @@ export function useDocumentReview(scope?: string) {
                                                     <Button
                                                         size="small"
                                                         appearance="secondary"
+                                                        icon={<ArrowSync20Regular />}
                                                         disabled={busy}
                                                         onClick={() => {
                                                             setConflictedDraft(textDraft);
@@ -775,7 +797,13 @@ export function useDocumentReview(scope?: string) {
                                                     </Button>
                                                 )}
                                                 {!revisionConflict && (
-                                                    <Button size="small" appearance="primary" disabled={busy} onClick={() => void saveText()}>
+                                                    <Button
+                                                        size="small"
+                                                        appearance="primary"
+                                                        icon={<Save20Regular />}
+                                                        disabled={busy}
+                                                        onClick={() => void saveText()}
+                                                    >
                                                         {t(busy ? "document_library.review_saving_edits" : "document_library.review_save_edits")}
                                                     </Button>
                                                 )}
@@ -783,17 +811,35 @@ export function useDocumentReview(scope?: string) {
                                         ) : (
                                             <>
                                                 {conflictedDraft !== undefined && (
-                                                    <Button size="small" appearance="secondary" disabled={busy} onClick={reapplyConflictedDraft}>
+                                                    <Button
+                                                        size="small"
+                                                        appearance="secondary"
+                                                        icon={<ArrowRedo20Regular />}
+                                                        disabled={busy}
+                                                        onClick={reapplyConflictedDraft}
+                                                    >
                                                         {t("document_library.review_reapply_edits")}
                                                     </Button>
                                                 )}
                                                 {error && (
-                                                    <Button size="small" appearance="secondary" disabled={busy} onClick={() => void reload()}>
+                                                    <Button
+                                                        size="small"
+                                                        appearance="secondary"
+                                                        icon={<ArrowSync20Regular />}
+                                                        disabled={busy}
+                                                        onClick={() => void reload()}
+                                                    >
                                                         {t(busy ? "document_library.review_reloading" : "document_library.review_reload")}
                                                     </Button>
                                                 )}
                                                 {isFinalReviewStep && (
-                                                    <Button size="small" appearance="secondary" disabled={busy} onClick={returnToFindings}>
+                                                    <Button
+                                                        size="small"
+                                                        appearance="secondary"
+                                                        icon={<ArrowLeft20Regular />}
+                                                        disabled={busy}
+                                                        onClick={returnToFindings}
+                                                    >
                                                         {t("document_library.review_back")}
                                                     </Button>
                                                 )}
@@ -801,13 +847,20 @@ export function useDocumentReview(scope?: string) {
                                                     <Button
                                                         size="small"
                                                         appearance="primary"
+                                                        icon={<Checkmark20Regular />}
                                                         disabled={busy || !allDecisionsMade}
                                                         onClick={() => void submitDecisions()}
                                                     >
                                                         {t("document_library.review_apply_decisions")}
                                                     </Button>
                                                 ) : (
-                                                    <Button size="small" appearance="primary" disabled={busy || !canConfirm} onClick={() => void confirm()}>
+                                                    <Button
+                                                        size="small"
+                                                        appearance="primary"
+                                                        icon={<Checkmark20Regular />}
+                                                        disabled={busy || !canConfirm}
+                                                        onClick={() => void confirm()}
+                                                    >
                                                         {t("document_library.review_confirm")}
                                                     </Button>
                                                 )}

@@ -62,7 +62,10 @@ allowed_link_domains: ["*.muenchen.de"]
 # must be unique per dimension and never reused. A configured dimension needs
 # at least one level with supported: true. Values are shown verbatim (not
 # translated); colors are semantic roles: neutral | info | success | warning |
-# danger | brand. Override the whole section via MUCGPT_CORE_CLASSIFICATIONS.
+# danger | brand. Override via MUCGPT_CORE_CLASSIFICATIONS (JSON object): keys
+# merge with this section, {} keeps all levels, and a dimension key replaces
+# only that dimension's levels list. To clear both dimensions, use
+# {"confidentiality": {"levels": []}, "personal_data": {"levels": []}}.
 classifications:
   confidentiality:
     levels:

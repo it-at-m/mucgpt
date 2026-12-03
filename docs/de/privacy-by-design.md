@@ -6,8 +6,9 @@ title: Privacy by Design
 
 MUCGPT ist so gebaut, dass sensible Daten von Anfang an sorgfältig behandelt
 werden. Ihre Organisation legt fest, welche Schutzstufen es gibt, und MUCGPT
-wendet sie einheitlich in Chats, Dokumenten und angebundenen Diensten an — Sie
-müssen also nicht bei jedem Schritt daran denken.
+zeigt sie einheitlich in Chats, Dokumenten und angebundenen Diensten an. Heute
+werden die Stufen angezeigt; die unten beschriebenen Schutzmaßnahmen werden
+Schritt für Schritt eingeführt.
 
 ## Zwei Fragen zu Inhalten
 
@@ -20,17 +21,20 @@ Die Fragen sind bewusst getrennt: Ein öffentlicher Bericht kann
 personenbezogene Daten enthalten, eine interne Notiz keine. Zwei Antworten
 beschreiben den Inhalt besser als eine.
 
-## Was das praktisch bedeutet
+## Was das praktisch bedeuten wird
 
-- **Chats** — ein Chat behält seine Schutzstufe. Vertrauliche Inhalte bleiben
-  auch in späteren Nachrichten, Anhängen und auf der Canvas vertraulich.
+Die folgenden Schutzmaßnahmen sind geplant und noch nicht wirksam.
+
+- **Chats** — ein Chat wird seine Schutzstufe behalten. Vertrauliche Inhalte
+  bleiben auch in späteren Nachrichten, Anhängen und auf der Canvas vertraulich.
 - **Dokumente** — hochgeladene Dokumente werden geprüft, bevor sie gespeichert
   oder weitergegeben werden.
-- **Angebundene Dienste** — jeder angebundene Dienst gibt an, welche Daten er
-  erhalten darf. Zu sensible Inhalte werden erst nach Ihrer Bestätigung oder gar
-  nicht gesendet.
-- **Assistenten** — jeder Assistent hat einen festgelegten Zweck und Rahmen.
-  Das Teilen eines Assistenten gibt ihm keinen Zugriff auf sensiblere Daten.
+- **Angebundene Dienste** — jeder angebundene Dienst wird angeben, welche Daten
+  er erhalten darf. Zu sensible Inhalte werden erst nach Ihrer Bestätigung oder
+  gar nicht gesendet.
+- **Assistenten** — jeder Assistent wird einen festgelegten Zweck und Rahmen
+  haben. Das Teilen eines Assistenten gibt ihm keinen Zugriff auf sensiblere
+  Daten.
 - **Modelle** — sensible Inhalte werden nur an Sprachmodelle gesendet, die Ihre
   Organisation dafür freigegeben hat.
 

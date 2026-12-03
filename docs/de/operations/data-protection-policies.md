@@ -59,22 +59,25 @@ classifications:
               supported: true
 ```
 
-Der gesamte Abschnitt kann auch als JSON-Objekt über die Umgebungsvariable
-`MUCGPT_CORE_CLASSIFICATIONS` gesetzt werden; einzelne Listeneinträge lassen
-sich darin nicht separat überschreiben.
+Der Abschnitt kann auch über die Umgebungsvariable `MUCGPT_CORE_CLASSIFICATIONS`
+(JSON-Objekt) überschrieben werden. Die Schlüssel verschmelzen mit dem
+YAML-Abschnitt: `{}` behält alle konfigurierten Stufen, und ein Dimensionsschlüssel
+ersetzt nur die `levels`-Liste dieser Dimension. Um beide Dimensionen zu leeren,
+beide Listen leer setzen. Einzelne Listeneinträge lassen sich nicht separat
+überschreiben.
 
 ## Eigenschaften einer Stufe
 
-| Feld          | Erforderlich | Beschreibung                                                                                                                |
-| ------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | ja           | Stabiler Slug in Kleinschreibung, innerhalb der Dimension eindeutig. Wird von gespeicherten Stufenzuordnungen referenziert. |
-| `value`       | ja           | Nicht-negative Ganzzahl als Rang, innerhalb der Dimension eindeutig. Höher bedeutet sensibler. Nie wiederverwenden.         |
-| `title`       | ja           | Angezeigter Name. Wird unverändert ausgegeben und **nicht übersetzt**.                                                      |
-| `description` | nein         | Ausführlichere Erläuterung, unverändert ausgegeben.                                                                         |
-| `info_url`    | nein         | Absoluter `http(s)`-Link zu Hinweisen zur Stufe.                                                                            |
-| `icon`        | nein         | Fluent-Icon-Slug (z. B. `lock-closed`, `shield`, `person`). Unbekannte Slugs fallen auf das Standard-Icon zurück.           |
-| `color`       | nein         | Semantische Farbe: `neutral` (Standard), `info`, `success`, `warning`, `danger` oder `brand`. Rohe Farbwerte sind ungültig. |
-| `supported`   | nein         | Standard `true`. `false` setzt eine Stufe außer Betrieb, ohne sie zu löschen (siehe unten).                                 |
+| Feld          | Erforderlich | Beschreibung                                                                                                                                                                            |
+| ------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | ja           | Stabiler Slug in Kleinschreibung, innerhalb der Dimension eindeutig. Wird von gespeicherten Stufenzuordnungen referenziert.                                                             |
+| `value`       | ja           | Nicht-negative Ganzzahl als Rang, innerhalb der Dimension eindeutig und höchstens 9007199254740991 (größte JavaScript-sichere Ganzzahl). Höher bedeutet sensibler. Nie wiederverwenden. |
+| `title`       | ja           | Angezeigter Name. Wird unverändert ausgegeben und **nicht übersetzt**.                                                                                                                  |
+| `description` | nein         | Ausführlichere Erläuterung, unverändert ausgegeben.                                                                                                                                     |
+| `info_url`    | nein         | Absoluter `http(s)`-Link zu Hinweisen zur Stufe.                                                                                                                                        |
+| `icon`        | nein         | Fluent-Icon-Slug (z. B. `lock-closed`, `shield`, `person`). Unbekannte Slugs fallen auf das Standard-Icon zurück.                                                                       |
+| `color`       | nein         | Semantische Farbe: `neutral` (Standard), `info`, `success`, `warning`, `danger` oder `brand`. Rohe Farbwerte sind ungültig.                                                             |
+| `supported`   | nein         | Standard `true`. `false` setzt eine Stufe außer Betrieb, ohne sie zu löschen (siehe unten).                                                                                             |
 
 ## Validierung
 

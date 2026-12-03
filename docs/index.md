@@ -36,7 +36,7 @@ features:
       link: /features#extensible-tools
     - icon: 🔐
       title: Privacy by design
-      details: Confidentiality and personal-data levels keep data protected across chats, documents, assistants, and connected services.
+      details: Confidentiality and personal-data levels describe content consistently across chats, documents, assistants, and connected services.
       link: /privacy-by-design
     - icon: 🛡️
       title: Governance

@@ -76,7 +76,10 @@ allowed_link_domains: ["*.muenchen.de"]
 # existing classifications readable. Values are configured and shown verbatim
 # (not translated). Colors are semantic roles (neutral | info | success |
 # warning | danger | brand), not raw color values.
-# Override the whole section via MUCGPT_CORE_CLASSIFICATIONS (JSON object).
+# Override via MUCGPT_CORE_CLASSIFICATIONS (JSON object). Keys merge with the
+# YAML section: {} keeps all levels, and a dimension key replaces only that
+# dimension's levels list. To clear both dimensions, use
+# {"confidentiality": {"levels": []}, "personal_data": {"levels": []}}.
 classifications:
   confidentiality:
     levels:

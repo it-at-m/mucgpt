@@ -5,9 +5,9 @@ title: Privacy by design
 # Privacy by design
 
 MUCGPT is built to handle sensitive data carefully from the start. Your
-organization decides which protection levels exist, and MUCGPT applies them
-consistently in chats, documents and connected services — so you do not have to
-think about it at every step.
+organization decides which protection levels exist, and MUCGPT shows them
+consistently on chats, documents and connected services. Today the levels are
+displayed; the protections described below are being introduced step by step.
 
 ## Two questions about content
 
@@ -20,18 +20,20 @@ The questions are separate on purpose: a public report can contain personal
 data, while an internal memo can contain none. Two answers describe the content
 better than one.
 
-## What that means in practice
+## What it will mean in practice
 
-- **Chats** — a chat keeps its protection level. Confidential content stays
+The protections below are planned and are not enforced yet.
+
+- **Chats** — a chat will keep its protection level. Confidential content stays
   confidential in later messages, attachments and on the canvas.
-- **Documents** — uploaded documents are checked before they are stored or
+- **Documents** — uploaded documents will be checked before they are stored or
   passed on.
-- **Connected services** — each connected service states which data it may
+- **Connected services** — each connected service will state which data it may
   receive. Content that is too sensitive is only sent after you confirm, or not
   at all.
-- **Assistants** — every assistant has a defined purpose and scope. Sharing an
-  assistant does not give it access to more sensitive data.
-- **Models** — sensitive content is only sent to language models that your
+- **Assistants** — every assistant will have a defined purpose and scope.
+  Sharing an assistant does not give it access to more sensitive data.
+- **Models** — sensitive content will only be sent to language models that your
   organization has approved for it.
 
 ## Configurable policy

@@ -58,22 +58,24 @@ classifications:
               supported: true
 ```
 
-The whole section can also be provided as a JSON object via the environment
-variable `MUCGPT_CORE_CLASSIFICATIONS`; nested list entries cannot be overridden
-individually.
+The section can also be overridden via the environment variable
+`MUCGPT_CORE_CLASSIFICATIONS` (JSON object). Its keys merge with the YAML
+section: `{}` keeps every configured level, and a dimension key replaces only
+that dimension's `levels` list. To clear both dimensions, set both lists to
+empty. Individual list entries cannot be overridden separately.
 
 ## Level properties
 
-| Field         | Required | Description                                                                                                           |
-| ------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| `id`          | yes      | Stable lowercase slug, unique within the dimension. Used by stored level assignments and other configuration.         |
-| `value`       | yes      | Non-negative integer rank, unique within the dimension. Higher means more sensitive. Never reuse a value.             |
-| `title`       | yes      | Level name shown to users. Rendered verbatim; it is **not** translated.                                               |
-| `description` | no       | Longer explanation, shown verbatim.                                                                                   |
-| `info_url`    | no       | Absolute `http(s)` link to guidance about the level.                                                                  |
-| `icon`        | no       | Fluent icon slug (e.g. `lock-closed`, `shield`, `person`). Unknown slugs fall back to the frontend's default icon.    |
-| `color`       | no       | Semantic color role: `neutral` (default), `info`, `success`, `warning`, `danger` or `brand`. Raw colors are rejected. |
-| `supported`   | no       | Defaults to `true`. `false` retires a level without deleting it (see below).                                          |
+| Field         | Required | Description                                                                                                                                                                  |
+| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | yes      | Stable lowercase slug, unique within the dimension. Used by stored level assignments and other configuration.                                                                |
+| `value`       | yes      | Non-negative integer rank, unique within the dimension and at most 9007199254740991 (the largest JavaScript-safe integer). Higher means more sensitive. Never reuse a value. |
+| `title`       | yes      | Level name shown to users. Rendered verbatim; it is **not** translated.                                                                                                      |
+| `description` | no       | Longer explanation, shown verbatim.                                                                                                                                          |
+| `info_url`    | no       | Absolute `http(s)` link to guidance about the level.                                                                                                                         |
+| `icon`        | no       | Fluent icon slug (e.g. `lock-closed`, `shield`, `person`). Unknown slugs fall back to the frontend's default icon.                                                           |
+| `color`       | no       | Semantic color role: `neutral` (default), `info`, `success`, `warning`, `danger` or `brand`. Raw colors are rejected.                                                        |
+| `supported`   | no       | Defaults to `true`. `false` retires a level without deleting it (see below).                                                                                                 |
 
 ## Validation
 

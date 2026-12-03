@@ -12,6 +12,7 @@ interface ChatOptions {
 }
 
 const FAVORITE_MIGRATION_KEY = "mucgpt:server-favorites-migrated:v1";
+const FAVORITE_IMPORT_KEY_PREFIX = "mucgpt:server-favorite-imported:v1:";
 
 // Cache metadata without downloading every transcript. Existing browser-only
 // chats, settings and favourites remain available.
@@ -71,9 +72,24 @@ async function syncHistory(): Promise<void> {
                 : (localChats.get(conversation.conversation_id) ?? localAssistantChat);
             if (!localChat?.favorite) continue;
 
+            const importedKey = FAVORITE_IMPORT_KEY_PREFIX + encodeURIComponent(conversation.conversation_id);
+            try {
+                // Once imported, server metadata is authoritative on later syncs;
+                // replaying `true` could undo an un-favorite from another device.
+                if (localStorage.getItem(importedKey) === "done") continue;
+            } catch {
+                // Without storage, retain the best-effort migration behavior.
+            }
+
             legacyFavoriteIds.add(conversation.conversation_id);
             try {
                 await putConversationFavoriteApi(conversation.conversation_id, true);
+                try {
+                    localStorage.setItem(importedKey, "done");
+                } catch {
+                    // Do not claim completion if a later sync cannot recognize it.
+                    migrationComplete = false;
+                }
             } catch (error) {
                 migrationComplete = false;
                 console.error("Failed to migrate a local conversation favorite", error);
@@ -83,7 +99,7 @@ async function syncHistory(): Promise<void> {
             try {
                 localStorage.setItem(FAVORITE_MIGRATION_KEY, "done");
             } catch {
-                // Without a marker the idempotent true-only import may repeat.
+                // Without a marker, per-conversation records still prevent replay.
             }
         }
     }

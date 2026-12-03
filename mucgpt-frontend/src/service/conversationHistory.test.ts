@@ -163,6 +163,61 @@ describe("conversation history", () => {
         expect(put).toHaveBeenCalledWith(CHAT_STORE.objectStore_name, expect.objectContaining({ id: "thread", favorite: false }));
     });
 
+    it("does not replay successful favorite imports after a partial failure", async () => {
+        const { putConversationFavoriteApi } = await import("../api/conversations-client");
+        const localChats = [
+            { id: "thread-a", favorite: true, backendPersisted: true, config: {}, messages: [] },
+            { id: "thread-b", favorite: true, backendPersisted: true, config: {}, messages: [] }
+        ];
+        const serverConversations = [
+            {
+                conversation_id: "thread-a",
+                assistant_id: null,
+                title: "A",
+                created_at: "2026-10-20T10:00:00Z",
+                updated_at: "2026-10-20T10:00:00Z",
+                favorite: false
+            },
+            {
+                conversation_id: "thread-b",
+                assistant_id: null,
+                title: "B",
+                created_at: "2026-10-20T10:00:00Z",
+                updated_at: "2026-10-20T10:00:00Z",
+                favorite: false
+            }
+        ];
+        vi.mocked(StorageService.prototype.getAll)
+            .mockResolvedValueOnce(localChats)
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce(localChats)
+            .mockResolvedValueOnce([]);
+        vi.mocked(listConversationsApi).mockResolvedValue(serverConversations);
+        let failedThreadB = false;
+        vi.mocked(putConversationFavoriteApi).mockImplementation(async conversationId => {
+            if (conversationId === "thread-b" && !failedThreadB) {
+                failedThreadB = true;
+                throw new Error("temporary failure");
+            }
+        });
+        vi.spyOn(console, "error").mockImplementation(() => {});
+
+        await syncConversationHistory();
+
+        expect(putConversationFavoriteApi).toHaveBeenNthCalledWith(1, "thread-a", true);
+        expect(putConversationFavoriteApi).toHaveBeenNthCalledWith(2, "thread-b", true);
+        expect(localStorage.getItem("mucgpt:server-favorite-imported:v1:thread-a")).toBe("done");
+        expect(localStorage.getItem("mucgpt:server-favorite-imported:v1:thread-b")).toBeNull();
+
+        vi.mocked(listConversationsApi).mockResolvedValue(serverConversations.map(conversation => ({ ...conversation, favorite: false })));
+        await syncConversationHistory();
+
+        expect(putConversationFavoriteApi).toHaveBeenCalledTimes(3);
+        expect(putConversationFavoriteApi).toHaveBeenNthCalledWith(3, "thread-b", true);
+        const syncedA = put.mock.calls.filter(([store, record]) => store === CHAT_STORE.objectStore_name && record.id === "thread-a").at(-1)?.[1];
+        expect(syncedA).toEqual(expect.objectContaining({ favorite: false }));
+    });
+
     it.each([
         { id: "thread", assistant_id: null, store: CHAT_STORE },
         { id: "CHAT_assistant-id_thread", assistant_id: "assistant-id", store: ASSISTANT_STORE }

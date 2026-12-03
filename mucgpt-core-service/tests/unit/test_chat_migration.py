@@ -196,6 +196,22 @@ async def test_owned_row_without_checkpoint_is_imported(monkeypatch, saver, chat
     assert len(await _stored_messages(saver)) == 4
 
 
+@pytest.mark.asyncio
+async def test_retry_preserves_server_favorite_on_owned_row_without_checkpoint(
+    monkeypatch, saver, chats
+):
+    _ownership(monkeypatch, owned=True)
+    _add_row(chats)
+    with Session(chats) as session:
+        row = session.execute(select(Chat)).scalar_one()
+        row.favorite = True
+        session.commit()
+
+    await import_chat(_request(favorite=False), "owner")
+
+    assert _row(chats).favorite is True
+
+
 def _fail_checkpoint(monkeypatch):
     monkeypatch.setattr(
         InMemorySaver, "aput", AsyncMock(side_effect=RuntimeError("db down"))

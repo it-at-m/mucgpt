@@ -310,7 +310,7 @@ In addition to backend storage, the frontend uses browser storage for UX state a
 
 - IndexedDB:
   - `MUCGPT-ASSISTANTS` (assistant data)
-  - `MUCGPT-CHAT` (chat cache and browser-only chats until they are migrated; favorite state is synchronized with the server)
+  - `MUCGPT-CHAT` (chat cache and browser-only chats until migration; browser-only favorites remain local until imported, while persisted-chat favorites synchronize with the server)
   - `MUCGPT-COMMUNITY-ASSISTANTS` (community assistant data)
 - localStorage:
   - UI/user preferences (for example language, theme, selected tools, selected model)

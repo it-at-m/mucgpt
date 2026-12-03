@@ -84,7 +84,7 @@ async def import_chat(
                 .where(*live_row)
                 .values(
                     chat_title=request.title,
-                    favorite=request.favorite,
+                    favorite=request.favorite if claimed else Chat.favorite,
                     updated_at=_activity_time(
                         request.last_edited
                     ),  # ensure chat ordering is preserved if possible!

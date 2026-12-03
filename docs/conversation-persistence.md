@@ -56,8 +56,10 @@ Question-text deduplication is unsuitable because repeated questions can be legi
 ## Browser cache and cleanup
 
 History sync downloads metadata, retaining local-only chats and browser settings
-and names. Favorite state is persisted on the server and synchronized between
-devices; an initial frontend sync imports legacy browser favorites. Previously
+and names. Favorites on persisted chats are stored on the server and synchronized
+between devices. Browser-only chat favorites remain local until that chat is
+migrated; the initial frontend sync imports legacy favorites per conversation,
+and retries only imports that have not been recorded as successful. Previously
 synchronized chats absent from the authoritative server list are removed locally.
 Concurrent sync callers share one in-flight operation;
 a failed sync can be retried.

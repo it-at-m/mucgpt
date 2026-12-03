@@ -806,6 +806,44 @@ async def test_publication_database_failure_does_not_log_sensitive_values(
 
 
 @pytest.mark.asyncio
+async def test_confirm_retry_does_not_delete_the_published_body(ingestion, monkeypatch):
+    service, sessions, store, parser = ingestion
+    text = "A clean document."
+    parser.parse.return_value = text
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    real_publish_review = DocumentRepository.publish_review
+    failed = False
+
+    async def fail_first_publish(self, *args, **kwargs):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise RuntimeError("temporary publication failure")
+        return await real_publish_review(self, *args, **kwargs)
+
+    monkeypatch.setattr(DocumentRepository, "publish_review", fail_first_publish)
+
+    with pytest.raises(services.DocumentStorageError, match="could not be published"):
+        await review.confirm(user(), pending.id, snapshot.revision)
+
+    row = sessions.rows()[0]
+    publish_key = row.review_state["draft_cleanup_keys"][0]
+    assert store.get(get_document_namespace(user().user_id), publish_key) is not None
+
+    published = await review.confirm(user(), pending.id, snapshot.revision)
+
+    body = store.get(get_document_namespace(user().user_id), published.storage_key)
+    assert published.storage_key == publish_key
+    assert body is not None and body.value["content"] == text
+    assert published.storage_key not in sessions.rows()[0].retired_storage_keys
+
+
+@pytest.mark.asyncio
 async def test_failed_redaction_state_update_tracks_staged_draft(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT

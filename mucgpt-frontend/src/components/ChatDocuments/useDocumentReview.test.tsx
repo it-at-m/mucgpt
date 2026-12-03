@@ -249,9 +249,11 @@ it("loads a conflicting revision without losing or resubmitting the local draft"
     expect(screen.getByRole("button", { name: "document_library.review_reapply_edits" })).toBeInTheDocument();
     expect(saveDocumentReviewTextApi).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_reapply_edits" }));
+    expect(await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("unsaved email phone");
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
 
     await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "unsaved email phone"));
+    expect(await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("unsaved email phone");
 });
 
 it("requires rechecking edits even when the previous scan had no findings", async () => {

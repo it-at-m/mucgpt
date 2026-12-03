@@ -1118,9 +1118,13 @@ class DocumentReviewService:
                 else draft_key
             )
             previous = state.get("previous") or {}
-            retired = list(row.retired_storage_keys or [])
+            retired = [
+                key for key in row.retired_storage_keys or [] if key != publish_key
+            ]
             retired.extend(
-                key for key in state.get("draft_cleanup_keys", []) if key not in retired
+                key
+                for key in state.get("draft_cleanup_keys", [])
+                if key != publish_key and key not in retired
             )
             old_key = previous.get("storage_key")
             if (
@@ -1232,7 +1236,17 @@ class DocumentReviewService:
                     logger.exception(
                         "Retired document body cleanup failed for %s", document_id
                     )
-            await self._cleanup_draft_keys(user_info.user_id, document_id, state)
+            cleanup_state = {
+                **state,
+                "draft_cleanup_keys": [
+                    key
+                    for key in state.get("draft_cleanup_keys", [])
+                    if key != publish_key
+                ],
+            }
+            await self._cleanup_draft_keys(
+                user_info.user_id, document_id, cleanup_state
+            )
             return SelectedDocument(
                 id=document_id,
                 filename=row.filename,

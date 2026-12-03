@@ -82,7 +82,8 @@ export function applyReviewTextChanges(text: string, changes: ReviewTextChange[]
         const before = text.slice(0, start);
         const after = text.slice(end);
         // Keep line breaks distinct when a change spans a lone CR and a
-        // separate LF. Otherwise the splice can accidentally form a CRLF.
+        // separate LF, or when an inserted CR meets a separate LF. Otherwise
+        // the splice can accidentally form a CRLF.
         if (before.endsWith("\r") && after.startsWith("\n")) {
             if (!inserted) {
                 inserted = "\n";
@@ -90,6 +91,9 @@ export function applyReviewTextChanges(text: string, changes: ReviewTextChange[]
                 inserted = inserted.replace(/\r\n|\r|\n/g, "\r");
                 if (inserted.endsWith("\r")) inserted += "\n";
             }
+        }
+        if (inserted.endsWith("\r") && after.startsWith("\n")) {
+            inserted += "\n";
         }
         text = `${before}${inserted}${after}`;
     }
@@ -141,6 +145,11 @@ export function useDocumentReview(scope?: string) {
     const [activeFindingIndex, setActiveFindingIndex] = useState(0);
     const [textDraft, setTextDraft] = useState("");
     const [editorVersion, setEditorVersion] = useState(0);
+    const [editorSeed, setEditorSeed] = useState<{
+        documentId: string;
+        revision: string;
+        text: string;
+    }>();
     const [editBlocked, setEditBlocked] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
@@ -353,7 +362,13 @@ export function useDocumentReview(scope?: string) {
     };
 
     const reapplyConflictedDraft = () => {
-        if (conflictedDraft === undefined) return;
+        if (!active || conflictedDraft === undefined) return;
+        setEditorSeed({
+            documentId: active.snapshot.id,
+            revision: active.snapshot.revision,
+            text: conflictedDraft
+        });
+        setEditorVersion(value => value + 1);
         setTextDraft(conflictedDraft);
         setConflictedDraft(undefined);
         setError(false);
@@ -493,7 +508,11 @@ export function useDocumentReview(scope?: string) {
                                         <ReviewTextEditor
                                             ref={editorRef}
                                             key={`${active.snapshot.id}:${active.snapshot.revision}:${editorVersion}`}
-                                            text={active.snapshot.text}
+                                            text={
+                                                editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision
+                                                    ? editorSeed.text
+                                                    : active.snapshot.text
+                                            }
                                             occurrences={active.snapshot.occurrences}
                                             label={t("document_library.review_edit_text_label")}
                                             disabled={busy || cancelConfirmationOpen || discardConfirmationOpen || blocker?.state === "blocked"}
@@ -761,6 +780,7 @@ export function useDocumentReview(scope?: string) {
                                                     icon={<ArrowUndo20Regular />}
                                                     disabled={busy}
                                                     onClick={() => {
+                                                        setEditorSeed(undefined);
                                                         setTextDraft(active.snapshot.text);
                                                         setEditorVersion(value => value + 1);
                                                         setEditBlocked(false);

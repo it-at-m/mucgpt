@@ -99,6 +99,24 @@ it("keeps replacement line breaks in the saved payload and aligned for later edi
     expect(state.doc.textContent).toBe("a\n\n\nupdated");
 });
 
+it("keeps an inserted newline separate from a following LF through later edits", () => {
+    const original = "a\rbx\nc";
+    let source = original;
+    let state = createReviewEditorState(original, [], vi.fn());
+
+    const replacement = state.tr.insertText("\n", 3, 4);
+    source = applyReviewTextChanges(source, reviewTransactionChanges(replacement));
+    state = state.apply(replacement);
+    expect(source.replace(/\r\n?/g, "\n")).toBe(state.doc.textContent);
+    expect(state.doc.textContent).toBe("a\nb\n\nc");
+
+    const subsequentEdit = state.tr.insertText("updated", 5, 6);
+    source = applyReviewTextChanges(source, reviewTransactionChanges(subsequentEdit));
+    state = state.apply(subsequentEdit);
+    expect(source.replace(/\r\n?/g, "\n")).toBe(state.doc.textContent);
+    expect(state.doc.textContent).toBe("a\nb\n\nupdated");
+});
+
 it("keeps the source and editor synchronized across varied incremental edits", () => {
     let source = "one\r\ntwo\nthree\rfour";
     let state = createReviewEditorState(source, [], vi.fn());

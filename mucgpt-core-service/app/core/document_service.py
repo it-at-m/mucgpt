@@ -1007,6 +1007,10 @@ class DocumentReviewService:
                 if state.get("mode") == "new":
                     # A redaction supersedes the unreviewed upload. Do not keep
                     # the original sensitive draft as the review baseline.
+                    if original_key != draft_key:
+                        state["draft_cleanup_keys"] = list(
+                            dict.fromkeys([*state["draft_cleanup_keys"], original_key])
+                        )
                     state["original_storage_key"] = draft_key
                 state["occurrences"] = occurrences
                 state["findings"] = [item.model_dump() for item in report.findings]

@@ -699,6 +699,44 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_edit_then_redact_then_cancel_cleans_every_new_upload_draft(ingestion):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    namespace = get_document_namespace(user().user_id)
+    original_key = sessions.rows()[0].review_state["original_storage_key"]
+
+    edited = await review.save_text(
+        user(), pending.id, snapshot.revision, "Please contact user@example.org."
+    )
+    decisions = [
+        {"occurrence_index": index, "decision": "redact"}
+        for index in range(len(edited.occurrences))
+    ]
+    redacted = await review.submit_decisions(
+        user(), pending.id, edited.revision, decisions
+    )
+
+    row = sessions.rows()[0]
+    assert (
+        row.review_state["original_storage_key"]
+        == row.review_state["draft_storage_key"]
+    )
+    assert store.get(namespace, original_key) is None
+    assert "user@example.org" not in redacted.text
+
+    await review.cancel(user(), pending.id)
+
+    assert sessions.rows() == []
+    assert store.search(namespace) == []
+
+
+@pytest.mark.asyncio
 async def test_accepted_sensitive_value_is_excluded_from_document_previews(ingestion):
     service, sessions, store, parser = ingestion
     text = "Contact user@example.org for assistance."

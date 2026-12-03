@@ -81,6 +81,24 @@ it("applies multi-step transactions using successive editor coordinates", () => 
     expect(updated).toBe("oXne\r\ntwoY\nthree");
 });
 
+it("keeps replacement line breaks in the saved payload and aligned for later edits", () => {
+    const original = "a\rb\nc";
+    let source = original;
+    let state = createReviewEditorState(original, [], vi.fn());
+
+    const replacement = state.tr.insertText("\n", 2, 3);
+    source = applyReviewTextChanges(source, reviewTransactionChanges(replacement));
+    state = state.apply(replacement);
+    expect(source.replace(/\r\n?/g, "\n")).toBe(state.doc.textContent);
+    expect(state.doc.textContent).toBe("a\n\n\nc");
+
+    const subsequentEdit = state.tr.insertText("updated", 4, 5);
+    source = applyReviewTextChanges(source, reviewTransactionChanges(subsequentEdit));
+    state = state.apply(subsequentEdit);
+    expect(source.replace(/\r\n?/g, "\n")).toBe(state.doc.textContent);
+    expect(state.doc.textContent).toBe("a\n\n\nupdated");
+});
+
 it("keeps the source and editor synchronized across varied incremental edits", () => {
     let source = "one\r\ntwo\nthree\rfour";
     let state = createReviewEditorState(source, [], vi.fn());

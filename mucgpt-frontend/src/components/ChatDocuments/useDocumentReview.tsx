@@ -73,9 +73,16 @@ export function applyReviewTextChanges(text: string, changes: ReviewTextChange[]
         }
         const before = text.slice(0, start);
         const after = text.slice(end);
-        // Deleting text between a lone CR and a separate LF must not turn the
-        // two displayed line breaks into one CRLF sequence.
-        if (!inserted && before.endsWith("\r") && after.startsWith("\n")) inserted = "\n";
+        // Keep line breaks distinct when a change spans a lone CR and a
+        // separate LF. Otherwise the splice can accidentally form a CRLF.
+        if (before.endsWith("\r") && after.startsWith("\n")) {
+            if (!inserted) {
+                inserted = "\n";
+            } else if (inserted.includes("\n") || inserted.includes("\r")) {
+                inserted = inserted.replace(/\r\n|\r|\n/g, "\r");
+                if (inserted.endsWith("\r")) inserted += "\n";
+            }
+        }
         text = `${before}${inserted}${after}`;
     }
     return text;

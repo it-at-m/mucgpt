@@ -104,7 +104,7 @@ def get_temperature_from_request(request: ChatCompletionRequest) -> float:
 
 
 async def get_messages_for_agent(
-    request: ChatCompletionRequest, user_id: str
+    request: ChatCompletionRequest, user_id: str, *, refresh_activity: bool = True
 ) -> list[ChatCompletionMessage]:
     """Authorize the conversation and pick the messages the agent receives.
 
@@ -128,7 +128,10 @@ async def get_messages_for_agent(
 
     # Verify the conversation belongs to this user (row is created on first use).
     authorized = await PersistanceHelpers.verify_user_in_conversation(
-        user_id, conversation_id, request.assistant_id
+        user_id,
+        conversation_id,
+        request.assistant_id,
+        refresh_activity=refresh_activity,
     )
     if not authorized:
         raise HTTPException(
@@ -530,7 +533,7 @@ async def ag_ui_chat_endpoint(
             messages_for_agent = []
         else:
             messages_for_agent = await get_messages_for_agent(
-                chat_request, user_info.user_id
+                chat_request, user_info.user_id, refresh_activity=False
             )
 
         agent = await init_agent(
@@ -635,6 +638,12 @@ async def ag_ui_chat_endpoint(
                     trace_name="Agent",
                 ):
                     async for event in events:
+                        if chat_request.persist and event.type == "RUN_FINISHED":
+                            conversation_id = chat_request.conversation_id
+                            assert conversation_id is not None
+                            await PersistanceHelpers.touch_conversation_activity(
+                                user_info.user_id, conversation_id
+                            )
                         yield encoder.encode(event)
         finally:
             lock_renewal_stop.set()

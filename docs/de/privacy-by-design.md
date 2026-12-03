@@ -17,7 +17,7 @@ Dokumente, Chats, MCP-Quellen und Assistenten.
 
 ::: info Aktueller Stand
 Die Stufen sind konfigurierbar und werden Clients über `GET /config`
-bereitgestellt. Die Klassifizierung und Steuerung von Dokumenten, Chats,
+bereitgestellt. Die Einstufung und Steuerung von Dokumenten, Chats,
 MCP-Quellen und Assistenten auf Basis dieser Stufen folgt in weiteren Releases.
 :::
 
@@ -36,7 +36,7 @@ Jede Dimension ist eine Liste von Stufen. Eine Stufe ist mehr als eine Zahl:
 
 | Feld          | Erforderlich | Beschreibung                                                                                                                |
 | ------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | ja           | Stabiler Slug in Kleinschreibung, innerhalb der Dimension eindeutig. Wird von gespeicherten Klassifizierungen referenziert. |
+| `id`          | ja           | Stabiler Slug in Kleinschreibung, innerhalb der Dimension eindeutig. Wird von gespeicherten Stufenzuordnungen referenziert. |
 | `value`       | ja           | Nicht-negative Ganzzahl als Rang, innerhalb der Dimension eindeutig. Höher bedeutet sensibler. Nie wiederverwenden.         |
 | `title`       | ja           | Angezeigter Name. Wird unverändert ausgegeben und **nicht übersetzt**.                                                      |
 | `description` | nein         | Ausführlichere Erläuterung, unverändert ausgegeben.                                                                         |
@@ -138,7 +138,7 @@ tolerieren.
 
 ## Identität, Reihenfolge und Änderungen über die Zeit
 
-- `id` ist die **Identität**. Gespeicherte Klassifizierungen und andere
+- `id` ist die **Identität**. Gespeicherte Stufenzuordnungen und andere
   Konfiguration referenzieren eine Stufe über die `id`. Titel, Beschreibung,
   Icon, Farbe und Listenreihenfolge können sich ändern, ohne gespeicherte Daten
   zu beeinflussen.
@@ -146,14 +146,14 @@ tolerieren.
   Tool darf Daten bis Stufe X erhalten". Werte müssen eindeutig sein und dürfen
   nie für eine andere Bedeutung wiederverwendet werden, auch nicht nach dem
   Außerbetriebsetzen einer Stufe.
-- Eine Neunummerierung verschiebt den Rang gespeicherter Klassifizierungen.
+- Eine Neunummerierung verschiebt den Rang gespeicherter Stufenwerte.
   Nur mit einer Datenmigration durchführen, wenn gespeicherte Werte existieren.
-- Das Entfernen einer Stufe hinterlässt gespeicherte Klassifizierungen mit einer
+- Das Entfernen einer Stufe hinterlässt gespeicherte Zuordnungen mit einer
   `id`, die nicht mehr im Katalog steht. Clients müssen solche Werte als "nicht
   konfiguriert" anzeigen und dürfen nicht auf eine andere Stufe zurückfallen.
   `supported: false` ist dem Löschen vorzuziehen.
 
-`supported: false` hält eine Stufe für bestehende Klassifizierungen lesbar,
+`supported: false` hält eine Stufe für bestehende Zuordnungen lesbar,
 schließt sie aber von neuen Zuordnungen und von Verarbeitung aus, die eine
 ausdrücklich freigegebene Stufe voraussetzt.
 

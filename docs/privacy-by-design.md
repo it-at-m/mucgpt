@@ -35,7 +35,7 @@ Each dimension is a list of levels. A level is more than a number:
 
 | Field         | Required | Description                                                                                                           |
 | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| `id`          | yes      | Stable lowercase slug, unique within the dimension. Used by stored classifications and other configuration.           |
+| `id`          | yes      | Stable lowercase slug, unique within the dimension. Used by stored level assignments and other configuration.         |
 | `value`       | yes      | Non-negative integer rank, unique within the dimension. Higher means more sensitive. Never reuse a value.             |
 | `title`       | yes      | Level name shown to users. Rendered verbatim; it is **not** translated.                                               |
 | `description` | no       | Longer explanation, shown verbatim.                                                                                   |
@@ -135,19 +135,19 @@ Clients must treat the field as optional and tolerate empty level lists.
 
 ## Identity, ordering and changes over time
 
-- `id` is the **identity**. Stored classifications and other configuration
+- `id` is the **identity**. Stored level assignments and other configuration
   reference a level by `id`. Titles, descriptions, icons, colors and the list
   order can change without affecting stored data.
 - `value` is the **rank**. It defines ordering and comparisons such as "this
   tool may receive data up to level X". Values must be unique and must never be
   reused for a different meaning, even after a level is retired.
-- Renumbering shifts the rank of persisted classifications. Only do it with a
+- Renumbering shifts the rank of persisted level values. Only do it with a
   data migration if stored values exist.
-- Removing a level leaves stored classifications pointing at an `id` no longer
+- Removing a level leaves stored assignments pointing at an `id` no longer
   in the catalog. Clients must render such values as unconfigured instead of
   falling back to another level. Prefer `supported: false` over deletion.
 
-`supported: false` keeps a level readable for existing classifications but
+`supported: false` keeps a level readable for existing assignments but
 excludes it from new assignments and from processing that requires an
 explicitly approved level.
 

@@ -2,7 +2,7 @@ import { useAnnounce } from "@fluentui/react-components";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
-import { listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import { isPendingDocumentReviewReference, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
 import type { DocumentLibraryEntry } from "../../api/models";
 import {
     createPendingUpload,
@@ -17,7 +17,7 @@ import {
 } from "./documentSelection";
 import { getUploadErrorKey } from "./uploadErrors";
 
-import { useUploadConfirmation } from "./useUploadConfirmation";
+import { useDocumentReview } from "./useDocumentReview";
 
 export interface DuplicateUpload {
     file: File;
@@ -34,7 +34,7 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
     const { t } = useTranslation();
     const { announce } = useAnnounce();
     const [duplicateUploads, setDuplicateUploads] = useState<DuplicateUpload[]>([]);
-    const { createConfirmation, dialog } = useUploadConfirmation(conversationKey);
+    const { reviewDocument, dialog } = useDocumentReview(conversationKey);
     // Uploads finish independently of renders, so state changes always go through updater functions;
     // this ref is only read for decisions that tolerate a value from the last render.
     const latestDocumentsRef = useRef(documents);
@@ -57,29 +57,41 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
 
     const upload = useCallback(
         (pending: UploadingChatDocument, controller: AbortController) => {
-            uploadDocumentApi(pending.file, createConfirmation(controller.signal), controller.signal)
-                .then(document => {
+            const uploadGeneration = conversationGenerationRef.current;
+            void (async () => {
+                let pendingReviewDocumentId = pending.pendingReviewDocumentId;
+                try {
+                    const uploaded = pendingReviewDocumentId
+                        ? { id: pendingReviewDocumentId, filename: pending.name, status: "pending_review" as const }
+                        : await uploadDocumentApi(pending.file, controller.signal);
                     if (controller.signal.aborted || uploadControllersRef.current.get(pending.id) !== controller) return;
+                    if (isPendingDocumentReviewReference(uploaded)) pendingReviewDocumentId = uploaded.id;
+                    if (isPendingDocumentReviewReference(uploaded) && uploadGeneration !== conversationGenerationRef.current) return;
+                    const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id, controller.signal) : uploaded;
+                    if (!document) {
+                        setDocuments(current => current.filter(entry => entry.id !== pending.id));
+                        return;
+                    }
+                    if (controller.signal.aborted || uploadGeneration !== conversationGenerationRef.current) return;
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? toChatDocument(document) : entry)));
                     announce(t("document_library.announce_ready", { name: pending.name }), { polite: true });
-                })
-                .catch(error => {
+                } catch (error) {
                     if (controller.signal.aborted || uploadControllersRef.current.get(pending.id) !== controller) return;
-                    if (error?.name === "AbortError") {
+                    if (error instanceof DOMException && error.name === "AbortError") {
                         setDocuments(current => current.filter(entry => entry.id !== pending.id));
                         return;
                     }
                     console.error("Failed to upload document:", error);
                     const errorMessage = t(getUploadErrorKey(error));
-                    const failed: ChatDocument = { ...pending, status: "failed", errorMessage };
+                    const failed: ChatDocument = { ...pending, pendingReviewDocumentId, status: "failed", errorMessage };
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? failed : entry)));
                     announce(t("document_library.upload_failed_named", { name: pending.name, reason: errorMessage }), { alert: true });
-                })
-                .finally(() => {
+                } finally {
                     if (uploadControllersRef.current.get(pending.id) === controller) uploadControllersRef.current.delete(pending.id);
-                });
+                }
+            })();
         },
-        [announce, createConfirmation, setDocuments, t]
+        [announce, reviewDocument, setDocuments, t]
     );
 
     const attachFiles = useCallback(
@@ -191,7 +203,14 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
         (id: string) => {
             const document = latestDocumentsRef.current.find(entry => entry.id === id);
             if (document?.status !== "failed") return;
-            const retried: UploadingChatDocument = { status: "uploading", id, file: document.file, name: document.name, size: document.size };
+            const retried: UploadingChatDocument = {
+                status: "uploading",
+                id,
+                file: document.file,
+                name: document.name,
+                size: document.size,
+                pendingReviewDocumentId: document.pendingReviewDocumentId
+            };
             const controller = new AbortController();
             uploadControllersRef.current.set(id, controller);
             setDocuments(current => current.map(entry => (entry.id === id ? retried : entry)));

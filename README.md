@@ -14,7 +14,6 @@
 [![Gitmoij][gitmoij-shield]][gitmoij]
 [![GitHub license][license-shield]][license]
 [![GitHub release version][github-release-shield]][releases]
-[![Demo-Frontend][pages-shield]][pages]
 
 <!-- Tech Stack -->
 
@@ -45,7 +44,7 @@
 [![Assistant service version][assistant-service-version-shield]][assistant-service-container]
 [![Migrations service version][migrations-service-version-shield]][migrations-service-container]
 
-All release images are published to GitHub Container Registry (links above) and mirrored to the openCode container registry (GitLab registry of gitlab.opencode.de). You find the links below. Both carry the same tags (`<version>` and `latest`) and the same runnable platform images, so you can pull from whichever registry suits your deployment:
+All release images are published to GitHub Container Registry (links above) and mirrored to the [openCode container registry][opencode-container-registry] — same tags, same runnable platform images. Tags, pull examples, and database migration ordering: [Run with Docker](https://mucgpt.oss.muenchen.de/operations/docker-stack).
 
 [![Frontend version][frontend-opencode-version-shield]][opencode-container-registry]
 [![Core service version][core-opencode-version-shield]][opencode-container-registry]
@@ -68,7 +67,6 @@ All release images are published to GitHub Container Registry (links above) and 
 [react-shield]: https://shields.io/badge/react-blue?logo=react&style=for-the-badge&logoColor=white
 [postgres-shield]: https://img.shields.io/badge/postgres-blue?&style=for-the-badge&logo=postgresql&logoColor=white
 [langgraph-shield]: https://img.shields.io/badge/LangGraph-blue?&style=for-the-badge&logo=langgraph&logoColor=white
-[pages-shield]: https://img.shields.io/badge/Demo-blue?logo=github&logoColor=white&style=for-the-badge
 <!-- Note: shields tag filters are plain globs — no character classes or exclusions.
      `mucgpt-core-*` therefore also matches `mucgpt-core-migrations-*` tags (harmless while
      the core tag is created after the migrations tag in each release train), and
@@ -100,13 +98,9 @@ All release images are published to GitHub Container Registry (links above) and 
 [migrations-service-container]: https://github.com/it-at-m/mucgpt/pkgs/container/mucgpt%2Fmucgpt-assistant-migrations
 [opencode-container-registry]: https://gitlab.opencode.de/landeshauptstadt-muenchen/mucgpt/container_registry
 
-MUCGPT is a system that enables users to interact with a large language model (LLM) through a web interface. This interaction is facilitated by an agentic system that can access several tools. To get a feel for it, take a look at our [demo frontend](https://it-at-m.github.io/mucgpt/).
+MUCGPT is a web interface to large language models (LLMs) for public administration, built by [it@M](https://opensource.muenchen.de/) (City of Munich). Users chat with an agentic system that can use tools (including MCP), work on a shared canvas, and create and share **assistants** — reusable configurations of the agent with their own system prompts and enabled tools. Roles and rights management is facilitated by access to an OpenID Connect provider.
 
-Roles and rights management is facilitated by access to an OpenID Connect provider.
-
-Users can create their own assistants and share them within the organization. A personal assistant is a configuration of the MUCGPT agent, particularly the activated tools and system prompts.
-
-See the [open issues](https://github.com/it-at-m/mucgpt/issues) for a full list of proposed features (and known issues).
+The [documentation](https://mucgpt.oss.muenchen.de/) describes all capabilities in detail; the [open issues](https://github.com/it-at-m/mucgpt/issues) list proposed features and known issues.
 
 ## Table of contents
 
@@ -126,7 +120,6 @@ See the [open issues](https://github.com/it-at-m/mucgpt/issues) for a full list 
 [fastapi]: https://fastapi.tiangolo.com/
 [postgres]: https://www.postgresql.org/
 [langgraph]: https://langchain-ai.github.io/langgraph/
-[pages]: https://it-at-m.github.io/mucgpt/
 [react]: https://react.dev/
 
 ## ⚒️ Built With
@@ -153,64 +146,19 @@ See the [open issues](https://github.com/it-at-m/mucgpt/issues) for a full list 
 
 ## 🏃‍♂️‍➡️ Getting started
 
-Please check the [Getting Started documentation](docs/GETTING_STARTED.md) for detailed instructions on configuration, LDAP, SSO, MCP setup, and running the application.
+Please check the [Getting Started documentation](https://mucgpt.oss.muenchen.de/getting-started) for detailed instructions on configuration, LDAP, SSO, MCP setup, and running the application.
 
 ## 🛤️ Roadmap
 
-```mermaid
-%%{init:
-{
-  "theme": "base",
-  "themeVariables": {
-      "primaryColor": "#F8B6B8",
-      "primaryTextColor": "#222222",
-      "primaryBorderColor": "#F6A6A6",
-      "lineColor": "#FFE5B4",
-      "secondaryColor": "#B6E2D3",
-      "tertiaryColor": "#FFFFFF",
-      "background": "#FFF8F0",
-      "fontSize": "18px",
-      "fontFamily": "Inter, sans-serif"
-  }
-}
-}%%
-timeline
-  title 🚀 MUCGPT Roadmap (July 2026)
-
-  section 🔄 Ongoing
-    Improve UI/UX
-    Improve agentic capabilities
-
-  section 2.0.x 🛠️ Admin Tools
-    Add admin/beta user roles
-    Delete/disable assistants
-    Track assistant stats 📊
-
-  section 2.1 📄 Chat with Docs
-    Upload docs (limited)
-    Search web 🌐
-
-  section 2.2 🔒 Privacy Update
-    Internal vs. confidential areas
-    Restrict models/tools/assistants in each area
-
-  section 2.3 🧠 Knowledge Base
-    Sync chats across devices
-    Assistants use KB data
-```
+The roadmap — what shipped in 2026 and what is planned next — lives in the [documentation](https://mucgpt.oss.muenchen.de/roadmap).
 
 ## 📃 Documentation
 
-## Architecture Overview
+The full documentation is rendered at **[mucgpt.oss.muenchen.de](https://mucgpt.oss.muenchen.de/)** — features, getting started, operations guides, AI governance, architecture, and developer docs (sources in [`docs/`](https://github.com/it-at-m/mucgpt/tree/main/docs)).
 
-MUCGPT uses a modern microservices architecture optimized for scalability and maintainability:
+### Architecture Overview
 
-- **Frontend**: User interface layer built with React; receives agent runs as an [AG-UI](https://docs.ag-ui.com/) event stream
-- **API Gateway**: Entry point for all client requests
-- **Core Service**: LLM agent orchestration and tool integration
-- **Assistant Service**: Configuration management for assistants
-- **PostgreSQL**: Database for persistence
-- **Keycloak**: Authentication and user management
+MUCGPT uses a modern microservices architecture: a React frontend that receives agent runs as an [AG-UI](https://docs.ag-ui.com/) event stream, a Java [RefArch API gateway](https://refarch.oss.muenchen.de/gateway.html) with OpenID Connect single sign-on, two Python FastAPI services — the core service (LangGraph agent orchestration, tools, document parsing, persistence) and the assistant service (assistant configurations and sharing) — plus PostgreSQL, Redis/Valkey, and Keycloak.
 
 <!-- markdownlint-disable MD033 -->
 <picture>
@@ -219,31 +167,7 @@ MUCGPT uses a modern microservices architecture optimized for scalability and ma
 </picture>
 <!-- markdownlint-enable MD033 -->
 
-The architecture of MUCGPT is structured into these primary components: the frontend, the core service for handling tools and the communication with the LLM, and the assistant service. Additionally, it features an API Gateway, a database, and integrates Single Sign-On (SSO) for authentication.
-
-The frontend is based on a template from [Microsoft Azure](https://github.com/Azure-Samples/azure-search-openai-demo) and is implemented using React, Typescript and Javascript.
-
-The framework used to implement the backends (the core- and the assistant service) of MUCGPT is called [FastAPI](https://fastapi.tiangolo.com/). It is a modern, fast (high-performance), web framework for building APIs with Python based on standard Python type hints. The `core service` uses LangGraph to connect to LLMs.
-Each service provides specialized functionality:
-
-- **Core Service**: Manages LLM interactions and orchestrates tools. It uses LangGraph to create an agent architecture that can process user requests, call appropriate tools, and generate responses.
-
-- **AG-UI**: The Core Service streams agent runs to the frontend via the [AG-UI protocol](https://docs.ag-ui.com/), an open standard for agent–UI communication. Text, tool calls and status updates arrive as standardized events, which the frontend renders live.
-
-- **Assistant Service**: Manages the creation, modification, and sharing of assistant configurations. These configurations define which tools are available to an agent and what system prompts guide their behavior.
-
-- **Migration Service**: Handles database migrations for the Assistant Service, ensuring schema updates are applied consistently.
-
-- **Document Parsing**: Extracts text and structure from uploaded documents for the Core Service. Currently, only Xberg is supported as the parsing backend.
-
-The API Gateway is developed in Java based on the [Spring Cloud Gateway](https://spring.io/projects/spring-cloud-gateway), providing robust routing, security, and scalability for all services. [IT@M](https://github.com/it-at-m) distributes the gateway as a container image: `ghcr.io/it-at-m/refarch/refarch-gateway`. For detailed documentation, see the [gateway documentation](https://refarch.oss.muenchen.de/gateway.html).
-
-Authentication is managed using [Keycloak](https://www.keycloak.org/), a robust open-source identity and access management solution. Keycloak handles user authentication, authorization, and user management for the MUCGPT platform, enabling secure Single Sign-On (SSO) across all services.
-For more details on customizing authentication or extending user management, refer to the [Keycloak Migration Framework documentation](https://mayope.github.io/keycloakmigration/).
-
-[Langfuse](https://langfuse.com/) is an open-source LLM observability platform that supports agent tracing and prompt management. It is optional in MUCGPT. Internal prompts can also be retrieved from Langfuse through `PROMPTS` in `core.config.yaml`; see the [Getting Started guide](docs/GETTING_STARTED.md#prompt-configuration).
-
-For more information, see the [MUCGPT Features documentation](/docs/FEATURES.md).
+The full component overview — service responsibilities, integrations (LLM gateways, MCP servers, Langfuse), and the rendered diagram — is part of the [architecture documentation](https://mucgpt.oss.muenchen.de/architecture).
 
 ## 🖊️ Contributing
 

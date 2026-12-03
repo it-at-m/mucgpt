@@ -1,0 +1,174 @@
+# AI Governance und Compliance-Prüfungen für Assistenten
+
+MUCGPT enthält einen optionalen Governance-Workflow, um Systemprompts von Assistenten gegen ausgewählte Hochrisiko-Anwendungsfälle des EU AI Act zu prüfen. Der Workflow unterstützt Prüfung und Verantwortlichkeit, wenn Assistenten erstellt oder geändert werden. Er trifft keine rechtliche Bewertung, ersetzt keine qualifizierte rechtliche Prüfung und garantiert nicht, dass ein Assistent konform ist.
+
+## Was die Prüfung umfasst
+
+Die Prüfung bewertet den **Systemprompt** des Assistenten unabhängig gegen vier Kategorien:
+
+| Kategorie-ID              | Bereich                                      |
+| ------------------------- | -------------------------------------------- |
+| `migration_asylum_border` | Migration, Asyl und Grenzkontrolle           |
+| `public_services_access`  | Zugang zu wesentlichen öffentlichen Diensten |
+| `hr_employment`           | Beschäftigung und Personalentscheidungen     |
+| `education`               | Bildung und berufliche Ausbildung            |
+
+Jede Kategorie liefert `passed` oder `high_risk_detected`. Das Gesamtergebnis ist `high_risk_detected`, wenn eine Kategorie einen Hochrisiko-Anwendungsfall erkennt. Ein fehlgeschlagener Modellaufruf liefert `error` und kann nicht als verifizierte Assistentenversion gespeichert werden.
+
+Das Ergebnis enthält einen SHA-256-`prompt_hash`. Der Hash bindet das Ergebnis an den exakt geprüften Systemprompt; eine Änderung von Leerzeichen oder Formulierung ändert den Hash und erfordert eine neue Prüfung.
+
+## End-to-End-Ablauf
+
+Das Frontend startet die Prüfung, während ein Assistent erstellt oder bearbeitet wird. Der core-service führt die vier Kategorieprüfungen parallel mit dem konfigurierten internen Aufgabenmodell aus. Ein erfolgreiches Ergebnis wird an das Frontend zurückgegeben und, wenn aktiviert, in Redis für die serverseitige Verifikation zwischengespeichert.
+
+```mermaid
+flowchart TD
+    A[User writes assistant system prompt] --> B{Compliance check enabled?}
+    B -- No --> C[Save follows normal assistant flow]
+    B -- Yes --> D[Frontend requests compliance check]
+    D --> E[Core-service hashes prompt]
+    E --> F[Run four category checks in parallel]
+    F --> G{Any category high risk?}
+    G -- No --> H[overall_status: passed]
+    G -- Yes --> I[overall_status: high_risk_detected]
+    F -. model or service failure .-> J[overall_status: error]
+    H --> K[Return result with prompt_hash]
+    I --> K
+    J --> K
+    K --> L[Cache result by prompt hash when enabled]
+    L --> M[Frontend displays result and asks user to confirm review]
+    M --> N[Frontend submits result with create/update request]
+    N --> O[Assistant-service verifies hash and authoritative cache entry]
+```
+
+Die Prüfung ist unverbindlich, bis der assistant-service das Ergebnis als verbindlich für den übermittelten Prompt akzeptiert. Ein Frontend-Ergebnis allein wird nicht als vertrauenswürdig behandelt.
+
+## Verifikationsablauf
+
+`COMPLIANCE_REQUIRE_VERIFICATION` ist im assistant-service standardmäßig aktiviert. Im strikten Modus erfordert das Erstellen eines Assistenten oder das Aktualisieren seines Systemprompts ein erfolgreiches Ergebnis, das zum aktuellen Prompt und zu den verbindlichen zwischengespeicherten Nutzdaten passt.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant FE as Frontend
+    participant Core as Core-service
+    participant Redis as Redis/Valkey
+    participant Asst as Assistant-service
+    participant DB as PostgreSQL
+
+    U->>FE: Run check for system prompt
+    FE->>Core: POST /api/backend/v1/compliance/check
+    Core->>Core: SHA-256(system_prompt)
+    Core->>Core: Evaluate four categories
+    Core->>Redis: Cache result by prompt hash
+    Core-->>FE: Result + prompt_hash
+    U->>FE: Confirm review and save
+    FE->>Asst: Create/update + compliance result
+    Asst->>Redis: Read authoritative result
+    Redis-->>Asst: Cached result
+    Asst->>Asst: Compare hash and complete payload
+    Asst->>DB: Persist immutable assistant version
+    DB-->>Asst: Version state
+    Asst-->>FE: Assistant response
+```
+
+Der assistant-service verwirft ein Ergebnis, wenn sein Prompt-Hash falsch ist, sein Cache-Eintrag fehlt oder fehlerhaft ist oder seine Nutzdaten vom zwischengespeicherten Ergebnis abweichen. Ergebnisse mit `overall_status: error` können nicht gespeichert werden. Wenn die strikte Verifikation deaktiviert ist, wird das übermittelte Ergebnis ohne Redis-Verifikation akzeptiert; dies ist nur für kontrollierte Entwicklungs- oder Migrationsszenarien vorgesehen.
+
+## Versionslebenszyklus
+
+Assistentenversionen sind unveränderlich. Das Compliance-Ergebnis und der Lebenszyklusstatus werden auf der geprüften Version gespeichert, nicht auf einem veränderbaren Assistenten-Datensatz.
+
+| Compliance-Ergebnis                                                          | Anfangsstatus der Version | Bedeutung                                                                                             |
+| ---------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Keine Hochrisiko-Kategorie erkannt                                           | `active`                  | Die Version kann gemäß den normalen Zugriffsregeln verwendet werden.                                  |
+| Mindestens eine Hochrisiko-Kategorie erkannt, rechtliche Prüfung aktiviert   | `pending_legal_review`    | Die Version wird für eine Entscheidung durch Administratoren oder die Rechtsabteilung zurückgehalten. |
+| Mindestens eine Hochrisiko-Kategorie erkannt, rechtliche Prüfung deaktiviert | `active`                  | Das Ergebnis wird gespeichert, aber die Version bleibt gemäß den normalen Zugriffsregeln nutzbar.     |
+| Prüfung fehlgeschlagen                                                       | Nicht gespeichert         | Die Version kann nicht als verifiziert gespeichert werden.                                            |
+
+```mermaid
+stateDiagram-v2
+    [*] --> active: verified result passed
+    [*] --> pending_legal_review: high risk + legal review enabled
+    [*] --> active: high risk + legal review disabled
+    active --> active: metadata update / same prompt
+    active --> pending_legal_review: changed prompt + high risk + legal review enabled
+    active --> active: changed prompt + high risk + legal review disabled
+    active --> active: changed prompt + passed result
+    pending_legal_review --> active: administrator approves
+    pending_legal_review --> inactive: administrator deactivates
+    inactive --> active: later approved version is appended
+```
+
+Eine Administratorentscheidung hängt eine weitere unveränderliche Version an, statt die geprüfte Version zu verändern. Die Prüfwarteschlange ist über die Admin-API unter `GET /api/assistant/admin/assistant/review` verfügbar, und Entscheidungen werden mit `PATCH /api/assistant/admin/assistant/{assistant_id}/state` erfasst.
+
+### Unveränderte Prompts
+
+Eine aktive Version mit exakt demselben Prompt-Hash repräsentiert bereits eine verifizierte Entscheidung. Aktualisierungen, die nur Metadaten betreffen, erben daher dieses gespeicherte Compliance-Ergebnis und hängen nicht vom kurzlebigen Redis-Cache ab. Dies vermeidet, dass eine genehmigte Version allein deshalb ungültig wird, weil sich ihr Name, ihre Beschreibung, ihre Werkzeuge oder ihre Freigabe-Metadaten geändert haben.
+
+Ändert sich der Systemprompt, wird das vorherige Ergebnis nicht wiederverwendet. Im strikten Modus ist eine neue Prüfung erforderlich, auch wenn der neue Prompt dem alten ähnelt.
+
+## Konfiguration
+
+### Core-Service
+
+Der core-service steuert, ob der Frontend-Workflow bereitgestellt wird:
+
+```yaml
+ai_act_compliance_check_enabled: true
+```
+
+Die entsprechende Umgebungsvariable ist `MUCGPT_CORE_AI_ACT_COMPLIANCE_CHECK_ENABLED=true`.
+
+Der core-service steuert auch das Caching der Ergebnisse. Der Cache wird per Prompt-Hash adressiert und ist ein Hilfsmittel für die Verifikation, nicht das maßgebliche System:
+
+```yaml
+compliance_cache_enabled: true
+compliance_cache_ttl_seconds: 1800
+```
+
+### Assistant-Service
+
+Der assistant-service steuert, ob übermittelte Ergebnisse verifiziert werden müssen:
+
+```yaml
+compliance_require_verification: true
+```
+
+Die entsprechende Umgebungsvariable ist `MUCGPT_ASSISTANT_COMPLIANCE_REQUIRE_VERIFICATION=true`.
+
+Separat steuert er, ob ein gespeichertes Hochrisiko-Ergebnis eine Entscheidung durch Administratoren oder die Rechtsabteilung erfordert, bevor die Version verwendet werden kann:
+
+```yaml
+compliance_require_legal_review: true
+```
+
+Die entsprechende Umgebungsvariable ist `MUCGPT_ASSISTANT_COMPLIANCE_REQUIRE_LEGAL_REVIEW=true`. Diese Einstellung ist standardmäßig `true`. Bei `false` werden Hochrisiko-Ergebnisse weiterhin gespeichert, aber die Version bleibt `active`. Sie deaktiviert weder die strikte Verifikation noch erlaubt sie das Speichern von Ergebnissen mit `overall_status: error`.
+
+Die in PostgreSQL gespeicherte Version ist die maßgebliche Quelle für das Compliance-Ergebnis und den Lebenszyklusstatus. Redis-Einträge können ablaufen; unveränderte aktive Prompts bleiben nutzbar, weil ihr gespeichertes Ergebnis bei Aktualisierungen geerbt wird, die nur Metadaten betreffen.
+
+## Betriebliche Verantwortlichkeiten
+
+- **Assistenten-Autoren**: Beschreiben Sie den beabsichtigten Einsatz genau, führen Sie die Prüfung für den aktuellen Prompt durch, lesen Sie die Feststellungen und bestätigen Sie vor dem Speichern, dass das Ergebnis geprüft wurde.
+- **Administratoren/rechtliche Prüfer**: Prüfen Sie bei aktivierter rechtlicher Prüfung jede Version in `pending_legal_review`, erfassen Sie eine Begründung und genehmigen oder deaktivieren Sie sie ausdrücklich. Die Genehmigung ist eine Governance-Entscheidung, kein automatisches Modellurteil.
+- **Dienstbetreiber**: Halten Sie das interne Aufgabenmodell, die Langfuse-Prompts, den Cache und die Observability-Konfiguration verfügbar und überwacht.
+- **Prompt-Verantwortliche**: Bewerten Sie Änderungen an Kategorie-Prompts gegen den Compliance-Datensatz, bevor Sie sie bereitstellen.
+
+Die Kategorie-Prompts werden im Prompt-Pool des core-service gepflegt und können mit dem in [`mucgpt-core-service/docs/compliance-experiments.md`](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md) dokumentierten Compliance-Experiment evaluiert werden.
+
+Die mitgelieferten Kategorie-Prompts sind eine allgemeine Beispielimplementierung dieser Prüfung. Sie sind keine Rechtsberatung und keine Garantie für Konformität; Bereitstellungen können sie je nach Anwendungsfall über die Langfuse-Prompt-Konfiguration anpassen oder ersetzen. Die Prüfung selbst bleibt unabhängig von den verwendeten Prompts unverbindlich.
+
+## Einschränkungen und Fehlerbehandlung
+
+- Die Prüfung bewertet den Systemprompt, nicht künftige Eingaben, Ausgaben, Werkzeuge, den organisatorischen Kontext oder die tatsächliche Nutzung.
+- Ein `passed`-Ergebnis bedeutet, dass dieser Prüfworkflow keine konfigurierte Kategorie erkannt hat. Er bedeutet nicht, dass der Assistent rechtlich freigegeben ist.
+- Bei aktivierter rechtlicher Prüfung leitet ein `high_risk_detected`-Ergebnis die Version zur Prüfung weiter; es verbietet einem Administrator selbst nicht, die Version zu genehmigen.
+- Bei deaktivierter rechtlicher Prüfung wird ein `high_risk_detected`-Ergebnis auf einer aktiven Version gespeichert und erzeugt keinen Eintrag in der Prüfwarteschlange.
+- Schlägt das Modell oder der Compliance-Dienst fehl, ist das Ergebnis `error` und der strikte Modus blockiert das Speichern.
+- Ist Redis während der Verifikation eines neu geprüften Prompts nicht verfügbar, blockiert der strikte Modus das Speichern. Dies verhindert, dass nicht verifizierte, vom Client übermittelte Ergebnisse gespeichert werden.
+- Der Workflow sollte durch organisatorische Richtlinien, Risikobewertung, Datenschutzprüfung, menschliche Aufsicht und alle erforderlichen rechtlichen Kontrollen ergänzt werden.
+
+## Verwandte Dokumentation
+
+- [Erste Schritte: Konfigurationseinrichtung](operations/configuration.md)
+- [Compliance-Experiment und Evaluations-Workflow](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md)
+- [Nutzerorientierter Funktionsüberblick](features.md)

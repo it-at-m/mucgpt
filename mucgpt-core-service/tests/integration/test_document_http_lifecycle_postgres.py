@@ -31,7 +31,7 @@ async def _catalog_document(user_id: str, document_id: str):
 
 
 @pytest.mark.asyncio
-async def test_disconnected_upload_with_pii_releases_postgres_reservation(
+async def test_disconnected_flagged_upload_remains_pending_for_review(
     monkeypatch,
 ) -> None:
     async with postgres_http_harness(monkeypatch) as harness:
@@ -58,30 +58,30 @@ async def test_disconnected_upload_with_pii_releases_postgres_reservation(
                 for message in attempts
                 if message["type"] == "http.response.start"
             )["status"]
-            == 409
+            == 202
         )
         body = b"".join(message.get("body", b"") for message in attempts)
-        detail = json.loads(body)["detail"]
-        assert detail["code"] == "guardrail_confirmation_required"
-        assert any(finding["category"] == "email" for finding in detail["findings"])
+        pending = json.loads(body)
+        assert pending["status"] == "pending_review"
         assert b"user@example.org" not in body
-        assert await _catalog_document(harness.owner.user_id, processing_ids[0]) is None
-        assert (await harness.client.get("/v1/documents")).json() == []
+        row = await _catalog_document(harness.owner.user_id, processing_ids[0])
+        assert row is not None and row.status == "pending_review"
+        assert row.slot == processing_slots[0]
+        library = await harness.client.get("/v1/documents")
+        assert library.status_code == 200
+        assert library.json()[0]["status"] == "pending_review"
+        assert b"user@example.org" not in library.content
+        store = FileStoreManager.get_store()
+        namespace = get_document_namespace(harness.owner.user_id)
         assert (
-            await FileStoreManager.get_store().aget(
-                get_document_namespace(harness.owner.user_id),
-                get_document_storage_key(processing_ids[0]),
-            )
+            await store.aget(namespace, get_document_storage_key(processing_ids[0]))
             is None
         )
-        # A new upload can use the released quota slot.
-        harness.parser.text = "Ordinary text"
+        draft = await store.aget(namespace, row.review_state["draft_storage_key"])
+        assert (
+            draft is not None and draft.value["content"] == "Contact: user@example.org"
+        )
         monkeypatch.setattr(harness.parser, "parse", original_parse)
-        replacement = await harness.upload_document("replacement.txt", b"source")
-        assert replacement.status_code == 201
-        row = await _catalog_document(harness.owner.user_id, replacement.json()["id"])
-        assert row is not None
-        assert row.slot == processing_slots[0]
 
 
 @pytest.mark.asyncio
@@ -93,19 +93,31 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
         extracted_text = "Council decision\ncontact@example.org"
         harness.parser.text = extracted_text
 
-        warning = await harness.upload_document("council-decision.txt", b"source")
-        assert warning.status_code == 409
-        detail = warning.json()["detail"]
-        assert detail["code"] == "guardrail_confirmation_required"
-        assert (await harness.client.get("/v1/documents")).json() == []
-        uploaded = await harness.client.post(
-            "/v1/documents",
-            files={"file": ("council-decision.txt", b"source", "text/plain")},
-            data={"confirmation_fingerprint": detail["fingerprint"]},
+        uploaded = await harness.upload_document("council-decision.txt", b"source")
+        assert uploaded.status_code == 202
+        document_id = str(UUID(uploaded.json()["id"]))
+        review_response = await harness.client.post(
+            f"/v1/documents/{document_id}/review"
         )
-
-        assert uploaded.status_code == 201
-        metadata = uploaded.json()
+        assert review_response.status_code == 200
+        review = review_response.json()
+        accepted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": review["revision"],
+                "decisions": [
+                    {"occurrence_index": index, "decision": "accept"}
+                    for index in range(len(review["occurrences"]))
+                ],
+            },
+        )
+        assert accepted.status_code == 200
+        confirmed = await harness.client.post(
+            f"/v1/documents/{document_id}/review/confirm",
+            json={"revision": accepted.json()["revision"]},
+        )
+        assert confirmed.status_code == 200
+        metadata = confirmed.json()
         document_id = str(UUID(metadata["id"]))
         assert metadata == {
             "id": document_id,
@@ -113,10 +125,10 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
             "mime_type": "text/plain",
             "original_size": len(b"source"),
             "text_length": len(extracted_text),
-            "preview": extracted_text,
+            "preview": "Council decision\n[REDACTED]",
             "guardrails": {
                 "sensitive_content": {
-                    "findings": detail["findings"],
+                    "findings": review["findings"],
                     "occurrences": [
                         {
                             "category": "email",
@@ -134,6 +146,7 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
                     "confirmed_at": metadata["guardrails"]["sensitive_content"][
                         "confirmed_at"
                     ],
+                    "redacted": False,
                 },
             },
             "preview_kind": "initial_excerpt",
@@ -146,10 +159,11 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
         catalog_document = await _catalog_document(harness.owner.user_id, document_id)
         assert catalog_document is not None
         assert catalog_document.status == "ready"
-        assert catalog_document.storage_key == get_document_storage_key(document_id)
+        storage_key = catalog_document.storage_key
+        assert storage_key is not None
         stored_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
-            get_document_storage_key(document_id),
+            storage_key,
         )
         assert stored_document is not None
         assert stored_document.value["content"] == extracted_text
@@ -178,7 +192,7 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
         assert restarted_documents.json() == [metadata | {"status": "ready"}]
         restarted_stored_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
-            get_document_storage_key(document_id),
+            storage_key,
         )
         assert restarted_stored_document is not None
         assert restarted_stored_document.value["content"] == extracted_text
@@ -196,7 +210,7 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
         assert (
             await FileStoreManager.get_store().aget(
                 get_document_namespace(harness.owner.user_id),
-                get_document_storage_key(document_id),
+                storage_key,
             )
             is None
         )
@@ -213,49 +227,47 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
 
 
 @pytest.mark.asyncio
-async def test_confirmation_fingerprint_binds_reviewed_occurrences(monkeypatch) -> None:
-    """A changed extraction must be reviewed again before its offsets are stored."""
+async def test_review_revision_binds_reviewed_occurrences(monkeypatch) -> None:
+    """Review decisions must use the revision returned for the stored draft."""
     async with postgres_http_harness(monkeypatch) as harness:
         filename = "reviewed.txt"
-        harness.parser.text = "😀 Contact: first@example.org"
-        first_review = await harness.upload_document(filename, b"source")
+        original_text = "😀 Contact: first@example.org"
+        harness.parser.text = original_text
+        upload = await harness.upload_document(filename, b"source")
 
-        assert first_review.status_code == 409
-        first_detail = first_review.json()["detail"]
-        assert first_detail["code"] == "guardrail_confirmation_required"
+        assert upload.status_code == 202
+        document_id = str(UUID(upload.json()["id"]))
+        review = await harness.client.post(f"/v1/documents/{document_id}/review")
+        assert review.status_code == 200
+        snapshot = review.json()
+        assert snapshot["text"] == original_text
 
-        harness.parser.text = "😀 Contact: second@example.org"
-        changed_review = await harness.client.post(
-            "/v1/documents",
-            files={"file": (filename, b"source", "text/plain")},
-            data={"confirmation_fingerprint": first_detail["fingerprint"]},
+        stale_decisions = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": "stale-revision",
+                "decisions": [{"occurrence_index": 0, "decision": "accept"}],
+            },
         )
+        assert stale_decisions.status_code == 409
 
-        assert changed_review.status_code == 409
-        changed_detail = changed_review.json()["detail"]
-        assert changed_detail["fingerprint"] != first_detail["fingerprint"]
-        assert (await harness.client.get("/v1/documents")).json() == []
-
+        accepted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": snapshot["revision"],
+                "decisions": [
+                    {"occurrence_index": index, "decision": "accept"}
+                    for index in range(len(snapshot["occurrences"]))
+                ],
+            },
+        )
+        assert accepted.status_code == 200
         saved = await harness.client.post(
-            "/v1/documents",
-            files={"file": (filename, b"source", "text/plain")},
-            data={"confirmation_fingerprint": changed_detail["fingerprint"]},
+            f"/v1/documents/{document_id}/review/confirm",
+            json={"revision": accepted.json()["revision"]},
         )
 
-        assert saved.status_code == 201
+        assert saved.status_code == 200
         guardrail = saved.json()["guardrails"]["sensitive_content"]
-        assert guardrail["findings"] == changed_detail["findings"]
-        assert guardrail["occurrences"] == [
-            {
-                "category": "email",
-                "kind": "pii",
-                "confidence": "certain",
-                "start": 11,
-                "end": 29,
-                "provenance": {
-                    "guardrail": "sensitive_content",
-                    "detector": "email",
-                },
-            }
-        ]
-        assert "second@example.org" not in json.dumps(guardrail)
+        assert guardrail["occurrences"] == snapshot["occurrences"]
+        assert "first@example.org" not in json.dumps(guardrail)

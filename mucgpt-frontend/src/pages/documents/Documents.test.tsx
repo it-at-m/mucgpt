@@ -1,11 +1,22 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { deleteDocumentApi, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import {
+    cancelDocumentReviewApi,
+    confirmDocumentReviewApi,
+    deleteDocumentApi,
+    getDocumentReviewApi,
+    listDocumentsApi,
+    startDocumentReviewApi,
+    submitDocumentReviewDecisionsApi,
+    uploadDocumentApi
+} from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
 import type { DocumentLibraryEntry, DocumentMetadata } from "../../api/models";
+import { preserveAcceptedDecisions } from "../../components/ChatDocuments/useDocumentReview";
 import { DEFAULT_APP_CONFIG } from "../../constants";
 import { ConfigContext } from "../../context/ConfigContext";
 import Documents from "./Documents";
@@ -19,7 +30,17 @@ vi.mock("@fluentui/react-components", async importOriginal => ({
     ...(await importOriginal<typeof import("@fluentui/react-components")>()),
     useAnnounce: () => ({ announce })
 }));
-vi.mock("../../api/documents-client", () => ({ listDocumentsApi: vi.fn(), deleteDocumentApi: vi.fn(), uploadDocumentApi: vi.fn() }));
+vi.mock("../../api/documents-client", () => ({
+    listDocumentsApi: vi.fn(),
+    deleteDocumentApi: vi.fn(),
+    uploadDocumentApi: vi.fn(),
+    isPendingDocumentReviewReference: (result: { status?: string }) => result.status === "pending_review",
+    startDocumentReviewApi: vi.fn(),
+    getDocumentReviewApi: vi.fn(),
+    submitDocumentReviewDecisionsApi: vi.fn(),
+    confirmDocumentReviewApi: vi.fn(),
+    cancelDocumentReviewApi: vi.fn()
+}));
 
 const entry = (overrides: Partial<DocumentLibraryEntry> = {}): DocumentLibraryEntry => ({
     id: "ready",
@@ -48,6 +69,88 @@ const renderPage = () =>
 beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
+    vi.mocked(getDocumentReviewApi).mockResolvedValue(reviewSnapshot());
+    vi.mocked(cancelDocumentReviewApi).mockResolvedValue(undefined);
+    vi.mocked(confirmDocumentReviewApi).mockResolvedValue({
+        ...entry({ id: "Flagged.txt", filename: "Flagged.txt" }),
+        text_length: 14,
+        preview: "Phone 555-1234",
+        preview_kind: "initial_excerpt"
+    });
+    vi.mocked(submitDocumentReviewDecisionsApi).mockImplementation(async (_id, revision) => ({ ...reviewSnapshot(), revision }));
+});
+
+const reviewSnapshot = () => ({
+    id: "Flagged.txt",
+    filename: "Flagged.txt",
+    text: "Phone 555-1234",
+    occurrences: [
+        {
+            category: "phone" as const,
+            kind: "pii" as const,
+            confidence: "likely" as const,
+            start: 6,
+            end: 14,
+            provenance: { guardrail: "sensitive_content" as const, detector: "phone" }
+        }
+    ],
+    findings: [{ category: "phone" as const, kind: "pii" as const, confidence: "likely" as const, count: 1 }],
+    revision: "r1-test",
+    redacted: false
+});
+
+it("preserves only explicitly accepted matching findings after a redacted rescan", () => {
+    const values = Array.from({ length: 20 }, (_, index) => `555-${String(1000 + index)}`);
+    const text = values.map(value => `Phone ${value}`).join("\n");
+    const occurrences = values.map(value => {
+        const start = text.indexOf(value);
+        return { ...reviewSnapshot().occurrences[0], start, end: start + value.length };
+    });
+    const previous = { ...reviewSnapshot(), text, occurrences };
+    const acceptedIndices = new Set([15, 16, 17, 18, 19]);
+    const decisions = values.reduce<Record<number, "accept" | "redact">>((result, _, index) => {
+        result[index] = acceptedIndices.has(index) ? "accept" : "redact";
+        return result;
+    }, {});
+    const redactedText = values.map((value, index) => `Phone ${acceptedIndices.has(index) ? value : "[REDACTED]"}`).join("\n");
+    const remainingOccurrences = values
+        .filter((_, index) => acceptedIndices.has(index))
+        .map(value => {
+            const start = redactedText.indexOf(value);
+            return { ...reviewSnapshot().occurrences[0], start, end: start + value.length };
+        });
+    const newValue = "a@example.com";
+    const nextText = `${redactedText}\nEmail ${newValue}`;
+    const newValueStart = nextText.indexOf(newValue);
+    const next = {
+        ...previous,
+        text: nextText,
+        occurrences: [
+            ...remainingOccurrences,
+            {
+                ...reviewSnapshot().occurrences[0],
+                category: "email" as const,
+                start: newValueStart,
+                end: newValueStart + newValue.length
+            }
+        ],
+        revision: "r2-test",
+        redacted: true
+    };
+
+    expect(preserveAcceptedDecisions(previous, next, decisions)).toEqual({ 0: "accept", 1: "accept", 2: "accept", 3: "accept", 4: "accept" });
+});
+
+it("preserves accepted occurrences using code-point offsets after emoji", () => {
+    const text = "🙂 Phone 555-1234";
+    const characters = Array.from(text);
+    const start = characters.indexOf("5");
+    const occurrence = { ...reviewSnapshot().occurrences[0], start, end: start + 8 };
+    const previous = { ...reviewSnapshot(), text, occurrences: [occurrence] };
+    const next = { ...previous, occurrences: [{ ...occurrence }] };
+
+    expect(preserveAcceptedDecisions(previous, next, { 0: "accept" })).toEqual({ 0: "accept" });
 });
 
 it("allows deleting stale processing documents so a crash cannot block the quota", async () => {
@@ -136,7 +239,173 @@ it("keeps every finished upload when list reloads resolve out of order", async (
     resolveStaleList([first]);
     await waitFor(() => expect(screen.queryByText("document_library.loading")).not.toBeInTheDocument());
     expect(screen.getByText("A.txt")).toBeInTheDocument();
-    expect(screen.getByText("B.txt")).toBeInTheDocument();
+    expect(screen.getAllByText("B.txt").length).toBeGreaterThan(0);
+});
+
+it("keeps a flagged upload pending on cancel and publishes only after review", async () => {
+    const user = userEvent.setup();
+    const filename = "Flagged.txt";
+    const saved: DocumentLibraryEntry[] = [];
+    vi.mocked(listDocumentsApi).mockImplementation(async () => [...saved]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
+    const published = entry({
+        id: "Flagged.txt",
+        filename: "Flagged.txt",
+        guardrails: {
+            sensitive_content: {
+                findings: reviewSnapshot().findings,
+                occurrences: reviewSnapshot().occurrences,
+                confirmed_at: new Date().toISOString(),
+                redacted: false
+            }
+        }
+    });
+    vi.mocked(confirmDocumentReviewApi).mockImplementation(async () => {
+        saved.push(published);
+        return { ...published, text_length: 14, preview: "Phone 555-1234", preview_kind: "initial_excerpt" } as DocumentMetadata;
+    });
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    const start = () => {
+        fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), { target: { files: [new File(["text"], filename)] } });
+    };
+    start();
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalled());
+    const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
+    const backdrop = document.getElementById("document-review-backdrop");
+    expect(backdrop).toBeInTheDocument();
+    fireEvent.click(backdrop!);
+    await user.keyboard("{Escape}");
+    expect(reviewDialog).toBeInTheDocument();
+    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
+    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
+    expect(saved).toHaveLength(0);
+    start();
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
+    await user.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    await user.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+});
+
+it("shows finding progress and navigates between findings", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    const text = "Phone 555-1234 and email a@example.com.";
+    const baseOccurrence = reviewSnapshot().occurrences[0];
+    vi.mocked(startDocumentReviewApi).mockResolvedValue({
+        ...reviewSnapshot(),
+        text,
+        occurrences: [
+            { ...baseOccurrence, start: text.indexOf("555-1234"), end: text.indexOf("555-1234") + "555-1234".length },
+            {
+                ...baseOccurrence,
+                category: "email",
+                start: text.indexOf("a@example.com"),
+                end: text.indexOf("a@example.com") + "a@example.com".length
+            }
+        ]
+    });
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File([text], "Flagged.txt")] }
+    });
+
+    await screen.findByRole("dialog", { name: "document_library.review_title" });
+    expect(screen.getByRole("heading", { name: "document_library.review_findings_progress" })).toBeInTheDocument();
+    const [firstFinding, secondFinding] = screen
+        .getAllByRole("button", { name: "document_library.review_occurrence" })
+        .filter(button => button.closest("[data-finding-index]"));
+    expect(firstFinding).toHaveAttribute("aria-current", "location");
+    expect(secondFinding).not.toHaveAttribute("aria-current");
+
+    await user.click(screen.getByRole("button", { name: "document_library.review_next_unreviewed" }));
+    expect(secondFinding).toHaveAttribute("aria-current", "location");
+
+    await user.click(screen.getByRole("button", { name: "document_library.review_next_unreviewed" }));
+    expect(firstFinding).toHaveAttribute("aria-current", "location");
+});
+
+it("returns from the final review step to findings without losing decisions", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["text"], "Flagged.txt")] }
+    });
+
+    await user.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
+    await user.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    await screen.findByText("document_library.review_final_intro");
+
+    await user.click(screen.getByRole("button", { name: "document_library.review_back" }));
+
+    expect(screen.getByText("document_library.review_intro")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "document_library.review_accept" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "document_library.review_apply_decisions" })).toBeEnabled();
+});
+
+it("lets the user reload the current review after a save error", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    vi.mocked(submitDocumentReviewDecisionsApi).mockRejectedValueOnce(new Error("conflict"));
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["text"], "Flagged.txt")] }
+    });
+
+    await user.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
+    await user.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    await user.click(await screen.findByRole("button", { name: "document_library.review_reload" }));
+
+    await waitFor(() => expect(getDocumentReviewApi).toHaveBeenCalledWith("Flagged.txt"));
+    expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
+});
+
+it("retries staged upload review without uploading the document again", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "pending-document", filename: "Flagged.txt", status: "pending_review" });
+    vi.mocked(startDocumentReviewApi).mockRejectedValueOnce(new Error("temporary review failure")).mockResolvedValue(reviewSnapshot());
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["text"], "Flagged.txt")] }
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.retry_upload" }));
+
+    await screen.findByRole("dialog");
+    expect(uploadDocumentApi).toHaveBeenCalledTimes(1);
+    expect(startDocumentReviewApi).toHaveBeenNthCalledWith(1, "pending-document");
+    expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "pending-document");
+});
+
+it("clears a previous action error when retrying a library review", async () => {
+    vi.mocked(listDocumentsApi).mockResolvedValue([entry()]);
+    vi.mocked(startDocumentReviewApi).mockRejectedValueOnce(new Error("temporary failure")).mockResolvedValue(reviewSnapshot());
+    renderPage();
+    await screen.findByText("Policy.txt");
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    await screen.findByText("document_library.review_error");
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_action" })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    await screen.findByRole("dialog");
+
+    expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
 });
 
 it("cancels only the selected upload and ignores its late result", async () => {
@@ -145,7 +414,7 @@ it("cancels only the selected upload and ignores its late result", async () => {
     const finish: Record<string, (document: DocumentMetadata) => void> = {};
     const signals: Record<string, AbortSignal> = {};
     vi.mocked(uploadDocumentApi).mockImplementation(
-        (file, _confirm, signal) =>
+        (file, signal) =>
             new Promise(resolve => {
                 signals[file.name] = signal!;
                 finish[file.name] = resolve;
@@ -248,8 +517,8 @@ it("uses a fresh signal on retry and ignores a late cancellation failure", async
     const retry = await screen.findByRole("button", { name: "document_library.retry_upload" });
     retry.focus();
     fireEvent.click(retry);
-    const firstSignal = vi.mocked(uploadDocumentApi).mock.calls[0][2];
-    const retrySignal = vi.mocked(uploadDocumentApi).mock.calls[1][2];
+    const firstSignal = vi.mocked(uploadDocumentApi).mock.calls[0][1];
+    const retrySignal = vi.mocked(uploadDocumentApi).mock.calls[1][1];
     expect(retrySignal).not.toBe(firstSignal);
     expect(screen.getByRole("button", { name: "document_library.upload" })).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "document_library.cancel_upload" }));
@@ -262,13 +531,11 @@ it("uses a fresh signal on retry and ignores a late cancellation failure", async
     log.mockRestore();
 });
 
-it("keeps focus in a queued confirmation and restores it after declining the last one", async () => {
+it("queues pending document reviews and advances when one is cancelled", async () => {
+    const user = userEvent.setup();
     vi.mocked(listDocumentsApi).mockResolvedValue([]);
-    const findings = [{ category: "phone", kind: "pii", confidence: "likely", count: 1 }] as const;
-    vi.mocked(uploadDocumentApi).mockImplementation(async (file, confirm) => {
-        if (!(await confirm!(file.name, [...findings]))) throw new DOMException("Cancelled", "AbortError");
-        return entry({ id: file.name, filename: file.name }) as DocumentMetadata;
-    });
+    vi.mocked(uploadDocumentApi).mockImplementation(async file => ({ id: file.name, filename: file.name, status: "pending_review" }));
+    vi.mocked(startDocumentReviewApi).mockImplementation(async id => ({ ...reviewSnapshot(), id, filename: id }));
     renderPage();
     await screen.findByText("document_library.empty_title");
     fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
@@ -276,17 +543,19 @@ it("keeps focus in a queued confirmation and restores it after declining the las
     });
 
     const firstDialog = await screen.findByRole("dialog");
-    expect(within(firstDialog).getByText(/A\.txt/)).toBeInTheDocument();
-    fireEvent.click(within(firstDialog).getByRole("button", { name: "common.cancel" }));
+    expect(startDocumentReviewApi).toHaveBeenCalledWith("A.txt");
+    await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
+    await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
 
-    const secondDialog = await screen.findByRole("dialog");
-    expect(within(secondDialog).getByText(/B\.txt/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText("A.txt")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "document_library.upload" })).not.toHaveFocus();
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("B.txt"));
+    const secondDialog = screen.getAllByRole("dialog", { hidden: true }).at(-1)!;
+    expect(screen.getByRole("button", { name: "document_library.upload", hidden: true })).not.toHaveFocus();
 
-    fireEvent.click(within(secondDialog).getByRole("button", { name: "common.cancel" }));
+    await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
+    await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.upload" })).toHaveFocus());
+    expect(cancelDocumentReviewApi).toHaveBeenNthCalledWith(1, "A.txt");
+    expect(cancelDocumentReviewApi).toHaveBeenNthCalledWith(2, "B.txt");
 });
 
 it("keeps focus on the upload row's remove button after an ordinary failure", async () => {
@@ -335,7 +604,8 @@ it("does not move focus when retrying or removing an upload from outside its row
     log.mockRestore();
 });
 
-it.each(["upload", "legacy"])("keeps a flagged %s unsaved on cancel and saves only on confirmation", async source => {
+it("keeps a legacy document in browser storage until review publishes it", async () => {
+    const user = userEvent.setup();
     const key = "MUCGPT_PARSED_DOCUMENTS_V1";
     const legacy = {
         id: "old",
@@ -347,37 +617,17 @@ it.each(["upload", "legacy"])("keeps a flagged %s unsaved on cancel and saves on
         fileSignature: "old",
         parsedAt: "2026-09-14"
     };
-    if (source === "legacy") localStorage.setItem(key, JSON.stringify([legacy]));
-    const saved: DocumentLibraryEntry[] = [];
-    vi.mocked(listDocumentsApi).mockImplementation(async () => [...saved]);
-    vi.mocked(uploadDocumentApi).mockImplementation(async (file, confirm) => {
-        const findings = [{ category: "phone", kind: "pii", confidence: "likely", count: 1 }] as const;
-        if (file.name === legacy.name && !(await confirm!(file.name, [...findings]))) throw new DOMException("Cancelled", "AbortError");
-        const item = entry({
-            id: file.name,
-            filename: file.name,
-            guardrails: { sensitive_content: { findings: file.name === legacy.name ? [...findings] : [], occurrences: [], confirmed_at: null } }
-        });
-        saved.push(item);
-        return item as DocumentMetadata;
-    });
+    localStorage.setItem(key, JSON.stringify([legacy]));
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
+    vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
     renderPage();
-    await screen.findByText("document_library.empty_title");
-    const start = async (mixed: boolean) => {
-        if (source === "legacy") fireEvent.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
-        else {
-            const files = [new File(["text"], legacy.name)];
-            if (mixed) files.push(new File(["hi"], "Clean.txt"));
-            fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), { target: { files } });
-        }
-    };
-    await start(true);
-    fireEvent.click(await screen.findByRole("button", { name: "common.cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(saved.map(item => item.filename)).toEqual(source === "legacy" ? [] : ["Clean.txt"]);
-    if (source === "legacy") expect(JSON.parse(localStorage.getItem(key)!)).toEqual([legacy]);
-    await start(false);
-    fireEvent.click(await screen.findByRole("button", { name: "document_library.save_document" }));
-    await waitFor(() => expect(saved.filter(item => item.filename === legacy.name)).toHaveLength(1));
-    if (source === "legacy") expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([]);
+
+    await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
+    await user.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
+    await user.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+    await user.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
+
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([]));
+    expect(confirmDocumentReviewApi).toHaveBeenCalledOnce();
 });

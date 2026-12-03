@@ -9,6 +9,7 @@ from sqlalchemy import Table, create_engine, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from config.settings import get_settings
 from core.auth_models import AuthenticationResult
 from core.document_service import (
     DocumentService,
@@ -19,6 +20,7 @@ from core.virtual_file_system_helper import get_document_path
 from database import document_catalog
 from database.database_models import Base, Document
 from database.document_repo import DocumentQuotaExceededError, DocumentRepository
+from database.session import create_engine_and_session_factory
 
 
 @pytest.fixture
@@ -95,6 +97,15 @@ async def test_ownership_readiness_and_selection_revalidation(catalog):
     assert saved.unavailable_ids == (document.id,)
     assert await repository.remove_after_cleanup(user().user_id, document.id)
     assert not await repository.remove_after_cleanup(user().user_id, document.id)
+
+
+@pytest.mark.asyncio
+async def test_catalog_engine_hides_bound_parameters():
+    engine, _ = create_engine_and_session_factory(get_settings())
+    try:
+        assert engine.sync_engine.hide_parameters
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

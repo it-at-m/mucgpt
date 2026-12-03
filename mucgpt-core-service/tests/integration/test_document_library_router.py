@@ -141,7 +141,9 @@ def test_listing_is_owner_scoped_ordered_and_includes_quota_states(library_api):
     client, _, _, engine, store, owner, _ = library_api
     ids = [
         add_document(engine, owner.user_id, status=status, slot=slot)
-        for slot, status in enumerate(["ready", "processing", "deleting"])
+        for slot, status in enumerate(
+            ["ready", "processing", "pending_review", "deleting"]
+        )
     ]
     foreign_id = add_document(engine, "foreign-owner")
     response = client.get("/api/v1/documents?user_id=foreign-owner&namespace=foreign")
@@ -217,7 +219,12 @@ def test_library_openapi_exposes_only_public_metadata(library_api):
         "$ref": "#/components/schemas/DocumentLibraryEntry"
     }
     properties = schema["components"]["schemas"]["DocumentLibraryEntry"]["properties"]
-    assert properties["status"]["enum"] == ["processing", "ready", "deleting"]
+    assert properties["status"]["enum"] == [
+        "processing",
+        "pending_review",
+        "ready",
+        "deleting",
+    ]
     assert (
         not {"content", "user_id", "storage_key", "slot", "namespace"}
         & properties.keys()
@@ -276,10 +283,16 @@ def test_listing_exposes_sensitive_content_findings_without_values(library_api):
             "findings": [IBAN_FINDING],
             "occurrences": None,
             "confirmed_at": None,
+            "redacted": False,
         }
     }
     assert entries[clean]["guardrails"] == {
-        "sensitive_content": {"findings": [], "occurrences": [], "confirmed_at": None}
+        "sensitive_content": {
+            "findings": [],
+            "occurrences": [],
+            "confirmed_at": None,
+            "redacted": False,
+        }
     }
     assert entries[incomplete]["guardrails"]["sensitive_content"]["findings"] is None
     assert entries[incomplete]["guardrails"]["sensitive_content"]["occurrences"] is None

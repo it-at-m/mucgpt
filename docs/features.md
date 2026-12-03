@@ -1,12 +1,12 @@
 # Features
 
-This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](/README.md/#roadmap).
+This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](./roadmap.md).
 
 MUCGPT is an assistant-first product. Assistants are reusable, workflow-specific chat configurations with their own instructions, behavior, optional tools, and sharing scope. Chat is where work happens; assistants provide structure so recurring work becomes faster and more reliable.
 
 ## Chat
 
-![Chat](/docs/chatscreen.png)
+![Chat](./chatscreen.png)
 The chat provides a clear space to work with the underlying language model on almost any topic.
 
 - Configure a system instruction to guide responses and adjust temperature to balance factual vs. creative output.
@@ -30,17 +30,17 @@ Work side by side with the agent: open a rich-text canvas panel next to any chat
 
 ## Create Assistants
 
-![Assistant Creator](/docs/assistant_creator.png)
+![Assistant Creator](./assistant_creator.png)
 Design assistants that encode recurring instructions, tone, constraints, and model settings. Optionally add starter prompts, follow-up actions, and tools. Private assistants remain yours; you decide when to share more broadly.
 
 ## Share Assistants
 
-![Share Assistants](/docs/share_assistants.png)
+![Share Assistants](./share_assistants.png)
 Share assistants with selected teams or wider audiences. MUCGPT makes ownership, scope, and configuration transparent so colleagues understand what an assistant does before relying on it.
 
 ## Extensible Tools
 
-![Tools](/docs/tools.png)
+![Tools](./tools.png)
 Assistants can use built-in and extendable tools. Examples include:
 
 - Summarization for condensing long texts.
@@ -52,19 +52,20 @@ These examples are illustrative—the platform is designed to grow with addition
 ## AI Governance And Compliance Checks
 
 Assistant system prompts can be screened against configured EU AI Act high-risk
-use cases before they are saved. High-risk findings route the immutable assistant
-version to an administrator/legal review queue. See the [AI governance and
-compliance checks guide](AI_GOVERNANCE.md) for flow diagrams, configuration,
+use cases before they are saved. When legal review is enabled, high-risk findings
+route the immutable assistant version to an administrator/legal review queue.
+See the [AI governance and
+compliance checks guide](ai-governance.md) for flow diagrams, configuration,
 verification rules, and the review lifecycle.
 
 ## Start Page
 
-![Start Page](/docs/startpage.png)
+![Start Page](./startpage.png)
 A focused entry point to discover assistants, jump back into recent work, and access tutorials.
 
 ## Model Selection
 
-![Models](/docs/models.png)
+![Models](./models.png)
 Choose from available models and adjust creativity to fit the task. Model choices are transparent to the user.
 
 ## Speech-to-Text (Beta)
@@ -76,29 +77,18 @@ Dictate directly into the chat input: a microphone button appears next to the in
 - **Language follows the interface language.** German interface → German transcription, with automatic language detection where the model supports it.
 - **Voice activity detection.** Recording stops automatically after a pause; segments are transcribed live while you speak.
 
-Available models (deployments select exactly one — the line-up grows over time):
-
-| Model                           | Languages                                                                         | Requirements            |
-| ------------------------------- | --------------------------------------------------------------------------------- | ----------------------- |
-| Whisper Small                   | Multilingual (incl. German)                                                       | None (runs on CPU/WASM) |
-| Whisper Large v3 Turbo          | Multilingual (incl. German)                                                       | WebGPU                  |
-| Whisper Large v3 Turbo German   | German                                                                            | WebGPU                  |
-| Distil-Whisper Large v3 German  | German                                                                            | None (runs on CPU/WASM) |
-| NVIDIA Canary 180M Flash        | English, German, French, Spanish                                                  | None (runs on CPU/WASM) |
-| NVIDIA Parakeet TDT 0.6B v3     | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
-| NVIDIA Parakeet Ultra           | 25 languages, automatic detection (incl. Ukrainian), punctuation & capitalization | None (runs on CPU/WASM) |
-| NVIDIA Parakeet Redux (ternary) | 25 languages, automatic detection (incl. Ukrainian)                               | None (runs on CPU/WASM) |
+The example configuration uses **NVIDIA Parakeet Ultra** — 25 languages with automatic detection (incl. Ukrainian), punctuation and capitalization, running on CPU/WASM. Deployments select one model; see the [transcription operations guide](operations/transcription.md#available-models) for the full model line-up.
 
 The feature must be enabled per deployment; if the microphone button is missing, your administrator has not activated it yet.
 
 ## Tutorials
 
-![Tutorials](/docs/tutorials.png)
+![Tutorials](./tutorials.png)
 Guided examples and tips to help first-time and experienced users get value quickly.
 
 ## Dark Mode and i18n
 
-![Dark Mode & i18n](/docs/darkmode_i18n.png)
+![Dark Mode & i18n](./darkmode_i18n.png)
 Accessible UI with dark mode support and internationalization.
 
 ## General Features

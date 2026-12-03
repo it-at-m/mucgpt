@@ -199,7 +199,7 @@ it("restores a protected finding after a native partial DOM edit", async () => {
     finding.firstChild!.nodeValue = "emxail";
     fireEvent.input(editor, { inputType: "insertText", data: "x" });
     await waitFor(() => expect(editor).toHaveTextContent("email phone"));
-    expect(screen.getByText("document_library.review_protected_notice")).toBeInTheDocument();
+    expect(await screen.findByText("document_library.review_protected_notice")).toBeInTheDocument();
 });
 
 it("preserves whitespace from native edits when rescanning", async () => {

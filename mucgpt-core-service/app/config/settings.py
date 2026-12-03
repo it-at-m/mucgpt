@@ -4,7 +4,7 @@ from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Any, Literal
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import (
@@ -601,6 +601,154 @@ class DocumentConfig(BaseModel):
     )
 
 
+# Classification levels are referenced by `id`, while `value` is the comparable
+# rank. Ids and icon names share the same lowercase slug shape.
+_CLASSIFICATION_SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+
+ClassificationColor = Literal[
+    "neutral", "info", "success", "warning", "danger", "brand"
+]
+
+
+class ClassificationLevelConfig(BaseModel):
+    """One configured level of a classification dimension."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Stable reference used by stored classifications and other configuration.
+    id: str
+    # Comparable rank (higher means more sensitive); never reuse a value.
+    value: int = Field(..., ge=0)
+    title: str
+    description: str | None = None
+    info_url: str | None = None
+    # Fluent icon slug; the frontend maps unknown slugs to its default icon.
+    icon: str | None = None
+    color: ClassificationColor = "neutral"
+    # False retires a level without deleting it: existing classifications stay
+    # readable, but the level is not offered for new assignments.
+    supported: bool = True
+
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        """Requires a lowercase slug so ids stay stable across title edits."""
+        if not _CLASSIFICATION_SLUG.fullmatch(value):
+            raise ValueError(
+                f"Invalid classification level id {value!r}: use a lowercase slug "
+                "such as 'public' or 'strictly-confidential'."
+            )
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        """Rejects blank titles; they are the only label users see."""
+        title = value.strip()
+        if not title:
+            raise ValueError("Classification level title must not be empty.")
+        if len(title) > 120:
+            raise ValueError(
+                "Classification level title must be at most 120 characters."
+            )
+        return title
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        """Trims descriptions and normalizes blank values to None."""
+        if value is None:
+            return None
+        description = value.strip()
+        if len(description) > 1000:
+            raise ValueError(
+                "Classification level description must be at most 1000 characters."
+            )
+        return description or None
+
+    @field_validator("info_url")
+    @classmethod
+    def validate_info_url(cls, value: str | None) -> str | None:
+        """Restricts guidance links to absolute http(s) URLs."""
+        if value is None:
+            return None
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError(
+                f"Invalid classification level info_url {value!r}: use an absolute "
+                "http(s) URL."
+            )
+        return value
+
+    @field_validator("icon")
+    @classmethod
+    def validate_icon(cls, value: str | None) -> str | None:
+        """Restricts icons to slugs the frontend registry can resolve."""
+        if value is None:
+            return None
+        if not _CLASSIFICATION_SLUG.fullmatch(value):
+            raise ValueError(
+                f"Invalid classification level icon {value!r}: use a Fluent icon "
+                "slug such as 'lock-closed'."
+            )
+        return value
+
+
+class ClassificationSchemeConfig(BaseModel):
+    """Levels of one classification dimension (e.g. confidentiality)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Empty means the dimension is not configured for this deployment.
+    levels: list[ClassificationLevelConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_levels(self) -> "ClassificationSchemeConfig":
+        """Rejects ambiguous catalogs and unusable dimensions at startup."""
+        if not self.levels:
+            return self
+
+        ids = [level.id for level in self.levels]
+        duplicate_ids = sorted({value for value in ids if ids.count(value) > 1})
+        if duplicate_ids:
+            raise ValueError(
+                "Duplicate classification level id(s): "
+                + ", ".join(duplicate_ids)
+                + ". Every level of a dimension needs a unique id."
+            )
+
+        values = [level.value for level in self.levels]
+        duplicate_values = sorted(
+            {value for value in values if values.count(value) > 1}
+        )
+        if duplicate_values:
+            raise ValueError(
+                "Duplicate classification level value(s): "
+                + ", ".join(str(value) for value in duplicate_values)
+                + ". Every level of a dimension needs a unique value."
+            )
+
+        if not any(level.supported for level in self.levels):
+            raise ValueError(
+                "At least one classification level must be supported: true. "
+                "Otherwise the dimension cannot be used for new classifications."
+            )
+        return self
+
+
+class ClassificationsConfig(BaseModel):
+    """Deployment-defined classification dimensions exposed to clients."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confidentiality: ClassificationSchemeConfig = Field(
+        default_factory=ClassificationSchemeConfig
+    )
+    personal_data: ClassificationSchemeConfig = Field(
+        default_factory=ClassificationSchemeConfig
+    )
+
+
 class PromptConfig(BaseModel):
     """A prompt inside a Langfuse folder."""
 
@@ -733,6 +881,11 @@ class Settings(BaseSettings):
     redis: RedisConfig = Field(default_factory=RedisConfig)
     db: DBConfig = Field(default_factory=DBConfig)
     documents: DocumentConfig = Field(default_factory=DocumentConfig)
+    # Central confidentiality and personal-data classification catalogs. Empty
+    # by default; deployments configure the levels they actually use.
+    classifications: ClassificationsConfig = Field(
+        default_factory=ClassificationsConfig
+    )
 
     @model_validator(mode="before")
     @classmethod

@@ -132,17 +132,27 @@ async def _drive_blocked_http_run(
             ) from None
         if disconnect:
             await incoming.put({"type": "http.disconnect"})
-            await asyncio.wait_for(task, _TEST_TIMEOUT_SECONDS)
+            done, _ = await asyncio.wait({task}, timeout=_TEST_TIMEOUT_SECONDS)
+            assert task in done, "The HTTP task did not finish after disconnect."
+            task.result()
         else:
             task.cancel()
-            result = await asyncio.wait_for(
-                asyncio.gather(task, return_exceptions=True), _TEST_TIMEOUT_SECONDS
-            )
-            assert isinstance(result[0], asyncio.CancelledError)
+            done, _ = await asyncio.wait({task}, timeout=_TEST_TIMEOUT_SECONDS)
+            assert task in done, "The HTTP task did not finish after cancellation."
+            assert task.cancelled()
     finally:
         if not task.done():
             task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        done, _ = await asyncio.wait({task}, timeout=_TEST_TIMEOUT_SECONDS)
+        if task not in done:
+            task.add_done_callback(
+                lambda completed: (
+                    None if completed.cancelled() else completed.exception()
+                )
+            )
+            raise AssertionError("The HTTP task remained pending during cleanup.")
+        if not task.cancelled():
+            task.exception()
 
     payloads = [
         json.loads(line.removeprefix("data: "))

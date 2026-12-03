@@ -39,17 +39,16 @@ cp assistant.config.yaml.example assistant.config.yaml
 
 ## 📚 Operations guides
 
-| Guide                                                          | Contents                                                                  |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [Configuration](./operations/configuration.md)                 | Secrets, configuration priority, env overrides, data storage              |
-| [Models](./operations/models.md)                               | Providers and models (YAML or environment variables), `model_info` fields |
-| [Prompts](./operations/prompts.md)                             | Langfuse prompt configuration and local fallback prompts                  |
-| [Documents](./operations/documents.md)                         | Document parsing, sensitive-content guardrails, virtual filesystem        |
-| [Classification levels](./operations/classification-levels.md) | Confidentiality and personal-data catalogs                                |
-| [Transcription](./operations/transcription.md)                 | Browser-based speech-to-text (beta)                                       |
-| [Canvas HTML whitelist](./operations/canvas-whitelist.md)      | Raw HTML tags allowed on the canvas                                       |
-| [LDAP](./operations/ldap.md)                                   | Department tree for assistant publishing                                  |
-| [SSO](./operations/sso.md)                                     | OpenID Connect roles and claims                                           |
-| [MCP](./operations/mcp.md)                                     | MCP tool sources and tool call budgets                                    |
-| [Docker stack](./operations/docker-stack.md)                   | Local Compose stack, prebuilt images, database migration ordering         |
-| [Troubleshooting](./operations/troubleshooting.md)             | Common failure modes                                                      |
+| Guide                                                     | Contents                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [Configuration](./operations/configuration.md)            | Secrets, configuration priority, env overrides, data storage              |
+| [Models](./operations/models.md)                          | Providers and models (YAML or environment variables), `model_info` fields |
+| [Prompts](./operations/prompts.md)                        | Langfuse prompt configuration and local fallback prompts                  |
+| [Documents](./operations/documents.md)                    | Document parsing, sensitive-content guardrails, virtual filesystem        |
+| [Transcription](./operations/transcription.md)            | Browser-based speech-to-text (beta)                                       |
+| [Canvas HTML whitelist](./operations/canvas-whitelist.md) | Raw HTML tags allowed on the canvas                                       |
+| [LDAP](./operations/ldap.md)                              | Department tree for assistant publishing                                  |
+| [SSO](./operations/sso.md)                                | OpenID Connect roles and claims                                           |
+| [MCP](./operations/mcp.md)                                | MCP tool sources and tool call budgets                                    |
+| [Docker stack](./operations/docker-stack.md)              | Local Compose stack, prebuilt images, database migration ordering         |
+| [Troubleshooting](./operations/troubleshooting.md)        | Common failure modes                                                      |

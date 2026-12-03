@@ -239,7 +239,9 @@ describe("CanvasVersionsDrawer", () => {
         expect(document.querySelectorAll('[data-canvas-diff-kind="replace"]')).toHaveLength(1);
         expect(document.querySelectorAll('[data-canvas-diff-word="delete"]').length).toBe(2);
         expect(document.querySelectorAll('[data-canvas-diff-word="insert"]').length).toBe(2);
-        expect(visibleDiffText(document.querySelector('[data-canvas-diff-kind="replace"]'))).toBe("Erste einsdrei und viele weitere Worte dann zweivier als Ende.");
+        expect(visibleDiffText(document.querySelector('[data-canvas-diff-kind="replace"]'))).toBe(
+            "Erste einsdrei und viele weitere Worte dann zweivier als Ende."
+        );
     });
 
     it("renders removed list content formatted in the diff", () => {

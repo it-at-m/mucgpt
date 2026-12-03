@@ -1,6 +1,7 @@
 """HTTP upload contract, identity, and real ingestion compensation without infra."""
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -19,6 +20,7 @@ from api.routers import document_router
 from backend import api_app, backend
 from config.settings import DocumentConfig, SSOSettings, get_sso_settings
 from core import document_service as services
+from core import document_upload_logging
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
@@ -104,8 +106,12 @@ def rows(engine):
         return list(session.scalars(select(Document)).all())
 
 
-def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_api):
+def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(
+    upload_api, caplog, monkeypatch
+):
     client, _, parser, engine, store, owner, _ = upload_api
+    monkeypatch.setattr(document_upload_logging._logger, "propagate", True)
+    caplog.set_level(logging.INFO, logger=document_upload_logging._logger.name)
     received_files = []
 
     async def parse(file):
@@ -126,6 +132,16 @@ def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_
         },
     )
     assert response.status_code == 201
+    upload_events = [
+        record for record in caplog.records if hasattr(record, "upload_event")
+    ]
+    assert any(
+        record.upload_event == "http_request_started" for record in upload_events
+    )
+    assert any(
+        record.upload_event == "http_request_completed" and record.status_code == 201
+        for record in upload_events
+    )
     metadata = response.json()
     document_id = str(UUID(metadata["id"]))
     assert metadata == {

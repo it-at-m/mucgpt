@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import logging
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -18,6 +19,7 @@ from starlette.datastructures import Headers
 
 from config.settings import DocumentConfig, SensitiveContentGuardrailConfig
 from core import document_service as services
+from core import document_upload_logging
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
     FileStoreManager,
@@ -195,6 +197,39 @@ async def test_complete_text_ready_metadata_and_authenticated_namespace(ingestio
             DocumentRepository(session)
         ).resolve_selected_documents(user(), [metadata.id])
     assert selection.documents == (metadata,)
+
+
+@pytest.mark.asyncio
+async def test_ingestion_logs_privacy_safe_stage_timings(
+    ingestion, caplog, monkeypatch
+):
+    service, _, _, _ = ingestion
+    monkeypatch.setattr(document_upload_logging._logger, "propagate", True)
+    caplog.set_level(logging.INFO, logger=document_upload_logging._logger.name)
+
+    await service.ingest_document(user(), upload(filename="private-name.pdf"))
+
+    upload_records = [
+        record
+        for record in caplog.records
+        if getattr(record, "upload_event", None) == "stage_completed"
+    ]
+    completed_stages = {record.stage for record in upload_records}
+    assert {
+        "upload_size_validation",
+        "document_work_lock_acquire",
+        "catalog_reservation",
+        "document_parsing",
+        "extracted_text_validation",
+        "initial_excerpt_creation",
+        "sensitive_content_scan",
+        "document_body_storage",
+        "catalog_finalize_ready",
+    } <= completed_stages
+    assert all(record.duration_ms >= 0 for record in upload_records)
+    assert "private-name.pdf" not in caplog.text
+    assert user().user_id not in caplog.text
+    assert "First line" not in caplog.text
 
 
 @pytest.mark.asyncio

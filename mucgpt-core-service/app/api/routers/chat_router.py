@@ -642,9 +642,14 @@ async def ag_ui_chat_endpoint(
                         if chat_request.persist and event.type == "RUN_FINISHED":
                             conversation_id = chat_request.conversation_id
                             assert conversation_id is not None
-                            await PersistanceHelpers.touch_conversation_activity(
-                                user_info.user_id, conversation_id
-                            )
+                            try:
+                                await PersistanceHelpers.touch_conversation_activity(
+                                    user_info.user_id, conversation_id
+                                )
+                            except Exception:
+                                logger.exception(
+                                    "Failed to refresh conversation activity after a completed run"
+                                )
                         yield encoder.encode(event)
         finally:
             lock_renewal_stop.set()

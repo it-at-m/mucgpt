@@ -85,7 +85,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const { showError, showSuccess, showWarning } = useGlobalToastContext();
 
     // Destructuring for easier access
-    const { answers, creativity, systemPrompt, active_chat } = chatState;
+    const { answers, creativity, systemPrompt, active_chat, allChats } = chatState;
 
     // References
     const activeChatRef = useRef(active_chat);
@@ -112,6 +112,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         return active_chat.startsWith(prefix) ? active_chat.slice(prefix.length) : active_chat;
     }, [active_chat, assistant_id]);
     const canvas = useCanvasController(active_chat, canvasServerConversationId);
+    const activeChatName = useMemo(() => allChats.find(chat => chat.id === active_chat)?.name, [active_chat, allChats]);
     const canvasRef = useRef(canvas);
     canvasRef.current = canvas;
     const isLegacyAssistant = /^\d+$/.test(assistant_id);
@@ -1298,6 +1299,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     conversationId={active_chat}
                     serverConversationId={canvasServerConversationId}
                     readOnly={historyReadOnly}
+                    chatTitle={activeChatName}
+                    titlePrefix={assistantConfig.title}
                     onInsertIntoChat={insertCanvasSelectionIntoChat}
                     onAgentRevise={insertCanvasReviseRequest}
                 >
@@ -1355,6 +1358,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         isInfoDrawerOpen,
         canvas,
         active_chat,
+        activeChatName,
         insertCanvasSelectionIntoChat,
         insertCanvasReviseRequest
     ]);

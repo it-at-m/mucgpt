@@ -3,11 +3,13 @@ import { INLINE_IMAGE_SHAPE_RE, classifyImageUrl, describeLinkText, destinationO
 /**
  * Canvas ingestion neutralization (issue #228): pasted rich text must not
  * carry live link/image markup into the document text; the link-mark pass
- * then re-creates marks for URLs that the policy allows. The flattened text
- * carries the policy URL (allowlisted host: full URL, otherwise sanitized)
- * so the displayed URL matches the later link mark. Blocked destinations
- * stay in their raw form, like in the chat policy. Stored revision JSON link
- * marks are re-classified by withPolicyLinkMarks in canvasLinkPolicy.ts.
+ * then re-creates marks for URLs that the policy allows. Link text keeps
+ * the pasted URL as written — only the later link mark (its click target)
+ * carries the sanitized URL. Image text uses the policy URL (allowlisted
+ * host: full URL, otherwise sanitized), since that is the URL the approval
+ * flow will fetch. Blocked destinations stay in their raw form, like in the
+ * chat policy. Stored revision JSON link marks are re-classified by
+ * withPolicyLinkMarks in canvasLinkPolicy.ts.
  */
 
 /**

@@ -12,6 +12,7 @@ import {
     markdownLinksToPlainText,
     transformOutsideVerbatim
 } from "../MarkdownRenderer/markdownLinkPolicy";
+import { markdownImageDestination } from "./canvasLinkNeutralization";
 import { isAllowedForSession, openExternalUrl, paramsWereStripped, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
 
 /**
@@ -37,11 +38,11 @@ export const prepareCanvasMarkdown = (markdown: string, allowedDomains: readonly
         part.replace(INLINE_IMAGE_RE, (_match, alt: string, destination: string) => {
             const url = destinationOf(destination);
             const { kind, url: safeUrl } = classifyImageUrl(url, allowedDomains);
-            return kind === "blocked" ? describeLinkText(alt, url) : `![${alt}](${safeUrl})`;
+            return kind === "blocked" ? describeLinkText(alt, url) : `![${alt}](${markdownImageDestination(safeUrl)})`;
         })
     );
     const tokens: string[] = [];
-    prepared = prepared.replace(/!\[[^\]\n]*\]\([^)\n]+\)/g, match => `\uE000${tokens.push(match) - 1}\uE001`);
+    prepared = prepared.replace(/!\[[^\]\n]*\]\((?:<[^>\n]*>|[^)\n]+)\)/g, match => `\uE000${tokens.push(match) - 1}\uE001`);
     prepared = markdownLinksToPlainText(prepared);
     prepared = prepared.replace(/\uE000(\d+)\uE001/g, (_match, index: string) => tokens[Number(index)] ?? "");
     return prepared;
@@ -175,8 +176,8 @@ export const interceptLinkClicks = (event: Event, allowedDomains: readonly strin
         event.preventDefault();
         // The visible text shows the URL as written; when the sanitized
         // target lost its query/fragment, the dialog points that out.
-        const visibleUrl = anchor.textContent?.match(/(?:https?:\/\/|mailto:)\S+/i)?.[0];
-        requestExternalLink(url, { strippedParams: visibleUrl !== undefined && paramsWereStripped(visibleUrl, url) });
+        const visibleUrl = anchor.textContent?.match(/(?:https?:\/\/|mailto:|www\.)\S+/i)?.[0];
+        requestExternalLink(url, { strippedParams: paramsWereStripped(visibleUrl ?? "", url) });
         return true;
     }
     event.preventDefault();

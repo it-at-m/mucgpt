@@ -16,8 +16,9 @@ import styles from "./MarkdownRenderer.module.css";
  * - links on a configured allowlist pattern (glob host pattern, no
  *   port/userinfo, from `GET /config`) render clickable as `desc (url)` with
  *   the full URL;
- * - every other link stays clickable in the same format but loses its query
- *   string, fragment and userinfo — the covert channels in a URL;
+ * - every other link stays clickable in the same format with the URL as
+ *   written; its click target loses query string, fragment and userinfo —
+ *   the covert channels in a URL;
  * - images from allowlist domains load automatically; all other images render
  *   as a `desc (url)` placeholder with an approval button, and are fetched
  *   only after the user has seen and approved the URL;

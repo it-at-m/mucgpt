@@ -158,7 +158,7 @@ export const inlineApprovedImages = async (html: string, target: ExportTarget, a
         } else {
             if (wantsImage) {
                 failedImages.push(src);
-                console.warn("Image export: could not inline", src, "(fetch blocked by CORS policy, or decode or rasterization failed)");
+                console.warn("Image export: could not inline", src, "(fetch failed — often blocked by CORS policy — or decode or rasterization failed)");
             }
             const text = describeLinkText(alt, classified.url);
             if (!text) {

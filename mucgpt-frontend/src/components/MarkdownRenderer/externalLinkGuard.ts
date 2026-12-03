@@ -25,11 +25,12 @@ const subscribe = (listener: () => void) => {
 
 /**
  * True when the raw URL carries a query string or fragment that the policy
- * URL lost: the click target differs from the URL the text displays.
+ * URL lost: the click target differs from the URL the text displays. Raw
+ * URLs from visible text may lack a scheme (bare www. autolink literals).
  */
 export const paramsWereStripped = (rawUrl: string, policyUrl: string): boolean => {
     try {
-        const raw = new URL(rawUrl);
+        const raw = new URL(rawUrl.trim().startsWith("www.") ? `http://${rawUrl.trim()}` : rawUrl.trim());
         const policy = new URL(policyUrl);
         return (raw.search !== "" || raw.hash !== "") && policy.search === "" && policy.hash === "";
     } catch {

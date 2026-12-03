@@ -36,7 +36,7 @@ features:
       link: /de/features#erweiterbare-werkzeuge
     - icon: 🔐
       title: Privacy by Design
-      details: Stufen für Vertraulichkeit und personenbezogene Daten machen die Datenverarbeitung über Dokumente, Chats, MCP-Quellen und Assistenten hinweg sichtbar und konfigurierbar.
+      details: Stufen für Vertraulichkeit und personenbezogene Daten schützen Daten in Chats, Dokumenten, Assistenten und angebundenen Diensten.
       link: /de/privacy-by-design
     - icon: 🛡️
       title: Governance

@@ -4,84 +4,52 @@ title: Privacy by Design
 
 # Privacy by Design
 
-Datenschutz ist in MUCGPT eine Produkteigenschaft, keine Einstellung, die
-nachträglich an den Chat angebaut wird. Ein Deployment definiert einmal, wie
-seine Daten geschützt werden; dieselben Regeln gelten dann überall, wo Inhalte
-verarbeitet werden — in Chats, Dokumenten, Assistenten, MCP-Integrationen und
-den dahinterliegenden Modellen. Nichts muss pro Funktion neu umgesetzt werden.
+MUCGPT ist so gebaut, dass sensible Daten von Anfang an sorgfältig behandelt
+werden. Ihre Organisation legt fest, welche Schutzstufen es gibt, und MUCGPT
+wendet sie einheitlich in Chats, Dokumenten und angebundenen Diensten an — Sie
+müssen also nicht bei jedem Schritt daran denken.
 
-## Zwei unabhängige Dimensionen
+## Zwei Fragen zu Inhalten
 
-MUCGPT beschreibt Inhalte entlang zweier Dimensionen, die zentral an die eigenen
-Datenschutzstandards der Organisation angepasst werden können:
+Jeder Inhalt wird über zwei getrennte Fragen beschrieben:
 
-- **Vertraulichkeit** — wie sensibel die Inhalte hinsichtlich ihrer Offenlegung sind.
-- **Personenbezug** — ob die Inhalte sich auf eine natürliche Person beziehen.
+- **Wie vertraulich ist er?** Zum Beispiel: öffentlich oder nur für den internen Gebrauch?
+- **Enthält er personenbezogene Daten?** Zum Beispiel Namen, Adressen oder Fallakten.
 
-Sie sind bewusst unabhängig: Ein öffentlicher Bericht kann personenbezogene
-Daten enthalten, eine interne Notiz keine. Eine einzelne Sensibilitätsskala kann
-beides nicht ausdrücken; die Kombination erlaubt es jeder Oberfläche, das
-tatsächlich Relevante zu beschreiben.
+Die Fragen sind bewusst getrennt: Ein öffentlicher Bericht kann
+personenbezogene Daten enthalten, eine interne Notiz keine. Zwei Antworten
+beschreiben den Inhalt besser als eine.
 
-## Wo sie wirken
+## Was das praktisch bedeutet
 
-Die Dimensionen sind die gemeinsame Sprache aller Produktteile:
+- **Chats** — ein Chat behält seine Schutzstufe. Vertrauliche Inhalte bleiben
+  auch in späteren Nachrichten, Anhängen und auf der Canvas vertraulich.
+- **Dokumente** — hochgeladene Dokumente werden geprüft, bevor sie gespeichert
+  oder weitergegeben werden.
+- **Angebundene Dienste** — jeder angebundene Dienst gibt an, welche Daten er
+  erhalten darf. Zu sensible Inhalte werden erst nach Ihrer Bestätigung oder gar
+  nicht gesendet.
+- **Assistenten** — jeder Assistent hat einen festgelegten Zweck und Rahmen.
+  Das Teilen eines Assistenten gibt ihm keinen Zugriff auf sensiblere Daten.
+- **Modelle** — sensible Inhalte werden nur an Sprachmodelle gesendet, die Ihre
+  Organisation dafür freigegeben hat.
 
-- **Chats** — eine Konversation trägt ihre Datenschutzstufe. Nachrichten,
-  Anhänge und Canvas-Inhalte erben sie, damit vertrauliche Inhalte in späteren
-  Runden nicht stillschweigend wie öffentliche behandelt werden.
-- **Dokumente** — hochgeladene und extrahierte Inhalte werden auf beiden
-  Dimensionen beschrieben, bevor sie gespeichert oder weitergegeben werden.
-- **Modelle** — Deployments können festlegen, welche Modell-Endpunkte welche
-  Stufen verarbeiten dürfen, damit sensible Inhalte kein Modell erreichen, das
-  dafür nicht freigegeben ist.
-- **MCP-Schnittstellen** — jede MCP-Quelle bzw. jedes Werkzeug deklariert die
-  höchste Stufe, die sie erhalten darf. Inhalte darüber benötigen eine
-  ausdrückliche Freigabe oder werden nicht gesendet.
-- **Assistenten** — ein Assistent definiert den Rahmen, für den er genutzt
-  werden darf. Die Wiederverwendung eines geteilten Assistenten erweitert die
-  zulässigen Daten nicht stillschweigend.
+## Was Sie sehen werden
 
-Da alle diese Stellen dieselben zentral konfigurierten Stufen lesen, driften
-Änderungen der organisatorischen Regeln nicht zwischen Funktionen auseinander.
+- Kennzeichnungen, die Vertraulichkeit und Personenbezug eines Inhalts anzeigen.
+- Eine Rückfrage, wenn Inhalte den freigegebenen Rahmen verlassen würden.
+- Keine stille Herabstufung: Fehlt eine Stufe oder wird sie nicht mehr
+  angeboten, sagt MUCGPT das, statt den Inhalt als unbedenklich zu behandeln.
 
-## Zentrale Richtlinien statt lokaler Ausnahmen
+## Einmal festgelegt, überall gültig
 
-Verschiedene Organisationen — und manchmal verschiedene rechtliche Standards
-innerhalb einer Organisation — verwenden unterschiedliche Schutzklassen.
-MUCGPT schreibt keine davon fest. Deployments konfigurieren ihre eigenen Stufen,
-ordnen sie den einzuhaltenden Standards zu, und jede Oberfläche wendet dieselbe
-Zuordnung an.
-
-Zentrale Richtlinien regeln auch Veränderungen über die Zeit:
-
-- Stufen können außer Betrieb gesetzt werden, ohne Historie zu löschen:
-  bestehende Inhalte bleiben lesbar und behalten ihre ursprüngliche Zuordnung.
-- Entfernte oder unbekannte Stufen werden als nicht konfiguriert angezeigt und
-  nicht stillschweigend auf eine niedrigere Stufe herabgestuft.
-- Titel, Beschreibungen, Icons und Farben können sich ändern, ohne gespeicherte
-  Daten zu berühren, weil Stufen über eine stabile Kennung referenziert werden.
-
-## Risiko von Datenabfluss verringern
-
-Das Modell macht Datenflüsse ausdrücklich:
-
-- Inhalte tragen ihre Stufe vom Chat über Werkzeuge bis zum Modell.
-- Modelle und MCP-Schnittstellen deklarieren, was sie erhalten dürfen.
-- Eine Abweichung erfordert eine ausdrückliche menschliche Entscheidung oder
-  wird abgelehnt.
-- Fehlende oder außer Betrieb gesetzte Stufen werden nie als "unbedenklich"
-  interpretiert.
-- Eine zentrale Konfigurationsänderung wirkt überall und vermeidet
-  funktionsspezifische Ausnahmen, die leicht übersehen werden.
+Ihre Organisation pflegt die Stufen zentral. Eine Änderung gilt gleichzeitig für
+Chats, Dokumente, Assistenten und angebundene Dienste — ohne Ausnahmen pro
+Funktion. Bestehende Inhalte behalten die Stufe, die sie erhalten haben.
 
 ## Aktueller Stand
 
-Die zentralen Stufen sind heute verfügbar und werden Clients über `GET /config`
-bereitgestellt. Die Durchsetzung in Dokumenten, Chats, MCP-Quellen, Modellen und
-Assistenten folgt Schritt für Schritt; jede Oberfläche dokumentiert ihr
-Verhalten, sobald es verfügbar ist.
-
-Betreiber konfigurieren die Stufen unter [Datenschutzrichtlinien](/de/operations/data-protection-policies).
-Der [KI-Governance-Workflow](/de/ai-governance) ergänzt dies um die
-Compliance-Prüfung von Assistenten-Prompts.
+Die Stufen gibt es bereits und können angezeigt werden. Die oben beschriebenen
+Schutzmaßnahmen werden Schritt für Schritt eingeführt. Administratorinnen und
+Administratoren finden die Konfiguration unter
+[Datenschutzrichtlinien](/de/operations/data-protection-policies).

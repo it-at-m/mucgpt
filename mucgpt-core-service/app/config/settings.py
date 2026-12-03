@@ -609,6 +609,10 @@ ClassificationColor = Literal[
     "neutral", "info", "success", "warning", "danger", "brand"
 ]
 
+# JavaScript clients parse the rank as a Number; above 2**53 - 1 distinct ranks
+# would collapse to the same value.
+_MAX_SAFE_RANK = 2**53 - 1
+
 
 class ClassificationLevelConfig(BaseModel):
     """One configured level of a classification dimension."""
@@ -617,8 +621,10 @@ class ClassificationLevelConfig(BaseModel):
 
     # Stable reference used by stored classifications and other configuration.
     id: str
-    # Comparable rank (higher means more sensitive); never reuse a value.
-    value: int = Field(..., ge=0)
+    # Comparable rank (higher means more sensitive); never reuse a value. Capped
+    # at the largest integer JavaScript represents exactly so distinct ranks
+    # stay distinguishable in the JSON /config response.
+    value: int = Field(..., ge=0, le=_MAX_SAFE_RANK)
     title: str
     description: str | None = None
     info_url: str | None = None
@@ -672,11 +678,22 @@ class ClassificationLevelConfig(BaseModel):
         """Restricts guidance links to absolute http(s) URLs."""
         if value is None:
             return None
-        parsed = urlsplit(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        try:
+            parsed = urlsplit(value)
+            # Accessing `port` raises for a non-numeric or out-of-range port.
+            parsed.port
+        except ValueError:
+            parsed = None
+        if (
+            parsed is None
+            or parsed.scheme not in {"http", "https"}
+            # `netloc` alone is not enough: "https://:443/guide" has a port but
+            # no hostname.
+            or not parsed.hostname
+        ):
             raise ValueError(
                 f"Invalid classification level info_url {value!r}: use an absolute "
-                "http(s) URL."
+                "http(s) URL with a hostname."
             )
         return value
 

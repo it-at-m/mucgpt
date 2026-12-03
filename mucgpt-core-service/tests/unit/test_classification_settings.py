@@ -103,7 +103,16 @@ def test_classification_level_rejects_overlong_description():
 
 @pytest.mark.parametrize(
     "info_url",
-    ["ftp://example.org/info", "intranet/datenklassifikation", "https://"],
+    [
+        "ftp://example.org/info",
+        "intranet/datenklassifikation",
+        "https://",
+        # Port but no hostname.
+        "https://:443/guide",
+        "https://example.org:99999/guide",
+        "https://example.org:not-a-port/guide",
+        "https://[::1/guide",
+    ],
 )
 def test_classification_level_rejects_non_http_info_urls(info_url):
     """Guidance links must be absolute http(s) URLs."""
@@ -124,11 +133,28 @@ def test_classification_level_rejects_unknown_color():
         ClassificationLevelConfig(**level(color="#ff0000"))
 
 
-@pytest.mark.parametrize("value", [-1, 1.5])
+@pytest.mark.parametrize("value", [-1, 1.5, 2**53])
 def test_classification_level_rejects_invalid_values(value):
-    """Values are non-negative integers that define the level's rank."""
+    """Values are non-negative integers within the JavaScript-safe range.
+
+    Above 2**53 - 1 distinct ranks would collapse to the same Number in the
+    JSON /config response.
+    """
     with pytest.raises(ValidationError):
         ClassificationLevelConfig(**level(value=value))
+
+
+def test_classification_level_accepts_largest_safe_value():
+    """The largest exactly representable integer is still a valid rank."""
+    parsed = ClassificationLevelConfig(**level(value=2**53 - 1))
+    assert parsed.value == 2**53 - 1
+
+
+def test_classification_level_accepts_info_url_with_port_and_fragment():
+    """Intranet hosts with a port and a fragment stay valid guidance links."""
+    info_url = "https://intranet.example.org:8443/guide#internal"
+    parsed = ClassificationLevelConfig(**level(info_url=info_url))
+    assert parsed.info_url == info_url
 
 
 def test_classification_level_rejects_unknown_properties():

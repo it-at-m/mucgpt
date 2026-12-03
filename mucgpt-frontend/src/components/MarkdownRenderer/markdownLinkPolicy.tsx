@@ -13,8 +13,9 @@ import styles from "./MarkdownRenderer.module.css";
  *
  * Links and images in LLM output, tool output, document content or shared
  * assistant metadata can exfiltrate conversation data. The policy:
- * - links on a configured allowlist domain (exact host, no port/userinfo,
- *   from `GET /config`) render clickable as `desc (url)` with the full URL;
+ * - links on a configured allowlist pattern (glob host pattern, no
+ *   port/userinfo, from `GET /config`) render clickable as `desc (url)` with
+ *   the full URL;
  * - every other link stays clickable in the same format but loses its query
  *   string, fragment and userinfo — the covert channels in a URL;
  * - images from allowlist domains load automatically; all other images render
@@ -64,6 +65,26 @@ export const describeLinkText = (label: string, url: string): string => {
 
 export type UrlPolicyKind = "allowed" | "sanitized" | "blocked";
 
+const escapeRegExpPart = (part: string): string => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Glob host patterns mirror the backend validation: '*' matches any sequence
+ * of characters, everything else is a literal; the translation is anchored as
+ * a full match of the URL hostname (punycode/lowercase, never scheme, port,
+ * userinfo or path). Every part is escaped, so the constructed pattern can
+ * never throw.
+ */
+const hostPatternCache = new WeakMap<readonly string[], RegExp[]>();
+
+const hostMatchesAllowlist = (hostname: string, patterns: readonly string[]): boolean => {
+    let compiled = hostPatternCache.get(patterns);
+    if (!compiled) {
+        compiled = patterns.map(pattern => new RegExp(`^(?:${pattern.split("*").map(escapeRegExpPart).join(".*")})$`));
+        hostPatternCache.set(patterns, compiled);
+    }
+    return compiled.some(pattern => pattern.test(hostname));
+};
+
 /**
  * True when the link text already shows the URL (or its scheme-less form),
  * so appending the parenthesized URL would duplicate it.
@@ -76,10 +97,10 @@ export interface ClassifiedUrl {
 }
 
 /**
- * Classify a URL destination. Allowlisted exact hosts (web schemes, no port,
- * no userinfo) keep the full URL; everything clickable is stripped of query
- * string, fragment and userinfo; anything unparseable or outside
- * `schemes` is blocked.
+ * Classify a URL destination. Allowlisted hosts (glob patterns on the web
+ * schemes, no port, no userinfo) keep the full URL; everything clickable is
+ * stripped of query string, fragment and userinfo; anything unparseable or
+ * outside `schemes` is blocked.
  */
 const classifyBySchemes = (raw: string, allowedDomains: readonly string[], schemes: readonly string[]): ClassifiedUrl => {
     const candidate = raw.trim();
@@ -91,7 +112,8 @@ const classifyBySchemes = (raw: string, allowedDomains: readonly string[], schem
     }
     if (!schemes.includes(parsed.protocol)) return { kind: "blocked", url: candidate };
     const isWeb = parsed.protocol === "https:" || parsed.protocol === "http:";
-    const hostAllowed = isWeb && parsed.username === "" && parsed.password === "" && parsed.port === "" && allowedDomains.includes(parsed.hostname);
+    const hostAllowed =
+        isWeb && parsed.username === "" && parsed.password === "" && parsed.port === "" && hostMatchesAllowlist(parsed.hostname, allowedDomains);
     if (hostAllowed) return { kind: "allowed", url: candidate };
     parsed.username = "";
     parsed.password = "";
@@ -103,7 +125,7 @@ const classifyBySchemes = (raw: string, allowedDomains: readonly string[], schem
 const CLICKABLE_SCHEMES = ["https:", "http:", "mailto:"];
 
 /**
- * Classify a link destination. Allowlisted exact hosts keep the full URL;
+ * Classify a link destination. Allowlisted hosts keep the full URL;
  * everything else is stripped of query string, fragment and userinfo and
  * stays clickable; unparseable or non-web/mailto destinations are blocked.
  */

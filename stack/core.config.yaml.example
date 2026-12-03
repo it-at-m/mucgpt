@@ -68,17 +68,17 @@ classifications:
     levels:
       - id: "public"
         value: 0
-        title: "Öffentlich"
-        description: "Daten, die für die Veröffentlichung freigegeben sind."
-        info_url: "https://intranet.example.org/datenklassifikation#oeffentlich"
+        title: "Public"
+        description: "Data that is approved for publication."
+        info_url: "https://intranet.example.org/data-classification#public"
         icon: "globe"
         color: "neutral"
         supported: true
       - id: "internal"
         value: 1
-        title: "Intern"
-        description: "Daten für den internen Dienstgebrauch."
-        info_url: "https://intranet.example.org/datenklassifikation#intern"
+        title: "Internal"
+        description: "Data for internal use only."
+        info_url: "https://intranet.example.org/data-classification#internal"
         icon: "shield"
         color: "info"
         supported: true
@@ -86,17 +86,17 @@ classifications:
     levels:
       - id: "none"
         value: 0
-        title: "Keine personenbezogenen Daten"
-        description: "Inhalte ohne Bezug zu einer natürlichen Person."
-        info_url: "https://intranet.example.org/datenschutz#keine"
+        title: "No personal data"
+        description: "Content that does not relate to a natural person."
+        info_url: "https://intranet.example.org/privacy#none"
         icon: "person"
         color: "neutral"
         supported: true
       - id: "personal"
         value: 1
-        title: "Personenbezogene Daten"
-        description: "Inhalte mit Bezug zu einer natürlichen Person."
-        info_url: "https://intranet.example.org/datenschutz#personenbezogen"
+        title: "Personal data"
+        description: "Content that relates to a natural person."
+        info_url: "https://intranet.example.org/privacy#personal-data"
         icon: "person"
         color: "warning"
         supported: true

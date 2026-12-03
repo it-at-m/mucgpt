@@ -639,6 +639,16 @@ def allowlisted_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(image_fetcher, "get_settings", lambda: fake_settings)
 
 
+@pytest.fixture
+def glob_allowlisted_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    from export import image_fetcher
+
+    fake_settings = types.SimpleNamespace(allowed_link_domains=["*.company.de"])
+    monkeypatch.setattr(image_fetcher, "get_settings", lambda: fake_settings)
+
+
 def _mock_image_transport(
     status_code: int = 200,
     content: bytes = b"\xff\xd8jpeg",
@@ -689,6 +699,27 @@ def test_image_fetcher_rejects_non_allowlisted_sources(allowlisted_settings) -> 
         "http://www.muenchen.de/img.jpg",
         "https://www.muenchen.de:8443/img.jpg",
         "https://user@www.muenchen.de/img.jpg",
+    ):
+        assert fetch_allowed_image(url) is None
+
+
+@pytest.mark.unit
+def test_image_fetcher_matches_glob_subdomain_but_not_lookalikes(
+    glob_allowlisted_settings,
+) -> None:
+    from export.image_fetcher import fetch_allowed_image
+
+    transport = _mock_image_transport(200, b"\xff\xd8jpeg", "image/jpeg")
+    allowed = fetch_allowed_image(
+        "https://it-service.company.de/img.jpg", transport=transport
+    )
+    assert allowed is not None
+
+    for url in (
+        "https://company.de/img.jpg",
+        "https://evil-company.de/img.jpg",
+        "https://company-de.example.com/img.jpg",
+        "https://company.de.evil.example.com/img.jpg",
     ):
         assert fetch_allowed_image(url) is None
 

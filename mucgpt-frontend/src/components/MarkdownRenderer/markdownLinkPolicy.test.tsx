@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExternalLinkDialog } from "./ExternalLinkDialog";
 import { ApiError } from "../../api/fetch-utils";
+import { ConfigContext } from "../../context/ConfigContext";
+import { DEFAULT_APP_CONFIG } from "../../constants";
 import { classifyImageUrl, classifyUrl, markdownLinksToPlainText, safeMarkdownComponents, stripMarkdownLinks } from "./markdownLinkPolicy";
 import {
     approveImageUrl,
@@ -30,9 +32,11 @@ vi.mock("../../api/conversations-client", () => ({
 
 const renderMarkdown = (markdown: string): string =>
     renderToStaticMarkup(
-        <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
-            {markdown}
-        </Markdown>
+        <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+            <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                {markdown}
+            </Markdown>
+        </ConfigContext.Provider>
     );
 
 const DOMAIN = "www.muenchen.de";
@@ -56,6 +60,33 @@ describe("classifyUrl", () => {
 
     it("matches hostnames case-insensitively", () => {
         expect(classifyUrl("https://WWW.MUENCHEN.DE/", [DOMAIN]).kind).toBe("allowed");
+    });
+
+    describe("glob allowlist patterns", () => {
+        const GLOB = "*.company.de";
+
+        it("matches every subdomain including the www host", () => {
+            for (const url of ["https://www.company.de/suche?q=1", "https://confluence.company.de/page", "https://it-service.company.de/"]) {
+                expect(classifyUrl(url, [GLOB]).kind).toBe("allowed");
+            }
+        });
+
+        it("does not match the apex host, hyphen lookalikes or foreign ends", () => {
+            for (const url of ["https://company.de/", "https://evil-company.de/", "https://company-de.example.com/", "https://company.de.evil.example.com/"]) {
+                expect(classifyUrl(url, [GLOB]).kind).toBe("sanitized");
+            }
+        });
+
+        it("treats every non-star character as a literal, including regex syntax", () => {
+            expect(classifyUrl("https://evil.de/", ["evil.de/company.de"]).kind).toBe("sanitized");
+            expect(classifyUrl("https://evil.de/", ["(evil|company).de"]).kind).toBe("sanitized");
+            expect(classifyUrl("https://evil.de/", ["\\\\.company.de"]).kind).toBe("sanitized");
+        });
+
+        it("port and userinfo still sanitize on glob-matched hosts", () => {
+            expect(classifyUrl("https://it-service.company.de:8443/", [GLOB]).kind).toBe("sanitized");
+            expect(classifyUrl("https://user@it-service.company.de/", [GLOB]).kind).toBe("sanitized");
+        });
     });
 
     it("strips query string, fragment and userinfo from other links but keeps them clickable", () => {
@@ -321,12 +352,12 @@ describe("markdownLinkPolicy", () => {
 
     it("does not ask for confirmation for allowlisted links", () => {
         render(
-            <>
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
                 <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
                     [Stadt](https://www.muenchen.de)
                 </Markdown>
                 <ExternalLinkDialog />
-            </>
+            </ConfigContext.Provider>
         );
         fireEvent.click(screen.getByRole("link"));
         expect(screen.queryByText("external_link.title")).toBeNull();

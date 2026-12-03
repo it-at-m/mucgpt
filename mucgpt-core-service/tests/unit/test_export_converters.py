@@ -3,6 +3,7 @@ import base64
 import httpx
 import pytest
 from pydantic import ValidationError
+from pytest import approx
 
 from export.converter import _MAX_CONTENT_CHARS, ExportRequest, convert_export
 from export.docx_converter import convert_docx
@@ -487,7 +488,7 @@ def test_pdf_conversion_uses_the_restricted_fetcher(
     assert rendered["url_fetcher"] is _url_fetcher
     stylesheets = rendered["stylesheets"]
     assert len(stylesheets) == 1
-    assert "0563C1" in pdf_converter._LINK_CSS
+    assert "0563C1" in pdf_converter._BASE_CSS
 
 
 @pytest.mark.integration
@@ -522,6 +523,47 @@ def test_pdf_conversion_with_weasyprint() -> None:
 
     data = convert_pdf("<h1>Titel</h1><p>Absatz.</p>")
     assert data[:5] == b"%PDF-"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not _weasyprint_available(), reason="weasyprint system libs not available"
+)
+def test_pdf_images_fit_the_page_or_keep_their_size() -> None:
+    """Oversized images scale down to the page content width with the aspect
+    ratio kept (one page instead of overflowing), while smaller images render
+    at their natural size."""
+    import base64
+    import io
+
+    from PIL import Image
+    from weasyprint import CSS, HTML
+
+    from export.pdf_converter import _BASE_CSS
+
+    def png_uri(width: int, height: int) -> str:
+        buffer = io.BytesIO()
+        Image.new("RGB", (width, height), "red").save(buffer, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+    html = f'<p><img src="{png_uri(2000, 1000)}"></p><p><img src="{png_uri(150, 100)}"></p>'
+    # unpacking already asserts the oversized image no longer overflows into a second page
+    (page,) = HTML(string=html).render(stylesheets=[CSS(string=_BASE_CSS)]).pages
+    # WeasyPrint's own tests probe the box tree through _page_box to read used
+    # image dimensions.
+    images = [
+        box
+        for box in page._page_box.descendants()
+        if getattr(box, "element_tag", None) == "img"
+    ]
+    body = next(
+        box for box in page._page_box.descendants() if box.element_tag == "body"
+    )
+    assert len(images) == 2
+    assert images[0].width == body.width
+    assert images[0].height == approx(body.width / 2)
+    assert images[1].width == 150
+    assert images[1].height == 100
 
 
 @pytest.mark.integration

@@ -8,8 +8,13 @@ from export.image_fetcher import fetch_allowed_image
 
 # WeasyPrint's UA stylesheet has no rule for anchors: without this, exported
 # links look like body text (the click annotation still exists). The color
-# matches the DOCX converter's hyperlink styling.
-_LINK_CSS = "a { color: #0563C1; text-decoration: underline; }"
+# matches the DOCX converter's hyperlink styling. Images render at natural
+# size without the max-width rule, overflowing the page; the rule scales
+# them to the page content width and only shrinks.
+_BASE_CSS = (
+    "a { color: #0563C1; text-decoration: underline; }"
+    "img { max-width: 100%; height: auto; }"
+)
 
 
 class ExportURLFetcher(URLFetcher):
@@ -43,5 +48,5 @@ def convert_pdf(html: str) -> bytes:
     # The input is normalized once in convert_export (script/style stripped,
     # canvas image spans materialized, link schemes enforced).
     return HTML(string=html, url_fetcher=_url_fetcher).write_pdf(
-        stylesheets=[CSS(string=_LINK_CSS)]
+        stylesheets=[CSS(string=_BASE_CSS)]
     )

@@ -382,6 +382,26 @@ describe("describeCanvasDiff", () => {
         expect(items[1].newFragmentStart).toBe(4);
         expect(items[1].oldFragmentStart).toBe(4);
     });
+
+    it("keeps the first item's number for a grouped ordered-list run", () => {
+        const editor = editorFor();
+        // Items 4 and 5 are removed together as one run: the wrapper would
+        // otherwise restart numbering at 1.
+        const items = describeCanvasDiff(docFrom(editor, "3. Bleibt\n4. Entfallt\n5. Auch entfallt"), docFrom(editor, "3. Bleibt"));
+        expect(items.map(item => item.kind)).toEqual(["equal", "delete"]);
+        expect(items[1].oldFragmentStart).toBe(4);
+    });
+
+    it("keeps each side's own item number for a paired list item", () => {
+        const editor = editorFor();
+        const items = describeCanvasDiff(docFrom(editor, "3. Alpha\n4. Beta"), docFrom(editor, "3. Neu\n4. Alpha\n5. Gamma"));
+        // The alignment pairs old "4. Beta" with new "5. Gamma" 1:1: the numbers
+        // diverge and each side carries its own through the inline context.
+        const paired = items.find(item => item.kind === "replace");
+        expect(paired).toBeDefined();
+        expect(paired?.oldFragmentStart).toBe(4);
+        expect(paired?.newFragmentStart).toBe(5);
+    });
 });
 
 describe("rejectAllOrder", () => {

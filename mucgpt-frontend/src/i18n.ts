@@ -214,7 +214,8 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Agent schreibt…",
                         limit_warning: "Text zu lang: der ausgegraute Bereich wird nicht vom Agenten gelesen, bleibt aber im Chat gespeichert.",
-                        limit_paste_clipped: "Der eingefügte Text wurde auf {{limit}} Zeichen begrenzt.",
+                        limit_reject_blocked:
+                            "Die Änderung konnte nicht verworfen werden. Kürze den Text außerhalb der markierten Änderungen und versuche es erneut.",
                         limit_persist_notice:
                             "Das Dokument übersteigt das Speichern-Limit. Es bleibt lesbar und exportierbar, aber der Agent bearbeitet es nicht — verkleinere den Inhalt, um die Bearbeitung wieder zu aktivieren.",
                         split_divider: "Canvas-Breite anpassen",
@@ -1245,7 +1246,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Agent is writing…",
                         limit_warning: "Text too long: the greyed-out section is not read by the agent but stays saved with the chat.",
-                        limit_paste_clipped: "The pasted text was clipped to {{limit}} characters.",
+                        limit_reject_blocked: "The change could not be rejected. Shorten the text outside the marked changes and try again.",
                         limit_persist_notice:
                             "The document exceeds the persistence limit. It stays readable and exportable, but the agent will not edit it — reduce the content to re-enable agent editing.",
                         split_divider: "Resize canvas",
@@ -2305,7 +2306,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Agent schreibt…",
                         limit_warning: "Text zu lang: da ausgegraute Bereich wird vom Agenten ned glesen, bleibts aber im Chat gspeichert.",
-                        limit_paste_clipped: "Da eingfügte Text is auf {{limit}} Zeichn begrenzt worn.",
+                        limit_reject_blocked: "Di Änderung hod ned verworfn werne köna. Kiaz den Text außahoib vo de markiertn Änderunga und versuachs nomoi.",
                         limit_persist_notice:
                             "Des Dokument is gräßer wias Speichan-Limit. Es bleibd lesbar und exportierbar, oba da Agent bearbatd es ned — mach an Inhalt kleana, damid da Agent wida bearbatn ko.",
                         split_divider: "Canvas-Breit apassn",
@@ -3243,7 +3244,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "L'agent écrit…",
                         limit_warning: "Texte trop long : la partie grisée n'est pas lue par l'agent mais reste enregistrée avec le chat.",
-                        limit_paste_clipped: "Le texte collé a été limité à {{limit}} caractères.",
+                        limit_reject_blocked: "La modification n'a pas pu être rejetée. Raccourcissez le texte hors des modifications marquées et réessayez.",
                         limit_persist_notice:
                             "Le document dépasse la limite de persistance. Il reste lisible et exportable, mais l'agent ne le modifiera pas — réduisez le contenu pour réactiver l'édition par l'agent.",
                         split_divider: "Redimensionner le canvas",
@@ -4242,7 +4243,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Агент пише…",
                         limit_warning: "Текст задовгий: сіру частину агент не читає, але вона зберігається разом із чатом.",
-                        limit_paste_clipped: "Вставлений текст було обрізано до {{limit}} символів.",
+                        limit_reject_blocked: "Зміну не вдалося відхилити. Скоротіть текст поза позначеними змінами та спробуйте ще раз.",
                         limit_persist_notice:
                             "Документ перевищує ліміт збереження. Він залишається доступним для читання та експорту, але агент не редагуватиме його — зменшіть вміст, щоб знову увімкнути редагування агентом.",
                         split_divider: "Змінити ширину canvas",

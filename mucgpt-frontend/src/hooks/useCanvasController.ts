@@ -114,6 +114,10 @@ const AUTOSAVE_DEBOUNCE_MS = 1000;
 /** Live-inserted APPEND deltas are deliberately excluded from undo history; the final UPDATE lands as the single undoable agent transaction. */
 const NO_HISTORY_META = "addToHistory";
 
+/** Fired when the editor filtered a rejection (e.g. the size limit): the review
+ * stays pending and the canvas panel surfaces a retry hint to the user. */
+export const CANVAS_REJECT_BLOCKED_EVENT = "mucgpt-canvas-reject-blocked";
+
 interface MarkdownEditorStorage {
     serializer: { serialize(node: PMNode): string };
 }
@@ -883,6 +887,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             // The editor filtered the replacement without throwing (e.g. the
             // size limit): keep the change pending and its controls working.
             console.error("Rejecting the change was blocked; the change stays pending for another attempt.");
+            window.dispatchEvent(new CustomEvent(CANVAS_REJECT_BLOCKED_EVENT));
             return;
         }
         const remaining = session.changes.filter(entry => entry.id !== changeId);
@@ -920,6 +925,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             // The editor filtered the whole replacement (e.g. the size limit):
             // keep every change pending and the controls working.
             console.error("Rejecting the changes was blocked; the review stays pending for another attempt.");
+            window.dispatchEvent(new CustomEvent(CANVAS_REJECT_BLOCKED_EVENT));
             return;
         }
         reviewRef.current = null;

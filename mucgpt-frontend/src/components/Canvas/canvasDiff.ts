@@ -58,7 +58,8 @@ export interface CanvasChange {
         newText: string;
         newJson?: unknown;
         tag?: "ul" | "ol";
-        start?: number;
+        oldListStart?: number;
+        newListStart?: number;
         oldStart: number;
         oldEnd: number;
         newStart: number;
@@ -404,7 +405,7 @@ const inlineChanges = (
     newTextStart: number,
     nextChangeId: () => string,
     previewPrefix?: string,
-    context?: { oldJson: unknown; newJson: unknown; tag?: "ul" | "ol"; start?: number }
+    context?: { oldJson: unknown; newJson: unknown; tag?: "ul" | "ol"; oldListStart?: number; newListStart?: number }
 ): CanvasChange[] | null => {
     const segments = diffWords(oldText, newText);
     if (!segments) return null;
@@ -440,7 +441,8 @@ const inlineChanges = (
                       oldEnd: hunk.oldEnd,
                       newStart: hunk.newStart,
                       newEnd: hunk.newEnd,
-                      start: context.start,
+                      oldListStart: context.oldListStart,
+                      newListStart: context.newListStart,
                       deletions: hunk.oldText ? [{ at: hunk.newStart, text: hunk.oldText }] : []
                   }
                 : undefined
@@ -464,8 +466,10 @@ const blockChange = (
     // Pieces of one run share their container, so one list wrapper fits all.
     const oldFragmentTag = removed.every(piece => piece.listTag) ? removed[0]?.listTag : undefined;
     const newFragmentTag = added.every(piece => piece.listTag) ? added[0]?.listTag : undefined;
-    const oldFragmentStart = removed.every(piece => piece.listStart === removed[0]?.listStart) ? removed[0]?.listStart : undefined;
-    const newFragmentStart = added.every(piece => piece.listStart === added[0]?.listStart) ? added[0]?.listStart : undefined;
+    // An ordered run takes its first item's number: consecutive items would
+    // discard the start when their numbers differ.
+    const oldFragmentStart = removed[0]?.listTag === "ol" ? removed[0]?.listStart : undefined;
+    const newFragmentStart = added[0]?.listTag === "ol" ? added[0]?.listStart : undefined;
     return {
         id: nextChangeId(),
         level: "block",
@@ -498,10 +502,10 @@ const previewForChange = (change: CanvasChange): CanvasDiffPreviewItem => {
             newLines: showNew ? lines(context.newText) : [],
             oldFragmentJson: context.oldJson,
             oldFragmentTag: context.tag,
-            oldFragmentStart: context.start,
+            oldFragmentStart: context.oldListStart,
             newFragmentJson: context.newJson,
             newFragmentTag: context.tag,
-            newFragmentStart: context.start,
+            newFragmentStart: context.newListStart,
             oldContextText: context.oldText,
             newContextText: context.newText,
             oldContextRanges: context.oldText ? [[context.oldStart, context.oldEnd]] : [],
@@ -637,7 +641,14 @@ const diffListPair = (sink: DiffSink, baseline: PMNode, target: PMNode, oldList:
                           itemTextStart(newItem),
                           nextChangeId,
                           newItem.prefix,
-                          { oldJson: [oldItem.node.toJSON()], newJson: [newItem.node.toJSON()], tag: oldItem.listTag, start: oldItem.listStart }
+                          {
+                              oldJson: [oldItem.node.toJSON()],
+                              newJson: [newItem.node.toJSON()],
+                              tag: oldItem.listTag,
+                              // Alignment can pair items with different numbers.
+                              oldListStart: oldItem.listStart,
+                              newListStart: newItem.listStart
+                          }
                       )
                     : null;
             if (inline && inline.length > 0) {

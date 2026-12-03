@@ -413,6 +413,12 @@ export const makeApiRequest = async (
         }
     }
 
+    // Pending canvas reviews are settled with the submit, before the fresh
+    // capture: the new-conversation path awaits the placeholder creation while
+    // the old conversation's review controls stay live, and the capture must
+    // already hold the settled text for the request to match the canvas.
+    canvasWiring?.settleCanvasReview?.();
+
     /** Fails the request, discarding an orphaned first persisted conversation. */
     const abortRequest = async (error: unknown): Promise<never> => {
         if (isNewPersistedConversation) {
@@ -476,10 +482,6 @@ export const makeApiRequest = async (
         // reopen are persisted immediately.
         bindImageApprovals(conversationId);
     }
-
-    // Pending canvas reviews are settled with the submit: the review accepts
-    // its changes and the capture below consistently sees the settled text.
-    canvasWiring?.settleCanvasReview?.();
 
     // Build the API request object
     const request: ChatRequest = {

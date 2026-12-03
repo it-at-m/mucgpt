@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+from math import ceil
+from time import monotonic
 from uuid import UUID
 
 import psycopg
-from anyio import CancelScope, fail_after
+from anyio import CancelScope, current_effective_deadline, fail_after
 from psycopg.errors import ConnectionTimeout, QueryCanceled
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,6 +21,19 @@ class DocumentLockTimeoutError(TimeoutError):
         self.phase = phase
         self.timeout = timeout
         super().__init__(f"Document {phase} timed out after {timeout:.2f}s")
+
+
+def remaining_lock_budget() -> float:
+    """Return this operation's remaining budget, capped at the lock limit.
+
+    Callers run inside their document-operation deadline, so a lock acquisition
+    must not outlive it: the earlier of the operation deadline and the fixed lock
+    limit applies.
+    """
+    deadline = current_effective_deadline()
+    if deadline == float("inf"):
+        return float(LOCK_TIMEOUT_SECONDS)
+    return max(0.0, min(float(LOCK_TIMEOUT_SECONDS), deadline - monotonic()))
 
 
 @asynccontextmanager
@@ -38,11 +53,12 @@ async def document_work_lock(
     """
     url = session_factory.kw["bind"].url
     key = "mucgpt-document:" + str(UUID(document_id))
+    budget = remaining_lock_budget()
     # Shielded so a cancelled caller cannot leak a half-opened connection, and
     # bounded so an unreachable database cannot hang the shielded connect forever.
     with CancelScope(shield=True):
         try:
-            with fail_after(LOCK_TIMEOUT_SECONDS):
+            with fail_after(budget):
                 connection = await psycopg.AsyncConnection.connect(
                     host=url.host,
                     port=url.port,
@@ -50,19 +66,19 @@ async def document_work_lock(
                     user=url.username,
                     password=url.password,
                     autocommit=True,
-                    connect_timeout=LOCK_TIMEOUT_SECONDS,
+                    connect_timeout=max(1, ceil(budget)),
                     options=(
                         "-c application_name=mucgpt-document-lock "
-                        f"-c statement_timeout={LOCK_TIMEOUT_SECONDS * 1000}"
+                        f"-c statement_timeout={max(1, ceil(budget)) * 1000}"
                     ),
                 )
         except (ConnectionTimeout, TimeoutError) as exc:
-            raise DocumentLockTimeoutError(
-                "work-lock connection", LOCK_TIMEOUT_SECONDS
-            ) from exc
+            raise DocumentLockTimeoutError("work-lock connection", budget) from exc
     try:
         try:
-            with fail_after(LOCK_TIMEOUT_SECONDS):
+            # Recompute: the connect above already consumed part of the budget.
+            query_budget = remaining_lock_budget()
+            with fail_after(query_budget):
                 lock_function = (
                     "pg_try_advisory_lock_shared" if shared else "pg_try_advisory_lock"
                 )
@@ -71,9 +87,7 @@ async def document_work_lock(
                 )
         except (QueryCanceled, TimeoutError) as exc:
             # Only statement_timeout cancels statements on this private session.
-            raise DocumentLockTimeoutError(
-                "work-lock query", LOCK_TIMEOUT_SECONDS
-            ) from exc
+            raise DocumentLockTimeoutError("work-lock query", query_budget) from exc
         row = await cursor.fetchone()
         if row is None:  # a SELECT always yields a row; fail loudly if not
             raise RuntimeError("Advisory lock query returned no row")

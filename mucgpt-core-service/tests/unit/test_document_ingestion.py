@@ -442,6 +442,41 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
 
 
 @pytest.mark.asyncio
+async def test_pending_write_settling_within_the_budget_is_cleaned_inline(
+    ingestion, monkeypatch
+):
+    service, sessions, store, _ = ingestion
+    service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=2)
+    real_backend = create_document_backend(user().user_id)
+    allow_write = asyncio.Event()
+
+    async def delayed_write(_user_id, path, text):
+        await allow_write.wait()
+        return await real_backend.awrite(path, text)
+
+    monkeypatch.setattr(
+        services, "document_store_write", AsyncMock(side_effect=delayed_write)
+    )
+    upload_call = asyncio.create_task(service.ingest_document(user(), upload()))
+    await anyio.sleep(0.2)
+
+    # Cleanup keeps the work lock while it waits, so no deletion can race the write.
+    assert sessions.locked_ids == {sessions.rows()[0].id}
+    allow_write.set()
+    with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
+        await upload_call
+
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
+    assert sessions.locked_ids == set()
+    assert not [
+        task
+        for task in services._background_tasks
+        if task.get_name().startswith("document-late-write-cleanup")
+    ]
+
+
+@pytest.mark.asyncio
 async def test_cancelled_late_write_cleanup_keeps_the_row_for_recovery(
     ingestion, monkeypatch
 ):
@@ -520,9 +555,12 @@ async def test_document_deadline_reports_the_nested_lock_timeout(monkeypatch):
     with pytest.raises(services.DocumentOperationTimeoutError, match="work-lock query"):
         async with services.document_deadline(300, "ingestion"):
             raise DocumentLockTimeoutError("work-lock query", 10)
-    warning.assert_called_once_with(
-        "Document %s timed out after %.2fs", "work-lock query", 10
-    )
+    # Log the measured duration separately from the phase's configured limit.
+    args = warning.call_args.args
+    assert args[0] == "Document %s timed out after %.2fs (limit %.2fs)"
+    assert args[1] == "work-lock query"
+    assert args[2] >= 0
+    assert args[3] == 10
 
 
 @pytest.mark.asyncio

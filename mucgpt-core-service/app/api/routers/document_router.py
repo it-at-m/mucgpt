@@ -39,6 +39,7 @@ from core.document_service import (
 )
 from core.logtools import getLogger
 from database.document_repo import DocumentQuotaExceededError
+from parsing.base import ParserResponseError
 
 logger = getLogger()
 router = APIRouter(prefix="/v1/documents", tags=["Documents"])
@@ -170,6 +171,11 @@ async def upload_document(
     except DocumentOperationTimeoutError as exc:
         raise HTTPException(
             status_code=504, detail="Document processing timed out."
+        ) from exc
+    except ParserResponseError as exc:
+        logger.exception("Document parser service returned an unusable response")
+        raise HTTPException(
+            status_code=502, detail="Parser service returned an error."
         ) from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(

@@ -23,7 +23,11 @@ Where:
 
 - `parser_backend`: Defines the parser used (`none` to disable, or `xberg`).
 - `xberg_url`: Points to your Xberg parsing service.
-- `xberg_timeout`: Execution timeout in seconds.
+- `xberg_timeout`: HTTP inactivity timeout in seconds for one parser request.
+- `parse_timeout`: Total wall-clock limit in seconds for one `/v1/parse`
+  request (default 180). Document-library uploads are bounded by
+  `documents.ingestion_timeout` instead. A parser response larger than
+  `documents.parser_response_max_bytes` is reported as an upstream `502`.
 
 ## Document operation deadlines
 

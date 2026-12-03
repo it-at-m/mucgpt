@@ -6,7 +6,7 @@ from fastapi import UploadFile
 
 from config.settings import get_settings
 from core.logtools import getLogger
-from parsing.base import ParserBackend
+from parsing.base import ParserBackend, ParserResponseError
 
 logger = getLogger()
 
@@ -39,14 +39,22 @@ class XbergBackend(ParserBackend):
 
         async with httpx.AsyncClient() as client:
             async with client.stream(
-                "POST", self._extract_url, files=files, timeout=self._timeout
+                "POST",
+                self._extract_url,
+                files=files,
+                timeout=self._timeout,
+                # The response cap must bound decoded bytes, so refuse compression:
+                # httpx decompresses each block before handing it to this loop.
+                headers={"Accept-Encoding": "identity"},
             ) as response:
                 response.raise_for_status()
                 response_body = bytearray()
                 async for chunk in response.aiter_bytes():
+                    if len(response_body) + len(chunk) > max_response_bytes:
+                        raise ParserResponseError(
+                            "Xberg response exceeds the byte limit"
+                        )
                     response_body.extend(chunk)
-                    if len(response_body) > max_response_bytes:
-                        raise ValueError("Xberg response exceeds the byte limit")
 
         # Off the event loop, but not abandoned on cancellation: the response cap
         # bounds this work, and abandoned threads would pile up after timeouts.

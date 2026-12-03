@@ -28,6 +28,7 @@ from core.virtual_file_system_helper import (
 )
 from database.database_models import Base, Document
 from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
+from parsing.base import ParserResponseError
 
 pytestmark = pytest.mark.integration
 
@@ -255,6 +256,7 @@ def test_parser_http_error_mapping_compensates_and_hides_payload(upload_api, sta
         (httpx.ReadTimeout("secret timeout"), 504),
         (httpx.ConnectError("secret connection"), 502),
         (httpx.RemoteProtocolError("secret protocol"), 502),
+        (ParserResponseError("Xberg response exceeds the byte limit"), 502),
         (RuntimeError("secret internal failure"), 500),
     ],
 )

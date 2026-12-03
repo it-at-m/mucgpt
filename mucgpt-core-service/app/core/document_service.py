@@ -88,13 +88,17 @@ class DocumentOperationTimeoutError(RuntimeError):
 @asynccontextmanager
 async def document_deadline(timeout: float, operation: str) -> AsyncGenerator[None]:
     """Bound a whole document operation and report expiry as a public error."""
+    started = monotonic()
     try:
         with fail_after(timeout):
             yield
     except TimeoutError as exc:
         phase = getattr(exc, "phase", operation)
         logger.warning(
-            "Document %s timed out after %.2fs", phase, getattr(exc, "timeout", timeout)
+            "Document %s timed out after %.2fs (limit %.2fs)",
+            phase,
+            monotonic() - started,
+            getattr(exc, "timeout", timeout),
         )
         raise DocumentOperationTimeoutError(f"Document {phase} timed out.") from exc
 
@@ -713,26 +717,66 @@ class DocumentIngestionService:
                 return metadata
             except BaseException:
                 if document_id is not None:
-                    write_pending = write_task is not None and not write_task.done()
-                    with CancelScope(shield=True):
-                        try:
-                            with fail_after(self.settings.cleanup_timeout):
-                                await self._compensate(
-                                    user_info.user_id,
-                                    document_id,
-                                    written_keys,
-                                    write_pending=write_pending,
-                                )
-                        except Exception:
-                            logger.exception(
-                                "Document ingestion cleanup failed for %s", document_id
-                            )
-                    if write_pending:
-                        assert write_task is not None
-                        self._schedule_late_write_cleanup(
-                            user_info.user_id, document_id, written_keys, write_task
-                        )
+                    await self._compensate_failed_upload(
+                        user_info.user_id, document_id, written_keys, write_task
+                    )
                 raise
+
+    async def _compensate_failed_upload(
+        self,
+        user_id: str,
+        document_id: str,
+        written_keys: set[str],
+        write_task: asyncio.Task[Any] | None,
+    ) -> None:
+        """Finish cleanup while the work lock is still held, or retain the row.
+
+        A queued store write can still land after cancellation, so compensation
+        waits for it (bounded by ``cleanup_timeout``) before deleting its keys and
+        the catalog row. A write that outlives that budget keeps its deleting row
+        and recorded keys, and a background task finishes it after the write
+        settles.
+        """
+        pending = (
+            write_task
+            if write_task is not None and not write_task.done()
+            else None
+        )
+        with CancelScope(shield=True):
+            try:
+                with fail_after(self.settings.cleanup_timeout):
+                    if pending is not None:
+                        # Persist the keys before waiting: the row must stay
+                        # discoverable if this process dies while waiting.
+                        await self._compensate(
+                            user_id, document_id, written_keys, write_pending=True
+                        )
+                        try:
+                            await asyncio.shield(pending)
+                        except asyncio.CancelledError:
+                            raise
+                        except BaseException:
+                            logger.warning(
+                                "Late document write failed for %s", document_id
+                            )
+                        pending = None
+                    await self._compensate(user_id, document_id, written_keys)
+            except TimeoutError:
+                # The write outlived the cleanup budget; keep the row for recovery.
+                logger.warning(
+                    "Document store write did not settle within %.2fs for %s; "
+                    "retaining the deleting row for recovery",
+                    self.settings.cleanup_timeout,
+                    document_id,
+                )
+            except Exception:
+                logger.exception(
+                    "Document ingestion cleanup failed for %s", document_id
+                )
+        if pending is not None:
+            self._schedule_late_write_cleanup(
+                user_id, document_id, written_keys, pending
+            )
 
     async def _validate_upload_size(self, file: UploadFile) -> int:
         """Count with bounded reads even when the supplied size is absent/inaccurate.

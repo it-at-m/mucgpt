@@ -138,10 +138,11 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, ch
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
             anchor.href = url;
-            anchor.download = `${exportBaseName()}.${EXPORT_FILE_EXTENSIONS[target]}`;
+            const fileName = `${exportBaseName()}.${EXPORT_FILE_EXTENSIONS[target]}`;
+            anchor.download = fileName;
             anchor.click();
             URL.revokeObjectURL(url);
-            showSuccess(t("canvas.toolbar.export_started"));
+            showSuccess(t("canvas.toolbar.export_started", { filename: fileName }));
         } catch (error) {
             console.error(`Canvas export to ${target} failed:`, error);
             showError(t("canvas.toolbar.export_failed"), t("canvas.toolbar.export_failed_message", { target: target.toUpperCase() }));

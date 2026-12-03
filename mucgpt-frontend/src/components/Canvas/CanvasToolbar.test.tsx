@@ -9,9 +9,13 @@ import type { CanvasController } from "../../hooks/useCanvasController";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { canvasExtensions } from "./canvasExtensions";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const { showSuccess } = vi.hoisted(() => ({ showSuccess: vi.fn() }));
+
+vi.mock("react-i18next", () => ({
+    useTranslation: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key) })
+}));
 vi.mock("../GlobalToastHandler/GlobalToastContext", () => ({
-    useGlobalToastContext: () => ({ showError: vi.fn(), showSuccess: vi.fn() })
+    useGlobalToastContext: () => ({ showError: vi.fn(), showSuccess })
 }));
 vi.mock("../EdelweissSpinner", () => ({ EdelweissSpinner: () => <span /> }));
 vi.mock("../../api/core-client", () => ({ exportCanvasApi: vi.fn() }));
@@ -102,6 +106,7 @@ describe("CanvasToolbar heading buttons", () => {
 describe("CanvasToolbar export filename", () => {
     afterEach(() => {
         cleanup();
+        showSuccess.mockClear();
         vi.restoreAllMocks();
     });
 
@@ -152,6 +157,7 @@ describe("CanvasToolbar export filename", () => {
             await userEvent.setup().click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
             await userEvent.setup().click(await screen.findByRole("menuitem", { name: "canvas.toolbar.export_pdf" }));
             await waitFor(() => expect(readDownload()).toBe("Kita Gebühren.pdf"));
+            expect(showSuccess).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Kita Gebühren.pdf"}');
         } finally {
             editor.destroy();
         }

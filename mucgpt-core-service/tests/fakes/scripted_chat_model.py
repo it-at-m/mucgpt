@@ -38,6 +38,7 @@ class ScriptStep:
     error: Exception | None = None
     stream_error: Exception | None = None
     event: asyncio.Event | None = None
+    started_event: asyncio.Event | None = None
     derive: Callable[[Sequence[BaseMessage]], AIMessage] | None = None
 
 
@@ -131,9 +132,11 @@ def raise_error(error: Exception) -> ScriptStep:
     return ScriptStep(kind="error", error=error)
 
 
-def wait_for(event: asyncio.Event) -> ScriptStep:
+def wait_for(
+    event: asyncio.Event, *, started: asyncio.Event | None = None
+) -> ScriptStep:
     """Wait for an event in asynchronous invocation or streaming."""
-    return ScriptStep(kind="wait", event=event)
+    return ScriptStep(kind="wait", event=event, started_event=started)
 
 
 def content_filtered(content: str = "") -> ScriptStep:
@@ -288,6 +291,8 @@ class ScriptedChatModel(BaseChatModel):
         )
         if step.kind == "wait":
             assert step.event is not None
+            if step.started_event is not None:
+                step.started_event.set()
             await step.event.wait()
             return ChatResult(
                 generations=[ChatGeneration(message=AIMessage(content=""))]
@@ -332,6 +337,8 @@ class ScriptedChatModel(BaseChatModel):
         )
         if step.kind == "wait":
             assert step.event is not None
+            if step.started_event is not None:
+                step.started_event.set()
             await step.event.wait()
             yield ChatGenerationChunk(message=AIMessageChunk(content=""))
             return

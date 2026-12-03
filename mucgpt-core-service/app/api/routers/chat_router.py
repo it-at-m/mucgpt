@@ -127,9 +127,13 @@ async def get_messages_for_agent(
             detail="conversation_id is required when persist is enabled.",
         )
 
-    # Verify the conversation belongs to this user (row is created on first use).
+    # Verify ownership without refreshing activity. The endpoint does that only
+    # after the agent run completes successfully.
     authorized = await PersistanceHelpers.verify_user_in_conversation(
-        user_id, conversation_id, request.assistant_id
+        user_id,
+        conversation_id,
+        request.assistant_id,
+        refresh_activity=False,
     )
     if not authorized:
         raise HTTPException(
@@ -656,6 +660,17 @@ async def ag_ui_chat_endpoint(
                     trace_name="Agent",
                 ):
                     async for event in events:
+                        if chat_request.persist and event.type == "RUN_FINISHED":
+                            conversation_id = chat_request.conversation_id
+                            assert conversation_id is not None
+                            try:
+                                await PersistanceHelpers.touch_conversation_activity(
+                                    user_info.user_id, conversation_id
+                                )
+                            except Exception:
+                                logger.exception(
+                                    "Failed to refresh conversation activity after a completed run"
+                                )
                         yield encoder.encode(event)
         finally:
             lock_renewal_stop.set()

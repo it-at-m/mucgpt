@@ -17,24 +17,35 @@ class ConversationRepository:
         self.session = session
 
     async def verify_user_in_conversation(
-        self, user_id: str, conversation_id: str, assistant_id: str | None = None
+        self,
+        user_id: str,
+        conversation_id: str,
+        assistant_id: str | None = None,
+        *,
+        refresh_activity: bool = True,
     ) -> bool:
-        """Claim a fresh ID or refresh a live owned row; reject foreign/retired IDs."""
+        """Claim a fresh ID or authorize a live owner; reject foreign/retired IDs.
+
+        ``refresh_activity`` is disabled during chat preparation so failures
+        before a completed run do not reorder the user's conversation history.
+        """
         statement = insert(Chat).values(
             conversation_id=conversation_id,
             user_id=user_id,
             assistant_id=assistant_id,
         )
+        updates = {
+            # Preserve the original association. Fill a missing one for
+            # legacy conversations or rows created by title generation.
+            "assistant_id": func.coalesce(
+                Chat.assistant_id, statement.excluded.assistant_id
+            ),
+        }
+        if refresh_activity:
+            updates["updated_at"] = func.now()
         statement = statement.on_conflict_do_update(
             index_elements=[Chat.conversation_id],
-            set_={
-                "updated_at": func.now(),
-                # Preserve the original association. Fill a missing one for
-                # legacy conversations or rows created by title generation.
-                "assistant_id": func.coalesce(
-                    Chat.assistant_id, statement.excluded.assistant_id
-                ),
-            },
+            set_=updates,
             where=(Chat.user_id == statement.excluded.user_id)
             & Chat.deleted_at.is_(None),
         )
@@ -49,6 +60,22 @@ class ConversationRepository:
                 Chat.user_id == user_id,
                 Chat.deleted_at.is_(None),
             )
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def touch_conversation_activity(
+        self, user_id: str, conversation_id: str
+    ) -> bool:
+        """Refresh activity only for a live conversation owned by the caller."""
+        result = await self.session.execute(
+            update(Chat)
+            .values(updated_at=func.now())
+            .where(
+                Chat.conversation_id == conversation_id,
+                Chat.user_id == user_id,
+                Chat.deleted_at.is_(None),
+            )
+            .returning(Chat.conversation_id)
         )
         return result.scalar_one_or_none() is not None
 

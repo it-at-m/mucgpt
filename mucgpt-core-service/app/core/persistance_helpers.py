@@ -179,11 +179,16 @@ class PersistanceHelpers:
 
     @staticmethod
     async def verify_user_in_conversation(
-        user_id: str, conversation_id: str, assistant_id: str | None = None
+        user_id: str,
+        conversation_id: str,
+        assistant_id: str | None = None,
+        *,
+        refresh_activity: bool = True,
     ) -> bool:
-        """True if the conversation belongs to `user_id`. First time a conversation_id
-        is seen, create the chat row and return True (new chat); on later calls by
-        the owner, bump ``updated_at`` so it tracks last activity.
+        """Verify ownership and optionally refresh activity for the conversation.
+
+        The first use creates the ownership row. Chat requests disable the
+        activity refresh here and touch it only after a successful run.
 
         The upsert keeps concurrent first requests for the same conversation_id
         from creating duplicate ownership rows, and the ``user_id`` guard on the
@@ -193,7 +198,10 @@ class PersistanceHelpers:
         factory = PersistanceHelpers._get_session_factory()
         async with factory.begin() as session:
             return await ConversationRepository(session).verify_user_in_conversation(
-                user_id, conversation_id, assistant_id
+                user_id,
+                conversation_id,
+                assistant_id,
+                refresh_activity=refresh_activity,
             )
 
     @staticmethod
@@ -202,6 +210,15 @@ class PersistanceHelpers:
         factory = PersistanceHelpers._get_session_factory()
         async with factory() as session:
             return await ConversationRepository(session).is_user_in_conversation(
+                user_id, conversation_id
+            )
+
+    @staticmethod
+    async def touch_conversation_activity(user_id: str, conversation_id: str) -> bool:
+        """Refresh activity after a persisted run completes successfully."""
+        factory = PersistanceHelpers._get_session_factory()
+        async with factory.begin() as session:
+            return await ConversationRepository(session).touch_conversation_activity(
                 user_id, conversation_id
             )
 

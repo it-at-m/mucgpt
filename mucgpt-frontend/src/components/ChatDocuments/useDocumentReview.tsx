@@ -100,6 +100,14 @@ export function applyReviewTextChanges(text: string, changes: ReviewTextChange[]
     return text;
 }
 
+export function shouldUseReviewEditorSeed(
+    seed: { documentId: string; revision: string; text: string } | undefined,
+    snapshot: DocumentReviewSnapshot,
+    textDraft: string
+) {
+    return Boolean(seed && seed.documentId === snapshot.id && seed.revision === snapshot.revision && textDraft !== snapshot.text);
+}
+
 export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next: DocumentReviewSnapshot, decisions: Record<number, ReviewDecision>) => {
     const previousCharacters = Array.from(previous.text);
     const nextCharacters = Array.from(next.text);
@@ -171,6 +179,7 @@ export function useDocumentReview(scope?: string) {
     const findingCharacters = useMemo(() => (active?.snapshot.occurrences.length ? Array.from(active.snapshot.text) : []), [active?.snapshot]);
     const editorSeedForActive =
         active && editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision ? editorSeed : undefined;
+    const editorUsesSeed = Boolean(active && shouldUseReviewEditorSeed(editorSeedForActive, active.snapshot, textDraft));
 
     useEffect(() => {
         setActiveFindingIndex(0);
@@ -215,6 +224,7 @@ export function useDocumentReview(scope?: string) {
                 task.resolve(null);
             });
             setActive(undefined);
+            setEditorSeed(undefined);
             setCancelConfirmationOpen(false);
             setBusy(false);
             setConflictedDraft(undefined);
@@ -269,6 +279,7 @@ export function useDocumentReview(scope?: string) {
         current?.resolve(document);
         const next = queue.current[0];
         setActive(next);
+        setEditorSeed(undefined);
         setCancelConfirmationOpen(false);
         setDecisions({});
         setSubmittedRevision(undefined);
@@ -509,9 +520,9 @@ export function useDocumentReview(scope?: string) {
                                     >
                                         <ReviewTextEditor
                                             ref={editorRef}
-                                            key={`${active.snapshot.id}:${active.snapshot.revision}:${editorVersion}`}
-                                            text={editorSeedForActive?.text ?? active.snapshot.text}
-                                            occurrences={editorSeedForActive ? [] : active.snapshot.occurrences}
+                                            key={`${active.snapshot.id}:${active.snapshot.revision}:${editorVersion}:${editorUsesSeed}`}
+                                            text={editorUsesSeed ? editorSeedForActive!.text : active.snapshot.text}
+                                            occurrences={editorUsesSeed ? [] : active.snapshot.occurrences}
                                             label={t("document_library.review_edit_text_label")}
                                             disabled={busy || cancelConfirmationOpen || discardConfirmationOpen || blocker?.state === "blocked"}
                                             onBlocked={() => setEditBlocked(true)}

@@ -1073,7 +1073,11 @@ class DocumentReviewService:
                 row.filename,
                 text_value,
                 state,
-                original_text=text.original_text,
+                original_text=(
+                    text_value
+                    if redacted_indices and state.get("mode") == "new"
+                    else text.original_text
+                ),
             )
 
     async def confirm(

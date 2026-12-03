@@ -673,6 +673,10 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
     assert "[REDACTED]" in updated.text
     assert updated.redacted
     assert not updated.occurrences
+    assert updated.original_text == updated.text
+    resumed_after_redaction = await review.start_or_resume(user(), pending.id)
+    assert resumed_after_redaction.original_text == updated.original_text
+    assert resumed_after_redaction.text == updated.text
     metadata = await review.confirm(user(), pending.id, updated.revision)
     assert metadata.guardrails.sensitive_content.confirmed_at
     row = sessions.rows()[0]

@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { DocumentMetadata, DocumentReviewSnapshot } from "../../api/models";
 import { ApiError } from "../../api/fetch-utils";
-import { applyReviewTextChanges, useDocumentReview } from "./useDocumentReview";
+import { applyReviewTextChanges, shouldUseReviewEditorSeed, useDocumentReview } from "./useDocumentReview";
 
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({
@@ -265,6 +265,7 @@ it("loads a conflicting revision without misapplying findings or resubmitting th
     const reappliedEditor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
     expect(reappliedEditor).toHaveTextContent("unsaved email phone");
     expect(reappliedEditor.querySelector("mark")).toBeNull();
+
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
 
     await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "unsaved email phone"));
@@ -273,6 +274,15 @@ it("loads a conflicting revision without misapplying findings or resubmitting th
         expect(savedEditor).toHaveTextContent("unsaved email phone");
         expect(savedEditor.querySelector("mark")).toHaveTextContent("email");
     });
+});
+
+it("uses a conflicted editor seed only while its draft differs from the saved snapshot", () => {
+    const seed = { documentId: snapshot.id, revision: "revision-2", text: "reapplied draft" };
+    const currentSnapshot = { ...snapshot, revision: "revision-2", text: "saved text" };
+
+    expect(shouldUseReviewEditorSeed(seed, currentSnapshot, seed.text)).toBe(true);
+    expect(shouldUseReviewEditorSeed(seed, currentSnapshot, currentSnapshot.text)).toBe(false);
+    expect(shouldUseReviewEditorSeed(seed, { ...currentSnapshot, revision: "revision-3" }, seed.text)).toBe(false);
 });
 
 it("requires rechecking edits even when the previous scan had no findings", async () => {

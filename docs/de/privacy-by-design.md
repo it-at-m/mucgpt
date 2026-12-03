@@ -4,162 +4,84 @@ title: Privacy by Design
 
 # Privacy by Design
 
-MUCGPT behandelt Datenschutz als Produkteigenschaft, nicht als Nachgedanken.
-Inhalte werden entlang zweier unabhängiger Dimensionen beschrieben, die für
-Nutzer sichtbar und pro Deployment konfigurierbar sind:
+Datenschutz ist in MUCGPT eine Produkteigenschaft, keine Einstellung, die
+nachträglich an den Chat angebaut wird. Ein Deployment definiert einmal, wie
+seine Daten geschützt werden; dieselben Regeln gelten dann überall, wo Inhalte
+verarbeitet werden — in Chats, Dokumenten, Assistenten, MCP-Integrationen und
+den dahinterliegenden Modellen. Nichts muss pro Funktion neu umgesetzt werden.
+
+## Zwei unabhängige Dimensionen
+
+MUCGPT beschreibt Inhalte entlang zweier Dimensionen, die zentral an die eigenen
+Datenschutzstandards der Organisation angepasst werden können:
 
 - **Vertraulichkeit** — wie sensibel die Inhalte hinsichtlich ihrer Offenlegung sind.
 - **Personenbezug** — ob die Inhalte sich auf eine natürliche Person beziehen.
 
-Deployments definieren die Stufen beider Dimensionen zentral im Core-Service.
-Dieselben Stufen sollen überall gelten, wo Inhalte verarbeitet werden:
-Dokumente, Chats, MCP-Quellen und Assistenten.
+Sie sind bewusst unabhängig: Ein öffentlicher Bericht kann personenbezogene
+Daten enthalten, eine interne Notiz keine. Eine einzelne Sensibilitätsskala kann
+beides nicht ausdrücken; die Kombination erlaubt es jeder Oberfläche, das
+tatsächlich Relevante zu beschreiben.
 
-::: info Aktueller Stand
-Die Stufen sind konfigurierbar und werden Clients über `GET /config`
-bereitgestellt. Die Einstufung und Steuerung von Dokumenten, Chats,
-MCP-Quellen und Assistenten auf Basis dieser Stufen folgt in weiteren Releases.
-:::
+## Wo sie wirken
 
-## Warum zwei unabhängige Dimensionen
+Die Dimensionen sind die gemeinsame Sprache aller Produktteile:
 
-Eine einzelne Sensibilitätsskala kann nicht jeden Fall beschreiben. Ein
-öffentlicher statistischer Bericht kann personenbezogene Daten enthalten; eine
-interne Notiz kann keine enthalten. Vertraulichkeit und Personenbezug getrennt
-zu erfassen, erlaubt es jeder Oberfläche, das tatsächlich Relevante
-auszudrücken, und MUCGPT kann die passenden Schutzmaßnahmen anwenden, statt aus
-einer einzelnen Zahl zu raten.
+- **Chats** — eine Konversation trägt ihre Datenschutzstufe. Nachrichten,
+  Anhänge und Canvas-Inhalte erben sie, damit vertrauliche Inhalte in späteren
+  Runden nicht stillschweigend wie öffentliche behandelt werden.
+- **Dokumente** — hochgeladene und extrahierte Inhalte werden auf beiden
+  Dimensionen beschrieben, bevor sie gespeichert oder weitergegeben werden.
+- **Modelle** — Deployments können festlegen, welche Modell-Endpunkte welche
+  Stufen verarbeiten dürfen, damit sensible Inhalte kein Modell erreichen, das
+  dafür nicht freigegeben ist.
+- **MCP-Schnittstellen** — jede MCP-Quelle bzw. jedes Werkzeug deklariert die
+  höchste Stufe, die sie erhalten darf. Inhalte darüber benötigen eine
+  ausdrückliche Freigabe oder werden nicht gesendet.
+- **Assistenten** — ein Assistent definiert den Rahmen, für den er genutzt
+  werden darf. Die Wiederverwendung eines geteilten Assistenten erweitert die
+  zulässigen Daten nicht stillschweigend.
 
-## Stufen
+Da alle diese Stellen dieselben zentral konfigurierten Stufen lesen, driften
+Änderungen der organisatorischen Regeln nicht zwischen Funktionen auseinander.
 
-Jede Dimension ist eine Liste von Stufen. Eine Stufe ist mehr als eine Zahl:
+## Zentrale Richtlinien statt lokaler Ausnahmen
 
-| Feld          | Erforderlich | Beschreibung                                                                                                                |
-| ------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | ja           | Stabiler Slug in Kleinschreibung, innerhalb der Dimension eindeutig. Wird von gespeicherten Stufenzuordnungen referenziert. |
-| `value`       | ja           | Nicht-negative Ganzzahl als Rang, innerhalb der Dimension eindeutig. Höher bedeutet sensibler. Nie wiederverwenden.         |
-| `title`       | ja           | Angezeigter Name. Wird unverändert ausgegeben und **nicht übersetzt**.                                                      |
-| `description` | nein         | Ausführlichere Erläuterung, unverändert ausgegeben.                                                                         |
-| `info_url`    | nein         | Absoluter `http(s)`-Link zu Hinweisen zur Stufe.                                                                            |
-| `icon`        | nein         | Fluent-Icon-Slug (z. B. `lock-closed`, `shield`, `person`). Unbekannte Slugs fallen auf das Standard-Icon zurück.           |
-| `color`       | nein         | Semantische Farbe: `neutral` (Standard), `info`, `success`, `warning`, `danger` oder `brand`. Rohe Farbwerte sind ungültig. |
-| `supported`   | nein         | Standard `true`. `false` setzt eine Stufe außer Betrieb, ohne sie zu löschen (siehe unten).                                 |
+Verschiedene Organisationen — und manchmal verschiedene rechtliche Standards
+innerhalb einer Organisation — verwenden unterschiedliche Schutzklassen.
+MUCGPT schreibt keine davon fest. Deployments konfigurieren ihre eigenen Stufen,
+ordnen sie den einzuhaltenden Standards zu, und jede Oberfläche wendet dieselbe
+Zuordnung an.
 
-Es gibt **keine eingebauten Stufen**: Eine Dimension ohne konfigurierte Stufen
-gilt als "nicht konfiguriert", und es wird nichts angenommen. Jedes Deployment
-entscheidet, welche Stufen existieren, was sie bedeuten und wie sie dargestellt
-werden.
+Zentrale Richtlinien regeln auch Veränderungen über die Zeit:
 
-## Konfiguration
+- Stufen können außer Betrieb gesetzt werden, ohne Historie zu löschen:
+  bestehende Inhalte bleiben lesbar und behalten ihre ursprüngliche Zuordnung.
+- Entfernte oder unbekannte Stufen werden als nicht konfiguriert angezeigt und
+  nicht stillschweigend auf eine niedrigere Stufe herabgestuft.
+- Titel, Beschreibungen, Icons und Farben können sich ändern, ohne gespeicherte
+  Daten zu berühren, weil Stufen über eine stabile Kennung referenziert werden.
 
-Die Stufen werden in der YAML-Konfiguration des Core-Service hinterlegt. Das
-Beispiel verwendet fiktive Beispielwerte.
+## Risiko von Datenabfluss verringern
 
-```yaml
-classifications:
-    confidentiality:
-        levels:
-            - id: "public"
-              value: 0
-              title: "Öffentlich"
-              description: "Daten, die für die Veröffentlichung freigegeben sind."
-              info_url: "https://intranet.example.org/datenklassifikation#oeffentlich"
-              icon: "globe"
-              color: "neutral"
-              supported: true
-            - id: "internal"
-              value: 1
-              title: "Intern"
-              description: "Daten für den internen Dienstgebrauch."
-              info_url: "https://intranet.example.org/datenklassifikation#intern"
-              icon: "shield"
-              color: "info"
-              supported: true
-    personal_data:
-        levels:
-            - id: "none"
-              value: 0
-              title: "Keine personenbezogenen Daten"
-              description: "Inhalte ohne Bezug zu einer natürlichen Person."
-              info_url: "https://intranet.example.org/datenschutz#keine"
-              icon: "person"
-              color: "neutral"
-              supported: true
-            - id: "personal"
-              value: 1
-              title: "Personenbezogene Daten"
-              description: "Inhalte mit Bezug zu einer natürlichen Person."
-              info_url: "https://intranet.example.org/datenschutz#personenbezogen"
-              icon: "person"
-              color: "warning"
-              supported: true
-```
+Das Modell macht Datenflüsse ausdrücklich:
 
-Der gesamte Abschnitt kann auch als JSON-Objekt über die Umgebungsvariable
-`MUCGPT_CORE_CLASSIFICATIONS` gesetzt werden; einzelne Listeneinträge lassen
-sich darin nicht separat überschreiben.
+- Inhalte tragen ihre Stufe vom Chat über Werkzeuge bis zum Modell.
+- Modelle und MCP-Schnittstellen deklarieren, was sie erhalten dürfen.
+- Eine Abweichung erfordert eine ausdrückliche menschliche Entscheidung oder
+  wird abgelehnt.
+- Fehlende oder außer Betrieb gesetzte Stufen werden nie als "unbedenklich"
+  interpretiert.
+- Eine zentrale Konfigurationsänderung wirkt überall und vermeidet
+  funktionsspezifische Ausnahmen, die leicht übersehen werden.
 
-Die Validierung bricht den Start des Core-Service ab bei:
+## Aktueller Stand
 
-- doppelter `id` oder `value` innerhalb einer Dimension,
-- einer konfigurierten Dimension, in der keine Stufe `supported: true` hat,
-- einer `id` oder einem `icon`, die kein Slug sind,
-- leerem `title`, überlangem Titel/Beschreibung oder einer `info_url`, die kein http(s)-Link ist,
-- unbekannten Eigenschaften (Tippfehler).
+Die zentralen Stufen sind heute verfügbar und werden Clients über `GET /config`
+bereitgestellt. Die Durchsetzung in Dokumenten, Chats, MCP-Quellen, Modellen und
+Assistenten folgt Schritt für Schritt; jede Oberfläche dokumentiert ihr
+Verhalten, sobald es verfügbar ist.
 
-## API
-
-`GET /api/backend/v1/config` liefert beide Dimensionen, sortiert nach `value`:
-
-```json
-{
-    "classifications": {
-        "confidentiality": {
-            "levels": [
-                {
-                    "id": "public",
-                    "value": 0,
-                    "title": "Öffentlich",
-                    "description": "Daten, die für die Veröffentlichung freigegeben sind.",
-                    "info_url": "https://intranet.example.org/datenklassifikation#oeffentlich",
-                    "icon": "globe",
-                    "color": "neutral",
-                    "supported": true
-                }
-            ]
-        },
-        "personal_data": { "levels": [] }
-    }
-}
-```
-
-Clients müssen das Feld als optional behandeln und leere Stufenlisten
-tolerieren.
-
-## Identität, Reihenfolge und Änderungen über die Zeit
-
-- `id` ist die **Identität**. Gespeicherte Stufenzuordnungen und andere
-  Konfiguration referenzieren eine Stufe über die `id`. Titel, Beschreibung,
-  Icon, Farbe und Listenreihenfolge können sich ändern, ohne gespeicherte Daten
-  zu beeinflussen.
-- `value` ist der **Rang**. Er bestimmt Sortierung und Vergleiche wie "dieses
-  Tool darf Daten bis Stufe X erhalten". Werte müssen eindeutig sein und dürfen
-  nie für eine andere Bedeutung wiederverwendet werden, auch nicht nach dem
-  Außerbetriebsetzen einer Stufe.
-- Eine Neunummerierung verschiebt den Rang gespeicherter Stufenwerte.
-  Nur mit einer Datenmigration durchführen, wenn gespeicherte Werte existieren.
-- Das Entfernen einer Stufe hinterlässt gespeicherte Zuordnungen mit einer
-  `id`, die nicht mehr im Katalog steht. Clients müssen solche Werte als "nicht
-  konfiguriert" anzeigen und dürfen nicht auf eine andere Stufe zurückfallen.
-  `supported: false` ist dem Löschen vorzuziehen.
-
-`supported: false` hält eine Stufe für bestehende Zuordnungen lesbar,
-schließt sie aber von neuen Zuordnungen und von Verarbeitung aus, die eine
-ausdrücklich freigegebene Stufe voraussetzt.
-
-## Assistant-Service
-
-Der Assistant-Service nutzt die Stufen noch nicht. Wenn er sie nutzt, soll
-dieselbe Konfigurationsstruktur wiederverwendet werden; der Mechanismus
-(duplizierte Konfiguration, gemeinsame Konfigurationsdatei oder ein
-Core-Endpunkt) wird in dieser Änderung entschieden.
+Betreiber konfigurieren die Stufen unter [Datenschutzrichtlinien](/de/operations/data-protection-policies).
+Der [KI-Governance-Workflow](/de/ai-governance) ergänzt dies um die
+Compliance-Prüfung von Assistenten-Prompts.

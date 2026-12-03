@@ -4,156 +4,78 @@ title: Privacy by design
 
 # Privacy by design
 
-MUCGPT treats privacy as a product property, not as an afterthought. Content is
-described along two independent dimensions that are visible to users and
-configurable per deployment:
+Privacy in MUCGPT is a product property, not a setting bolted onto chat. A
+deployment defines once how its data is protected; the same rules then apply
+wherever content is handled — in chats, documents, assistants, MCP integrations
+and the models behind them. Nothing has to be re-implemented per feature.
+
+## Two independent dimensions
+
+MUCGPT describes content along two dimensions that can be adapted centrally to
+the organization's own data-protection standards:
 
 - **Confidentiality** — how sensitive the content is with respect to disclosure.
 - **Personal data** — whether the content relates to a natural person.
 
-Deployments define the levels of both dimensions centrally in the core service.
-The same levels are intended to apply consistently wherever content is handled:
-documents, chats, MCP sources, and assistants.
+They are deliberately independent: a public report can contain personal data, an
+internal memo can contain none. A single sensitivity scale cannot express both,
+and combining them lets every surface describe what actually matters.
 
-::: info Current status
-The levels are configurable and exposed to clients through `GET /config`.
-Using them to classify and gate documents, chats, MCP sources and assistants is
-introduced in follow-up releases.
-:::
+## Where it takes effect
 
-## Why two independent dimensions
+The dimensions are the shared language between all parts of the product:
 
-A single sensitivity scale cannot describe every case. A public statistical
-report can contain personal data; an internal memo can contain none. Combining
-confidentiality and personal data separately lets each surface communicate what
-actually matters for its content, and lets MUCGPT apply the right safeguards
-instead of guessing from one number.
+- **Chats** — a conversation carries its data level. Messages, attachments and
+  canvas content inherit it, so confidential content is not silently treated as
+  public in later turns.
+- **Documents** — uploaded and extracted content is described on both
+  dimensions before it is stored or passed on.
+- **Models** — deployments can restrict which model endpoints may process which
+  levels, so sensitive content does not reach a model that is not approved for
+  it.
+- **MCP interfaces** — every MCP source or tool declares the highest level it
+  may receive. Content above that level needs explicit approval or is not sent.
+- **Assistants** — an assistant defines the scope it may be used for. Reusing a
+  shared assistant does not silently broaden the data it may handle.
 
-## Levels
+Because all of these read the same centrally configured levels, a change in the
+organization's rules does not drift between features.
 
-Each dimension is a list of levels. A level is more than a number:
+## Central policies instead of local exceptions
 
-| Field         | Required | Description                                                                                                           |
-| ------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| `id`          | yes      | Stable lowercase slug, unique within the dimension. Used by stored level assignments and other configuration.         |
-| `value`       | yes      | Non-negative integer rank, unique within the dimension. Higher means more sensitive. Never reuse a value.             |
-| `title`       | yes      | Level name shown to users. Rendered verbatim; it is **not** translated.                                               |
-| `description` | no       | Longer explanation, shown verbatim.                                                                                   |
-| `info_url`    | no       | Absolute `http(s)` link to guidance about the level.                                                                  |
-| `icon`        | no       | Fluent icon slug (e.g. `lock-closed`, `shield`, `person`). Unknown slugs fall back to the frontend's default icon.    |
-| `color`       | no       | Semantic color role: `neutral` (default), `info`, `success`, `warning`, `danger` or `brand`. Raw colors are rejected. |
-| `supported`   | no       | Defaults to `true`. `false` retires a level without deleting it (see below).                                          |
+Different organizations — and sometimes different legal standards within one
+organization — use different protection classes. MUCGPT does not hard-code one
+of them. Deployments configure their own levels and map them to the standards
+they must comply with, and every surface applies the same mapping.
 
-There are **no built-in levels**: a dimension without configured levels is
-reported as "not configured", and nothing is inferred. Every deployment decides
-which levels exist, what they mean, and how they are presented.
+Central policies also cover change over time:
 
-## Configuration
+- Levels can be retired without deleting history: existing content stays
+  readable and keeps its original assignment.
+- Removed or unknown levels are shown as unconfigured instead of being silently
+  downgraded to a lower level.
+- Titles, descriptions, icons and colors can change without touching stored
+  data, because levels are referenced by a stable identifier.
 
-Levels are configured in the core service YAML. The example below uses
-fictional sample values.
+## Reducing the risk of data leakage
 
-```yaml
-classifications:
-    confidentiality:
-        levels:
-            - id: "public"
-              value: 0
-              title: "Public"
-              description: "Data that is approved for publication."
-              info_url: "https://intranet.example.org/data-classification#public"
-              icon: "globe"
-              color: "neutral"
-              supported: true
-            - id: "internal"
-              value: 1
-              title: "Internal"
-              description: "Data for internal use only."
-              info_url: "https://intranet.example.org/data-classification#internal"
-              icon: "shield"
-              color: "info"
-              supported: true
-    personal_data:
-        levels:
-            - id: "none"
-              value: 0
-              title: "No personal data"
-              description: "Content that does not relate to a natural person."
-              info_url: "https://intranet.example.org/privacy#none"
-              icon: "person"
-              color: "neutral"
-              supported: true
-            - id: "personal"
-              value: 1
-              title: "Personal data"
-              description: "Content that relates to a natural person."
-              info_url: "https://intranet.example.org/privacy#personal-data"
-              icon: "person"
-              color: "warning"
-              supported: true
-```
+The model is built to make data flows explicit:
 
-The whole section can also be provided as a JSON object via the environment
-variable `MUCGPT_CORE_CLASSIFICATIONS`; nested list entries cannot be overridden
-individually.
+- Content carries its level from chat to tool to model.
+- Models and MCP interfaces declare what they may receive.
+- A mismatch requires an explicit human decision or is refused.
+- Missing or retired levels are never interpreted as "safe".
+- One central configuration change applies everywhere, avoiding per-feature
+  exceptions that are easy to miss.
 
-Validation fails core startup for:
+## Current status
 
-- duplicate `id` or `value` within a dimension,
-- a configured dimension in which no level has `supported: true`,
-- a non-slug `id` or `icon`,
-- an empty `title`, an over-long title/description, or a non-http(s) `info_url`,
-- unknown properties (typos).
+The central levels are available today and exposed to clients through `GET
+/config`. Enforcing them in documents, chats, MCP sources, models and
+assistants is introduced step by step; each surface documents its behavior as it
+becomes available.
 
-## API
-
-`GET /api/backend/v1/config` exposes both dimensions, ordered by `value`:
-
-```json
-{
-    "classifications": {
-        "confidentiality": {
-            "levels": [
-                {
-                    "id": "public",
-                    "value": 0,
-                    "title": "Public",
-                    "description": "Data that is approved for publication.",
-                    "info_url": "https://intranet.example.org/data-classification#public",
-                    "icon": "globe",
-                    "color": "neutral",
-                    "supported": true
-                }
-            ]
-        },
-        "personal_data": { "levels": [] }
-    }
-}
-```
-
-Clients must treat the field as optional and tolerate empty level lists.
-
-## Identity, ordering and changes over time
-
-- `id` is the **identity**. Stored level assignments and other configuration
-  reference a level by `id`. Titles, descriptions, icons, colors and the list
-  order can change without affecting stored data.
-- `value` is the **rank**. It defines ordering and comparisons such as "this
-  tool may receive data up to level X". Values must be unique and must never be
-  reused for a different meaning, even after a level is retired.
-- Renumbering shifts the rank of persisted level values. Only do it with a
-  data migration if stored values exist.
-- Removing a level leaves stored assignments pointing at an `id` no longer
-  in the catalog. Clients must render such values as unconfigured instead of
-  falling back to another level. Prefer `supported: false` over deletion.
-
-`supported: false` keeps a level readable for existing assignments but
-excludes it from new assignments and from processing that requires an
-explicitly approved level.
-
-## Assistant service
-
-The assistant service does not consume the levels yet. When it does, the same
-configuration shape is intended to be reused; the sharing mechanism (duplicated
-configuration, a shared config file, or a core endpoint) will be decided in that
-change.
+Operators configure the levels under [Data protection
+policies](/operations/data-protection-policies). The [AI governance
+workflow](/ai-governance) complements this with compliance screening for
+assistant prompts.

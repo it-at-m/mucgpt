@@ -3,9 +3,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
 import {
-    AUTOLINK_RE,
     INLINE_IMAGE_RE,
-    INLINE_LINK_RE,
     anchorHrefOf,
     classifyImageUrl,
     classifyUrl,
@@ -14,7 +12,7 @@ import {
     markdownLinksToPlainText,
     transformOutsideVerbatim
 } from "../MarkdownRenderer/markdownLinkPolicy";
-import { isAllowedForSession, openExternalUrl, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
+import { isAllowedForSession, openExternalUrl, paramsWereStripped, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
 
 /**
  * Canvas link/image policy (issue #228): agent-written markdown keeps its
@@ -26,33 +24,21 @@ import { isAllowedForSession, openExternalUrl, requestExternalLink } from "../Ma
  */
 
 /**
- * Markdown entering the editor: link and image destinations are rewritten to
- * their policy URL (allowlisted host: unchanged; otherwise the URL without
- * query string, fragment and userinfo), so the visible "desc (url)" text and
- * the later link mark carry the sanitized URL; blocked destinations keep
- * their raw form as text. Valid image destinations become image markdown for
- * the parser; blocked images degrade to their alt text.
+ * Markdown entering the editor: the "desc (url)" display text keeps the
+ * destinations as written (paste and agent markdown alike); the link-mark
+ * pass below marks those URL parts with the sanitized href, so only the
+ * click target loses query string, fragment and userinfo. Images are the
+ * exception: their displayed URL is the URL that gets fetched after
+ * approval, so their destinations are rewritten to the policy URL here
+ * (blocked images degrade to their alt text). Code contents stay literal.
  */
 export const prepareCanvasMarkdown = (markdown: string, allowedDomains: readonly string[]): string => {
-    const policyUrl = (destination: string): string => {
-        const url = destinationOf(destination);
-        const { kind, url: safeUrl } = classifyUrl(url, allowedDomains);
-        return kind === "blocked" ? url : safeUrl;
-    };
-    // Code contents stay literal: fenced and inline code keep their examples
-    // untouched by the destination rewrites.
     let prepared = transformOutsideVerbatim(markdown, part =>
-        part
-            .replace(INLINE_LINK_RE, (_match, label: string, destination: string) => `[${label}](${policyUrl(destination)})`)
-            .replace(AUTOLINK_RE, (match, url: string) => {
-                const { kind, url: safeUrl } = classifyUrl(url, allowedDomains);
-                return kind === "blocked" ? match : `<${safeUrl}>`;
-            })
-            .replace(INLINE_IMAGE_RE, (_match, alt: string, destination: string) => {
-                const url = destinationOf(destination);
-                const { kind, url: safeUrl } = classifyImageUrl(url, allowedDomains);
-                return kind === "blocked" ? describeLinkText(alt, url) : `![${alt}](${safeUrl})`;
-            })
+        part.replace(INLINE_IMAGE_RE, (_match, alt: string, destination: string) => {
+            const url = destinationOf(destination);
+            const { kind, url: safeUrl } = classifyImageUrl(url, allowedDomains);
+            return kind === "blocked" ? describeLinkText(alt, url) : `![${alt}](${safeUrl})`;
+        })
     );
     const tokens: string[] = [];
     prepared = prepared.replace(/!\[[^\]\n]*\]\([^)\n]+\)/g, match => `\uE000${tokens.push(match) - 1}\uE001`);
@@ -187,7 +173,10 @@ export const interceptLinkClicks = (event: Event, allowedDomains: readonly strin
     if (kind === "blocked") return false;
     if (kind === "sanitized" && !isAllowedForSession(url)) {
         event.preventDefault();
-        requestExternalLink(url);
+        // The visible text shows the URL as written; when the sanitized
+        // target lost its query/fragment, the dialog points that out.
+        const visibleUrl = anchor.textContent?.match(/(?:https?:\/\/|mailto:)\S+/i)?.[0];
+        requestExternalLink(url, { strippedParams: visibleUrl !== undefined && paramsWereStripped(visibleUrl, url) });
         return true;
     }
     event.preventDefault();

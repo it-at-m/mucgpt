@@ -8,10 +8,11 @@ import { useSyncExternalStore } from "react";
  */
 interface ExternalLinkState {
     pendingUrl: string | null;
+    pendingStrippedParams: boolean;
     allowedUrls: string[];
 }
 
-let state: ExternalLinkState = { pendingUrl: null, allowedUrls: [] };
+let state: ExternalLinkState = { pendingUrl: null, pendingStrippedParams: false, allowedUrls: [] };
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach(listener => listener());
@@ -22,9 +23,23 @@ const subscribe = (listener: () => void) => {
     };
 };
 
-export const requestExternalLink = (url: string): void => {
+/**
+ * True when the raw URL carries a query string or fragment that the policy
+ * URL lost: the click target differs from the URL the text displays.
+ */
+export const paramsWereStripped = (rawUrl: string, policyUrl: string): boolean => {
+    try {
+        const raw = new URL(rawUrl);
+        const policy = new URL(policyUrl);
+        return (raw.search !== "" || raw.hash !== "") && policy.search === "" && policy.hash === "";
+    } catch {
+        return false;
+    }
+};
+
+export const requestExternalLink = (url: string, options?: { strippedParams?: boolean }): void => {
     if (state.pendingUrl === url) return;
-    state = { ...state, pendingUrl: url };
+    state = { ...state, pendingUrl: url, pendingStrippedParams: options?.strippedParams ?? false };
     emit();
 };
 
@@ -42,12 +57,19 @@ export const allowForSession = (url: string): void => {
 
 export const isAllowedForSession = (url: string): boolean => state.allowedUrls.includes(url);
 
-export const useExternalLinkRequest = (): string | null =>
-    useSyncExternalStore(
+export const useExternalLinkRequest = (): { url: string | null; strippedParams: boolean } => {
+    const url = useSyncExternalStore(
         subscribe,
         () => state.pendingUrl,
         () => state.pendingUrl
     );
+    const strippedParams = useSyncExternalStore(
+        subscribe,
+        () => state.pendingStrippedParams,
+        () => state.pendingStrippedParams
+    );
+    return { url, strippedParams };
+};
 
 /** Opens the confirmed target: mail clients via anchor, web pages in a new tab. */
 export const openExternalUrl = (url: string): void => {

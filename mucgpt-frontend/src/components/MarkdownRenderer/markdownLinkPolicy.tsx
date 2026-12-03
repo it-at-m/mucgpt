@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { collectVerbatimRanges } from "../../utils/canvasHtmlWhitelist";
 import { useConfigContext } from "../../context/ConfigContext";
 import { getApprovedImageUrls, useImageApprovals } from "./imageApprovals";
-import { isAllowedForSession, requestExternalLink } from "./externalLinkGuard";
+import { isAllowedForSession, paramsWereStripped, requestExternalLink } from "./externalLinkGuard";
 import styles from "./MarkdownRenderer.module.css";
 
 /**
@@ -164,10 +164,12 @@ const SafeMarkdownLink = ({ href, children }: SafeLinkProps) => {
     const text = flattenText(children);
     // Non-whitelisted links confirm with the user before the browser leaves
     // the app (click and middle-click; the dialog store decides per session).
+    // When the label shows URL parameters the sanitized target lost, the
+    // dialog points that out.
     const guardedActivation = (event: { preventDefault(): void }) => {
         if (kind === "sanitized" && !isAllowedForSession(url)) {
             event.preventDefault();
-            requestExternalLink(url);
+            requestExternalLink(url, { strippedParams: paramsWereStripped(raw, classifiedUrl) });
         }
     };
     if (kind === "blocked") {

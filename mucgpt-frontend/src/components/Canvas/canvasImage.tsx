@@ -5,6 +5,7 @@ import type { Node as ProseMirrorNode } from "prosemirror-model";
 import type { MarkdownSerializerState } from "prosemirror-markdown";
 
 import { PolicyImage } from "../MarkdownRenderer/markdownLinkPolicy";
+import { markdownImageDestination } from "./canvasLinkNeutralization";
 
 const CanvasImageView = ({ node }: NodeViewProps) => (
     <NodeViewWrapper as="span">
@@ -71,11 +72,7 @@ export const CanvasImage = Node.create({
                 serialize: (state: MarkdownSerializerState, node: ProseMirrorNode) => {
                     const alt = String(node.attrs.alt ?? "");
                     const src = String(node.attrs.src ?? "");
-                    // Angle-wrapped destination: a raw `>` would end the
-                    // destination early and rewrite the image on reload; `<`
-                    // is encoded too. Percent escapes in the URL are preserved.
-                    const destination = src.replace(/</g, "%3C").replace(/>/g, "%3E");
-                    state.write(`![${state.esc(alt)}](<${destination}>)`);
+                    state.write(`![${state.esc(alt)}](${markdownImageDestination(src)})`);
                 }
             }
         };

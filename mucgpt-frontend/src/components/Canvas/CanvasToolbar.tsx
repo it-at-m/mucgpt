@@ -74,7 +74,7 @@ const useActiveStyles = makeStyles({
 export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: Props) => {
     const { t } = useTranslation();
     const { allowed_link_domains: allowedDomains } = useConfigContext();
-    const { showError, showSuccess } = useGlobalToastContext();
+    const { showError, showSuccess, showWarning } = useGlobalToastContext();
     const headingStyles = useHeadingStyles();
     const activeStyles = useActiveStyles();
     const activeClass = activeStyles.active;
@@ -122,14 +122,23 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
         if (!editor) return;
         setIsExporting(target);
         try {
-            const blob = await exportCanvasApi(await inlineApprovedImages(editor.getHTML(), target, allowedDomains), target);
+            const { html, failedImages } = await inlineApprovedImages(editor.getHTML(), target, allowedDomains);
+            const blob = await exportCanvasApi(html, target);
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
             anchor.href = url;
             anchor.download = `canvas.${EXPORT_FILE_EXTENSIONS[target]}`;
             anchor.click();
             URL.revokeObjectURL(url);
-            showSuccess(t("canvas.toolbar.export_started"));
+            const uniqueFailed = [...new Set(failedImages)];
+            if (uniqueFailed.length > 0) {
+                showWarning(
+                    t("canvas.toolbar.export_images_failed_title"),
+                    t("canvas.toolbar.export_images_failed_message", { urls: uniqueFailed.join(", ") })
+                );
+            } else {
+                showSuccess(t("canvas.toolbar.export_started"));
+            }
         } catch (error) {
             console.error(`Canvas export to ${target} failed:`, error);
             showError(t("canvas.toolbar.export_failed"), t("canvas.toolbar.export_failed_message", { target: target.toUpperCase() }));

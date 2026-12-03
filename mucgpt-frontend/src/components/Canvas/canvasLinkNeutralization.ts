@@ -1,11 +1,4 @@
-import {
-    INLINE_IMAGE_SHAPE_RE,
-    classifyImageUrl,
-    classifyUrl,
-    describeLinkText,
-    destinationOf,
-    linkTextRedundant
-} from "../MarkdownRenderer/markdownLinkPolicy";
+import { INLINE_IMAGE_SHAPE_RE, classifyImageUrl, describeLinkText, destinationOf, linkTextRedundant } from "../MarkdownRenderer/markdownLinkPolicy";
 
 /**
  * Canvas ingestion neutralization (issue #228): pasted rich text must not
@@ -70,6 +63,17 @@ const pasteReadyImages = (html: string, allowedDomains: readonly string[]): stri
     return doc.body.innerHTML;
 };
 
+/**
+ * Markdown destination for an image: bare when the URL survives unquoted,
+ * angle-wrapped only when whitespace or parentheses would break a bare
+ * destination. `<`/`>` are percent-encoded because a raw `>` would end the
+ * destination early.
+ */
+export const markdownImageDestination = (url: string): string => {
+    const encoded = url.replace(/</g, "%3C").replace(/>/g, "%3E");
+    return !encoded || /[\s()]/.test(encoded) ? `<${encoded}>` : encoded;
+};
+
 /** URL path image extensions recognized when pasting a bare image URL. */
 const IMAGE_PATH_EXTENSIONS = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
 const BARE_URL_RE = /^(https?:\/\/\S+)$/i;
@@ -87,7 +91,7 @@ export const imagePasteMarkdown = (text: string, allowedDomains: readonly string
     if (markdownMatch) {
         const { kind, url } = classifyImageUrl(destinationOf(markdownMatch[2]), allowedDomains);
         if (kind === "blocked") return null;
-        return `![${markdownMatch[1]}](<${url}>)`;
+        return `![${markdownMatch[1]}](${markdownImageDestination(url)})`;
     }
     const bare = trimmed.match(BARE_URL_RE);
     if (!bare) return null;
@@ -104,7 +108,7 @@ export const imagePasteMarkdown = (text: string, allowedDomains: readonly string
     }
     // label characters that would terminate the label bracket
     label = label.replace(/[[\]()<>]/g, "");
-    return `![${label}](<${url}>)`;
+    return `![${label}](${markdownImageDestination(url)})`;
 };
 
 /**
@@ -119,8 +123,11 @@ export const flattenPastedLinks = (html: string, allowedDomains: readonly string
     const doc = new DOMParser().parseFromString(withPasteableImages, "text/html");
     doc.querySelectorAll("a").forEach(anchor => {
         const label = anchor.textContent ?? "";
-        const url = classifyUrl(anchor.getAttribute("href") ?? "", allowedDomains).url;
-        const text = linkTextRedundant(label, url) ? url || label : describeLinkText(label, url);
+        // The visible text shows the pasted URL as written; the link-mark
+        // pass marks it with the sanitized href, so only the click target
+        // loses query string, fragment and userinfo.
+        const href = anchor.getAttribute("href") ?? "";
+        const text = linkTextRedundant(label, href) ? href || label : describeLinkText(label, href);
         anchor.replaceWith(doc.createTextNode(text));
     });
     return doc.body.innerHTML;

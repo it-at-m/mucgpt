@@ -127,11 +127,19 @@ const linkedUrlFallback = (doc: Document, label: string, url: string): Node => {
  * the link policy (PDF: only the URL is the link, like the canvas's
  * plain-text link view; DOCX: the whole text). The editor serializes image
  * nodes as spans with data attributes (never a fetchable src, issue #228);
- * stray img elements are handled the same way.
+ * stray img elements are handled the same way. Images the browser could not
+ * retrieve or rasterize are reported in `failedImages` so the UI can make
+ * the degradation visible.
  */
-export const inlineApprovedImages = async (html: string, target: ExportTarget, allowedDomains: readonly string[]): Promise<string> => {
+export interface InlinedImages {
+    html: string;
+    failedImages: string[];
+}
+
+export const inlineApprovedImages = async (html: string, target: ExportTarget, allowedDomains: readonly string[]): Promise<InlinedImages> => {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const nodes = [...doc.querySelectorAll<HTMLElement>("span[data-canvas-image-src], img")];
+    const failedImages: string[] = [];
     for (const node of nodes) {
         const src = node.getAttribute("data-canvas-image-src") ?? node.getAttribute("src") ?? "";
         const alt = node.getAttribute("data-canvas-image-alt") ?? node.getAttribute("alt") ?? "";
@@ -149,7 +157,8 @@ export const inlineApprovedImages = async (html: string, target: ExportTarget, a
             node.replaceWith(image);
         } else {
             if (wantsImage) {
-                console.warn("Image export: could not inline", src, "(fetch, decode or rasterization failed)");
+                failedImages.push(src);
+                console.warn("Image export: could not inline", src, "(fetch blocked by CORS policy, or decode or rasterization failed)");
             }
             const text = describeLinkText(alt, classified.url);
             if (!text) {
@@ -175,8 +184,11 @@ export const inlineApprovedImages = async (html: string, target: ExportTarget, a
     // Same sanitization profile as the versions preview: raw HTML outside the
     // editor's ingestion whitelist cannot reach the converters; links and the
     // canvas image spans must survive, so their attributes are added back.
-    return DOMPurify.sanitize(doc.body.innerHTML, {
-        USE_PROFILES: { html: true },
-        ADD_ATTR: ["data-canvas-image-src", "data-canvas-image-alt"]
-    });
+    return {
+        html: DOMPurify.sanitize(doc.body.innerHTML, {
+            USE_PROFILES: { html: true },
+            ADD_ATTR: ["data-canvas-image-src", "data-canvas-image-alt"]
+        }),
+        failedImages
+    };
 };

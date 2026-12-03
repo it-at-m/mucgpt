@@ -150,6 +150,56 @@ const CONFIG_RESPONSE: ApplicationConfig = {
     transcription_enabled: true,
     transcription_model: "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx",
     ai_act_compliance_check_enabled: true,
+    classifications: {
+        confidentiality: {
+            levels: [
+                {
+                    id: "public",
+                    value: 0,
+                    title: "Öffentlich",
+                    description: "Daten, die für die Veröffentlichung freigegeben sind.",
+                    info_url: "https://intranet.example.org/datenklassifikation#oeffentlich",
+                    icon: "globe",
+                    color: "neutral",
+                    supported: true
+                },
+                {
+                    id: "internal",
+                    value: 1,
+                    title: "Intern",
+                    description: "Daten für den internen Dienstgebrauch.",
+                    info_url: "https://intranet.example.org/datenklassifikation#intern",
+                    icon: "shield",
+                    color: "info",
+                    supported: true
+                }
+            ]
+        },
+        personal_data: {
+            levels: [
+                {
+                    id: "none",
+                    value: 0,
+                    title: "Keine personenbezogenen Daten",
+                    description: "Inhalte ohne Bezug zu einer natürlichen Person.",
+                    info_url: "https://intranet.example.org/datenschutz#keine",
+                    icon: "person",
+                    color: "neutral",
+                    supported: true
+                },
+                {
+                    id: "personal",
+                    value: 1,
+                    title: "Personenbezogene Daten",
+                    description: "Inhalte mit Bezug zu einer natürlichen Person.",
+                    info_url: "https://intranet.example.org/datenschutz#personenbezogen",
+                    icon: "person",
+                    color: "warning",
+                    supported: true
+                }
+            ]
+        }
+    },
     canvas_content_max_chars: 256 * 1024,
     canvas_editor_max_chars: 512 * 1024,
     canvas_allowed_html_tags: ["u"],

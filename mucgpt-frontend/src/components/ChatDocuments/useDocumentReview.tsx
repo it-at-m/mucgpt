@@ -24,6 +24,7 @@ import {
     startDocumentReviewApi,
     submitDocumentReviewDecisionsApi
 } from "../../api/documents-client";
+import { ApiError } from "../../api/fetch-utils";
 import type { DocumentMetadata, DocumentReviewDecision, DocumentReviewSnapshot, SensitiveContentOccurrence } from "../../api/models";
 import { Button } from "../../ui/Button";
 import styles from "./DocumentReviewDialog.module.css";
@@ -70,7 +71,12 @@ export function applyReviewTextChanges(text: string, changes: ReviewTextChange[]
             const newline = lastLf > lastCr ? (text[lastLf - 1] === "\r" ? "\r\n" : "\n") : lastCr >= 0 ? "\r" : (text.match(/\r\n|\r|\n/)?.[0] ?? "\n");
             inserted = inserted.replaceAll("\n", newline);
         }
-        text = `${text.slice(0, start)}${inserted}${text.slice(end)}`;
+        const before = text.slice(0, start);
+        const after = text.slice(end);
+        // Deleting text between a lone CR and a separate LF must not turn the
+        // two displayed line breaks into one CRLF sequence.
+        if (!inserted && before.endsWith("\r") && after.startsWith("\n")) inserted = "\n";
+        text = `${before}${inserted}${after}`;
     }
     return text;
 }
@@ -123,6 +129,8 @@ export function useDocumentReview(scope?: string) {
     const [editBlocked, setEditBlocked] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
+    const [revisionConflict, setRevisionConflict] = useState(false);
+    const [conflictedDraft, setConflictedDraft] = useState<string>();
     const [cancelConfirmationOpen, setCancelConfirmationOpen] = useState(false);
     const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false);
     const textRegion = useRef<HTMLDivElement>(null);
@@ -183,6 +191,7 @@ export function useDocumentReview(scope?: string) {
             setActive(undefined);
             setCancelConfirmationOpen(false);
             setBusy(false);
+            setConflictedDraft(undefined);
         };
     }, [scope]);
 
@@ -209,7 +218,7 @@ export function useDocumentReview(scope?: string) {
                         setSubmittedRevision(undefined);
                         setError(false);
                     }
-                    setBusy(false);
+                    if (index === 0) setBusy(false);
                     void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
                     resolve(null);
                 };
@@ -222,6 +231,8 @@ export function useDocumentReview(scope?: string) {
                 setDecisions({});
                 setSubmittedRevision(undefined);
                 setError(false);
+                setRevisionConflict(false);
+                setConflictedDraft(undefined);
             }
         });
     }, []);
@@ -237,6 +248,8 @@ export function useDocumentReview(scope?: string) {
         setSubmittedRevision(undefined);
         setError(false);
         setBusy(false);
+        setRevisionConflict(false);
+        setConflictedDraft(undefined);
     }, []);
 
     const setDecision = (index: number, decision: ReviewDecision) => {
@@ -294,6 +307,7 @@ export function useDocumentReview(scope?: string) {
             setDecisions({});
             setSubmittedRevision(undefined);
             setError(false);
+            setRevisionConflict(false);
         } catch {
             if (queue.current[0]?.resolve === task.resolve) setError(true);
         } finally {
@@ -306,17 +320,29 @@ export function useDocumentReview(scope?: string) {
         const task = active;
         setBusy(true);
         setError(false);
+        setRevisionConflict(false);
         try {
             const snapshot = await saveDocumentReviewTextApi(task.snapshot.id, task.snapshot.revision, textDraft);
             if (queue.current[0]?.resolve !== task.resolve) return;
             setActive({ ...task, snapshot });
             setDecisions({});
             setSubmittedRevision(undefined);
-        } catch {
-            if (queue.current[0]?.resolve === task.resolve) setError(true);
+        } catch (error) {
+            if (queue.current[0]?.resolve === task.resolve) {
+                setError(true);
+                setRevisionConflict(error instanceof ApiError && error.status === 409);
+            }
         } finally {
             if (queue.current[0]?.resolve === task.resolve) setBusy(false);
         }
+    };
+
+    const reapplyConflictedDraft = () => {
+        if (conflictedDraft === undefined) return;
+        setTextDraft(conflictedDraft);
+        setConflictedDraft(undefined);
+        setError(false);
+        setRevisionConflict(false);
     };
 
     const cancel = async () => {
@@ -462,7 +488,6 @@ export function useDocumentReview(scope?: string) {
                                             }}
                                             onChange={changes => {
                                                 setTextDraft(current => applyReviewTextChanges(current, changes));
-                                                setDecisions({});
                                                 setSubmittedRevision(undefined);
                                                 setEditBlocked(false);
                                                 setFindingAnnouncement("");
@@ -576,6 +601,14 @@ export function useDocumentReview(scope?: string) {
                                             <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_unsaved_warning")}</MessageBarBody>
                                             </MessageBar>
+                                        ) : revisionConflict ? (
+                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                                <MessageBarBody>{t("document_library.review_revision_conflict_notice")}</MessageBarBody>
+                                            </MessageBar>
+                                        ) : conflictedDraft !== undefined ? (
+                                            <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                                <MessageBarBody>{t("document_library.review_conflict_draft_notice")}</MessageBarBody>
+                                            </MessageBar>
                                         ) : error ? (
                                             <MessageBar intent="error" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
@@ -630,7 +663,7 @@ export function useDocumentReview(scope?: string) {
                                         )}
                                     </div>
                                     <div className={styles.footerActions} data-testid="document-review-actions">
-                                        {!blocker && !cancelConfirmationOpen && !discardConfirmationOpen && (
+                                        {blocker?.state !== "blocked" && !cancelConfirmationOpen && !discardConfirmationOpen && (
                                             <Button
                                                 key="cancel"
                                                 ref={cancelButton}
@@ -721,12 +754,32 @@ export function useDocumentReview(scope?: string) {
                                                 >
                                                     {t("document_library.review_discard_edits")}
                                                 </Button>
-                                                <Button size="small" appearance="primary" disabled={busy} onClick={() => void saveText()}>
-                                                    {t(busy ? "document_library.review_saving_edits" : "document_library.review_save_edits")}
-                                                </Button>
+                                                {revisionConflict && (
+                                                    <Button
+                                                        size="small"
+                                                        appearance="secondary"
+                                                        disabled={busy}
+                                                        onClick={() => {
+                                                            setConflictedDraft(textDraft);
+                                                            void reload();
+                                                        }}
+                                                    >
+                                                        {t(busy ? "document_library.review_reloading" : "document_library.review_reload")}
+                                                    </Button>
+                                                )}
+                                                {!revisionConflict && (
+                                                    <Button size="small" appearance="primary" disabled={busy} onClick={() => void saveText()}>
+                                                        {t(busy ? "document_library.review_saving_edits" : "document_library.review_save_edits")}
+                                                    </Button>
+                                                )}
                                             </>
                                         ) : (
                                             <>
+                                                {conflictedDraft !== undefined && (
+                                                    <Button size="small" appearance="secondary" disabled={busy} onClick={reapplyConflictedDraft}>
+                                                        {t("document_library.review_reapply_edits")}
+                                                    </Button>
+                                                )}
                                                 {error && (
                                                     <Button size="small" appearance="secondary" disabled={busy} onClick={() => void reload()}>
                                                         {t(busy ? "document_library.review_reloading" : "document_library.review_reload")}

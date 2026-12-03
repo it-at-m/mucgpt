@@ -5,7 +5,7 @@ import { Schema, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
 import { EditorView } from "@tiptap/pm/view";
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 
 import type { SensitiveContentOccurrence } from "../../api/models";
 import styles from "./DocumentReviewDialog.module.css";
@@ -157,7 +157,9 @@ export function ReviewTextEditor({ text, occurrences, label, disabled, onChange,
     const container = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView>(null);
     const callbacks = useRef({ onChange, onBlocked, onFindingActivate });
-    callbacks.current = { onChange, onBlocked, onFindingActivate };
+    useLayoutEffect(() => {
+        callbacks.current = { onChange, onBlocked, onFindingActivate };
+    }, [onChange, onBlocked, onFindingActivate]);
 
     useImperativeHandle(
         ref,
@@ -179,7 +181,7 @@ export function ReviewTextEditor({ text, occurrences, label, disabled, onChange,
         if (!container.current) return;
         const editor = new EditorView(container.current, {
             state: createReviewEditorState(text, occurrences, () => callbacks.current.onBlocked()),
-            attributes: { role: "textbox", "aria-multiline": "true", "aria-label": label, class: styles.reviewEditor },
+            attributes: { role: "textbox", "aria-multiline": "true", "aria-readonly": "false", "aria-label": label, class: styles.reviewEditor },
             dispatchTransaction(transaction) {
                 const result = editor.state.applyTransaction(transaction);
                 if (result.transactions.length === 0) {
@@ -219,8 +221,17 @@ export function ReviewTextEditor({ text, occurrences, label, disabled, onChange,
     }, []);
 
     useEffect(() => {
-        view.current?.setProps({ editable: () => !disabled });
-    }, [disabled]);
+        view.current?.setProps({
+            editable: () => !disabled,
+            attributes: {
+                role: "textbox",
+                "aria-multiline": "true",
+                "aria-readonly": String(disabled),
+                "aria-label": label,
+                class: styles.reviewEditor
+            }
+        });
+    }, [disabled, label]);
 
     return <div ref={container} />;
 }

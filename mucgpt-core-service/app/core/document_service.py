@@ -611,6 +611,16 @@ class DocumentIngestionService:
                     "decisions_revision": revision if not occurrences else None,
                     "previous": None,
                 }
+                with CancelScope(shield=True):
+                    async with self.session_factory.begin() as session:
+                        if not await DocumentRepository(
+                            session
+                        ).record_processing_review_draft_key(
+                            user_info.user_id, document_id, draft_key
+                        ):
+                            raise DocumentStorageError(
+                                "Document review could not be started"
+                            )
                 written_keys.add(draft_key)
                 result = await create_document_backend(user_info.user_id).awrite(
                     draft_key, text
@@ -864,6 +874,7 @@ class DocumentReviewService:
             original_key = state.get("original_storage_key", previous_key)
             if not isinstance(previous_key, str) or not isinstance(original_key, str):
                 raise DocumentStorageError("Review draft is unavailable")
+            state["original_storage_key"] = original_key
             draft_key = get_document_review_storage_key(document_id)
             next_revision = document_review_revision(
                 user_info.user_id, document_id, updated_text, occurrences
@@ -980,6 +991,7 @@ class DocumentReviewService:
                 previous_draft_key = draft_key
                 draft_key = get_document_review_storage_key(document_id)
                 original_key = state.get("original_storage_key", previous_draft_key)
+                state["original_storage_key"] = original_key
                 state["draft_storage_key"] = draft_key
                 discard_previous_draft = previous_draft_key != original_key or (
                     state.get("mode") == "new"

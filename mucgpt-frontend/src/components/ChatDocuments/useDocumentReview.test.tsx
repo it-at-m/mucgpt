@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { DocumentMetadata, DocumentReviewSnapshot } from "../../api/models";
+import { ApiError } from "../../api/fetch-utils";
 import { applyReviewTextChanges, useDocumentReview } from "./useDocumentReview";
 
 vi.mock("react-i18next", () => ({
@@ -30,6 +31,7 @@ vi.mock("../../api/documents-client", () => ({
 import {
     cancelDocumentReviewApi,
     confirmDocumentReviewApi,
+    getDocumentReviewApi,
     saveDocumentReviewTextApi,
     startDocumentReviewApi,
     submitDocumentReviewDecisionsApi
@@ -59,6 +61,14 @@ it("preserves unchanged mixed line endings when applying editor steps", () => {
     expect(applyReviewTextChanges("a\r\nb\nc", [{ from: 2, to: 2, insert: "x\ny" }])).toBe("a\r\nx\r\nyb\nc");
 });
 
+it("keeps adjacent lone CR and LF breaks distinct through later edits", () => {
+    let text = applyReviewTextChanges("a\rb\nc", [{ from: 2, to: 3, insert: "" }]);
+    expect(text.replace(/\r\n?/g, "\n")).toBe("a\n\nc");
+    text = applyReviewTextChanges(text, [{ from: 3, to: 4, insert: "updated" }]);
+    expect(text).toBe("a\r\n\nupdated");
+    expect(text.replace(/\r\n?/g, "\n")).toBe("a\n\nupdated");
+});
+
 function ReviewHarness() {
     const { reviewDocument, dialog } = useDocumentReview();
     return (
@@ -69,12 +79,12 @@ function ReviewHarness() {
     );
 }
 
-function QueuedReviewHarness({ scope }: { scope: string }) {
+function QueuedReviewHarness({ scope, queuedSignal }: { scope: string; queuedSignal?: AbortSignal }) {
     const { reviewDocument, dialog } = useDocumentReview(scope);
     return (
         <>
             <button onClick={() => void reviewDocument("document-a")}>Open A</button>
-            <button onClick={() => void reviewDocument("document-b")}>Open B</button>
+            <button onClick={() => void reviewDocument("document-b", queuedSignal)}>Open B</button>
             {dialog}
         </>
     );
@@ -167,6 +177,7 @@ it("discards unsaved text edits without saving them", async () => {
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     await screen.findByRole("dialog");
     const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.click(screen.getAllByRole("radio", { name: "document_library.review_accept" })[0]);
     fireEvent.paste(editor, { clipboardData: { getData: () => "not saved" } });
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_edits" }));
     expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.review_unsaved_warning");
@@ -174,6 +185,7 @@ it("discards unsaved text edits without saving them", async () => {
 
     expect(saveDocumentReviewTextApi).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("email phone");
+    expect(screen.getAllByRole("radio", { name: "document_library.review_accept" })[0]).toBeChecked();
 });
 
 it("restores a protected finding after a native partial DOM edit", async () => {
@@ -217,6 +229,31 @@ it("keeps the draft when rescanning fails and prevents release or accidental rel
     expect(screen.getByRole("button", { name: "document_library.review_save_edits" })).toBeEnabled();
 });
 
+it("loads a conflicting revision without losing or resubmitting the local draft", async () => {
+    const currentSnapshot = { ...snapshot, text: "newer email phone", revision: "revision-2" };
+    const savedSnapshot = { ...currentSnapshot, text: "unsaved email phone", revision: "revision-3" };
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409)).mockResolvedValueOnce(savedSnapshot);
+    vi.mocked(getDocumentReviewApi).mockResolvedValue(currentSnapshot);
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+
+    const reload = await screen.findByRole("button", { name: "document_library.review_reload" });
+    expect(screen.queryByRole("button", { name: "document_library.review_save_edits" })).not.toBeInTheDocument();
+    expect(editor).toHaveTextContent("unsaved email phone");
+    fireEvent.click(reload);
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("newer email phone"));
+    expect(screen.getByRole("button", { name: "document_library.review_reapply_edits" })).toBeInTheDocument();
+    expect(saveDocumentReviewTextApi).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_reapply_edits" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+
+    await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "unsaved email phone"));
+});
+
 it("requires rechecking edits even when the previous scan had no findings", async () => {
     vi.mocked(startDocumentReviewApi).mockResolvedValue({ ...snapshot, occurrences: [] });
     render(<ReviewHarness />);
@@ -242,12 +279,14 @@ it("blocks browser-history navigation until unsaved edits are confirmed or kept"
     render(<RouterProvider router={router} />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(screen.getByRole("button", { name: "document_library.review_cancel" })).toBeInTheDocument();
     fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
 
     await act(async () => {
         await router.navigate(-1);
     });
     expect(await screen.findByText("document_library.review_leave_title")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "document_library.review_cancel" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_keep_reviewing" }));
     expect(editor).toHaveTextContent("new email phone");
     expect(router.state.location.pathname).toBe("/");
@@ -257,6 +296,34 @@ it("blocks browser-history navigation until unsaved edits are confirmed or kept"
     });
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_leave_confirm" }));
     expect(await screen.findByText("Other page")).toBeInTheDocument();
+});
+
+it("keeps the active editor read-only while an aborted queued review is removed", async () => {
+    const controller = new AbortController();
+    const savedSnapshot = { ...snapshot, text: "updated email phone", revision: "revision-2" };
+    let finishSave!: (value: DocumentReviewSnapshot) => void;
+    vi.mocked(startDocumentReviewApi).mockResolvedValue({ ...snapshot, id: "document-a", text: "email phone" });
+    vi.mocked(saveDocumentReviewTextApi).mockReturnValue(
+        new Promise(resolve => {
+            finishSave = resolve;
+        })
+    );
+    vi.mocked(cancelDocumentReviewApi).mockResolvedValue();
+    render(<QueuedReviewHarness scope="first" queuedSignal={controller.signal} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open A" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "updated " } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+    await waitFor(() => expect(editor).toHaveAttribute("aria-readonly", "true"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Open B" }));
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
+    controller.abort();
+    expect(editor).toHaveAttribute("aria-readonly", "true");
+
+    await act(async () => finishSave(savedSnapshot));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveAttribute("aria-readonly", "false"));
 });
 
 it("invalidates submitted decisions when editing the final review", async () => {

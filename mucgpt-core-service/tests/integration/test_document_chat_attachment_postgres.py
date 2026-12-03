@@ -28,9 +28,9 @@ from core.virtual_file_system_helper import (
     FileStoreManager,
     get_document_namespace,
     get_document_path,
-    get_document_storage_key,
 )
 from database.document_catalog import DocumentCatalogManager
+from database.document_repo import DocumentRepository
 
 pytestmark = [
     pytest.mark.integration,
@@ -39,6 +39,11 @@ pytestmark = [
         reason="real PostgreSQL opt-in required",
     ),
 ]
+
+
+async def _catalog_document(user_id: str, document_id: str):
+    async with DocumentCatalogManager.get_session_factory()() as session:
+        return await DocumentRepository(session).get_document(user_id, document_id)
 
 
 def _browser_history(*turns: tuple[str, str], prompt: str) -> list[dict[str, str]]:
@@ -189,9 +194,11 @@ async def test_uploaded_attachment_is_read_immediately_and_remains_safe_through_
         assert uploaded.status_code == 200
         document_id = str(UUID(uploaded.json()["id"]))
         document_path = get_document_path(document_id)
+        catalog_document = await _catalog_document(harness.owner.user_id, document_id)
+        assert catalog_document is not None and catalog_document.storage_key is not None
         stored_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
-            get_document_storage_key(document_id),
+            catalog_document.storage_key,
         )
         assert stored_document is not None
         assert stored_document.value["content"] == extracted_text
@@ -657,9 +664,16 @@ async def test_document_insert_does_not_block_chats_reading_other_documents(
         inserted = await harness.confirm_document_upload(await insertion)
         assert inserted.status_code == 200
         inserted_id = str(UUID(inserted.json()["id"]))
+        inserted_catalog_document = await _catalog_document(
+            harness.owner.user_id, inserted_id
+        )
+        assert (
+            inserted_catalog_document is not None
+            and inserted_catalog_document.storage_key is not None
+        )
         stored_inserted_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
-            get_document_storage_key(inserted_id),
+            inserted_catalog_document.storage_key,
         )
         assert stored_inserted_document is not None
         assert (

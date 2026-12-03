@@ -181,9 +181,11 @@ async def test_flagged_upload_is_redacted_and_published_only_after_review(
         stored = await store.aget(namespace, row.storage_key)
         assert stored is not None
         assert stored.value["content"] == "Contact: [REDACTED]"
-        assert (
-            await store.aget(namespace, get_document_storage_key(document_id)) is None
+        published_body = await store.aget(
+            namespace, get_document_storage_key(document_id)
         )
+        assert published_body is not None
+        assert published_body.value["content"] == "Contact: [REDACTED]"
 
         # Publication makes the redacted body available through the normal chat path.
         document_path = get_document_path(document_id)

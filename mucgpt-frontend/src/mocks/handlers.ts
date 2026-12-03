@@ -692,11 +692,26 @@ const MOCK_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 const MOCK_UNSUPPORTED_DOCUMENT_EXTENSIONS = [".exe", ".zip", ".mp4"];
 const mockDocuments: DocumentLibraryEntry[] = [];
 const mockDocumentText = new Map<string, string>();
+const mockPublishedReviewRevisions = new Map<string, string>();
 const mockReviews = new Map<
     string,
     { snapshot: DocumentReviewSnapshot; mode: "new" | "manual"; previous?: DocumentLibraryEntry; decisionsRevision?: string }
 >();
 let mockReviewRevision = 0;
+
+function hasUnpairedSurrogate(text: string) {
+    for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index);
+        if (code >= 0xd800 && code <= 0xdbff) {
+            const next = text.charCodeAt(index + 1);
+            if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+            index += 1;
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /** Rough stand-in for the core service's sensitive-content guardrail. */
 const MOCK_SENSITIVE_CONTENT_PATTERNS: { finding: Omit<SensitiveContentFinding, "count">; pattern: RegExp }[] = [
@@ -847,10 +862,11 @@ export async function saveMockDocumentReviewText({ request, params }: { request:
     const review = mockReviews.get(documentId);
     if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
     if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
-    if (typeof body.text !== "string" || !body.text.trim() || body.text.includes("\0"))
+    if (typeof body.text !== "string" || !body.text.trim() || body.text.includes("\0") || hasUnpairedSurrogate(body.text))
         return HttpResponse.json({ detail: "Edited text is empty or invalid." }, { status: 422 });
     if (new TextEncoder().encode(body.text).length > MOCK_DOCUMENT_MAX_BYTES)
         return HttpResponse.json({ detail: "Extracted text exceeds the byte limit" }, { status: 413 });
+    if (body.text === review.snapshot.text) return HttpResponse.json(review.snapshot);
     const document = mockDocuments.find(item => item.id === documentId)!;
     const editedAt = new Date().toISOString();
     const snapshot = makeMockReview(
@@ -929,7 +945,9 @@ export async function confirmMockDocumentReview({ request, params }: { request: 
     const review = mockReviews.get(documentId);
     if (!review) {
         const ready = mockDocuments.find(item => item.id === documentId);
-        return ready?.status === "ready" ? HttpResponse.json(ready) : HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+        return ready?.status === "ready" && mockPublishedReviewRevisions.get(documentId) === body.revision
+            ? HttpResponse.json(ready)
+            : HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
     }
     if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
     if (review.snapshot.occurrences.length && review.decisionsRevision !== body.revision)
@@ -949,6 +967,7 @@ export async function confirmMockDocumentReview({ request, params }: { request: 
         edited_at: review.snapshot.edited_at
     };
     mockDocumentText.set(document.id, review.snapshot.text);
+    mockPublishedReviewRevisions.set(document.id, review.snapshot.revision);
     mockReviews.delete(document.id);
     return HttpResponse.json(document);
 }
@@ -966,6 +985,7 @@ export async function cancelMockDocumentReview({ params }: { params: Record<stri
         const index = mockDocuments.findIndex(document => document.id === id);
         if (index !== -1) mockDocuments.splice(index, 1);
         mockDocumentText.delete(id);
+        mockPublishedReviewRevisions.delete(id);
     }
     mockReviews.delete(id);
     return new HttpResponse(null, { status: 204 });
@@ -2023,6 +2043,7 @@ export const handlers = [
         mockDocuments.splice(index, 1);
         mockDocumentText.delete(params.documentId as string);
         mockReviews.delete(params.documentId as string);
+        mockPublishedReviewRevisions.delete(params.documentId as string);
         return new HttpResponse(null, { status: 204 });
     }),
 

@@ -1,7 +1,14 @@
 import { expect, it } from "vitest";
 
 import type { DocumentReviewSnapshot } from "../api/models";
-import { cancelMockDocumentReview, confirmMockDocumentReview, startMockDocumentReview, submitMockDocumentReview, uploadDocumentHandler } from "./handlers";
+import {
+    cancelMockDocumentReview,
+    confirmMockDocumentReview,
+    saveMockDocumentReviewText,
+    startMockDocumentReview,
+    submitMockDocumentReview,
+    uploadDocumentHandler
+} from "./handlers";
 
 function deferredJsonRequest<T>() {
     let resolve!: (value: T) => void;
@@ -91,4 +98,94 @@ it("does not let stale review requests confirm or submit against a newer review"
     const currentResponse = await startMockDocumentReview(document.id);
     const currentReview = (await currentResponse.json()) as DocumentReviewSnapshot;
     expect(currentReview.revision).toBe(thirdReview.revision);
+});
+
+it("rejects malformed Unicode and keeps an unchanged review revision", async () => {
+    const form = new FormData();
+    form.append("file", new File(["Safe document body"], "safe-unicode.txt", { type: "text/plain" }));
+    const upload = await uploadDocumentHandler({
+        request: new Request("http://mucgpt.test", { method: "POST", body: form })
+    });
+    const { id } = (await upload.json()) as { id: string };
+    const response = await startMockDocumentReview(id);
+    const review = (await response.json()) as DocumentReviewSnapshot;
+
+    const validPair = await saveMockDocumentReviewText({
+        request: new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: review.revision, text: "Safe 😀 document body" })
+        }),
+        params: { documentId: id }
+    });
+    const updated = (await validPair.json()) as DocumentReviewSnapshot;
+    expect(validPair.status).toBe(200);
+
+    const unchanged = await saveMockDocumentReviewText({
+        request: new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: updated.revision, text: updated.text })
+        }),
+        params: { documentId: id }
+    });
+    expect(((await unchanged.json()) as DocumentReviewSnapshot).revision).toBe(updated.revision);
+
+    const malformed = await saveMockDocumentReviewText({
+        request: new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: updated.revision, text: `unpaired \ud800` })
+        }),
+        params: { documentId: id }
+    });
+    expect(malformed.status).toBe(422);
+});
+
+it("accepts retries only for the revision that was published", async () => {
+    const form = new FormData();
+    form.append("file", new File(["Safe document body"], "revision.txt", { type: "text/plain" }));
+    const upload = await uploadDocumentHandler({
+        request: new Request("http://mucgpt.test", { method: "POST", body: form })
+    });
+    const { id } = (await upload.json()) as { id: string };
+    const firstResponse = await startMockDocumentReview(id);
+    const first = (await firstResponse.json()) as DocumentReviewSnapshot;
+    const save = await saveMockDocumentReviewText({
+        request: new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: first.revision, text: "Updated document body" })
+        }),
+        params: { documentId: id }
+    });
+    const publishedRevision = ((await save.json()) as DocumentReviewSnapshot).revision;
+    const confirmed = await confirmMockDocumentReview({
+        request: new Request("http://mucgpt.test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: publishedRevision })
+        }),
+        params: { documentId: id }
+    });
+    expect(confirmed.status).toBe(200);
+
+    const staleRetry = await confirmMockDocumentReview({
+        request: new Request("http://mucgpt.test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: first.revision })
+        }),
+        params: { documentId: id }
+    });
+    const currentRetry = await confirmMockDocumentReview({
+        request: new Request("http://mucgpt.test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: publishedRevision })
+        }),
+        params: { documentId: id }
+    });
+    expect(staleRetry.status).toBe(409);
+    expect(currentRetry.status).toBe(200);
 });

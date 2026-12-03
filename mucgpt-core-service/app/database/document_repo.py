@@ -174,6 +174,23 @@ class DocumentRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def record_processing_review_draft_key(
+        self, user_id: str, document_id: str, storage_key: str
+    ) -> bool:
+        """Record an upload draft before storage writes so stale-row cleanup can find it."""
+        get_document_namespace(user_id)
+        result = await self.session.execute(
+            update(Document)
+            .where(
+                Document.id == str(UUID(document_id)),
+                Document.user_id == user_id,
+                Document.status == "processing",
+            )
+            .values(review_state={"draft_storage_key": storage_key})
+            .returning(Document.id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def record_retired_storage_key(
         self, user_id: str, document_id: str, storage_key: str
     ) -> bool:

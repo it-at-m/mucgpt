@@ -441,6 +441,7 @@ async def test_storage_and_finalization_failures_compensate(
         assert sessions.active == 0
         assert sessions.rows()[0].status == "processing"
         assert sessions.rows()[0].id in sessions.locked_ids
+        assert sessions.rows()[0].review_state["draft_storage_key"] == path
         if failure == "before_write":
             raise RuntimeError("write failed")
         result = await real_backend.awrite(path, text)
@@ -460,7 +461,7 @@ async def test_storage_and_finalization_failures_compensate(
             DocumentRepository, "mark_pending_review", AsyncMock(return_value=False)
         )
     if "commit" in failure:
-        sessions.fail_commit = 1 if failure.startswith("reservation") else 2
+        sessions.fail_commit = 1 if failure.startswith("reservation") else 3
         sessions.ambiguous_commit = "ambiguous" in failure
     with pytest.raises(
         (RuntimeError, asyncio.CancelledError, services.DocumentStorageError)
@@ -563,7 +564,7 @@ async def test_failed_pending_upload_cleanup_tracks_review_draft_for_library_ret
 ):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT
-    sessions.fail_commit = 2
+    sessions.fail_commit = 3
     real_delete = InMemoryStore.adelete
     monkeypatch.setattr(
         InMemoryStore,
@@ -590,7 +591,7 @@ async def test_failed_pending_upload_cleanup_tracks_review_draft_for_library_ret
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "phase, status, body_present", [(3, "processing", True), (4, "deleting", False)]
+    "phase, status, body_present", [(4, "processing", True), (5, "deleting", False)]
 )
 async def test_catalog_cleanup_failure_keeps_a_recoverable_row(
     ingestion, monkeypatch, phase, status, body_present

@@ -31,6 +31,7 @@ from tests.integration.postgres_http_harness import (
     postgres_http_harness,
 )
 
+from agent.tools.approval import approval_metadata
 from api.routers.chat_router import CONVERSATION_RUN_LOCK_PREFIX
 from core.persistance_helpers import PersistanceHelpers
 from init_app import init_agent as production_init_agent
@@ -83,8 +84,9 @@ async def _drive_blocked_http_run(
     *,
     disconnect: bool,
     started: asyncio.Event,
+    body: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Drive the real ASGI response until a blocked model call is canceled."""
+    """Drive the real ASGI response until a blocked model or tool call is reached."""
     path = "/v1/chat/v2/completions"
     scope: dict[str, Any] = {
         "type": "http",
@@ -105,7 +107,7 @@ async def _drive_blocked_http_run(
         {
             "type": "http.request",
             "body": json.dumps(
-                _chat_body(harness, conversation_id, "Blocked turn")
+                body or _chat_body(harness, conversation_id, "Blocked turn")
             ).encode(),
             "more_body": False,
         }
@@ -156,6 +158,22 @@ async def _assert_run_lock_released(
     held_run_locks: set[str], conversation_id: str
 ) -> None:
     assert f"{CONVERSATION_RUN_LOCK_PREFIX}:{conversation_id}" not in held_run_locks
+
+
+def _install_approval_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    tool: StructuredTool,
+    *,
+    approval_required: bool = True,
+) -> None:
+    tool.metadata = {
+        **approval_metadata(approval_required, "public"),
+        "mcp_group": "test-tools",
+    }
+    monkeypatch.setattr(
+        "agent.tools.mcp.McpLoader.load_mcp_tools",
+        AsyncMock(return_value=[tool]),
+    )
 
 
 @pytest.mark.asyncio
@@ -412,6 +430,218 @@ async def test_blocked_agui_run_cleans_up_and_can_continue(
         assert [item["content"] for item in await _stored_messages(conversation_id)][
             -2:
         ] == ["Continue after interruption", "Continued after interruption"]
+        await _assert_run_lock_released(held_run_locks, conversation_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("decision", "expected_executions"),
+    [("approve", ["approved value"]), ("reject", [])],
+)
+async def test_postgres_approval_pause_survives_agent_recreation_and_resumes(
+    monkeypatch: pytest.MonkeyPatch,
+    held_run_locks: set[str],
+    decision: str,
+    expected_executions: list[str],
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        executed: list[str] = []
+
+        async def approved_action(value: str) -> str:
+            executed.append(value)
+            return f"Action completed: {value}"
+
+        tool = StructuredTool.from_function(
+            coroutine=approved_action,
+            name="approved_action",
+            description="Perform an action that requires human approval.",
+        )
+        _install_approval_tool(monkeypatch, tool)
+
+        conversation_id = f"approval-resume-{uuid4()}"
+        harness.set_model_script(
+            [
+                tool_call(
+                    "approved_action",
+                    {"value": "approved value", "status_message": "Performing action"},
+                    id="approval-call",
+                ),
+                text("The approval decision has been handled."),
+            ]
+        )
+        initial_events = await harness.chat_events(
+            _chat_body(
+                harness,
+                conversation_id,
+                "Perform the protected action",
+                enabled_tools=["approved_action"],
+            )
+        )
+
+        finished = _terminal_events(initial_events)
+        assert len(finished) == 1
+        assert finished[0]["type"] == "RUN_FINISHED"
+        interrupt_outcome = finished[0]["outcome"]
+        assert interrupt_outcome["type"] == "interrupt"
+        interrupts = interrupt_outcome["interrupts"]
+        assert len(interrupts) == 1
+        interrupt = interrupts[0]
+        assert interrupt["reason"] == "tool_approval"
+        assert interrupt["toolCallId"] == "approval-call"
+        assert interrupt["metadata"]["mucgpt"]["toolName"] == "approved_action"
+        assert executed == []
+
+        # The pending tool call is already durable even though the tool has not
+        # run. The next HTTP request constructs a fresh production agent graph.
+        assert await _checkpoint_exists(conversation_id)
+        paused_state = await PersistanceHelpers.get_checkpointer().aget(
+            {"configurable": {"thread_id": conversation_id}}
+        )
+        assert paused_state is not None
+        paused_messages = paused_state["channel_values"]["messages"]
+        assert any(
+            getattr(item, "tool_calls", [])
+            and item.tool_calls[0]["id"] == "approval-call"
+            for item in paused_messages
+        )
+        assert all(
+            getattr(item, "tool_call_id", None) != "approval-call"
+            for item in paused_messages
+        )
+        await _assert_run_lock_released(held_run_locks, conversation_id)
+
+        resume_body = _chat_body(
+            harness, conversation_id, "", enabled_tools=["approved_action"]
+        )
+        resume_body["messages"] = []
+        resume_body["resume"] = [
+            {
+                "interruptId": interrupt["id"],
+                "status": "resolved",
+                "payload": {"decision": decision},
+            }
+        ]
+        resumed_events = await harness.chat_events(resume_body)
+
+        assert final_text(resumed_events) == "The approval decision has been handled."
+        assert len(_terminal_events(resumed_events)) == 1
+        assert _terminal_events(resumed_events)[0]["type"] == "RUN_FINISHED"
+        assert executed == expected_executions
+        assert (
+            await PersistanceHelpers.get_checkpointer().aget(
+                {"configurable": {"thread_id": conversation_id}}
+            )
+            is not None
+        )
+        history = await _stored_messages(conversation_id)
+        assert [
+            item["content"] for item in history if item["role"] in {"user", "assistant"}
+        ] == [
+            "Perform the protected action",
+            "The approval decision has been handled.",
+        ]
+        await _assert_run_lock_released(held_run_locks, conversation_id)
+
+
+@pytest.mark.asyncio
+async def test_disconnect_during_tool_execution_exposes_external_outcome_ambiguity(
+    monkeypatch: pytest.MonkeyPatch,
+    held_run_locks: set[str],
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+        completed = asyncio.Event()
+        release = asyncio.Event()
+        effects: list[str] = []
+
+        async def slow_external_action(value: str) -> str:
+            # Model an irreversible external effect before waiting for the
+            # remote response: disconnect cannot undo work already performed.
+            effects.append(value)
+            started.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+            completed.set()
+            return f"Completed {value}"
+
+        tool = StructuredTool.from_function(
+            coroutine=slow_external_action,
+            name="slow_external_action",
+            description="Perform a slow external action.",
+        )
+        _install_approval_tool(monkeypatch, tool, approval_required=False)
+
+        conversation_id = f"tool-disconnect-{uuid4()}"
+        model = harness.set_model_script(
+            [
+                tool_call(
+                    "slow_external_action",
+                    {"value": "already-recorded-effect", "status_message": "Working"},
+                    id="slow-call",
+                )
+            ]
+        )
+        body = _chat_body(
+            harness,
+            conversation_id,
+            "Run the slow action",
+            enabled_tools=["slow_external_action"],
+        )
+
+        events = await _drive_blocked_http_run(
+            harness,
+            conversation_id,
+            disconnect=True,
+            started=started,
+            body=body,
+        )
+        await _assert_run_lock_released(held_run_locks, conversation_id)
+        model.assert_consumed()
+        assert started.is_set()
+        assert effects == ["already-recorded-effect"]
+        assert not _terminal_events(events)
+        # The graph has not reached a checkpoint boundary, even though the
+        # external action has already started. Its outcome is therefore not
+        # recoverable from chat history after this disconnect.
+        assert not await _checkpoint_exists(conversation_id)
+        assert await _stored_messages(conversation_id) == []
+
+        # Disconnect is not proof that an external side effect was rolled back:
+        # depending on the tool/runtime boundary, it may be canceled or may
+        # finish after the HTTP response is gone. Release it in either case.
+        release.set()
+        cancellation_waiter = asyncio.create_task(cancelled.wait())
+        completion_waiter = asyncio.create_task(completed.wait())
+        done, pending = await asyncio.wait(
+            {cancellation_waiter, completion_waiter},
+            timeout=_TEST_TIMEOUT_SECONDS,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for waiter in pending:
+            waiter.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        assert done, "in-flight tool neither completed nor observed cancellation"
+        assert not await _checkpoint_exists(conversation_id)
+
+        # A later user turn recovers the conversation; it must not silently
+        # replay the interrupted external action from the old tool call.
+        harness.set_model_script([text("Recovered without replaying the action")])
+        recovered = await harness.chat_events(
+            _chat_body(
+                harness,
+                conversation_id,
+                "Continue without repeating the action",
+                enabled_tools=["slow_external_action"],
+            )
+        )
+        assert final_text(recovered) == "Recovered without replaying the action"
+        assert len(_terminal_events(recovered)) == 1
+        assert _terminal_events(recovered)[0]["type"] == "RUN_FINISHED"
+        assert effects == ["already-recorded-effect"]
         await _assert_run_lock_released(held_run_locks, conversation_id)
 
 

@@ -34,21 +34,35 @@ better than one.
 - **Models** — sensitive content is only sent to language models that your
   organization has approved for it.
 
-## What you will see
+## Configurable policy
 
-- Labels that show the confidentiality and personal-data level of content.
-- A confirmation prompt when content would leave the approved scope.
-- No silent downgrade: if a level is missing or no longer offered, MUCGPT says
-  so instead of treating the content as harmless.
+Your organization defines in a policy how the different protection levels are
+handled: for example, which level applies to a chat, a document or an assistant,
+and what happens when content crosses a boundary.
 
-## Configured once, applies everywhere
+::: warning Planned
+Configurable policies are still in development. Today the levels are configured
+and displayed centrally; enforcement follows step by step.
+:::
 
-Your organization maintains the levels centrally. A change applies to chats,
-documents, assistants and connected services at the same time — no per-feature
-exceptions. Existing content keeps the level it was given.
+## Risk-appropriate safeguards
+
+Depending on the risk, MUCGPT applies suitable methods to prevent data leakage,
+for example:
+
+- **Human in the loop** — a person explicitly confirms before sensitive content
+  goes to a tool, a service or a model.
+- **Guardrails** — checks and filters that detect and block or flag sensitive
+  content.
+- **Approved paths** — higher protection levels may only use models and services
+  that are approved for them.
+
+Together, these safeguards ensure that higher protection levels trigger stricter
+checks.
 
 ## Current status
 
-The levels already exist and can be displayed. The protections above are being
-rolled out step by step. Administrators find the configuration under [Data
-protection policies](/operations/data-protection-policies).
+The levels already exist and can be displayed. Configurable policies and
+risk-appropriate safeguards are being rolled out step by step. Administrators
+find the configuration under [Data protection
+policies](/operations/data-protection-policies).

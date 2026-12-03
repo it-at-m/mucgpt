@@ -34,22 +34,36 @@ beschreiben den Inhalt besser als eine.
 - **Modelle** — sensible Inhalte werden nur an Sprachmodelle gesendet, die Ihre
   Organisation dafür freigegeben hat.
 
-## Was Sie sehen werden
+## Einstellbare Richtlinie
 
-- Kennzeichnungen, die Vertraulichkeit und Personenbezug eines Inhalts anzeigen.
-- Eine Rückfrage, wenn Inhalte den freigegebenen Rahmen verlassen würden.
-- Keine stille Herabstufung: Fehlt eine Stufe oder wird sie nicht mehr
-  angeboten, sagt MUCGPT das, statt den Inhalt als unbedenklich zu behandeln.
+Wie mit unterschiedlichen Schutzstufen umgegangen wird, legt Ihre Organisation
+in einer Richtlinie fest: zum Beispiel, welche Stufe für einen Chat, ein Dokument
+oder einen Assistenten gilt und was passiert, wenn Inhalte eine Grenze
+überschreiten.
 
-## Einmal festgelegt, überall gültig
+::: warning Geplant
+Einstellbare Richtlinien sind noch in Entwicklung. Heute werden die Stufen
+zentral konfiguriert und angezeigt; die Durchsetzung folgt Schritt für Schritt.
+:::
 
-Ihre Organisation pflegt die Stufen zentral. Eine Änderung gilt gleichzeitig für
-Chats, Dokumente, Assistenten und angebundene Dienste — ohne Ausnahmen pro
-Funktion. Bestehende Inhalte behalten die Stufe, die sie erhalten haben.
+## Risikogerechte Schutzmaßnahmen
+
+Je nach Risiko wendet MUCGPT passende Methoden an, um Datenabfluss zu verhindern.
+Beispiele:
+
+- **Human in the loop** — eine Person bestätigt ausdrücklich, bevor sensible
+  Inhalte an ein Werkzeug, einen Dienst oder ein Modell gehen.
+- **Guardrails** — Prüfungen und Filter, die sensible Inhalte erkennen und
+  blockieren oder kennzeichnen.
+- **Freigegebene Wege** — höhere Schutzstufen dürfen nur Modelle und Dienste
+  nutzen, die dafür zugelassen sind.
+
+Das Zusammenspiel dieser Maßnahmen sorgt dafür, dass höhere Schutzstufen
+strengere Prüfungen auslösen.
 
 ## Aktueller Stand
 
-Die Stufen gibt es bereits und können angezeigt werden. Die oben beschriebenen
-Schutzmaßnahmen werden Schritt für Schritt eingeführt. Administratorinnen und
-Administratoren finden die Konfiguration unter
+Die Stufen gibt es bereits und können angezeigt werden. Einstellbare Richtlinien
+und risikogerechte Schutzmaßnahmen werden Schritt für Schritt eingeführt.
+Administratorinnen und Administratoren finden die Konfiguration unter
 [Datenschutzrichtlinien](/de/operations/data-protection-policies).

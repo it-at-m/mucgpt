@@ -571,6 +571,15 @@ class DBConfig(BaseModel):
     name: str = "checkpoints"
     user: str = "admin"
     password: SecretStr = SecretStr("admin")
+    # Per-process psycopg pools (documents and conversation persistence). Every
+    # replica holds its own pools, so the sum across replicas plus unpooled
+    # document-lock sessions must stay below the server's max_connections.
+    pool_min_size: PositiveInt = 4
+    pool_max_size: PositiveInt = 20
+    # Seconds to wait for a pooled connection before failing the operation.
+    pool_timeout: PositiveSeconds = 30.0
+    # Bounds one TCP/TLS connect attempt so a pool worker cannot hang forever.
+    connect_timeout: PositiveSeconds = 10.0
 
 
 class SensitiveContentGuardrailConfig(BaseModel):
@@ -601,6 +610,12 @@ class DocumentConfig(BaseModel):
     ingestion_timeout: PositiveSeconds = 300.0
     deletion_timeout: PositiveSeconds = 90.0
     cleanup_timeout: PositiveSeconds = 60.0
+    # Retry stale processing/deleting rows so quota slots return without manual
+    # intervention. Rows are only reclaimed once no worker holds their lock.
+    recovery_enabled: bool = True
+    recovery_interval_seconds: PositiveSeconds = 300.0
+    recovery_stale_after_seconds: PositiveSeconds = 900.0
+    recovery_batch_size: PositiveInt = 50
     guardrails: DocumentGuardrailsConfig = Field(
         default_factory=DocumentGuardrailsConfig
     )

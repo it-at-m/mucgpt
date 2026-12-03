@@ -19,6 +19,7 @@ from sqlalchemy.pool import StaticPool
 
 from api.routers import document_router
 from core import document_service as services
+from core import virtual_file_system_helper
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
@@ -418,7 +419,9 @@ def test_failed_cleanup_retains_slot_and_unavailable_state_until_retry(
                         ).resolve_selected_documents(owner, [document_id])
                 raise RuntimeError("secret store failure")
 
-            patch.setattr(services, "delete_document_body", fail_body_delete)
+            patch.setattr(
+                virtual_file_system_helper, "delete_document_body", fail_body_delete
+            )
         elif failure == "catalog_remove":
             patch.setattr(
                 DocumentRepository,
@@ -513,7 +516,7 @@ def test_authorized_deletion_finishes_cleanup_when_caller_is_cancelled(
     namespace = get_document_namespace(owner.user_id)
     key = get_document_storage_key(document_id)
     store._mock_wraps.put(namespace, key, create_file_data("owned text"))
-    original_delete = services.delete_document_body
+    original_delete = virtual_file_system_helper.delete_document_body
 
     async def delete_with_cancelled_caller():
         with CancelScope() as caller:
@@ -523,7 +526,9 @@ def test_authorized_deletion_finishes_cleanup_when_caller_is_cancelled(
                 caller.cancel()
                 await sleep(0)
 
-            monkeypatch.setattr(services, "delete_document_body", cancel_after_body)
+            monkeypatch.setattr(
+                virtual_file_system_helper, "delete_document_body", cancel_after_body
+            )
             await service.delete_document(owner, document_id)
 
     run(delete_with_cancelled_caller)
@@ -547,7 +552,7 @@ def test_delete_holds_lock_through_cleanup_and_rejects_concurrent_worker(
     key = get_document_storage_key(document_id)
     namespace = get_document_namespace(owner.user_id)
     store._mock_wraps.put(namespace, key, create_file_data("owned text"))
-    original_delete = services.delete_document_body
+    original_delete = virtual_file_system_helper.delete_document_body
     original_mark = DocumentRepository.mark_deleting
     original_remove = DocumentRepository.remove_after_cleanup
 
@@ -568,7 +573,7 @@ def test_delete_holds_lock_through_cleanup_and_rejects_concurrent_worker(
         return await original_remove(repository, user_id, requested_id)
 
     monkeypatch.setattr(DocumentRepository, "mark_deleting", mark)
-    monkeypatch.setattr(services, "delete_document_body", delete)
+    monkeypatch.setattr(virtual_file_system_helper, "delete_document_body", delete)
     monkeypatch.setattr(DocumentRepository, "remove_after_cleanup", remove)
     run(service.delete_document, owner, document_id)
     assert service.session_factory.locked_ids == set()

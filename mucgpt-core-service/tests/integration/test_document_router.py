@@ -287,8 +287,8 @@ def test_failed_storage_returns_safe_error_and_releases_slot(upload_api, monkeyp
     client, _, _, engine, store, owner, _ = upload_api
     monkeypatch.setattr(
         services,
-        "create_document_backend",
-        lambda _: MagicMock(awrite=AsyncMock(return_value=MagicMock(error="secret"))),
+        "document_store_write",
+        AsyncMock(return_value=MagicMock(error="secret")),
     )
     response = post_document(client)
     assert response.status_code == 500

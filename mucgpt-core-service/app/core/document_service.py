@@ -26,9 +26,8 @@ from config.settings import (
 from core.auth_models import AuthenticationResult
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
-    create_document_backend,
-    delete_document_body,
-    delete_document_storage_key,
+    delete_document_key,
+    document_store_write,
     get_document_path,
     get_document_review_storage_key,
     get_document_storage_key,
@@ -321,15 +320,6 @@ def _redact_occurrences(
     return "".join(parts)
 
 
-async def _delete_document_key(
-    user_id: str, document_id: str, storage_key: str
-) -> None:
-    if storage_key == get_document_storage_key(document_id):
-        await delete_document_body(user_id, document_id)
-    else:
-        await delete_document_storage_key(user_id, storage_key)
-
-
 @dataclass(frozen=True)
 class DocumentSelection:
     documents: tuple[SelectedDocument, ...]
@@ -493,7 +483,7 @@ class DocumentLibraryService:
                     # No database transaction spans the store operation. Missing bodies are
                     # already cleaned up, so retries use the same idempotent exact-key delete.
                     for storage_key in storage_keys:
-                        await _delete_document_key(
+                        await delete_document_key(
                             user_info.user_id, document_id, storage_key
                         )
                     async with self.session_factory.begin() as session:
@@ -624,10 +614,24 @@ class DocumentIngestionService:
                         "previous": None,
                     }
                     written_keys.add(draft_key)
+                    # Record the planned key before its body exists. A crash between
+                    # the write and review publication would otherwise leave a
+                    # sensitive draft that only this process knows about.
+                    with shielded_within_deadline():
+                        async with self.session_factory.begin() as session:
+                            if not await DocumentRepository(
+                                session
+                            ).record_retired_storage_key(
+                                user_info.user_id,
+                                document_id,
+                                draft_key,
+                                from_status="processing",
+                            ):
+                                raise DocumentStorageError(
+                                    "Document review could not be started"
+                                )
                     write_task = asyncio.create_task(
-                        create_document_backend(user_info.user_id).awrite(
-                            draft_key, text
-                        )
+                        document_store_write(user_info.user_id, draft_key, text)
                     )
                     result = await asyncio.shield(write_task)
                     if result.error:
@@ -640,6 +644,9 @@ class DocumentIngestionService:
                                 user_info.user_id,
                                 document_id,
                                 review_state=review_state,
+                                # review_state now owns the draft key; the durable
+                                # pre-write record must not outlive publication.
+                                retired_storage_keys=[],
                             ):
                                 raise DocumentStorageError(
                                     "Document review could not be started"
@@ -651,9 +658,7 @@ class DocumentIngestionService:
                 published_key = get_document_storage_key(document_id)
                 written_keys.add(published_key)
                 write_task = asyncio.create_task(
-                    create_document_backend(user_info.user_id).awrite(
-                        published_key, text
-                    )
+                    document_store_write(user_info.user_id, published_key, text)
                 )
                 result = await asyncio.shield(write_task)
                 if result.error:
@@ -806,7 +811,7 @@ class DocumentIngestionService:
             else written_keys
         )
         for storage_key in storage_keys:
-            await _delete_document_key(user_id, document_id, storage_key)
+            await delete_document_key(user_id, document_id, storage_key)
         async with self.session_factory.begin() as session:
             await DocumentRepository(session).remove_after_cleanup(user_id, document_id)
 
@@ -822,9 +827,19 @@ class DocumentIngestionService:
         async def cleanup() -> None:
             try:
                 await asyncio.shield(write_task)
+            except asyncio.CancelledError:
+                # Cancellation is not a settled write: the queued write may still
+                # reach storage after this task stops. The row is already deleting
+                # with its keys recorded, so recovery finishes it later.
+                logger.warning(
+                    "Late document write cleanup cancelled for %s; retaining the "
+                    "deleting row for recovery",
+                    document_id,
+                )
+                raise
             except BaseException:
                 # A failed write may have reached storage before reporting failure.
-                logger.debug(
+                logger.warning(
                     "Late document write settled with an error for %s", document_id
                 )
             try:
@@ -833,7 +848,7 @@ class DocumentIngestionService:
                     fail_after(self.settings.cleanup_timeout),
                 ):
                     await self._compensate(user_id, document_id, written_keys)
-            except BaseException:
+            except Exception:
                 # Retain the deleting row for retry rather than free capacity while
                 # a body may remain.
                 logger.exception(
@@ -1166,7 +1181,7 @@ class DocumentReviewService:
                 if storage_key == draft_key:
                     continue
                 try:
-                    await _delete_document_key(
+                    await delete_document_key(
                         user_info.user_id, document_id, storage_key
                     )
                     async with self.session_factory.begin() as session:
@@ -1231,7 +1246,7 @@ class DocumentReviewService:
                             "The document could not be restored. Retry cancellation."
                         )
                 for storage_key in retired:
-                    await _delete_document_key(
+                    await delete_document_key(
                         user_info.user_id, document_id, storage_key
                     )
                     async with self.session_factory.begin() as session:
@@ -1243,10 +1258,10 @@ class DocumentReviewService:
                 await DocumentRepository(session).mark_deleting(
                     user_info.user_id, document_id
                 )
-            await _delete_document_key(user_info.user_id, document_id, draft_key)
+            await delete_document_key(user_info.user_id, document_id, draft_key)
             for cleanup_key in state.get("draft_cleanup_keys", []):
-                await _delete_document_key(user_info.user_id, document_id, cleanup_key)
-            await _delete_document_key(user_info.user_id, document_id, row.storage_key)
+                await delete_document_key(user_info.user_id, document_id, cleanup_key)
+            await delete_document_key(user_info.user_id, document_id, row.storage_key)
             async with self.session_factory.begin() as session:
                 await DocumentRepository(session).remove_after_cleanup(
                     user_info.user_id, document_id
@@ -1285,7 +1300,7 @@ class DocumentReviewService:
         keys = list(state.get("draft_cleanup_keys", []))
         for storage_key in keys:
             try:
-                await _delete_document_key(user_id, document_id, storage_key)
+                await delete_document_key(user_id, document_id, storage_key)
             except Exception:
                 logger.exception(
                     "Retired review draft cleanup failed for %s", document_id

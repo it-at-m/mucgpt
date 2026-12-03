@@ -121,6 +121,8 @@ Entry: `app.py` → `backend.py` builds the FastAPI app, mounts `api_app` at `/a
 
 **Parsing** (`parsing/`): factory pattern; Xberg (`xberg.py`) is the only backend (Kreuzberg is ELv2-licensed, not MIT).
 
+**Document library** (`core/document_service.py`, `database/document_repo.py`): a catalog row owns one of ten slots and stays `processing`/`deleting` until every stored body is gone, so cleanup failure never frees capacity early. `core/document_recovery.py` sweeps stale rows on an interval (`documents.recovery_*`), taking each document's advisory lock before touching it. The document store pool, conversation pool, and catalog engine set `application_name` and are sized under `db.pool_*` — their combined per-replica sessions must stay below `max_connections`.
+
 ## Assistant service architecture (`mucgpt-assistant-service/app/`)
 
 Standard FastAPI + SQLAlchemy (async) + Postgres. Routers in `api/routers/` (`assistants`, `users`, `department`, `system`). `database/` uses a generic `repo.py` + specialized `assistant_repo.py`. `core/organization/` loads org structure from LDAP (`ldap_loader.py`) with a `directory_cache`. Schema changes go through the **separate migrations component** (Alembic) — never hand-edit the live schema.

@@ -89,6 +89,13 @@ db:
   user: "admin"
   # Provide via environment variable MUCGPT_CORE_DB__PASSWORD instead of storing it here.
   # password: "admin"
+  # Per-process psycopg pools (documents and conversation persistence). The sum
+  # across replicas, including unpooled document-lock sessions, must stay below
+  # the server's max_connections. See docs/operations/documents.md.
+  pool_min_size: 4
+  pool_max_size: 20
+  pool_timeout: 30.0
+  connect_timeout: 10.0
 
 # Document-library ingestion bounds (MUCGPT_CORE_DOCUMENTS__MAX_UPLOAD_BYTES, etc.).
 # Accepted extracted text is retained verbatim; original binaries are not stored.
@@ -105,6 +112,13 @@ documents:
   ingestion_timeout: 300.0
   deletion_timeout: 90.0
   cleanup_timeout: 60.0
+  # Retry stale processing/deleting rows on an interval so their quota slots
+  # return without manual intervention. Rows are only reclaimed when no worker
+  # holds their document lock and they are older than the stale threshold.
+  recovery_enabled: true
+  recovery_interval_seconds: 300.0
+  recovery_stale_after_seconds: 900.0
+  recovery_batch_size: 50
   guardrails:
     # Detect personal data and secrets in extracted text. Flagged documents show
     # a warning and must be confirmed once before their text is stored. Findings

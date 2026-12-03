@@ -1,7 +1,8 @@
 """Real PostgreSQL HTTP coverage for durable document failure states."""
 
 import os
-from unittest.mock import AsyncMock, MagicMock
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import anyio
@@ -10,6 +11,8 @@ from sqlalchemy import update
 from tests.integration.postgres_http_harness import postgres_http_harness
 
 import core.document_service as document_service
+from core import virtual_file_system_helper
+from core.document_recovery import DocumentRecoveryService
 from core.virtual_file_system_helper import (
     FileStoreManager,
     create_document_backend,
@@ -63,10 +66,8 @@ async def test_failed_upload_phases_leave_no_durable_document(
         elif failure == "store":
             monkeypatch.setattr(
                 document_service,
-                "create_document_backend",
-                lambda _: MagicMock(
-                    awrite=AsyncMock(side_effect=RuntimeError("write failed"))
-                ),
+                "document_store_write",
+                AsyncMock(side_effect=RuntimeError("write failed")),
             )
         else:
             monkeypatch.setattr(
@@ -98,11 +99,11 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
         monkeypatch.setattr(
             DocumentRepository, "mark_ready", AsyncMock(return_value=False)
         )
-        original_delete = document_service.delete_document_body
+        original_delete = virtual_file_system_helper.delete_document_body
         original_remove = DocumentRepository.remove_after_cleanup
         if cleanup_failure == "body":
             monkeypatch.setattr(
-                document_service,
+                virtual_file_system_helper,
                 "delete_document_body",
                 AsyncMock(side_effect=RuntimeError("body cleanup failed")),
             )
@@ -123,7 +124,9 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
             cleanup_failure == "body"
         )
         await _assert_lock_released(document_id)
-        monkeypatch.setattr(document_service, "delete_document_body", original_delete)
+        monkeypatch.setattr(
+            virtual_file_system_helper, "delete_document_body", original_delete
+        )
         monkeypatch.setattr(DocumentRepository, "mark_ready", original_mark_ready)
         monkeypatch.setattr(DocumentRepository, "remove_after_cleanup", original_remove)
 
@@ -250,7 +253,7 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
         uploaded = await harness.upload_document()
         assert uploaded.status_code == 201
         document_id = str(UUID(uploaded.json()["id"]))
-        original_delete = document_service.delete_document_body
+        original_delete = virtual_file_system_helper.delete_document_body
 
         with anyio.CancelScope() as caller:
 
@@ -260,7 +263,7 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
                 await anyio.sleep(0)
 
             monkeypatch.setattr(
-                document_service, "delete_document_body", cancel_after_body
+                virtual_file_system_helper, "delete_document_body", cancel_after_body
             )
             await harness.client.delete(f"/v1/documents/{document_id}")
 
@@ -268,3 +271,80 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
         assert await _catalog_document(harness.owner.user_id, document_id) is None
         assert not await _body_exists(harness.owner.user_id, document_id)
         await _assert_lock_released(document_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["processing", "deleting"])
+async def test_recovery_reclaims_a_stale_row_and_its_body(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    """A row left by a dead worker is finished once no worker owns its lock."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        document_id = "6b9c4f2e-3e58-4a1b-9f13-2b7f0c7f9d21"
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            repository = DocumentRepository(session)
+            await repository.reserve_document(
+                harness.owner.user_id,
+                filename="stale.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+            if status == "deleting":
+                assert await repository.mark_deleting(
+                    harness.owner.user_id, document_id
+                )
+            await session.execute(
+                update(Document)
+                .where(Document.id == document_id)
+                .values(created_at=datetime.now(UTC) - timedelta(hours=1))
+            )
+        result = await create_document_backend(harness.owner.user_id).awrite(
+            get_document_storage_key(document_id), "stale"
+        )
+        assert result.error is None
+
+        report = await DocumentRecoveryService(
+            DocumentCatalogManager.get_session_factory()
+        ).reconcile_once()
+
+        assert (report.recovered, report.failed) == (1, 0)
+        assert await _catalog_document(harness.owner.user_id, document_id) is None
+        assert not await _body_exists(harness.owner.user_id, document_id)
+        assert (await harness.client.get("/v1/documents")).json() == []
+        await _assert_lock_released(document_id)
+
+
+@pytest.mark.asyncio
+async def test_recovery_leaves_a_row_owned_by_a_live_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The advisory lock keeps recovery away from in-flight work."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        document_id = "d0f2a9a1-6a2e-4f43-b4d3-1f4f2a1f9d10"
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            repository = DocumentRepository(session)
+            await repository.reserve_document(
+                harness.owner.user_id,
+                filename="busy.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+            await session.execute(
+                update(Document)
+                .where(Document.id == document_id)
+                .values(created_at=datetime.now(UTC) - timedelta(hours=1))
+            )
+        async with document_work_lock(
+            DocumentCatalogManager.get_session_factory(), document_id
+        ) as acquired:
+            assert acquired
+            report = await DocumentRecoveryService(
+                DocumentCatalogManager.get_session_factory()
+            ).reconcile_once()
+
+        assert (report.recovered, report.failed) == (0, 0)
+        assert report.busy == 1
+        document = await _catalog_document(harness.owner.user_id, document_id)
+        assert document is not None and document.status == "processing"

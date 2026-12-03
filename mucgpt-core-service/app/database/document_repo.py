@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -175,11 +176,16 @@ class DocumentRepository:
         return result.scalar_one_or_none() is not None
 
     async def record_retired_storage_key(
-        self, user_id: str, document_id: str, storage_key: str
+        self,
+        user_id: str,
+        document_id: str,
+        storage_key: str,
+        *,
+        from_status: str = "ready",
     ) -> bool:
         """Track an uncommitted replacement before its body is written."""
         row = await self.get_document(user_id, document_id)
-        if row is None or row.status != "ready":
+        if row is None or row.status != from_status:
             return False
         keys = list(row.retired_storage_keys or [])
         if storage_key not in keys:
@@ -289,6 +295,24 @@ class DocumentRepository:
             .returning(Document.id)
         )
         return result.scalar_one_or_none() is not None
+
+    async def list_stale_lifecycle_rows(
+        self, cutoff: datetime, limit: int
+    ) -> list[tuple[str, str]]:
+        """Return (document_id, user_id) of unfinished rows older than the cutoff.
+
+        Recovery re-reads and locks every row, so this only nominates candidates.
+        """
+        result = await self.session.execute(
+            select(Document.id, Document.user_id)
+            .where(
+                Document.status.in_(("processing", "deleting")),
+                Document.created_at <= cutoff,
+            )
+            .order_by(Document.created_at)
+            .limit(limit)
+        )
+        return [(row[0], row[1]) for row in result.all()]
 
     async def mark_deleting(
         self,

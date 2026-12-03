@@ -26,12 +26,22 @@ def create_database_url(settings: Settings) -> URL:
 
 def create_engine_and_session_factory(
     settings: Settings,
+    *,
+    application_name: str = "mucgpt",
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
-    """Create the engine and sessions used for core-owned tables."""
+    """Create the engine and sessions used for core-owned tables.
+
+    The application name makes this pool's sessions identifiable in
+    ``pg_stat_activity`` next to the document store and lock sessions.
+    """
     engine = create_async_engine(
         create_database_url(settings),
         hide_parameters=True,
         pool_pre_ping=True,
         pool_recycle=3600,
+        connect_args={
+            "timeout": settings.db.connect_timeout,
+            "server_settings": {"application_name": application_name},
+        },
     )
     return engine, async_sessionmaker(engine, expire_on_commit=False)

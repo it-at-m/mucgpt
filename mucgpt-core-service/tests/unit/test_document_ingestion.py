@@ -395,9 +395,7 @@ async def test_storage_deadline_compensates_and_releases_the_work_lock(
         await anyio.sleep_forever()
 
     monkeypatch.setattr(
-        services,
-        "create_document_backend",
-        lambda _: MagicMock(awrite=AsyncMock(side_effect=write)),
+        services, "document_store_write", AsyncMock(side_effect=write)
     )
     with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
         await service.ingest_document(user(), upload())
@@ -417,15 +415,13 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
     allow_write = asyncio.Event()
     write_started = asyncio.Event()
 
-    async def delayed_write(path, text):
+    async def delayed_write(_user_id, path, text):
         write_started.set()
         await allow_write.wait()
         return await real_backend.awrite(path, text)
 
     monkeypatch.setattr(
-        services,
-        "create_document_backend",
-        lambda _: MagicMock(awrite=AsyncMock(side_effect=delayed_write)),
+        services, "document_store_write", AsyncMock(side_effect=delayed_write)
     )
 
     with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
@@ -443,6 +439,78 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
             break
     assert sessions.rows() == []
     assert store.search(get_document_namespace(user().user_id)) == []
+
+
+@pytest.mark.asyncio
+async def test_cancelled_late_write_cleanup_keeps_the_row_for_recovery(
+    ingestion, monkeypatch
+):
+    service, sessions, store, _ = ingestion
+    service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=1)
+    real_backend = create_document_backend(user().user_id)
+    allow_write = asyncio.Event()
+    write_started = asyncio.Event()
+
+    async def delayed_write(_user_id, path, text):
+        write_started.set()
+        await allow_write.wait()
+        return await real_backend.awrite(path, text)
+
+    monkeypatch.setattr(
+        services, "document_store_write", AsyncMock(side_effect=delayed_write)
+    )
+
+    with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
+        await service.ingest_document(user(), upload())
+    await write_started.wait()
+
+    cleanup_tasks = [
+        task
+        for task in services._background_tasks
+        if task.get_name().startswith("document-late-write-cleanup")
+    ]
+    assert len(cleanup_tasks) == 1
+    cleanup_tasks[0].cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cleanup_tasks[0]
+
+    # Cancellation is not a settled write: the queued write may still land, so the
+    # slot must stay occupied until recovery can delete the final body.
+    allow_write.set()
+    for _ in range(50):
+        await anyio.sleep(0)
+        if store.search(get_document_namespace(user().user_id)):
+            break
+    rows = sessions.rows()
+    assert [row.status for row in rows] == ["deleting"]
+    assert store.get(get_document_namespace(user().user_id), rows[0].storage_key)
+
+
+@pytest.mark.asyncio
+async def test_review_draft_key_is_durable_before_its_body_is_written(
+    ingestion, monkeypatch
+):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    real_write = services.document_store_write
+    observed_retired_keys: list[list[str]] = []
+
+    async def spy_write(user_id, path, content):
+        observed_retired_keys.append(
+            list(sessions.rows()[0].retired_storage_keys or [])
+        )
+        return await real_write(user_id, path, content)
+
+    monkeypatch.setattr(services, "document_store_write", spy_write)
+
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    row = sessions.rows()[0]
+    # A crash after the write but before publication must leave the draft key
+    # discoverable from the catalog alone.
+    assert observed_retired_keys == [[row.review_state["draft_storage_key"]]]
+    # Publication transfers ownership to review_state; the pre-write record ends.
+    assert not row.retired_storage_keys
 
 
 @pytest.mark.asyncio
@@ -483,7 +551,7 @@ async def test_cleanup_deadline_retains_the_deleting_row(ingestion, monkeypatch)
     async def delete_body(*_):
         await anyio.sleep_forever()
 
-    monkeypatch.setattr(services, "delete_document_body", delete_body)
+    monkeypatch.setattr(services, "delete_document_key", delete_body)
     with pytest.raises(services.DocumentStorageError, match="marked ready"):
         await service.ingest_document(user(), upload())
     assert sessions.rows()[0].status == "deleting"
@@ -525,7 +593,7 @@ async def test_storage_and_finalization_failures_compensate(
     service, sessions, store, parser = ingestion
     real_backend = create_document_backend(user().user_id)
 
-    async def write(path, text):
+    async def write(_user_id, path, text):
         assert sessions.active == 0
         assert sessions.rows()[0].status == "processing"
         assert sessions.rows()[0].id in sessions.locked_ids
@@ -539,9 +607,7 @@ async def test_storage_and_finalization_failures_compensate(
         return result
 
     monkeypatch.setattr(
-        services,
-        "create_document_backend",
-        lambda _: MagicMock(awrite=AsyncMock(side_effect=write)),
+        services, "document_store_write", AsyncMock(side_effect=write)
     )
     if failure == "ready_false":
         monkeypatch.setattr(
@@ -646,7 +712,8 @@ async def test_failed_pending_upload_cleanup_tracks_review_draft_for_library_ret
 ):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT
-    sessions.fail_commit = 2
+    # Reservation, planned-draft record, then review publication.
+    sessions.fail_commit = sessions.phases + 3
     real_delete = InMemoryStore.adelete
     monkeypatch.setattr(
         InMemoryStore,

@@ -37,12 +37,15 @@ async def test_failed_initialization_cleans_up_and_can_retry(
     pool.open.side_effect = None
     await vfs.FileStoreManager.init(get_settings())
     assert vfs.FileStoreManager.get_store() is store
+    settings = get_settings()
     cast("MagicMock", vfs.AsyncConnectionPool).assert_called_with(
         conninfo="",
-        max_size=20,
+        min_size=settings.db.pool_min_size,
+        max_size=settings.db.pool_max_size,
+        timeout=settings.db.pool_timeout,
         open=False,
         check=vfs.AsyncConnectionPool.check_connection,
-        kwargs=vfs._create_connection_args(get_settings()),
+        kwargs=vfs._create_connection_args(settings, "mucgpt-document-store"),
     )
     # The monkeypatched constructors are MagicMocks at runtime; the module
     # attributes keep their real class types for the checker.
@@ -72,3 +75,29 @@ async def test_close_failure_clears_store_readiness(store_resources):
     with pytest.raises(RuntimeError, match="not initialized"):
         vfs.FileStoreManager.get_store()
     assert vfs.FileStoreManager._pool is None
+
+
+@pytest.mark.asyncio
+async def test_store_pool_timeout_logs_pool_counters(monkeypatch):
+    from uuid import uuid4
+
+    from psycopg_pool import PoolTimeout
+
+    pool = MagicMock()
+    pool.get_stats.return_value = {"pool_available": 0, "requests_waiting": 4}
+    store = MagicMock(
+        adelete=AsyncMock(
+            side_effect=PoolTimeout("couldn't get a connection after 30.00 sec")
+        ),
+        aget=AsyncMock(side_effect=PoolTimeout("timeout")),
+    )
+    monkeypatch.setattr(vfs.FileStoreManager, "_pool", pool)
+    monkeypatch.setattr(vfs.FileStoreManager, "_file_store", store)
+    error = MagicMock()
+    monkeypatch.setattr(vfs.logger, "error", error)
+
+    with pytest.raises(PoolTimeout):
+        await vfs.delete_document_body("owner", str(uuid4()))
+
+    assert error.call_args.args[1] == "delete document body"
+    assert error.call_args.args[2] == {"pool_available": 0, "requests_waiting": 4}

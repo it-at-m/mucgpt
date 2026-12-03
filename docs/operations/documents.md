@@ -53,6 +53,65 @@ ingress in front of core, so the client connection does not expire before the
 service finishes bounded cleanup. The dedicated PostgreSQL advisory-lock
 connection and query each have a fixed 10-second timeout.
 
+## Automatic recovery of stale document rows
+
+Every document row occupies one of ten library slots, including rows in
+`processing` or `deleting`. Cleanup therefore never frees a slot before the
+stored text is gone. If the document store is unavailable, the row is retained
+and the upload or deletion fails; without recovery that user would stay at the
+limit even after the store recovers.
+
+The core service sweeps for such rows and finishes them:
+
+- `recovery_enabled` (default `true`) turns the sweeper on or off.
+- `recovery_interval_seconds` (default 300) is the time between sweeps.
+- `recovery_stale_after_seconds` (default 900) is how old a row must be before a
+  sweep may touch it. Keep it above `cleanup_timeout` so a queued store write is
+  not raced by recovery.
+- `recovery_batch_size` (default 50) caps how many rows one sweep examines.
+
+A sweep reclaims a row only after acquiring that document's advisory lock, so a
+live upload or deletion is never interrupted; a busy row is skipped and retried
+on the next sweep. Stale `processing` rows are first moved to `deleting` and then
+cleaned like a failed upload. Recovery deletes only keys that belong to the row's
+own document; malformed or foreign keys are logged and left untouched. Slots are
+released only after every known body delete succeeded, so a persistent store
+failure keeps the row and leaves the next attempt to a later sweep.
+
+Sweeps log a summary when they examined any row, and per-row failures log the
+document ID and the exception. Recovery does not need the parser, so it also
+works when `parser_backend: "none"`.
+
+## PostgreSQL connections and pool diagnostics
+
+The core service runs one process per container and keeps three PostgreSQL
+resources, all configured under `db`:
+
+| Resource | Sessions | `application_name` |
+| --- | --- | --- |
+| Document store pool | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
+| Conversation persistence pool | `pool_min_size` … `pool_max_size` | `mucgpt-conversations` |
+| Catalog engine (SQLAlchemy) | 5 pooled + 10 overflow | `mucgpt-catalog` |
+| Document advisory-lock sessions | one per running document operation | `mucgpt-document-lock` |
+
+- `pool_max_size` (default 20) and `pool_min_size` (default 4) size both psycopg
+  pools. Total capacity is per replica, so with two replicas the pools alone can
+  hold 80 sessions. Keep the sum across replicas, including unpooled lock
+  sessions, below the server's `max_connections`.
+- `pool_timeout` (default 30) is how long an operation waits for a pooled
+  connection before it fails. Lower it to fail faster, but not below the time a
+  healthy database needs to hand out a connection.
+- `connect_timeout` (default 10) bounds one connect attempt so a pool worker
+  cannot hang forever and silently shrink the pool.
+
+When an operation cannot obtain a connection from the document store pool within
+`pool_timeout`, the core service logs an error with the operation name and the
+live pool counters (`pool_size`, `pool_available`, `requests_waiting`,
+`requests_errors`, …). That distinguishes a saturated pool from an unreachable
+database without inspecting document contents. The counters appear only on the
+failure path; use `pg_stat_activity` for a live view, filtered by the
+`application_name` values above.
+
 ## Personal data and secret warnings for documents
 
 After extraction, the core service scans each uploaded document for likely

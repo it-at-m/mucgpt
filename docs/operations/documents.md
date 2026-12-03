@@ -87,12 +87,12 @@ works when `parser_backend: "none"`.
 The core service runs one process per container and keeps three PostgreSQL
 resources, all configured under `db`:
 
-| Resource | Sessions | `application_name` |
-| --- | --- | --- |
-| Document store pool | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
-| Conversation persistence pool | `pool_min_size` … `pool_max_size` | `mucgpt-conversations` |
-| Catalog engine (SQLAlchemy) | 5 pooled + 10 overflow | `mucgpt-catalog` |
-| Document advisory-lock sessions | one per running document operation | `mucgpt-document-lock` |
+| Resource                        | Sessions                                   | `application_name`      |
+| ------------------------------- | ------------------------------------------ | ----------------------- |
+| Document store pool             | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
+| Conversation persistence pool   | `pool_min_size` … `pool_max_size`          | `mucgpt-conversations`  |
+| Catalog engine (SQLAlchemy)     | 5 pooled + 10 overflow                     | `mucgpt-catalog`        |
+| Document advisory-lock sessions | one per running document operation         | `mucgpt-document-lock`  |
 
 - `pool_max_size` (default 20) and `pool_min_size` (default 4) size both psycopg
   pools. Total capacity is per replica, so with two replicas the pools alone can

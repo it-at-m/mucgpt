@@ -9,6 +9,19 @@
     cursor: pointer;
 }
 
+.screenReaderOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    user-select: none;
+    border: 0;
+}
+
 .insertion:hover {
     background-color: var(--colorStatusSuccessBackground3);
 }
@@ -26,8 +39,8 @@
 
 .deletion,
 .deletionBlock {
-    background-color: var(--colorStatusDangerBackground2);
-    color: var(--colorStatusDangerForeground1);
+    background-color: var(--colorNeutralBackground2);
+    color: var(--colorNeutralForeground1);
     text-decoration: line-through;
     border: none;
     font: inherit;
@@ -51,7 +64,8 @@
 
 .deletion:hover,
 .deletionBlock:hover {
-    background-color: var(--colorStatusDangerBackground3);
+    outline: 1px solid var(--colorNeutralStrokeAccessible);
+    outline-offset: 1px;
 }
 
 .controls {
@@ -117,7 +131,7 @@
     padding: 0;
 }
 
-/* Formatted fragment content inside the red removal box. */
+/* Formatted fragment content inside the removed-text box. */
 .deletionBlock :global(p) {
     margin: 0 0 var(--spacingVerticalXXS);
 }

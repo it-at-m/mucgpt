@@ -38,6 +38,12 @@ const renderDrawerWith = (controller: CanvasControllerInstance): HTMLElement[] =
 const renderDrawer = (revisions: CanvasRevisions): HTMLElement[] => renderDrawerWith(controllerFor(revisions));
 
 const previewOf = (article: HTMLElement): string => (article.querySelectorAll("div")[1] as HTMLElement).innerHTML;
+const visibleDiffText = (node: Element | null): string | null => {
+    if (!node) return null;
+    const clone = node.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("[data-canvas-diff-a11y]").forEach(label => label.remove());
+    return clone.textContent;
+};
 
 describe("CanvasVersionsDrawer", () => {
     it("renders an empty preview instead of crashing on malformed doc_json", () => {
@@ -171,11 +177,11 @@ describe("CanvasVersionsDrawer", () => {
 
         const greenSpan = document.querySelectorAll('[data-canvas-diff-word="insert"]');
         expect(greenSpan).toHaveLength(1);
-        expect(greenSpan[0].textContent).toBe("without");
+        expect(visibleDiffText(greenSpan[0])).toBe("without");
         // No band styling on the entry: only the words carry the marks.
         const mergedEntry = document.querySelector('[data-canvas-diff-kind="replace"]')!;
         expect(mergedEntry?.className).not.toContain("diffInsertion");
-        expect(mergedEntry.textContent).toBe("Test withwithout different alt");
+        expect(visibleDiffText(mergedEntry)).toBe("Test withwithout different alt");
     });
 
     it("marks the changed words inside an otherwise unchanged bullet item", () => {
@@ -200,12 +206,16 @@ describe("CanvasVersionsDrawer", () => {
         // removed "läuft" struck before the added "rennt"; marker and context
         // words stay unmarked.
         expect(document.querySelectorAll('[data-canvas-diff-kind]:not([data-canvas-diff-kind="equal"])')).toHaveLength(1);
-        const redWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="delete"]')).map(node => node.textContent);
-        const greenWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="insert"]')).map(node => node.textContent);
+        const redWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="delete"]')).map(visibleDiffText);
+        const greenWords = Array.from(document.querySelectorAll('[data-canvas-diff-word="insert"]')).map(visibleDiffText);
         expect(redWords).toEqual(["läuft"]);
         expect(greenWords).toEqual(["rennt"]);
+        expect(Array.from(document.querySelectorAll("[data-canvas-diff-a11y]")).map(node => node.textContent)).toEqual([
+            "canvas.review.removed_text ",
+            "canvas.review.added_text "
+        ]);
         const mergedEntry = document.querySelector('[data-canvas-diff-kind="replace"]')!;
-        expect(mergedEntry.textContent).toBe("Der Hund läuftrennt schnell.");
+        expect(visibleDiffText(mergedEntry)).toBe("Der Hund läuftrennt schnell.");
         expect(mergedEntry.querySelector("ul li")).not.toBeNull();
     });
 
@@ -229,7 +239,7 @@ describe("CanvasVersionsDrawer", () => {
         expect(document.querySelectorAll('[data-canvas-diff-kind="replace"]')).toHaveLength(1);
         expect(document.querySelectorAll('[data-canvas-diff-word="delete"]').length).toBe(2);
         expect(document.querySelectorAll('[data-canvas-diff-word="insert"]').length).toBe(2);
-        expect(document.querySelector('[data-canvas-diff-kind="replace"]')?.textContent).toBe("Erste einsdrei und viele weitere Worte dann zweivier als Ende.");
+        expect(visibleDiffText(document.querySelector('[data-canvas-diff-kind="replace"]'))).toBe("Erste einsdrei und viele weitere Worte dann zweivier als Ende.");
     });
 
     it("renders removed list content formatted in the diff", () => {
@@ -249,7 +259,7 @@ describe("CanvasVersionsDrawer", () => {
 
         const redEntry = document.querySelector('[data-canvas-diff-kind="delete"]');
         expect(redEntry?.querySelector("ul li")).not.toBeNull();
-        expect(redEntry?.textContent).toContain("Entfallener Punkt");
+        expect(visibleDiffText(redEntry)).toContain("Entfallener Punkt");
     });
 
     it("only marks the changed block and keeps unchanged blocks plain", () => {
@@ -264,7 +274,7 @@ describe("CanvasVersionsDrawer", () => {
             editor: { state: { doc: currentDoc, schema } }
         } as unknown as CanvasControllerInstance);
 
-        const lines = (kind: string) => Array.from(document.querySelectorAll(`[data-canvas-diff-kind="${kind}"]`)).map(node => node.textContent);
+        const lines = (kind: string) => Array.from(document.querySelectorAll(`[data-canvas-diff-kind="${kind}"]`)).map(visibleDiffText);
         expect(lines("equal")).toEqual(["Bleibt"]);
         // Inline changes render in one inline pass: struck old word before the added word.
         expect(lines("replace")).toEqual(["AktuellerAlter Text"]);

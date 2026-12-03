@@ -8,10 +8,12 @@ import { summarizeChangeSide, type CanvasChange } from "./canvasDiff";
 import { appendDiffFragment } from "./canvasDiffMarkup";
 import styles from "./CanvasDiffReview.module.css";
 
-/** Hover highlight class, applied from the controller to all green parts of one change. */
+/** Hover highlight class, applied from the controller to all inserted parts of one change. */
 export const insertionHoverClass = styles.insertionHover;
 
 export interface CanvasReviewLabels {
+    addedText: string;
+    removedText: string;
     acceptNew: string;
     keepOld: string;
     removeOld: string;
@@ -69,6 +71,15 @@ const changeAttrs = (change: CanvasChange, action: "accept" | "reject"): Record<
 
 /** Spec tag used to identify and drop a change's decorations later. */
 const changeSpec = (change: CanvasChange): Record<string, unknown> => ({ changeId: change.id });
+
+const screenReaderLabel = (label: string, kind: "added" | "removed") => () => {
+    const element = document.createElement("span");
+    element.className = styles.screenReaderOnly;
+    element.setAttribute("contenteditable", "false");
+    element.setAttribute("data-canvas-review-label", kind);
+    element.textContent = `${label} `;
+    return element;
+};
 
 /**
  * Tooltip/accessible name per hovered element and change kind: accepting keeps
@@ -135,7 +146,8 @@ const deletionWidget =
             root.textContent = change.oldText;
         }
         const rejectText = tooltip(labels, change, "reject");
-        root.setAttribute("aria-label", rejectText);
+        const oldSummary = summarizeChangeSide(change.oldText, change.oldFragmentJson);
+        root.setAttribute("aria-label", `${labels.removedText}${oldSummary ? ` ${oldSummary}` : ""}. ${labels.keepOld}`);
         root.title = rejectText;
         for (const [name, value] of Object.entries(changeAttrs(change, "reject"))) root.setAttribute(name, value);
         return list && block ? listWrapper(root) : root;
@@ -150,6 +162,13 @@ const inListContext = (doc: PMNode, position: number): boolean => {
 const inlineDecorations = (change: CanvasChange, labels: CanvasReviewLabels, schema: Schema, allowedDomains: readonly string[]): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
+        decorations.push(
+            Decoration.widget(change.from, screenReaderLabel(labels.addedText, "added"), {
+                side: -1,
+                key: `${change.id}-added-label`,
+                ...changeSpec(change)
+            })
+        );
         decorations.push(
             Decoration.inline(
                 change.from,
@@ -211,6 +230,13 @@ const blockDecorations = (
 ): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
+        decorations.push(
+            Decoration.widget(change.from, screenReaderLabel(labels.addedText, "added"), {
+                side: -1,
+                key: `${change.id}-added-label`,
+                ...changeSpec(change)
+            })
+        );
         // Identical markup for every covered paragraph (the whole-document
         // fallback can cover thousands of them): compute the label once.
         const acceptTooltip = tooltip(labels, change, "accept");
@@ -225,7 +251,7 @@ const blockDecorations = (
             );
         }
     }
-    // Order matches the accept/reject controls: green block, red box, buttons.
+    // Order matches the accept/reject controls: added text, removed text, buttons.
     // Structural removals (image-only ranges, tables with empty cells) carry no
     // document text but a stored fragment renders them.
     const removedFragment = Array.isArray(change.oldFragmentJson) && change.oldFragmentJson.length > 0;
@@ -251,8 +277,8 @@ const blockDecorations = (
 };
 
 /**
- * Builds the visual review layer: green highlighted new text, red strikethrough
- * old text and per-change accept/reject controls. The document itself is not
+ * Builds the review layer: highlighted added text, strikethrough removed text,
+ * screen-reader labels and per-change accept/reject controls. The document itself is not
  * modified — range decorations and widgets are view-only.
  */
 export function buildReviewDecorations(

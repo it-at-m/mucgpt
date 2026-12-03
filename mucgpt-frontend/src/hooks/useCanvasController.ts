@@ -465,8 +465,17 @@ export function useCanvasController(conversationId: string | undefined, serverCo
     // new instance.
     const baselineJsonRef = useRef<Record<string, unknown> | null>(null);
     const processingReviewRef = useRef(false);
-    const reviewLabelsRef = useRef<CanvasReviewLabels>({ acceptNew: "", keepOld: "", removeOld: "", removeNew: "" });
+    const reviewLabelsRef = useRef<CanvasReviewLabels>({
+        addedText: "",
+        removedText: "",
+        acceptNew: "",
+        keepOld: "",
+        removeOld: "",
+        removeNew: ""
+    });
     reviewLabelsRef.current = {
+        addedText: t("canvas.review.added_text"),
+        removedText: t("canvas.review.removed_text"),
         acceptNew: t("canvas.review.accept_new"),
         keepOld: t("canvas.review.keep_old"),
         removeOld: t("canvas.review.remove_old"),

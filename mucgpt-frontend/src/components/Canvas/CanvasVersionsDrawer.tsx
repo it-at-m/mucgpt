@@ -116,7 +116,9 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
 
 /** Collects the container's text nodes and resolves offsets into them. */
 const diffTextNodes = (container: HTMLElement): { locate: (position: number) => [Text, number] } => {
-    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode: node => (node.parentElement?.closest("[data-canvas-diff-a11y]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+    });
     const nodes: Text[] = [];
     while (walker.nextNode()) nodes.push(walker.currentNode as Text);
     const locate = (position: number): [Text, number] => {
@@ -155,7 +157,15 @@ const shiftedDiffRanges = (ranges: Array<[number, number]>, deletions: { at: num
  * and wraps each range in a styled span. Ranges are processed last-to-first so
  * earlier offsets stay valid while the DOM is edited.
  */
-const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>, kind: "insert" | "delete") => {
+const screenReaderDiffLabel = (label: string): HTMLSpanElement => {
+    const span = document.createElement("span");
+    span.className = styles.screenReaderOnly;
+    span.setAttribute("data-canvas-diff-a11y", "");
+    span.textContent = `${label} `;
+    return span;
+};
+
+const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>, kind: "insert" | "delete", label: string) => {
     if (ranges.length === 0) return;
     try {
         const { locate } = diffTextNodes(container);
@@ -176,7 +186,7 @@ const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>,
                 if (localEnd < node.data.length) node.splitText(localEnd);
                 const mid = localStart > 0 ? node.splitText(localStart) : node;
                 mid.replaceWith(span);
-                span.append(mid);
+                span.append(screenReaderDiffLabel(label), mid);
             }
         }
     } catch (error) {
@@ -189,7 +199,7 @@ const wrapDiffRanges = (container: HTMLElement, ranges: Array<[number, number]>,
  * new-context fragment, so one diff entry shows the change inline (review
  * parity). Processed last-to-first to keep earlier offsets valid.
  */
-const injectDiffDeletions = (container: HTMLElement, deletions: { at: number; text: string }[]) => {
+const injectDiffDeletions = (container: HTMLElement, deletions: { at: number; text: string }[], label: string) => {
     if (deletions.length === 0) return;
     try {
         const { locate } = diffTextNodes(container);
@@ -198,7 +208,7 @@ const injectDiffDeletions = (container: HTMLElement, deletions: { at: number; te
             const span = document.createElement("span");
             span.setAttribute("data-canvas-diff-word", "delete");
             span.className = styles.diffWordDeletion;
-            span.textContent = text;
+            span.append(screenReaderDiffLabel(label), document.createTextNode(text));
             if (offset === 0) node.parentNode!.insertBefore(span, node);
             else node.parentNode!.insertBefore(span, node.splitText(offset));
         }
@@ -208,28 +218,47 @@ const injectDiffDeletions = (container: HTMLElement, deletions: { at: number; te
 };
 
 /** Renders one diff entry as formatted ProseMirror DOM, falling back to plain lines. */
-const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; schema?: Schema; allowedDomains: readonly string[] }) => {
+const DiffEntryView = ({
+    entry,
+    schema,
+    allowedDomains,
+    addedTextLabel,
+    removedTextLabel
+}: {
+    entry: DiffEntry;
+    schema?: Schema;
+    allowedDomains: readonly string[];
+    addedTextLabel: string;
+    removedTextLabel: string;
+}) => {
     const ref = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
         const container = ref.current;
         if (!container) return;
         container.replaceChildren();
+        const hasWordMarkers = Boolean(entry.ranges?.length || entry.deletions?.length);
+        const entryLabel = entry.kind === "insert" ? addedTextLabel : removedTextLabel;
+        if (entry.kind !== "equal" && !hasWordMarkers) container.append(screenReaderDiffLabel(entryLabel));
         if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag, allowedDomains, entry.listStart)) {
             if (entry.kind !== "equal") {
                 // Deletions go first: their struck spans sit before the added
                 // words, and the insert ranges shift by the injected lengths
                 // (deletion offsets are their hunk starts, never mid-range).
-                if (entry.deletions) injectDiffDeletions(container, entry.deletions);
-                if (entry.ranges) wrapDiffRanges(container, shiftedDiffRanges(entry.ranges, entry.deletions ?? []), "insert");
+                if (entry.deletions) injectDiffDeletions(container, entry.deletions, removedTextLabel);
+                if (entry.ranges) wrapDiffRanges(container, shiftedDiffRanges(entry.ranges, entry.deletions ?? []), "insert", addedTextLabel);
             }
             return;
+        }
+        if (hasWordMarkers) {
+            if (entry.deletions?.length) container.append(screenReaderDiffLabel(removedTextLabel));
+            if (entry.ranges?.length) container.append(screenReaderDiffLabel(addedTextLabel));
         }
         for (const line of entry.lines) {
             const lineElement = document.createElement("div");
             lineElement.textContent = line || "\u00a0";
             container.append(lineElement);
         }
-    }, [entry, schema, allowedDomains]);
+    }, [entry, schema, allowedDomains, addedTextLabel, removedTextLabel]);
     const entryClass = () => {
         if (entry.kind === "equal") return styles.diffEqual;
         // Word-marked entries render review parity: plain context text, only
@@ -248,6 +277,8 @@ const buildGroups = (revisions: { auto: CanvasRevision[]; manual: CanvasRevision
 
 export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = false }: Props) => {
     const { t, i18n } = useTranslation();
+    const addedTextLabel = t("canvas.review.added_text");
+    const removedTextLabel = t("canvas.review.removed_text");
     const { allowed_link_domains: allowedDomains } = useConfigContext();
     const groups = buildGroups(controller.revisions, t);
     // Both sides must use the live editor schema: ProseMirror compares node
@@ -256,9 +287,9 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
     const currentDoc = controller.editor?.state.doc;
     const schema = controller.editor?.state.schema;
 
-    // Diff every stored revision against the live document: red marks what a
-    // restore would remove, green what it would add. Invalid stored JSON stays
-    // out of the map and falls back to the rich HTML preview below.
+    // Diff every stored revision against the live document: strikethrough marks
+    // what a restore would remove; highlighted text marks what it would add.
+    // Invalid stored JSON stays out of the map and falls back to the rich HTML preview below.
     const diffs = useMemo(() => {
         const map = new Map<string, CanvasDiffPreviewItem[]>();
         if (!open || !currentDoc || !schema) return map;
@@ -324,6 +355,8 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
                                                                     entry={entry}
                                                                     schema={schema}
                                                                     allowedDomains={allowedDomains}
+                                                                    addedTextLabel={addedTextLabel}
+                                                                    removedTextLabel={removedTextLabel}
                                                                 />
                                                             ))
                                                         )}

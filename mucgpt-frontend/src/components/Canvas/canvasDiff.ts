@@ -4,7 +4,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
  * Diff between two canvas documents for the accept/reject review.
  *
  * Replacements of plain-text blocks are split into *hunks*: a maximal run of
- * consecutive changed words forms one change (one green/red pair), so several
+ * consecutive changed words forms one change (one added/removed pair), so several
  * edits inside the same paragraph can be accepted or rejected independently.
  * Lists are diffed per bullet: each list item of a matched list pair is its own
  * unit, so editing one bullet does not mark the whole list.
@@ -29,9 +29,9 @@ export interface CanvasChange {
     to: number;
     /** Baseline content restored on reject; null for pure insertions. */
     oldSliceJson: unknown;
-    /** Removed content shown as red strikethrough. */
+    /** Removed content shown with a strikethrough. */
     oldText: string;
-    /** Added content shown in green; empty for pure deletions. */
+    /** Added content; empty for pure deletions. */
     newText: string;
     /** List marker for static preview fallback lines ("• " / "3. "); inline changes only. */
     previewPrefix?: string;

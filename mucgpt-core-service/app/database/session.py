@@ -30,6 +30,7 @@ def create_engine_and_session_factory(
     """Create the engine and sessions used for core-owned tables."""
     engine = create_async_engine(
         create_database_url(settings),
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_recycle=3600,
     )

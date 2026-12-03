@@ -17,6 +17,13 @@ i18n
         resources: {
             DE: {
                 translation: {
+                    external_link: {
+                        title: "Externe Verbindung öffnen?",
+                        description: "Diese Verlinkung führt zu einer Website außerhalb der zugelassenen Domänen.",
+                        open: "Öffnen",
+                        cancel: "Abbrechen",
+                        allow_session: "Für diese URL nicht mehr fragen (diese Sitzung)"
+                    },
                     document_library: documentLibraryTranslations.DE,
                     header: {
                         nutzungsbedingungen: "Nutzungsbedingungen",
@@ -129,7 +136,6 @@ i18n
                         last_used: "Zuletzt verwendet",
                         recommended: "Empfohlen",
                         chat_header: "Hallo {{user}}, was hast du heute vor?",
-                        new_chat_with_canvas: "Neuer Chat mit Canvas",
                         discover_all: "Alle Assistenten entdecken",
                         explore_badge: "Entdecken",
                         discover_all_description: "Entdecke und verwalte alle verfügbaren Assistenten.",
@@ -158,6 +164,8 @@ i18n
                         tool_approval_reject: "Nicht senden",
                         tool_approval_approve_label: "Anfrage an {{tool}} senden",
                         tool_approval_reject_label: "Anfrage an {{tool}} nicht senden",
+                        image_show: "Bild anzeigen",
+                        image_hide: "Nicht anzeigen",
                         activity_failed_count: "{{count}} fehlgeschlagen",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "Werte die Ergebnisse aus",
@@ -202,7 +210,7 @@ i18n
                         }
                     },
                     canvas: {
-                        toggle: "Canvas",
+                        toggle: "Canvas öffnen",
                         panel_title: "Canvas",
                         status_writing: "Agent schreibt…",
                         limit_warning: "Text zu lang: der ausgegraute Bereich wird nicht vom Agenten gelesen, bleibt aber im Chat gespeichert.",
@@ -597,6 +605,11 @@ i18n
                             import: "Importieren",
                             import_error: "Import fehlgeschlagen",
                             import_failed: "Die Datei konnte nicht importiert werden",
+                            unsupported_filename:
+                                "Nur Dateien mit genau einer Dateiendung .json können importiert werden. Dateien wie assistant.exe.json sind nicht erlaubt.",
+                            malformed_json: "Die Datei enthält kein gültiges JSON. Exportiere den Assistenten erneut und versuche es noch einmal.",
+                            invalid_structure:
+                                "Die JSON-Datei ist gültig, enthält aber keinen unterstützten Assistenten-Export. Erforderliche Daten fehlen oder haben ein ungültiges Format.",
                             import_invalid_format: "Ungültiges Dateiformat. Die Datei muss einen Titel und System-Prompt enthalten.",
                             draft_exists_title: "Entwurf bereits vorhanden",
                             draft_exists_message:
@@ -1020,6 +1033,13 @@ i18n
             },
             EN: {
                 translation: {
+                    external_link: {
+                        title: "Open external connection?",
+                        description: "This link leads to a website outside the allowed domains.",
+                        open: "Open",
+                        cancel: "Cancel",
+                        allow_session: "Don't ask again for this URL (this session)"
+                    },
                     document_library: documentLibraryTranslations.EN,
                     header: {
                         nutzungsbedingungen: "Terms of use",
@@ -1132,7 +1152,6 @@ i18n
                         last_used: "Last used",
                         recommended: "Recommended",
                         chat_header: "Hello {{user}}, what are you planning today?",
-                        new_chat_with_canvas: "New chat with canvas",
                         discover_all: "Discover all assistants",
                         explore_badge: "Discover",
                         discover_all_description: "Discover and manage all available assistants.",
@@ -1161,6 +1180,8 @@ i18n
                         tool_approval_reject: "Don't send",
                         tool_approval_approve_label: "Send request to {{tool}}",
                         tool_approval_reject_label: "Don't send request to {{tool}}",
+                        image_show: "Show image",
+                        image_hide: "Don't show",
                         activity_failed_count: "{{count}} failed",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "Reviewing the results",
@@ -1204,7 +1225,7 @@ i18n
                         }
                     },
                     canvas: {
-                        toggle: "Canvas",
+                        toggle: "Open canvas",
                         panel_title: "Canvas",
                         status_writing: "Agent is writing…",
                         limit_warning: "Text too long: the greyed-out section is not read by the agent but stays saved with the chat.",
@@ -1595,6 +1616,11 @@ i18n
                             import: "Import",
                             import_error: "Import failed",
                             import_failed: "The file could not be imported",
+                            unsupported_filename:
+                                "Only files with exactly one .json extension can be imported. Files such as assistant.exe.json are not allowed.",
+                            malformed_json: "The file does not contain valid JSON. Export the assistant again and try again.",
+                            invalid_structure:
+                                "The JSON file is valid but is not a supported assistant export. Required data is missing or has an invalid format.",
                             import_invalid_format: "Invalid file format. The file must contain a title and system prompt.",
                             draft_exists_title: "Draft already exists",
                             draft_exists_message: "You already have an unsaved assistant draft. Importing will overwrite this draft.",
@@ -2007,6 +2033,13 @@ i18n
             },
             BA: {
                 translation: {
+                    external_link: {
+                        title: "Externe Verbindung affanga?",
+                        description: "Der Link führt auf a Seitn außerhalb von de erlaubten Domänen.",
+                        open: "Affanga",
+                        cancel: "Obbrecha",
+                        allow_session: "Für die URL nimmer nagfrong (dere Sitzung)"
+                    },
                     document_library: documentLibraryTranslations.BA,
                     header: {
                         nutzungsbedingungen: "Gebrauchsvorschriftn",
@@ -2102,7 +2135,6 @@ i18n
                         last_used: "Zuletzt verwendet",
                         recommended: "Empfohlen",
                         chat_header: "Griaß di {{user}}, wos host heid vor?",
-                        new_chat_with_canvas: "Neier Chat mit Canvas",
                         discover_all: "Alle Assistentn entdecka",
                         explore_badge: "Entdecka",
                         discover_all_description: "Entdeck und verwalt olle verfügbaren Assistentn.",
@@ -2131,6 +2163,8 @@ i18n
                         tool_approval_reject: "Ned schicka",
                         tool_approval_approve_label: "Anfrog an {{tool}} schicka",
                         tool_approval_reject_label: "Anfrog an {{tool}} ned schicka",
+                        image_show: "Bild zoagn",
+                        image_hide: "Ned zoagn",
                         activity_failed_count: "{{count}} ned highaut",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "I schau ma de Ergebnisse o",
@@ -2235,7 +2269,7 @@ i18n
                         }
                     },
                     canvas: {
-                        toggle: "Canvas",
+                        toggle: "Canvas aufmacha",
                         panel_title: "Canvas",
                         status_writing: "Agent schreibt…",
                         limit_warning: "Text zu lang: da ausgegraute Bereich wird vom Agenten ned glesen, bleibts aber im Chat gspeichert.",
@@ -2564,6 +2598,11 @@ i18n
                             import: "Importiern",
                             import_error: "Import fehlgschlogn",
                             import_failed: "De Datei konnt ned importiert werdn",
+                            unsupported_filename:
+                                "Nua Dateien mit genau oana Dateiendung .json kennan importiert werdn. Dateien wia assistant.exe.json san ned erlaubt.",
+                            malformed_json: "De Datei enthuit koa gültigs JSON. Exportier den Assistentn no amoi und probier's dann no amoi.",
+                            invalid_structure:
+                                "De JSON-Datei is gültig, oba koan unterstütztn Assistentn-Export. Erforderliche Daten fehln oda ham a ungültigs Format.",
                             import_invalid_format: "Ungültigs Dateiformat. De Datei muass an Titel und System-Prompt enthoidn.",
                             draft_exists_title: "Entwurf is scho do",
                             draft_exists_message: "Du host scho an ungspeichertn Assistentn-Entwurf. Beim Importiern wead der Entwurf überschriebn.",
@@ -2975,6 +3014,13 @@ i18n
             },
             FR: {
                 translation: {
+                    external_link: {
+                        title: "Ouvrir le lien externe ?",
+                        description: "Ce lien mène à un site en dehors des domaines autorisés.",
+                        open: "Ouvrir",
+                        cancel: "Annuler",
+                        allow_session: "Ne plus demander pour cette URL (cette session)"
+                    },
                     document_library: documentLibraryTranslations.FR,
                     header: {
                         nutzungsbedingungen: "Conditions d'utilisation",
@@ -3070,7 +3116,6 @@ i18n
                         last_used: "Derniers utilisés",
                         recommended: "Recommandés",
                         chat_header: "Bonjour {{user}}, qu'est-ce que vous prévoyez aujourd'hui ?",
-                        new_chat_with_canvas: "Nouveau chat avec canvas",
                         discover_all: "Découvrir tous les assistants",
                         explore_badge: "Découvrir",
                         discover_all_description: "Découvrez et gérez tous les assistants disponibles.",
@@ -3099,6 +3144,8 @@ i18n
                         tool_approval_reject: "Ne pas envoyer",
                         tool_approval_approve_label: "Envoyer la demande à {{tool}}",
                         tool_approval_reject_label: "Ne pas envoyer la demande à {{tool}}",
+                        image_show: "Afficher l'image",
+                        image_hide: "Ne pas afficher",
                         activity_failed_count: "{{count}} en échec",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "J'analyse les résultats",
@@ -3144,7 +3191,7 @@ i18n
                         }
                     },
                     canvas: {
-                        toggle: "Canvas",
+                        toggle: "Ouvrir le canvas",
                         panel_title: "Canvas",
                         status_writing: "L'agent écrit…",
                         limit_warning: "Texte trop long : la partie grisée n'est pas lue par l'agent mais reste enregistrée avec le chat.",
@@ -3538,6 +3585,11 @@ i18n
                             import: "Importer",
                             import_error: "Échec de l'importation",
                             import_failed: "Le fichier n'a pas pu être importé",
+                            unsupported_filename:
+                                "Seuls les fichiers avec une unique extension .json peuvent être importés. Les fichiers tels que assistant.exe.json ne sont pas autorisés.",
+                            malformed_json: "Le fichier ne contient pas de JSON valide. Exportez à nouveau l’assistant et réessayez.",
+                            invalid_structure:
+                                "Le fichier JSON est valide, mais il ne s’agit pas d’un export d’assistant pris en charge. Des données requises sont manquantes ou ont un format invalide.",
                             import_invalid_format: "Format de fichier invalide. Le fichier doit contenir un titre et un prompt système.",
                             draft_exists_title: "Un brouillon existe déjà",
                             draft_exists_message: "Vous avez déjà un brouillon d'assistant non enregistré. L'importation écrasera ce brouillon.",
@@ -3946,6 +3998,13 @@ i18n
             },
             UK: {
                 translation: {
+                    external_link: {
+                        title: "Відкрити зовнішнє посилання?",
+                        description: "Це посилання веде на сайт поза дозволеними доменами.",
+                        open: "Відкрити",
+                        cancel: "Скасувати",
+                        allow_session: "Більше не питати для цього URL (у цій сесії)"
+                    },
                     document_library: documentLibraryTranslations.UK,
                     header: {
                         go_to_tutorials_aria: "Перейти до навчальних матеріалів та інструкцій",
@@ -4041,7 +4100,6 @@ i18n
                         last_used: "Останні використані",
                         recommended: "Рекомендовані",
                         chat_header: "Привіт {{user}}, що ти плануєш сьогодні?",
-                        new_chat_with_canvas: "Новий чат із canvas",
                         discover_all: "Переглянути всіх асистентів",
                         explore_badge: "Відкрити",
                         discover_all_description: "Переглядайте та керуйте всіма доступними асистентами.",
@@ -4072,6 +4130,8 @@ i18n
                         tool_approval_reject: "Не надсилати",
                         tool_approval_approve_label: "Надіслати запит до {{tool}}",
                         tool_approval_reject_label: "Не надсилати запит до {{tool}}",
+                        image_show: "Показати зображення",
+                        image_hide: "Не показувати",
                         activity_failed_count: "{{count}} з помилкою",
                         activity_duration: "{{seconds}} с",
                         activity_evaluating: "Аналізую результати",
@@ -4114,7 +4174,7 @@ i18n
                         }
                     },
                     canvas: {
-                        toggle: "Canvas",
+                        toggle: "Відкрити canvas",
                         panel_title: "Canvas",
                         status_writing: "Агент пише…",
                         limit_warning: "Текст задовгий: сіру частину агент не читає, але вона зберігається разом із чатом.",
@@ -4505,6 +4565,10 @@ i18n
                             import: "Імпортувати",
                             import_error: "Помилка імпорту",
                             import_failed: "Не вдалося імпортувати файл",
+                            unsupported_filename: "Можна імпортувати лише файли з одним розширенням .json. Файли на кшталт assistant.exe.json не дозволені.",
+                            malformed_json: "Файл не містить дійсного JSON. Експортуйте асистента ще раз і повторіть спробу.",
+                            invalid_structure:
+                                "JSON-файл є дійсним, але не є підтримуваним експортом асистента. Відсутні потрібні дані або вони мають недійсний формат.",
                             import_invalid_format: "Недійсний формат файлу. Файл повинен містити назву та системний запит.",
                             draft_exists_title: "Чернетка вже існує",
                             draft_exists_message: "У вас вже є незбережена чернетка асистента. Імпорт перезапише цю чернетку.",

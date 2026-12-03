@@ -5,7 +5,6 @@ import { resolve } from "path";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-    const isGHPages = mode === "ghpages";
     const isPWAEnabled = process.env.VITE_DISABLE_PWA !== "true";
     const shouldSelfDestroyPWA = !isPWAEnabled && mode !== "development";
 
@@ -24,8 +23,8 @@ export default defineConfig(({ mode }) => {
                               theme_color: "#2563eb",
                               background_color: "#f8fafc",
                               display: "standalone",
-                              start_url: isGHPages ? "/mucgpt/" : "/",
-                              scope: isGHPages ? "/mucgpt/" : "/",
+                              start_url: "/",
+                              scope: "/",
                               icons: [
                                   { src: "pwa-64x64.png", sizes: "64x64", type: "image/png" },
                                   { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
@@ -71,13 +70,13 @@ export default defineConfig(({ mode }) => {
                     ]
                   : [])
         ],
-        base: isGHPages ? "/mucgpt/" : "/",
+        base: "/",
         worker: {
             format: "es"
         },
         build: {
             outDir: "dist",
-            sourcemap: !isGHPages,
+            sourcemap: true,
             rolldownOptions: {
                 output: {
                     // Vite 8 / Rolldown replaces the removed object-form `manualChunks`

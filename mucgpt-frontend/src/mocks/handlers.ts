@@ -15,7 +15,14 @@ import {
 } from "../api";
 import { buildAssistantCreateResponse, buildOwnersDetailedFromOwnerIds, buildChatMessage, buildRichMarkdownChatMessage } from "./data/generators";
 import { CREATIVITY_HIGH, CREATIVITY_MEDIUM } from "../constants";
-import type { AssistantAuditEvent, DocumentLibraryEntry } from "../api/models";
+import type {
+    AssistantAuditEvent,
+    DocumentLibraryEntry,
+    DocumentReviewDecision,
+    DocumentReviewSnapshot,
+    SensitiveContentFinding,
+    SensitiveContentOccurrence
+} from "../api/models";
 import { CANVAS_TOOL_IDS } from "../utils/canvasStream";
 import { loadMockAssistants, loadMockSubscriptions, saveMockAssistants, saveMockSubscriptions } from "./data/assistant-store";
 import { MOCK_DELETED_SUBSCRIBED_SNAPSHOT, MOCK_SUBSCRIPTION_SEED } from "./data/browser-scenario-seed";
@@ -146,6 +153,7 @@ const CONFIG_RESPONSE: ApplicationConfig = {
     canvas_content_max_chars: 256 * 1024,
     canvas_editor_max_chars: 512 * 1024,
     canvas_allowed_html_tags: ["u"],
+    allowed_link_domains: ["*.muenchen.de"],
     footer_link_url: "https://intranet.example.org",
     footer_label: "Example Organization",
     faq_url: "https://intranet.example.org/help",
@@ -683,9 +691,61 @@ const MOCK_DOCUMENT_LIMIT = 10;
 const MOCK_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 const MOCK_UNSUPPORTED_DOCUMENT_EXTENSIONS = [".exe", ".zip", ".mp4"];
 const mockDocuments: DocumentLibraryEntry[] = [];
+const mockDocumentText = new Map<string, string>();
+const mockReviews = new Map<
+    string,
+    { snapshot: DocumentReviewSnapshot; mode: "new" | "manual"; previous?: DocumentLibraryEntry; decisionsRevision?: string }
+>();
+let mockReviewRevision = 0;
+
+/** Rough stand-in for the core service's sensitive-content guardrail. */
+const MOCK_SENSITIVE_CONTENT_PATTERNS: { finding: Omit<SensitiveContentFinding, "count">; pattern: RegExp }[] = [
+    { finding: { category: "iban", kind: "pii", confidence: "certain" }, pattern: /\b[A-Z]{2}\d{2}(?: ?\d{4}){4} ?\d{2}\b/g },
+    { finding: { category: "email", kind: "pii", confidence: "certain" }, pattern: /[\w.+-]+@[\w-]+\.[\w.]+/g },
+    { finding: { category: "credential_assignment", kind: "secret", confidence: "likely" }, pattern: /\b(?:password|passwort)\s*[:=]\s*\S{6,}/gi }
+];
+
+const codePointOffsets = (text: string) => {
+    const offsets = new Uint32Array(text.length + 1);
+    let utf16Offset = 0;
+    let codePointOffset = 0;
+
+    while (utf16Offset < text.length) {
+        offsets[utf16Offset] = codePointOffset;
+        const codePoint = text.codePointAt(utf16Offset);
+        utf16Offset += codePoint !== undefined && codePoint > 0xffff ? 2 : 1;
+        codePointOffset += 1;
+    }
+    offsets[text.length] = codePointOffset;
+    return offsets;
+};
+
+const mockScan = (text: string): SensitiveContentOccurrence[] => {
+    const offsets = codePointOffsets(text);
+    return MOCK_SENSITIVE_CONTENT_PATTERNS.flatMap(({ finding, pattern }) =>
+        Array.from(text.matchAll(pattern)).map(match => ({
+            ...finding,
+            start: offsets[match.index],
+            end: offsets[match.index + match[0].length],
+            provenance: { guardrail: "sensitive_content", detector: finding.category }
+        }))
+    );
+};
+
+const mockFindings = (occurrences: SensitiveContentOccurrence[]): SensitiveContentFinding[] =>
+    Array.from(
+        occurrences
+            .reduce((findings, occurrence) => {
+                const key = `${occurrence.category}:${occurrence.kind}:${occurrence.confidence}`;
+                const finding = findings.get(key);
+                findings.set(key, finding ? { ...finding, count: finding.count + 1 } : { ...occurrence, count: 1 });
+                return findings;
+            }, new Map<string, SensitiveContentFinding>())
+            .values()
+    );
 
 /** Mocked document library upload: mirrors the backend's quota, size and format rejections. */
-async function uploadDocumentHandler({ request }: { request: Request }) {
+export async function uploadDocumentHandler({ request }: { request: Request }) {
     await delay(1500);
 
     const formData = await request.formData();
@@ -708,21 +768,158 @@ async function uploadDocumentHandler({ request }: { request: Request }) {
         return HttpResponse.json({ detail: "Document extraction returned no usable text." }, { status: 422 });
     }
 
+    const occurrences = mockScan(text);
+    const findings = mockFindings(occurrences);
     const id = crypto.randomUUID();
     const document: DocumentLibraryEntry = {
         id,
         filename: file.name,
         mime_type: file.type || "application/octet-stream",
         original_size: file.size,
-        text_length: text.length,
-        preview: text.slice(0, 200),
-        preview_kind: "initial_excerpt",
+        text_length: findings.length ? null : text.length,
+        preview: findings.length ? null : text.slice(0, 200),
+        preview_kind: findings.length ? null : "initial_excerpt",
         path: `/documents/${id}.txt`,
         created_at: new Date().toISOString(),
-        status: "ready"
+        status: findings.length ? "pending_review" : "ready",
+        guardrails: {
+            sensitive_content: {
+                findings,
+                occurrences,
+                confirmed_at: null,
+                redacted: false
+            }
+        }
     };
     mockDocuments.unshift(document);
+    if (findings.length) {
+        const snapshot = makeMockReview(document, text, occurrences, false);
+        mockReviews.set(id, { snapshot, mode: "new" });
+        return HttpResponse.json({ id, filename: file.name, status: "pending_review" }, { status: 202 });
+    }
+    mockDocumentText.set(id, text);
     return HttpResponse.json(document, { status: 201 });
+}
+
+function makeMockReview(document: DocumentLibraryEntry, text: string, occurrences: SensitiveContentOccurrence[], redacted: boolean): DocumentReviewSnapshot {
+    mockReviewRevision += 1;
+    return {
+        id: document.id,
+        filename: document.filename,
+        text,
+        occurrences,
+        findings: mockFindings(occurrences),
+        revision: `mock-review-${mockReviewRevision}`,
+        redacted
+    };
+}
+
+export async function startMockDocumentReview(documentId: string) {
+    const current = mockReviews.get(documentId);
+    if (current) return HttpResponse.json(current.snapshot);
+    const document = mockDocuments.find(item => item.id === documentId);
+    const text = mockDocumentText.get(documentId);
+    if (!document || document.status !== "ready" || text === undefined)
+        return HttpResponse.json({ detail: "Document is unavailable for review." }, { status: 409 });
+    const previous = { ...document };
+    const occurrences = mockScan(text);
+    const snapshot = makeMockReview(document, text, occurrences, Boolean(document.guardrails.sensitive_content.redacted));
+    document.status = "pending_review";
+    document.text_length = null;
+    document.preview = null;
+    document.preview_kind = null;
+    mockReviews.set(documentId, { snapshot, mode: "manual", previous, decisionsRevision: occurrences.length ? undefined : snapshot.revision });
+    return HttpResponse.json(snapshot);
+}
+
+export async function submitMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
+    const documentId = params.documentId as string;
+    const body = (await request.json()) as { revision: string; decisions: DocumentReviewDecision[] };
+    const review = mockReviews.get(documentId);
+    if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
+    const indices = body.decisions.map(decision => decision.occurrence_index);
+    if (
+        new Set(indices).size !== indices.length ||
+        indices.length !== review.snapshot.occurrences.length ||
+        indices.some(index => index < 0 || index >= review.snapshot.occurrences.length)
+    )
+        return HttpResponse.json({ detail: "Choose accept or redact for every finding." }, { status: 422 });
+    const redactIndices = body.decisions.filter(decision => decision.decision === "redact").map(decision => decision.occurrence_index);
+    if (!redactIndices.length) {
+        review.decisionsRevision = body.revision;
+        return HttpResponse.json(review.snapshot);
+    }
+    const characters = Array.from(review.snapshot.text);
+    const spans = redactIndices
+        .map(index => review.snapshot.occurrences[index])
+        .map(occurrence => [occurrence.start, occurrence.end] as [number, number])
+        .sort((left, right) => left[0] - right[0]);
+    const merged: [number, number][] = [];
+    for (const [start, end] of spans) {
+        const last = merged.at(-1);
+        if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+        else merged.push([start, end]);
+    }
+    const redactedCharacters: string[] = [];
+    let cursor = 0;
+    for (const [start, end] of merged) {
+        while (cursor < start) redactedCharacters.push(characters[cursor++]);
+        redactedCharacters.push("[REDACTED]");
+        cursor = end;
+    }
+    while (cursor < characters.length) redactedCharacters.push(characters[cursor++]);
+    const updatedText = redactedCharacters.join("");
+    const document = mockDocuments.find(item => item.id === documentId)!;
+    const snapshot = makeMockReview(document, updatedText, mockScan(updatedText), true);
+    review.snapshot = snapshot;
+    review.decisionsRevision = snapshot.occurrences.length ? undefined : snapshot.revision;
+    return HttpResponse.json(snapshot);
+}
+
+export async function confirmMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
+    const documentId = params.documentId as string;
+    const body = (await request.json()) as { revision: string };
+    const review = mockReviews.get(documentId);
+    if (!review) {
+        const ready = mockDocuments.find(item => item.id === documentId);
+        return ready?.status === "ready" ? HttpResponse.json(ready) : HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    }
+    if (body.revision !== review.snapshot.revision) return HttpResponse.json({ detail: "The document changed. Review the updated text." }, { status: 409 });
+    if (review.snapshot.occurrences.length && review.decisionsRevision !== body.revision)
+        return HttpResponse.json({ detail: "Resolve each finding before confirming the document." }, { status: 422 });
+    const document = mockDocuments.find(item => item.id === documentId)!;
+    document.status = "ready";
+    document.text_length = review.snapshot.text.length;
+    document.preview = review.snapshot.text.slice(0, 200);
+    document.preview_kind = "initial_excerpt";
+    document.guardrails.sensitive_content = {
+        findings: review.snapshot.findings,
+        occurrences: review.snapshot.occurrences,
+        confirmed_at: new Date().toISOString(),
+        redacted: review.snapshot.redacted
+    };
+    mockDocumentText.set(document.id, review.snapshot.text);
+    mockReviews.delete(document.id);
+    return HttpResponse.json(document);
+}
+
+export async function cancelMockDocumentReview({ params }: { params: Record<string, unknown> }) {
+    const id = params.documentId as string;
+    const review = mockReviews.get(id);
+    if (!review) return HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    if (review.mode === "manual" && review.previous) {
+        Object.assign(
+            mockDocuments.find(document => document.id === id)!,
+            review.previous
+        );
+    } else {
+        const index = mockDocuments.findIndex(document => document.id === id);
+        if (index !== -1) mockDocuments.splice(index, 1);
+        mockDocumentText.delete(id);
+    }
+    mockReviews.delete(id);
+    return new HttpResponse(null, { status: 204 });
 }
 
 const MOCK_CANVAS_DOCUMENT =
@@ -1166,8 +1363,7 @@ export const handlers = [
             resume?: { interruptId: string; status: string; payload?: { decision?: string } }[];
         };
         const enabledTools = raw.forwardedProps?.mucgpt?.enabled_tools ?? raw.enabled_tools;
-        const mockCanvas = raw.forwardedProps?.mucgpt?.canvas ?? raw.canvas;
-        // Canvas tools are auto-added while the canvas is open; the generic
+        // Canvas tool ids are base tools, not a user selection; the generic
         // demo tool call must not fire from those.
         const mockToolName = enabledTools?.find(id => !(CANVAS_TOOL_IDS as readonly string[]).includes(id));
         const latestUserMessage =
@@ -1281,7 +1477,7 @@ export const handlers = [
                 }
 
                 const wantsRichMarkdownMock = /^\s*rich\s*$/i.test(latestUserMessage);
-                const wantsCanvasMock = Boolean(mockCanvas) && /^\s*canvas-demo\s*$/i.test(latestUserMessage);
+                const wantsCanvasMock = /^\s*canvas-demo\s*$/i.test(latestUserMessage);
 
                 if (wantsCanvasMock) {
                     for (const event of buildCanvasToolCallEvents(messageId, threadId)) {
@@ -1741,6 +1937,7 @@ export const handlers = [
         })
     ),
     http.put("/api/backend/v1/conversations/:id/canvas/revisions", async ({ request }) => HttpResponse.json(await request.json())),
+    http.put("/api/backend/v1/conversations/:id/approved-images", () => new HttpResponse(null, { status: 204 })),
     http.post("/api/backend/v1/export", async ({ request }) => {
         const body = (await request.json()) as { target?: string };
         const mimetypes: Record<string, string> = {
@@ -1759,6 +1956,14 @@ export const handlers = [
 
     http.get("/api/backend/v1/documents", () => HttpResponse.json(mockDocuments)),
     http.post("/api/backend/v1/documents", uploadDocumentHandler),
+    http.post("/api/backend/v1/documents/:documentId/review", ({ params }) => startMockDocumentReview(params.documentId as string)),
+    http.get("/api/backend/v1/documents/:documentId/review", ({ params }) => {
+        const review = mockReviews.get(params.documentId as string);
+        return review ? HttpResponse.json(review.snapshot) : HttpResponse.json({ detail: "Document has no pending review." }, { status: 409 });
+    }),
+    http.post("/api/backend/v1/documents/:documentId/review/decisions", submitMockDocumentReview),
+    http.post("/api/backend/v1/documents/:documentId/review/confirm", confirmMockDocumentReview),
+    http.delete("/api/backend/v1/documents/:documentId/review", cancelMockDocumentReview),
     http.delete("/api/backend/v1/documents/:documentId", async ({ params }) => {
         await delay(300);
         const index = mockDocuments.findIndex(document => document.id === params.documentId);
@@ -1766,6 +1971,8 @@ export const handlers = [
             return HttpResponse.json({ detail: "Document unavailable" }, { status: 404 });
         }
         mockDocuments.splice(index, 1);
+        mockDocumentText.delete(params.documentId as string);
+        mockReviews.delete(params.documentId as string);
         return new HttpResponse(null, { status: 204 });
     }),
 

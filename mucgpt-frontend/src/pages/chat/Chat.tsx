@@ -7,6 +7,7 @@ import { LanguageContext } from "../../components/LanguageSelector/LanguageConte
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
+import { configureImageApprovals } from "../../components/MarkdownRenderer/imageApprovals";
 import { CHAT_STORE, CREATIVITY_LOW } from "../../constants";
 import { DBMessage, StorageService } from "../../service/storage";
 import { AnswerList } from "../../components/AnswerList/AnswerList";
@@ -34,6 +35,7 @@ import { useToolStatusToasts } from "../../hooks/useToolStatusToasts";
 import { useGlobalToastContext } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { useCanvasController } from "../../hooks/useCanvasController";
 import { CanvasSplitView } from "../../components/Canvas/CanvasSplitView";
+import { CanvasToggleButton } from "../../components/Canvas/CanvasToggleButton";
 import { useUnifiedHistory, useUnifiedHistoryRegistration } from "../../components/UnifiedHistory";
 import { useLocation, useNavigate } from "react-router-dom";
 import { UserContext } from "../layout/UserContextProvider";
@@ -201,7 +203,8 @@ const Chat = () => {
                 cancelToolApproval();
                 ++documentSelectionRequestTokenRef.current;
                 setError(undefined);
-                const chat = await loadConversation(storageService, id, id, { system: "", creativity: CREATIVITY_LOW });
+                const loaded = await loadConversation(storageService, id, id, { system: "", creativity: CREATIVITY_LOW });
+                const chat = loaded.chat;
                 if (chat) {
                     // The transcript must load even when the document library is
                     // unreachable: fall back to an empty selection with a warning.
@@ -212,6 +215,10 @@ const Chat = () => {
                         console.error("Could not restore document selection:", restoreError);
                         showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
                     }
+                    // Scope the image-approval store together with the transcript
+                    // swap: the previous transcript stayed visible while the
+                    // document selection restored.
+                    configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
                     dispatch({ type: "SET_ANSWERS", payload: chat.messages });
                     dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
                     dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
@@ -242,6 +249,9 @@ const Chat = () => {
         cancelToolApproval();
         lastQuestionRef.current = "";
         setError(undefined);
+        // Image approvals are per conversation; a fresh chat must not write
+        // them to the previously opened conversation.
+        configureImageApprovals(null, []);
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
     }, [lastQuestionRef.current, cancelToolApproval]);
@@ -298,7 +308,10 @@ const Chat = () => {
                 if (runHadCanvasActivity && c.isOpen && c.getMarkdown().trim()) c.snapshot("agent");
                 runHadCanvasActivity = false;
                 c.unlock();
-            }
+            },
+            capturePreChatDraft: () => canvasRef.current.capturePreChatDraft(),
+            adoptNewConversation: capture => canvasRef.current.beginAdoption(capture),
+            savePreChatDraft: capture => canvasRef.current.snapshotPreChatDraft(capture)
         };
     }, []);
 
@@ -509,7 +522,6 @@ const Chat = () => {
         const documentsFromUrl = queryParams.get("documents");
         const newChatToken = queryParams.get("new");
         const chatIdFromUrl = queryParams.get("chatId");
-        const canvasRequested = queryParams.get("canvas") !== null;
 
         return {
             questionFromUrl,
@@ -517,8 +529,7 @@ const Chat = () => {
             documentsFromUrl,
             newChatRequested: newChatToken !== null,
             newChatToken,
-            chatIdFromUrl,
-            canvasRequested
+            chatIdFromUrl
         };
     }, [location.hash, location.search]);
 
@@ -583,7 +594,7 @@ const Chat = () => {
         isLoadingRef.current = true;
 
         // Check URL for question parameter - Handle hash router format
-        const { questionFromUrl, toolsFromUrl, documentsFromUrl, newChatRequested, newChatToken, chatIdFromUrl, canvasRequested } = getNavigationParams();
+        const { questionFromUrl, toolsFromUrl, documentsFromUrl, newChatRequested, newChatToken, chatIdFromUrl } = getNavigationParams();
 
         if (documentsFromUrl && !chatIdFromUrl) {
             const ids = documentsFromUrl.split(",");
@@ -641,9 +652,6 @@ const Chat = () => {
                 });
         } else if (questionFromUrl || newChatRequested) {
             lastHandledNewChatTokenRef.current = newChatToken;
-            if (newChatRequested && canvasRequested) {
-                canvasRef.current.requestOpen();
-            }
             setPendingQuestion(questionFromUrl);
             Promise.resolve(
                 newChatRequested
@@ -680,7 +688,7 @@ const Chat = () => {
             return;
         }
 
-        const { chatIdFromUrl, newChatRequested, newChatToken, canvasRequested } = getNavigationParams();
+        const { chatIdFromUrl, newChatRequested, newChatToken } = getNavigationParams();
 
         if (chatIdFromUrl && chatIdFromUrl !== activeChatRef.current) {
             void loadChat(chatIdFromUrl).then(async loaded => {
@@ -699,9 +707,6 @@ const Chat = () => {
         }
 
         lastHandledNewChatTokenRef.current = newChatToken;
-        if (canvasRequested) {
-            canvasRef.current.requestOpen();
-        }
         if (isCurrentChatEmpty) {
             clearNavigationQueryParams();
             return;
@@ -936,14 +941,17 @@ const Chat = () => {
                     header_as_markdown={false}
                     messages_description={t("common.messages")}
                     actions={
-                        showAgUiEventLog && (
-                            <Button
-                                appearance="transparent"
-                                icon={<Code24Regular />}
-                                onClick={() => setIsEventDrawerOpen(true)}
-                                aria-label={t("chat.show_ag_ui_events")}
-                            />
-                        )
+                        <>
+                            <CanvasToggleButton controller={canvas} />
+                            {showAgUiEventLog && (
+                                <Button
+                                    appearance="transparent"
+                                    icon={<Code24Regular />}
+                                    onClick={() => setIsEventDrawerOpen(true)}
+                                    aria-label={t("chat.show_ag_ui_events")}
+                                />
+                            )}
+                        </>
                     }
                 />
             </>
@@ -960,7 +968,8 @@ const Chat = () => {
             isLoading,
             showAgUiEventLog,
             isEventDrawerOpen,
-            agUiEvents
+            agUiEvents,
+            canvas
         ]
     );
 

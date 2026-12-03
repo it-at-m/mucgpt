@@ -22,6 +22,7 @@ from api.ag_ui_input import (
     to_chat_completion_request,
 )
 from api.api_models import (
+    ApprovedImagesUpsertRequest,
     CanvasContentUpsertRequest,
     CanvasResponse,
     ChatCompletionMessage,
@@ -187,10 +188,12 @@ async def _save_document_selection(
 )
 async def list_conversations(
     user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+    response: Response,
 ) -> list[ConversationMetadata]:
     """Return the authenticated user's conversations as metadata (no messages),
     most recently active first."""
     rows = await PersistanceHelpers.get_conversations_for_user(user_info.user_id)
+    response.headers["Cache-Control"] = "no-store"
     return [ConversationMetadata(**row) for row in rows]
 
 
@@ -313,6 +316,32 @@ async def _authorize_conversation_access(conversation_id: str, user_id: str) -> 
         raise HTTPException(status_code=403, detail="Conversation access denied")
 
 
+@router.put(
+    "/conversations/{conversation_id}/approved-images",
+    summary="Replace conversation approved image URLs",
+    status_code=204,
+    responses={
+        403: {"description": "Forbidden"},
+        404: {"description": "Not found"},
+    },
+)
+async def put_conversation_approved_images(
+    conversation_id: str,
+    request: ApprovedImagesUpsertRequest,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> Response:
+    """Wholesale-overwrite the image decision lists (max 100 each)."""
+    await _authorize_conversation_access(conversation_id, user_info.user_id)
+    if not await PersistanceHelpers.set_approved_images(
+        user_info.user_id,
+        conversation_id,
+        request.approved_images,
+        request.rejected_images,
+    ):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return Response(status_code=204)
+
+
 @router.get(
     "/conversations/{conversation_id}/canvas",
     summary="Get conversation canvas",
@@ -428,6 +457,7 @@ async def put_conversation_canvas_revisions(
         400: {"description": "Bad Request"},
         403: {"description": "Forbidden"},
         404: {"description": "Selected documents unavailable"},
+        409: {"description": "Another request is still running for this conversation"},
         500: {"description": "Internal Server Error"},
     },
 )
@@ -661,6 +691,9 @@ async def _renew_conversation_run_lock(lock: Lock, stop: asyncio.Event) -> None:
                 return
         except LockError:
             logger.warning("Conversation run lock expired before it could be renewed")
+            return
+        except Exception:
+            logger.exception("Conversation run lock renewal failed")
             return
 
 

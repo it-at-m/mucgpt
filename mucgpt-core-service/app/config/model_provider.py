@@ -34,7 +34,7 @@ class ModelRegistry:
                     model=config.id,
                     api_key=config.api_key,
                     base_url=config.endpoint.unicode_string(),
-                    use_responses_api=False, # needs to be disabled for now to avoid issues with the non-streaming generations
+                    use_responses_api=False,  # needs to be disabled for now to avoid issues with the non-streaming generations
                     stream_usage=True,
                     store=False,
                 )
@@ -96,7 +96,9 @@ class ModelRegistry:
             or cls._fallback_reasoning_effort
         )
 
-        logging.getLogger(__name__).debug("Requested reasoning effort %r for model %s", effort, model_name)
+        logging.getLogger(__name__).debug(
+            "Requested reasoning effort %r for model %s", effort, model_name
+        )
         supported = cls._supported_reasoning_efforts.get(model_name)
         if effort is None or not supported or effort in supported:
             return effort
@@ -182,9 +184,7 @@ class ModelRegistry:
             try:
                 models[config.id] = cls.init_chat_model(config)
             except ModelsConfigurationException as exc:
-                _logger.warning(
-                    "Failed to initialize model %s: %s", config.id, exc
-                )
+                _logger.warning("Failed to initialize model %s: %s", config.id, exc)
 
         cls._models = models
         cls._default_model = default_model

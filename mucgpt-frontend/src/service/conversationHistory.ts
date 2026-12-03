@@ -27,7 +27,12 @@ export function syncConversationHistory(): Promise<void> {
 async function syncHistory(): Promise<void> {
     // TODO: remove after the browser chat migration. Has to run before listing,
     // the listing marks server chats as persisted and the migration would skip them
-    await migrateLocalChatsToBackend().catch(error => console.error("Chat migration failed", error));
+    const migratedIds = await migrateLocalChatsToBackend()
+        .then(result => result.migratedIds)
+        .catch(error => {
+            console.error("Chat migration failed", error);
+            return new Set<string>();
+        });
     const conversations = await listConversationsApi();
     const chatStorage = new StorageService<ChatResponse, ChatOptions>(CHAT_STORE);
     const assistantStorage = new StorageService<ChatResponse, Assistant>(ASSISTANT_STORE);
@@ -39,7 +44,7 @@ async function syncHistory(): Promise<void> {
     // Remove only entries known to have been synchronized before. Local-only
     // history is retained when a chat has been deleted from another device.
     for (const chat of chats ?? []) {
-        if (chat.backendPersisted && chat.id && !serverIds.has(chat.id)) {
+        if (chat.backendPersisted && chat.id && !serverIds.has(chat.id) && !migratedIds.has(chat.id)) {
             await chatStorage.delete(chat.id);
         }
     }
@@ -50,7 +55,7 @@ async function syncHistory(): Promise<void> {
                 ? chat.id === AssistantStorageService.GENERATE_BOT_CHAT_ID(conversation.assistant_id, conversation.conversation_id)
                 : chat.id?.startsWith(AssistantStorageService.CHAT_ID) && chat.id.endsWith("_" + conversation.conversation_id)
         );
-        if (!existsOnServer) {
+        if (!existsOnServer && !migratedIds.has(chat.id)) {
             await assistantStorage.delete(chat.id);
         }
     }
@@ -124,13 +129,16 @@ export function toChatTurns(messages: ConversationMessage[]): DBMessage<ChatResp
  * Refresh a transcript from the server and cache it, preserving matching local-only metadata.
  * A nonempty cache is used on 404, or on 403 only for browser-only chats. Other
  * failures propagate; known persisted chats never fall back on authorization denial.
+ * The returned approval lists must be published to the image-approval store
+ * together with the transcript swap — configuring them earlier would let the
+ * still-visible previous transcript render its images under the new store.
  */
 export async function loadConversation<C>(
     storage: StorageService<ChatResponse, C>,
     id: string,
     conversationId: string,
     defaultConfig: C
-): Promise<DBObject<ChatResponse, C>> {
+): Promise<{ chat: DBObject<ChatResponse, C>; approvedImages: string[]; rejectedImages: string[] }> {
     const cached = await storage.get(id);
     let messages: ConversationMessage[];
     try {
@@ -140,7 +148,8 @@ export async function loadConversation<C>(
         // missing checkpoint. Allow legacy browser-only history in either case;
         // known server chats must still surface authorization failures.
         if (error instanceof ApiError && cached?.messages.length && (error.status === 404 || (error.status === 403 && !cached.backendPersisted))) {
-            return cached;
+            const approvals = await fetchImageApprovalsFromServer(conversationId);
+            return { chat: cached, ...approvals };
         }
         throw error;
     }
@@ -175,5 +184,17 @@ export async function loadConversation<C>(
     } finally {
         db.close();
     }
-    return chat;
+    return {
+        chat,
+        approvedImages: metadata.approved_images ?? [],
+        rejectedImages: metadata.rejected_images ?? []
+    };
+}
+
+/** Fetch the conversation's persisted approvals. Failures propagate: degrading
+ * to empty lists would let the next approval overwrite the server lists and
+ * drop the persisted decisions. */
+async function fetchImageApprovalsFromServer(conversationId: string): Promise<{ approvedImages: string[]; rejectedImages: string[] }> {
+    const metadata = (await listConversationsApi()).find(conversation => conversation.conversation_id === conversationId);
+    return { approvedImages: metadata?.approved_images ?? [], rejectedImages: metadata?.rejected_images ?? [] };
 }

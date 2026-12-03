@@ -47,6 +47,16 @@ canvas_editor_max_chars: 524288
 # names without attributes; the list may only restrict the release's supported
 # set (an unsupported tag fails core startup). Empty list disables raw HTML.
 canvas_allowed_html_tags: ["u"]
+# Glob-style host patterns ('*' matches any sequence of characters,
+# everything else is literal) whose links are rendered clickable with their
+# full URL (matched in full against the hostname — "*.muenchen.de" covers all
+# subdomains, a bare apex "muenchen.de" would need its own entry); exposed to
+# the frontend via /config. All other links stay clickable but lose query
+# string, fragment and userinfo; images are only loaded automatically from
+# these hosts; during PDF/DOCX export the core service also downloads images
+# hosted on these hosts server-side (https only). Empty list (code default):
+# every link stays sanitized.
+allowed_link_domains: ["*.muenchen.de"]
 app_version: "2.0"
 frontend_version: "0.0.2"
 assistant_version: "0.0.3"
@@ -81,12 +91,22 @@ documents:
   preview_max_chars: 1000
   # Deadlines in seconds for a whole upload/deletion. cleanup_timeout bounds the
   # cleanup after a failed upload and comes on top of ingestion_timeout.
-  # See docs/GETTING_STARTED.md#document-operation-deadlines for sizing guidance.
+  # See docs/operations/documents.md#document-operation-deadlines for sizing guidance.
   # xberg_timeout remains the HTTP inactivity timeout; parsing is bounded by
   # ingestion_timeout.
   ingestion_timeout: 300.0
   deletion_timeout: 90.0
   cleanup_timeout: 60.0
+  guardrails:
+    # Detect personal data and secrets in extracted text. Flagged documents show
+    # a warning and must be confirmed once before their text is stored. Findings
+    # store categories and counts only, never the matched values.
+    sensitive_content:
+      enabled: true
+      # Own organisation's addresses appear in nearly every letter; ignore them.
+      ignored_email_domains: []
+      # e.g. ["phone"] to stop flagging phone numbers in letterheads.
+      disabled_categories: []
 
 # Compliance cache settings
 # If enabled, compliance check results are cached in Redis and can be verified by the assistant service.
@@ -160,9 +180,11 @@ mcp:
       transport: "sse"
       forward_token: false
       group: "organization-docs"
+      # run_limit: 4  # Per-tool calls per turn; default is 10. Null = unlimited.
       overrides:
         - name: "fetch_docs"
           description: "Loads information from a specific documentation URL. Always provide the complete URL."
+          # run_limit: 2  # Omitted inherits the source; null = unlimited.
         - name: "list_doc_sources"
           description: "Lists available documentation sources. Use fetch_docs to retrieve relevant content."
       # ...
@@ -188,6 +210,11 @@ mcp:
           group: "extra group in ui"
         # ...
   cache_ttl: 123
+
+# Browser chat migration protection. Imports are admitted through a distributed
+# Redis slot limit so a large login wave cannot overwhelm checkpoint writes.
+chat_migration_max_concurrent_imports: 4
+chat_migration_slot_ttl_seconds: 300
 
 # Providers configuration
 # Connection settings (type/endpoint/api_key/api_version) live in this `providers`
@@ -235,6 +262,10 @@ models:
         ]
       enable_summarization: true
       enable_subagents: false
+      # Optional partial overrides; defaults: read_file=20, grep=20. Null means unlimited.
+      # builtin_tool_run_limits:
+      #   read_file: 30
+      #   grep: null
     model_info:
       internal_task_model_strength: null  # Optional: "weak" for chat titles, "strong" for assistant drafts
       auto_enrich_from_model_info_endpoint: true

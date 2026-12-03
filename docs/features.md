@@ -1,0 +1,101 @@
+# Features
+
+This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](./roadmap.md).
+
+MUCGPT is an assistant-first product. Assistants are reusable, workflow-specific chat configurations with their own instructions, behavior, optional tools, and sharing scope. Chat is where work happens; assistants provide structure so recurring work becomes faster and more reliable.
+
+## Chat
+
+![Chat](./chatscreen.png)
+The chat provides a clear space to work with the underlying language model on almost any topic.
+
+- Configure a system instruction to guide responses and adjust temperature to balance factual vs. creative output.
+- Multi-turn conversations are supported. Your chat history is saved to your account, so you can continue past conversations on any device. Favorites are kept in your browser for quick access.
+- Chats that so far only existed in your browser are uploaded to your account automatically the next time you open MUCGPT. Chats whose answers all failed stay in the browser.
+
+## Canvas
+
+Work side by side with the agent: open a rich-text canvas panel next to any chat and draft documents together.
+
+- Toggle the canvas at any time, mid-conversation; on small screens it opens as an overlay so the chat stays usable.
+- The agent can start or edit the canvas while it is closed: the view opens automatically as soon as the agent writes.
+- Large documents are supported up to a size limit: content beyond the warning threshold is greyed out and is not read by the agent; content up to the hard cap is still saved with the conversation, and oversized pastes are clipped to the limit. The export shows progress feedback and confirms completion.
+- Write and format text yourself (headings, lists, tables, underline, undo/redo). The agent can write and edit the canvas directly — the editor locks while the agent works and changes appear live as they are generated, using GFM plus the deployment's whitelisted raw HTML tags (e.g. `<u>` for underline).
+- Links and images follow a sanitization policy: links are shown as `description (url)` with the URL part clickable — links on the deployment's allowlisted domains keep their full URL, all other links lose their query string, fragment and userinfo, and non-allowlisted links ask for confirmation before they open (with an option to remember that for the session). Destinations the policy blocks (e.g. `javascript:`) are not clickable and render as plain text. Images from allowlisted domains load automatically; any other image shows a placeholder with its URL and loads only after you have seen and approved it (approvals are saved with the conversation). Exports embed approved images and images on the deployment's allowlisted domains when their fetch succeeds; failing fetches (size limits, timeouts, unsupported formats) degrade the image to its description. Everything else keeps its `description (url)` text form — in PDF and Word with the URL part clickable, in Excel as plain text. The same policy applies to chat answers, canvas, and assistant descriptions.
+- Select a passage to quote it into the chat or to ask the agent to revise exactly that text.
+- Save versions manually and review an automatic history of agent edits. Restoring an older version is non-destructive and can be undone like any edit.
+- The canvas is saved with the conversation, so your document survives reloads and device switches.
+- Text typed before your first message is kept as a separate canvas draft: it survives reloads, switching to other chats, closing the browser tab and even a browser restart, and is restored (with the canvas opened) on any new chat. It is dropped as soon as your first message creates a chat for it (and comes back if that first turn fails) or when you empty the canvas before sending; existing chats hide it but keep it for the next new chat. The draft is never synced across devices.
+- Export the document as Markdown, PDF, Word, or Excel (one sheet per table).
+
+## Create Assistants
+
+![Assistant Creator](./assistant_creator.png)
+Design assistants that encode recurring instructions, tone, constraints, and model settings. Optionally add starter prompts, follow-up actions, and tools. Private assistants remain yours; you decide when to share more broadly.
+
+## Share Assistants
+
+![Share Assistants](./share_assistants.png)
+Share assistants with selected teams or wider audiences. MUCGPT makes ownership, scope, and configuration transparent so colleagues understand what an assistant does before relying on it.
+
+## Extensible Tools
+
+![Tools](./tools.png)
+Assistants can use built-in and extendable tools. Examples include:
+
+- Summarization for condensing long texts.
+- Brainstorming to generate mind maps that can be exported and refined.
+- Easy Language to translate complex text into simpler language.
+
+These examples are illustrative—the platform is designed to grow with additional tools as organizational needs evolve.
+
+## AI Governance And Compliance Checks
+
+Assistant system prompts can be screened against configured EU AI Act high-risk
+use cases before they are saved. When legal review is enabled, high-risk findings
+route the immutable assistant version to an administrator/legal review queue.
+See the [AI governance and
+compliance checks guide](ai-governance.md) for flow diagrams, configuration,
+verification rules, and the review lifecycle.
+
+## Start Page
+
+![Start Page](./startpage.png)
+A focused entry point to discover assistants, jump back into recent work, and access tutorials.
+
+## Model Selection
+
+![Models](./models.png)
+Choose from available models and adjust creativity to fit the task. Model choices are transparent to the user.
+
+## Speech-to-Text (Beta)
+
+Dictate directly into the chat input: a microphone button appears next to the input field once speech-to-text is enabled. Transcribed text is appended to what you have already typed, so typing and dictation can be freely combined.
+
+- **Runs entirely on your device.** Audio is transcribed locally in your browser — no microphone input leaves your device. The resulting transcript is placed in the chat input and can be submitted through the normal chat request.
+- **One deployment-wide model.** Your administrator selects the transcription model (including its download size and supported languages); there is no per-user model choice. If the model is not downloaded yet, the microphone stays greyed out and offers to download it. Models download once and are cached in the browser.
+- **Language follows the interface language.** German interface → German transcription, with automatic language detection where the model supports it.
+- **Voice activity detection.** Recording stops automatically after a pause; segments are transcribed live while you speak.
+
+The example configuration uses **NVIDIA Parakeet Ultra** — 25 languages with automatic detection (incl. Ukrainian), punctuation and capitalization, running on CPU/WASM. Deployments select one model; see the [transcription operations guide](operations/transcription.md#available-models) for the full model line-up.
+
+The feature must be enabled per deployment; if the microphone button is missing, your administrator has not activated it yet.
+
+## Tutorials
+
+![Tutorials](./tutorials.png)
+Guided examples and tips to help first-time and experienced users get value quickly.
+
+## Dark Mode and i18n
+
+![Dark Mode & i18n](./darkmode_i18n.png)
+Accessible UI with dark mode support and internationalization.
+
+## General Features
+
+Generated text in various formats is displayed correctly. The formats currently supported are:
+
+- Markdown
+- PLAIN HTML
+- Mermaid diagrams embedded in Markdown code blocks
+- Mathematical formulas written in LaTeX, enclosed within `$$ ... $$` delimiters

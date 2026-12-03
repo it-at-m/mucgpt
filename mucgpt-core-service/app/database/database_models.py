@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -34,6 +35,14 @@ class Chat(Base):
     )
     document_names: Mapped[dict[str, str]] = mapped_column(
         JSON, nullable=False, default=dict, server_default="{}"
+    )
+    # Image URLs the user explicitly approved for rendering in this chat.
+    approved_images: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    # Image URLs the user declined to render; they stay broken down to text.
+    rejected_images: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
     )
     chat_title: Mapped[str] = mapped_column(
         String, nullable=False, server_default="New Chat"
@@ -75,7 +84,7 @@ class Document(Base):
         UniqueConstraint("user_id", "slot", name="uq_documents_user_slot"),
         CheckConstraint("slot >= 0 AND slot < 10", name="ck_documents_slot"),
         CheckConstraint(
-            "status IN ('processing', 'ready', 'deleting')",
+            "status IN ('processing', 'pending_review', 'ready', 'deleting')",
             name="ck_documents_status",
         ),
         CheckConstraint("original_size >= 0", name="ck_documents_original_size"),
@@ -101,3 +110,11 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Guardrail-specific, value-free scan metadata. NULL means no guardrail has
+    # scanned this text; each guardrail owns its nested schema.
+    guardrails: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Pending-review state contains only offsets, hashes, storage keys and (for
+    # manual reviews) the previous ready metadata. Extracted text stays in the
+    # document store, never in this catalog column.
+    review_state: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    retired_storage_keys: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)

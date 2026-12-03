@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from contextlib import AsyncExitStack
+from dataclasses import replace
 from typing import TYPE_CHECKING
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from deepagents import FilesystemPermission
 from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
+from deepagents.backends.utils import create_file_data
 from fastapi import HTTPException
+from langgraph.store.memory import InMemoryStore
 from langgraph.store.postgres import AsyncPostgresStore
 from psycopg_pool import AsyncConnectionPool
 
@@ -16,6 +20,7 @@ from config.settings import Settings
 from core.document_backend import DocumentBackend
 from core.logtools import getLogger
 from core.persistance_helpers import _create_connection_args
+from database.document_lock import document_work_lock
 
 # These imports are only for type checkers. Deferred annotations avoid needing
 # them at runtime, where importing the document service would create a cycle.
@@ -51,9 +56,39 @@ def get_document_storage_key(document_id: str | UUID) -> str:
     return f"/{canonical_id}.txt"
 
 
+def get_document_review_storage_key(
+    document_id: str | UUID, review_id: str | UUID | None = None
+) -> str:
+    """Return a non-public draft key isolated from the published body."""
+    canonical_id = document_id if isinstance(document_id, UUID) else UUID(document_id)
+    canonical_review_id = (
+        review_id
+        if isinstance(review_id, UUID)
+        else UUID(review_id)
+        if review_id is not None
+        else uuid4()
+    )
+    return f"/{canonical_id}.review-{canonical_review_id}.txt"
+
+
 def get_document_path(document_id: str | UUID) -> str:
     """Return a stable public path; filenames and user IDs never enter the path."""
     return DOCUMENTS_ROUTE.rstrip("/") + get_document_storage_key(document_id)
+
+
+def is_document_storage_key(document_id: str | UUID, storage_key: str) -> bool:
+    """Accept only canonical bodies and server-shaped immutable review keys."""
+    canonical_id = document_id if isinstance(document_id, UUID) else UUID(document_id)
+    if storage_key == get_document_storage_key(canonical_id):
+        return True
+    prefix = f"/{canonical_id}.review-"
+    if not storage_key.startswith(prefix) or not storage_key.endswith(".txt"):
+        return False
+    try:
+        UUID(storage_key[len(prefix) : -4])
+    except ValueError:
+        return False
+    return True
 
 
 def create_document_backend(user_id: str) -> StoreBackend:
@@ -80,6 +115,35 @@ async def delete_document_body(user_id: str, document_id: str | UUID) -> None:
     )
 
 
+async def read_document_storage_text(user_id: str, storage_key: str) -> str:
+    """Read one owner-scoped extracted-text object without exposing its key."""
+    item = await FileStoreManager.get_store().aget(
+        get_document_namespace(user_id), storage_key
+    )
+    if item is None or not isinstance(item.value, dict):
+        raise ValueError("Document body is unavailable")
+    content = item.value.get("content")
+    if not isinstance(content, str):
+        raise ValueError("Document body is invalid")
+    return content
+
+
+async def delete_document_storage_key(user_id: str, storage_key: str) -> None:
+    """Delete an exact server-selected storage key after lifecycle publication."""
+    await FileStoreManager.get_store().adelete(
+        get_document_namespace(user_id), storage_key
+    )
+
+
+async def write_document_storage_text(
+    user_id: str, storage_key: str, text: str
+) -> None:
+    """Write extracted text to a server-selected published or draft key."""
+    result = await create_document_backend(user_id).awrite(storage_key, text)
+    if result.error:
+        raise ValueError("Document body could not be stored")
+
+
 async def get_documents_for_agent(
     request: ChatCompletionRequest, user_info: AuthenticationResult
 ) -> list[SelectedDocument]:
@@ -96,12 +160,38 @@ async def get_documents_for_agent(
     from database.document_catalog import DocumentCatalogManager
     from database.document_repo import DocumentRepository
 
+    session_factory = DocumentCatalogManager.get_session_factory()
     try:
-        async with DocumentCatalogManager.get_session_factory()() as session:
+        # Resolve first to canonicalize IDs and avoid locking foreign/missing
+        # documents. Re-resolve while holding their locks before reading bodies,
+        # so a publication or deletion cannot race the in-memory run snapshot.
+        async with session_factory() as session:
             selection = await DocumentService(
                 DocumentRepository(session)
             ).resolve_selected_documents(user_info, request.document_ids)
-        return list(selection.documents)
+        async with AsyncExitStack() as stack:
+            for document_id in sorted(selection.document_ids):
+                acquired = await stack.enter_async_context(
+                    document_work_lock(session_factory, document_id, shared=True)
+                )
+                if not acquired:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="A selected document is being updated. Retry the request.",
+                    )
+            async with session_factory() as session:
+                selection = await DocumentService(
+                    DocumentRepository(session)
+                ).resolve_selected_documents(user_info, request.document_ids)
+            snapshots = []
+            for document in selection.documents:
+                if document.storage_key is None:
+                    raise ValueError("Document storage metadata is unavailable")
+                text = await read_document_storage_text(
+                    user_info.user_id, document.storage_key
+                )
+                snapshots.append(replace(document, text_snapshot=text))
+            return snapshots
     except InvalidDocumentSelectionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DocumentUnavailableError as exc:
@@ -109,15 +199,25 @@ async def get_documents_for_agent(
 
 
 def create_backend(
-    user_id: str, selected_document_ids: Iterable[str | UUID] = ()
+    user_id: str,
+    selected_document_ids: Iterable[str | UUID] = (),
+    selected_document_snapshots: dict[str, str] | None = None,
 ) -> CompositeBackend:
-    """Build a fresh user-bound agent filesystem with chat-state scratch files."""
+    """Build an agent filesystem with immutable per-run document snapshots."""
     namespace = get_document_namespace(user_id)
+    if selected_document_snapshots is None:
+        document_store = FileStoreManager.get_store()
+    else:
+        document_store = InMemoryStore()
+    for document_id, text in (selected_document_snapshots or {}).items():
+        document_store.put(
+            namespace, get_document_storage_key(document_id), create_file_data(text)
+        )
     return CompositeBackend(
         default=StateBackend(),
         routes={
             DOCUMENTS_ROUTE: DocumentBackend(
-                store=FileStoreManager.get_store(),
+                store=document_store,
                 namespace=lambda _runtime: namespace,
                 allowed_paths=[
                     get_document_storage_key(document_id)

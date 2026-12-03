@@ -1,0 +1,191 @@
+.dialog {
+    box-sizing: border-box;
+    width: min(90vw, 90rem);
+    min-width: min(48rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
+    height: calc(100dvh - 2rem);
+    max-height: calc(100dvh - 2rem);
+}
+
+.dialogBody {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+}
+
+.content {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    max-height: none;
+    overflow-y: auto;
+}
+
+.notice {
+    margin-block: var(--spacingVerticalM);
+}
+
+.reviewLayout {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr);
+    gap: var(--spacingHorizontalL);
+    min-height: 0;
+    margin-block-start: var(--spacingVerticalM);
+}
+
+.reviewLayoutFinal {
+    grid-template-columns: minmax(0, 4fr) minmax(14rem, 1fr);
+}
+
+.textRegion {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--spacingVerticalM) var(--spacingHorizontalM);
+    border: 1px solid var(--colorNeutralStrokeAccessible);
+    border-radius: var(--borderRadiusMedium);
+    background-color: var(--colorNeutralBackground2);
+}
+
+.textRegionFinalOnly {
+    grid-column: 1 / -1;
+}
+
+.textRegion pre {
+    margin: 0;
+    color: var(--colorNeutralForeground1);
+    font-family: var(--fontFamilyBase);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.occurrence {
+    color: var(--colorNeutralForeground1);
+    background-color: var(--colorStatusWarningBackground1);
+    text-decoration-line: underline;
+    text-decoration-color: var(--colorStatusWarningForeground1);
+    text-decoration-thickness: var(--strokeWidthThick);
+    text-underline-offset: 2px;
+}
+
+.occurrence:focus {
+    outline: 2px solid var(--colorBrandStroke1);
+    outline-offset: 2px;
+}
+
+.occurrenceActive {
+    outline: 2px solid var(--colorBrandStroke1);
+    outline-offset: 2px;
+}
+
+.occurrence:focus.occurrenceActive {
+    outline-width: 3px;
+}
+
+.findings {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.findingsHeader {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+    padding-block-end: var(--spacingVerticalL);
+}
+
+.findingsHeading {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--spacingVerticalXXS);
+}
+
+.nextUnreviewed {
+    align-self: stretch;
+    justify-content: center;
+}
+
+.findingList {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: 0;
+    overflow: auto;
+}
+
+.finding {
+    box-sizing: border-box;
+    display: grid;
+    gap: var(--spacingVerticalXS);
+    padding: var(--spacingVerticalS) var(--spacingHorizontalXS);
+    border-block-end: 1px solid var(--colorNeutralStroke2);
+}
+
+.findingActive {
+    border: 1px solid var(--colorBrandStroke1);
+    border-radius: var(--borderRadiusMedium);
+}
+
+.finalDecision {
+    color: var(--colorNeutralForeground2);
+}
+
+.finalSummary {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+    overflow: hidden;
+}
+
+.finalSummaryList {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+    overflow: auto;
+}
+
+.locationButton {
+    justify-self: start;
+    text-align: start;
+}
+
+.locationButton[aria-current="location"] {
+    color: var(--colorBrandForeground1);
+}
+
+.status {
+    display: block;
+    margin-block-start: var(--spacingVerticalM);
+}
+
+@media (max-width: 720px) {
+    .dialog {
+        width: calc(100vw - 1rem);
+        min-width: 0;
+        height: calc(100dvh - 1rem);
+        max-height: calc(100dvh - 1rem);
+    }
+
+    .reviewLayout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(12rem, 2fr) minmax(11rem, 1fr);
+    }
+
+    .reviewLayoutFinal {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 3fr) minmax(8rem, 1fr);
+    }
+
+    .reviewLayoutFinalSolo {
+        grid-template-rows: minmax(0, 1fr);
+    }
+}

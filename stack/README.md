@@ -4,7 +4,7 @@ This directory contains the Docker Compose configuration for running the complet
 
 > **Local development and demo only:** This Compose stack is intended exclusively for isolated local development and demonstrations. Do not use it unchanged in production or test environments. Those environments require a separate, appropriately secured deployment procedure.
 
-> 📚 For complete project documentation, see the [main README](../README.md) and [development guide](../docs/DEVELOPMENT.md).
+> 📚 For complete project documentation, see the [main README](../README.md) and [development guide](../docs/development/workflow.md).
 
 ## Quick Start
 
@@ -173,6 +173,10 @@ The `mcpdoc-server` image installs `mcpdoc` through the local `mcpdoc-server/pyp
 - **docker-compose.yml** - Local development/demo stack
 - **docker-compose.dev.yml** - Development overrides (routes to local running services)
 
+The service images build their third-party notices from `scripts/licenses/` in
+the repository root. Image builds use the repository root as their build
+context so they also work with Podman's classic builder.
+
 ## Common Commands
 
 ### Local Compose Mode
@@ -200,7 +204,7 @@ For local development with services running outside Docker:
 podman compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
-See [DEVELOPMENT.md](../docs/DEVELOPMENT.md) for details on local development setup.
+See the [development guide](../docs/development/workflow.md) for details on local development setup.
 
 ## Network Flow
 

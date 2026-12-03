@@ -13,6 +13,35 @@ from pydantic import (
 
 from api.exception import ProviderErrorPayload
 from config.settings import ReasoningEffort, get_settings
+from guardrails.sensitive_content.models import (
+    SensitiveContentFinding,
+    SensitiveContentOccurrence,
+)
+
+
+class SensitiveContentGuardrailInfo(BaseModel):
+    """Personal-data/secret scan result; never includes matched values."""
+
+    findings: list[SensitiveContentFinding] | None = Field(
+        description="Detected categories; null when the text was not scanned."
+    )
+    occurrences: list[SensitiveContentOccurrence] | None = Field(
+        description=(
+            "Individual value-free matches; null when the text was not scanned or "
+            "historic offsets are unavailable. Start and end are end-exclusive Unicode "
+            "code-point offsets into the exact extracted text stored by the service."
+        )
+    )
+    confirmed_at: datetime | None = None
+    redacted: bool = False
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentGuardrailsInfo(BaseModel):
+    """Results for guardrails applied to a document."""
+
+    sensitive_content: SensitiveContentGuardrailInfo
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentMetadata(BaseModel):
@@ -29,6 +58,8 @@ class DocumentMetadata(BaseModel):
     preview_kind: Literal["initial_excerpt"]
     path: str = Field(description="Stable model-visible document path.")
     created_at: datetime
+    guardrails: DocumentGuardrailsInfo
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentLibraryEntry(BaseModel):
@@ -38,12 +69,49 @@ class DocumentLibraryEntry(BaseModel):
     filename: str
     mime_type: str
     original_size: int = Field(ge=0)
-    status: Literal["processing", "ready", "deleting"]
+    status: Literal["processing", "pending_review", "ready", "deleting"]
     text_length: int | None = Field(default=None, ge=0)
     preview: str | None = None
     preview_kind: Literal["initial_excerpt"] | None = None
     path: str
     created_at: datetime
+    guardrails: DocumentGuardrailsInfo
+
+
+class PendingDocumentReviewReference(BaseModel):
+    """Upload accepted for review but not yet available to chat."""
+
+    id: str
+    filename: str
+    status: Literal["pending_review"] = "pending_review"
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentReviewSnapshot(BaseModel):
+    """Owner-only extracted text and value-free current scan locations."""
+
+    id: str
+    filename: str
+    text: str
+    occurrences: list[SensitiveContentOccurrence]
+    findings: list[SensitiveContentFinding]
+    revision: str
+    redacted: bool
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentReviewDecision(BaseModel):
+    occurrence_index: int = Field(ge=0)
+    decision: Literal["accept", "redact"]
+
+
+class DocumentReviewDecisions(BaseModel):
+    revision: str = Field(min_length=1, max_length=100)
+    decisions: list[DocumentReviewDecision]
+
+
+class DocumentReviewRevision(BaseModel):
+    revision: str = Field(min_length=1, max_length=100)
 
 
 class SummarizeResult(BaseModel):
@@ -153,6 +221,8 @@ CANVAS_EDITOR_MAX_CHARS = _canvas_settings.canvas_editor_max_chars
 CANVAS_ALLOWED_HTML_TAGS: frozenset[str] = frozenset(
     _canvas_settings.canvas_allowed_html_tags
 )
+# Host patterns whose links render clickable without URL sanitization.
+ALLOWED_LINK_DOMAINS: frozenset[str] = frozenset(_canvas_settings.allowed_link_domains)
 # Full canvas reads stop here so the tool result stays inside the model context;
 # the remaining document is reached via canvas_read(around_cursor).
 CANVAS_READ_LIMIT_CHARS = (CANVAS_CONTENT_MAX_CHARS * 95) // 100
@@ -726,6 +796,14 @@ class ConversationMetadata(BaseModel):
         default_factory=dict,
         description="Original filenames of selected documents, retained after deletion.",
     )
+    approved_images: list[str] = Field(
+        default_factory=list,
+        description="Image URLs the user approved for rendering in this conversation.",
+    )
+    rejected_images: list[str] = Field(
+        default_factory=list,
+        description="Image URLs the user declined; they render as plain text in this conversation.",
+    )
 
     @field_validator("title", mode="before")
     @staticmethod
@@ -734,6 +812,29 @@ class ConversationMetadata(BaseModel):
         if not value:
             return "Neuer Chat"
         return value.strip().replace("\n", " ")
+
+
+class ApprovedImagesUpsertRequest(BaseModel):
+    """Wholesale replacement of a conversation's image decision lists."""
+
+    approved_images: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        description="Full list of approved image URLs.",
+    )
+    rejected_images: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        description="Full list of rejected image URLs.",
+    )
+
+    @field_validator("approved_images", "rejected_images")
+    @classmethod
+    def validate_urls(cls, value: list[str]) -> list[str]:
+        for url in value:
+            if len(url) > 2048:
+                raise ValueError("Image URL exceeds 2048 characters")
+        return value
 
 
 class ModelsDTO(BaseModel):
@@ -870,4 +971,8 @@ class ConfigResponse(BaseModel):
     canvas_allowed_html_tags: list[str] = Field(
         default_factory=lambda: sorted(CANVAS_ALLOWED_HTML_TAGS),
         description="HTML tag names allowed inside canvas markdown (e.g. <u> for underline). The frontend sanitizer escapes every other raw HTML tag to literal text.",
+    )
+    allowed_link_domains: list[str] = Field(
+        default_factory=lambda: sorted(ALLOWED_LINK_DOMAINS),
+        description="Glob-style host patterns whose links are rendered clickable without URL sanitization ('*' matches any sequence of characters, everything else is literal, matched in full against the URL hostname). All other links lose query string, fragment and userinfo but stay clickable.",
     )

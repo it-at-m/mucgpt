@@ -113,3 +113,25 @@ async def test_connect_timeout_includes_the_lock_phase_and_budget(monkeypatch):
 
     assert error.value.phase == "work-lock connection"
     assert error.value.timeout == LOCK_TIMEOUT_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_shared_lock_uses_shared_advisory_lock(monkeypatch):
+    connection = MagicMock(
+        execute=AsyncMock(
+            return_value=MagicMock(fetchone=AsyncMock(return_value=(True,)))
+        ),
+        close=AsyncMock(),
+    )
+    monkeypatch.setattr(
+        "database.document_lock.psycopg.AsyncConnection.connect",
+        AsyncMock(return_value=connection),
+    )
+    factory = MagicMock(kw={"bind": MagicMock(url=URL.create("postgresql+asyncpg"))})
+
+    async with document_work_lock(factory, str(uuid4()), shared=True) as acquired:
+        assert acquired
+
+    connection.execute.assert_awaited_once()
+    assert "pg_try_advisory_lock_shared" in connection.execute.await_args.args[0]
+    connection.close.assert_awaited_once()

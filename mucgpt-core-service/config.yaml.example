@@ -54,6 +54,18 @@ canvas_editor_max_chars: 524288
 # startup (extending it requires a core+frontend release). An empty list
 # disables raw HTML in the canvas entirely.
 canvas_allowed_html_tags: ["u"]
+
+# Glob-style host patterns ('*' matches any sequence of characters,
+# everything else is literal) whose links are rendered clickable with their
+# full URL (matched in full against the hostname — "*.muenchen.de" covers all
+# subdomains, a bare apex "muenchen.de" would need its own entry); exposed to
+# the frontend via /config. All other links stay clickable but lose query
+# string, fragment and userinfo; images are only loaded automatically from
+# these hosts; during PDF/DOCX export the core service also downloads images
+# hosted on these hosts server-side (https only). Empty list (code default):
+# every link stays sanitized.
+allowed_link_domains: ["*.muenchen.de"]
+
 frontend_version: "unknown"
 assistant_version: "unknown"
 footer_link_url: ""
@@ -87,18 +99,33 @@ documents:
   preview_max_chars: 1000
   # Deadlines in seconds for a whole upload/deletion. cleanup_timeout bounds the
   # cleanup after a failed upload and comes on top of ingestion_timeout.
-  # See docs/GETTING_STARTED.md#document-operation-deadlines for sizing guidance.
+  # See docs/operations/documents.md#document-operation-deadlines for sizing guidance.
   # xberg_timeout remains the HTTP inactivity timeout; parsing is bounded by
   # ingestion_timeout.
   ingestion_timeout: 300.0
   deletion_timeout: 90.0
   cleanup_timeout: 60.0
+  guardrails:
+    # Detect personal data and secrets in extracted text. Flagged documents show
+    # a warning and must be confirmed once before their text is stored. Findings
+    # store categories and counts only, never the matched values.
+    sensitive_content:
+      enabled: true
+      # Own organisation's addresses appear in nearly every letter; ignore them.
+      ignored_email_domains: []
+      # e.g. ["phone"] to stop flagging phone numbers in letterheads.
+      disabled_categories: []
 
 # Compliance cache settings
 # If enabled, compliance check results are cached in Redis and can be verified by the assistant service.
 compliance_cache_enabled: true
 # Time-to-live for compliance cache entries in seconds (default: 30 minutes)
 compliance_cache_ttl_seconds: 1800
+
+# Browser chat migration protection. Imports are admitted through a distributed
+# Redis slot limit so a large login wave cannot overwhelm checkpoint writes.
+chat_migration_max_concurrent_imports: 4
+chat_migration_slot_ttl_seconds: 300
 
 # Providers configuration
 # Connection settings (type/endpoint/api_key/api_version) live in this `providers`
@@ -144,6 +171,10 @@ models:
         ]
       enable_summarization: true
       enable_subagents: false
+      # Optional partial overrides; defaults: read_file=20, grep=20. Null means unlimited.
+      # builtin_tool_run_limits:
+      #   read_file: 30
+      #   grep: null
     model_info:
       auto_enrich_from_model_info_endpoint: true
       max_output_tokens: 16384
@@ -235,12 +266,14 @@ mcp:
       # group: "Wissensdatenbank"  # optional: group for all tools of this server (default: the source id)
       # require_approval: false  # optional: the user confirms each call before it is sent (default: false)
       # data_classification: "public"  # optional: highest data level the tools may receive: public | internal | confidential (default: public)
-       # overrides:  # optional: customize a tool's description, group, approval and/or data classification
+      # run_limit: 4  # optional: per-tool calls per turn; default is 10; null = unlimited
+       # overrides:  # optional: customize metadata and call limits for a discovered tool name
        #   - name: "searchConfluenceUsingCql"
        #     description: "Search Confluence content using CQL queries. Use for structured or advanced filtering."
        #     group: "Wissen Personal"
        #     require_approval: true
        #     data_classification: "internal"
+       #     run_limit: 2  # omitted inherits the source; null = unlimited
   cache_ttl: 43200
 
 # Redis Settings (optional - nested under redis key)

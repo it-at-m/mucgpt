@@ -1,0 +1,82 @@
+import { expect, it } from "vitest";
+
+import type { DocumentReviewSnapshot } from "../api/models";
+import { cancelMockDocumentReview, confirmMockDocumentReview, startMockDocumentReview, submitMockDocumentReview, uploadDocumentHandler } from "./handlers";
+
+function deferredJsonRequest<T>() {
+    let resolve!: (value: T) => void;
+    const json = new Promise<T>(done => (resolve = done));
+    return { request: { json: () => json } as unknown as Request, resolve };
+}
+
+it("redacts multiple findings in one code-point pass", async () => {
+    const text = "🙂 mail a@example.com; password=secret123";
+    const form = new FormData();
+    form.append("file", new File([text], "flagged.txt", { type: "text/plain" }));
+
+    const upload = await uploadDocumentHandler({
+        request: new Request("http://mucgpt.test", { method: "POST", body: form })
+    });
+    expect(upload.status).toBe(202);
+    const pending = (await upload.json()) as { id: string };
+    const reviewResponse = await startMockDocumentReview(pending.id);
+    const review = (await reviewResponse.json()) as DocumentReviewSnapshot;
+
+    const decisions = review.occurrences.map((_, occurrence_index) => ({ occurrence_index, decision: "redact" as const }));
+    const submitted = await submitMockDocumentReview({
+        request: new Request("http://mucgpt.test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: review.revision, decisions })
+        }),
+        params: { documentId: pending.id }
+    });
+
+    expect(submitted.status).toBe(200);
+    const updated = (await submitted.json()) as DocumentReviewSnapshot;
+    expect(updated.text).toBe("🙂 mail [REDACTED]; [REDACTED]");
+    expect(updated.occurrences).toEqual([]);
+});
+
+it("does not let stale review requests confirm or submit against a newer review", async () => {
+    const form = new FormData();
+    form.append("file", new File(["Safe document body"], "safe.txt", { type: "text/plain" }));
+    const upload = await uploadDocumentHandler({
+        request: new Request("http://mucgpt.test", { method: "POST", body: form })
+    });
+    expect(upload.status).toBe(201);
+    const document = (await upload.json()) as { id: string };
+
+    const firstResponse = await startMockDocumentReview(document.id);
+    const firstReview = (await firstResponse.json()) as DocumentReviewSnapshot;
+    const confirmRequest = deferredJsonRequest<{ revision: string }>();
+    const staleConfirm = confirmMockDocumentReview({
+        request: confirmRequest.request,
+        params: { documentId: document.id }
+    });
+
+    await cancelMockDocumentReview({ params: { documentId: document.id } });
+    const secondResponse = await startMockDocumentReview(document.id);
+    const secondReview = (await secondResponse.json()) as DocumentReviewSnapshot;
+    confirmRequest.resolve({ revision: firstReview.revision });
+
+    expect((await staleConfirm).status).toBe(409);
+    const stillActiveResponse = await startMockDocumentReview(document.id);
+    const stillActive = (await stillActiveResponse.json()) as DocumentReviewSnapshot;
+    expect(stillActive.revision).toBe(secondReview.revision);
+
+    const submitRequest = deferredJsonRequest<{ revision: string; decisions: [] }>();
+    const staleSubmit = submitMockDocumentReview({
+        request: submitRequest.request,
+        params: { documentId: document.id }
+    });
+    await cancelMockDocumentReview({ params: { documentId: document.id } });
+    const thirdResponse = await startMockDocumentReview(document.id);
+    const thirdReview = (await thirdResponse.json()) as DocumentReviewSnapshot;
+    submitRequest.resolve({ revision: secondReview.revision, decisions: [] });
+
+    expect((await staleSubmit).status).toBe(409);
+    const currentResponse = await startMockDocumentReview(document.id);
+    const currentReview = (await currentResponse.json()) as DocumentReviewSnapshot;
+    expect(currentReview.revision).toBe(thirdReview.revision);
+});

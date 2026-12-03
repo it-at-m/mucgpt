@@ -1,14 +1,22 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deleteDocumentApi, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import {
+    cancelDocumentReviewApi,
+    confirmDocumentReviewApi,
+    deleteDocumentApi,
+    listDocumentsApi,
+    startDocumentReviewApi,
+    submitDocumentReviewDecisionsApi,
+    uploadDocumentApi
+} from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
 import type { DocumentLibraryEntry, DocumentMetadata } from "../../api/models";
 import { DEFAULT_APP_CONFIG } from "../../constants";
 import { ConfigContext } from "../../context/ConfigContext";
-import type { ChatDocument } from "../ChatDocuments/documentSelection";
+import type { ChatDocument, LibraryChatDocument } from "../ChatDocuments/documentSelection";
 import { QuestionInput } from "./QuestionInput";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -18,7 +26,16 @@ vi.mock("@fluentui/react-components", async importOriginal => ({
     ...(await importOriginal<typeof import("@fluentui/react-components")>()),
     useAnnounce: () => ({ announce })
 }));
-vi.mock("../../api/documents-client", () => ({ listDocumentsApi: vi.fn(), deleteDocumentApi: vi.fn(), uploadDocumentApi: vi.fn() }));
+vi.mock("../../api/documents-client", () => ({
+    listDocumentsApi: vi.fn(),
+    deleteDocumentApi: vi.fn(),
+    uploadDocumentApi: vi.fn(),
+    isPendingDocumentReviewReference: (result: { status?: string }) => result.status === "pending_review",
+    startDocumentReviewApi: vi.fn(),
+    submitDocumentReviewDecisionsApi: vi.fn(),
+    confirmDocumentReviewApi: vi.fn(),
+    cancelDocumentReviewApi: vi.fn()
+}));
 
 const libraryEntry = (overrides: Partial<DocumentLibraryEntry> = {}): DocumentLibraryEntry => ({
     id: "library-1",
@@ -30,11 +47,12 @@ const libraryEntry = (overrides: Partial<DocumentLibraryEntry> = {}): DocumentLi
     preview_kind: "initial_excerpt",
     path: "/documents/library-1.txt",
     created_at: "2026-11-02",
+    guardrails: { sensitive_content: { findings: [], occurrences: [], confirmed_at: null } },
     status: "ready",
     ...overrides
 });
 
-const attached = ({ status = "ready", usedInChat = false }: { status?: "ready" | "unavailable"; usedInChat?: boolean } = {}): ChatDocument => ({
+const attached = ({ status = "ready", usedInChat = false }: { status?: "ready" | "unavailable"; usedInChat?: boolean } = {}): LibraryChatDocument => ({
     id: "library-1",
     name: "Policy.txt",
     size: 5,
@@ -71,6 +89,122 @@ const dropFiles = (files: File[]) => fireEvent.drop(screen.getByRole("textbox"),
 beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(cancelDocumentReviewApi).mockResolvedValue(undefined);
+    vi.mocked(submitDocumentReviewDecisionsApi).mockImplementation(async (_id, revision) => ({ ...reviewSnapshot(), revision }));
+    vi.mocked(confirmDocumentReviewApi).mockResolvedValue(flaggedUpload());
+});
+
+const flaggedUpload = (): DocumentMetadata =>
+    ({
+        ...libraryEntry({ id: "flagged", filename: "Antrag.txt" }),
+        guardrails: {
+            sensitive_content: {
+                findings: [{ category: "iban", kind: "pii", confidence: "certain", count: 2 }],
+                occurrences: [],
+                confirmed_at: null
+            }
+        }
+    }) as DocumentMetadata;
+
+const reviewSnapshot = () => ({
+    id: "flagged",
+    filename: "Antrag.txt",
+    text: "Call 555-1234",
+    occurrences: [
+        {
+            category: "phone" as const,
+            kind: "pii" as const,
+            confidence: "likely" as const,
+            start: 5,
+            end: 13,
+            provenance: { guardrail: "sensitive_content" as const, detector: "phone" }
+        }
+    ],
+    findings: [{ category: "phone" as const, kind: "pii" as const, confidence: "likely" as const, count: 1 }],
+    revision: "r1-test",
+    redacted: false
+});
+
+describe("QuestionInput sensitive documents", () => {
+    it.each([true, false])("reviews a flagged upload before attaching it (confirm=%s)", async confirm => {
+        vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "flagged", filename: "Antrag.txt", status: "pending_review" });
+        vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
+        render(<Harness />);
+        dropFiles([new File(["text"], "Antrag.txt")]);
+        await screen.findByRole("dialog");
+        if (confirm) {
+            fireEvent.click(screen.getByRole("radio", { name: "document_library.review_accept" }));
+            fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+            fireEvent.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
+        } else {
+            fireEvent.click(screen.getByRole("button", { name: "document_library.review_cancel" }));
+            fireEvent.click(await screen.findByRole("button", { name: "document_library.review_cancel_confirm" }));
+        }
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        await waitFor(() => expect(Boolean(screen.queryByText("document_library.guardrails_badge"))).toBe(confirm));
+        expect(confirmDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 1 : 0);
+        expect(cancelDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 0 : 1);
+    });
+
+    it("does not attach a completed review to a different chat", async () => {
+        vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "flagged", filename: "Flagged.txt", status: "pending_review" });
+        vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
+        const { rerender } = render(<Harness conversationKey="first" />);
+        dropFiles([new File(["text"], "Flagged.txt")]);
+        await screen.findByRole("dialog");
+        rerender(<Harness conversationKey="second" />);
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByText("Flagged.txt")).not.toBeInTheDocument());
+        expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+    });
+
+    it("does not start a pending upload review after switching chats", async () => {
+        let finishUpload: (result: { id: string; filename: string; status: "pending_review" }) => void = () => {};
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(resolve => (finishUpload = resolve)));
+        const { rerender } = render(<Harness conversationKey="first" />);
+        dropFiles([new File(["text"], "Flagged.txt")]);
+        rerender(<Harness conversationKey="second" />);
+
+        await act(async () => finishUpload({ id: "pending-document", filename: "Flagged.txt", status: "pending_review" }));
+
+        expect(startDocumentReviewApi).not.toHaveBeenCalled();
+    });
+
+    it("retries review initialization without uploading a second pending document", async () => {
+        vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "pending-document", filename: "Flagged.txt", status: "pending_review" });
+        vi.mocked(startDocumentReviewApi).mockRejectedValueOnce(new Error("temporary review failure")).mockResolvedValue(reviewSnapshot());
+        render(<Harness />);
+        dropFiles([new File(["text"], "Flagged.txt")]);
+
+        fireEvent.click(await screen.findByRole("button", { name: "document_library.retry_upload" }));
+
+        await screen.findByRole("dialog");
+        expect(uploadDocumentApi).toHaveBeenCalledTimes(1);
+        expect(startDocumentReviewApi).toHaveBeenNthCalledWith(1, "pending-document");
+        expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "pending-document");
+    });
+
+    it("allows a saved flagged document in a second chat and exposes badge details on focus", async () => {
+        render(
+            <Harness
+                conversationKey="second"
+                initialData={[{ ...attached(), status: "ready", confirmed: true, sensitiveFindings: flaggedUpload().guardrails.sensitive_content.findings! }]}
+            />
+        );
+        expect(sendButton()).toBeEnabled();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        const badge = screen.getByText("document_library.guardrails_badge");
+        badge.focus();
+        expect(badge).toHaveFocus();
+        expect(badge).toHaveTextContent("document_library.guardrails_badge_confirmed");
+    });
+
+    it("shows no warning for clean documents", () => {
+        render(<Harness initialData={[attached()]} />);
+
+        expect(screen.queryByText("document_library.save_question")).not.toBeInTheDocument();
+        expect(screen.queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
+    });
 });
 
 describe("QuestionInput documents", () => {
@@ -111,7 +245,7 @@ describe("QuestionInput documents", () => {
         expect(screen.getByRole("textbox")).toHaveFocus();
     });
 
-    it("moves focus on when a retried upload hides the chip's buttons", async () => {
+    it("moves focus to the cancel button when an upload is retried", async () => {
         vi.mocked(uploadDocumentApi).mockRejectedValueOnce(new ApiError("unsupported", 415));
         render(<Harness />);
 
@@ -123,7 +257,7 @@ describe("QuestionInput documents", () => {
         retry.focus();
         fireEvent.click(retry);
         expect(await screen.findByText("document_library.chip_processing")).toBeInTheDocument();
-        expect(screen.getByRole("textbox")).toHaveFocus();
+        expect(screen.getByRole("button", { name: "document_library.cancel_upload" })).toHaveFocus();
     });
 
     it("explains that removing a used document only stops future reads", () => {
@@ -147,6 +281,141 @@ describe("QuestionInput documents", () => {
         await waitFor(() => expect(sendButton()).toBeEnabled());
         expect(screen.getByText("Bericht.txt")).toBeInTheDocument();
         expect(announce).toHaveBeenCalledWith("document_library.announce_ready", { polite: true });
+    });
+
+    it("keeps focus in the composer when a focused upload completes", async () => {
+        let finishUpload: (document: DocumentMetadata) => void = () => {};
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(resolve => (finishUpload = resolve)));
+        render(<Harness />);
+        dropFiles([new File(["hello"], "Bericht.txt", { type: "text/plain" })]);
+        await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalledOnce());
+        screen.getByRole("button", { name: "document_library.cancel_upload" }).focus();
+
+        await act(async () =>
+            finishUpload({ ...libraryEntry({ id: "new", filename: "Bericht.txt" }), text_length: 5, preview: "hello", preview_kind: "initial_excerpt" })
+        );
+
+        expect(screen.getByRole("textbox")).toHaveFocus();
+    });
+
+    it("keeps focus in the composer when a focused upload is replaced by a duplicate", async () => {
+        let finishList: (documents: DocumentLibraryEntry[]) => void = () => {};
+        vi.mocked(listDocumentsApi).mockReturnValue(new Promise(resolve => (finishList = resolve)));
+        render(<Harness />);
+        dropFiles([new File(["12345"], "Policy.txt", { type: "text/plain" })]);
+        screen.getByRole("button", { name: "document_library.cancel_upload" }).focus();
+
+        await act(async () => finishList([libraryEntry()]));
+        expect(screen.getByRole("textbox")).toHaveFocus();
+        expect(uploadDocumentApi).not.toHaveBeenCalled();
+    });
+
+    it("does not move focus if the user leaves a pending upload before it completes", async () => {
+        let finishUpload: (document: DocumentMetadata) => void = () => {};
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(resolve => (finishUpload = resolve)));
+        render(<Harness />);
+        dropFiles([new File(["hello"], "Bericht.txt", { type: "text/plain" })]);
+        await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalledOnce());
+        screen.getByRole("button", { name: "document_library.cancel_upload" }).focus();
+        const menu = screen.getByRole("button", { name: "document_library.menu_trigger" });
+        menu.focus();
+
+        await act(async () =>
+            finishUpload({ ...libraryEntry({ id: "new", filename: "Bericht.txt" }), text_length: 5, preview: "hello", preview_kind: "initial_excerpt" })
+        );
+        expect(menu).toHaveFocus();
+    });
+
+    it("cancels an upload during duplicate checking without starting it or attaching a duplicate", async () => {
+        let finishList: (documents: DocumentLibraryEntry[]) => void = () => {};
+        vi.mocked(listDocumentsApi).mockReturnValue(new Promise(resolve => (finishList = resolve)));
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(() => {}));
+        render(<Harness />);
+
+        dropFiles([new File(["12345"], "Policy.txt", { type: "text/plain" }), new File(["x"], "Other.txt")]);
+        const firstChip = screen.getByText("Policy.txt").closest("li")!;
+        fireEvent.click(within(firstChip).getByRole("button", { name: "document_library.cancel_upload" }));
+        expect(screen.queryByText("Policy.txt")).not.toBeInTheDocument();
+        expect(sendButton()).toBeDisabled();
+
+        await act(async () => finishList([libraryEntry()]));
+        expect(screen.queryByText("document_library.duplicate_title")).not.toBeInTheDocument();
+        expect(vi.mocked(uploadDocumentApi).mock.calls.map(([file]) => file.name)).toEqual(["Other.txt"]);
+    });
+
+    it("cancels only the selected upload and ignores its late success", async () => {
+        const finish: Record<string, (document: DocumentMetadata) => void> = {};
+        const signals: Record<string, AbortSignal> = {};
+        vi.mocked(uploadDocumentApi).mockImplementation(
+            (file, signal) =>
+                new Promise(resolve => {
+                    signals[file.name] = signal!;
+                    finish[file.name] = resolve;
+                })
+        );
+        render(<Harness />);
+        dropFiles([new File(["a"], "A.txt"), new File(["b"], "B.txt")]);
+        await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalledTimes(2));
+
+        const cancelA = within(screen.getByText("A.txt").closest("li")!).getByRole("button", { name: "document_library.cancel_upload" });
+        const cancelB = within(screen.getByText("B.txt").closest("li")!).getByRole("button", { name: "document_library.cancel_upload" });
+        cancelA.focus();
+        fireEvent.click(cancelA);
+        expect(signals["A.txt"].aborted).toBe(true);
+        expect(signals["B.txt"].aborted).toBe(false);
+        expect(cancelB).toHaveFocus();
+        expect(sendButton()).toBeDisabled();
+        expect(announce).toHaveBeenCalledWith("document_library.announce_upload_cancelled", { polite: true });
+
+        await act(async () =>
+            finish["A.txt"]({ ...libraryEntry({ id: "a", filename: "A.txt" }), text_length: 1, preview: "a", preview_kind: "initial_excerpt" })
+        );
+        expect(screen.queryByText("A.txt")).not.toBeInTheDocument();
+        expect(announce).not.toHaveBeenCalledWith("document_library.announce_ready", { polite: true });
+
+        await act(async () =>
+            finish["B.txt"]({ ...libraryEntry({ id: "b", filename: "B.txt" }), text_length: 1, preview: "b", preview_kind: "initial_excerpt" })
+        );
+        expect(screen.getByText("B.txt")).toBeInTheDocument();
+        expect(sendButton()).toBeEnabled();
+        expect(deleteDocumentApi).not.toHaveBeenCalled();
+    });
+
+    it("uses a fresh signal on retry and restores focus and sending when cancelled", async () => {
+        vi.mocked(uploadDocumentApi)
+            .mockRejectedValueOnce(new ApiError("unsupported", 415))
+            .mockReturnValueOnce(new Promise(() => {}));
+        render(<Harness />);
+        dropFiles([new File(["x"], "Video.mp4")]);
+        fireEvent.click(await screen.findByRole("button", { name: "document_library.retry_upload" }));
+        await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalledTimes(2));
+        const firstSignal = vi.mocked(uploadDocumentApi).mock.calls[0][1];
+        const retrySignal = vi.mocked(uploadDocumentApi).mock.calls[1][1];
+        expect(retrySignal).not.toBe(firstSignal);
+
+        const cancel = screen.getByRole("button", { name: "document_library.cancel_upload" });
+        cancel.focus();
+        fireEvent.click(cancel);
+        expect(retrySignal?.aborted).toBe(true);
+        expect(firstSignal?.aborted).toBe(false);
+        expect(screen.getByRole("textbox")).toHaveFocus();
+        expect(sendButton()).toBeEnabled();
+    });
+
+    it("does not report a late failure after cancellation", async () => {
+        let failUpload: (error: Error) => void = () => {};
+        vi.mocked(uploadDocumentApi).mockReturnValue(new Promise((_resolve, reject) => (failUpload = reject)));
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        render(<Harness />);
+        dropFiles([new File(["x"], "Late.txt")]);
+        await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalledOnce());
+
+        fireEvent.click(screen.getByRole("button", { name: "document_library.cancel_upload" }));
+        await act(async () => failUpload(new Error("late failure")));
+        expect(screen.queryByText("Late.txt")).not.toBeInTheDocument();
+        expect(announce).not.toHaveBeenCalledWith("document_library.upload_failed_named", { alert: true });
+        expect(log).not.toHaveBeenCalled();
+        log.mockRestore();
     });
 
     it("keeps every result when several uploads finish at different times", async () => {

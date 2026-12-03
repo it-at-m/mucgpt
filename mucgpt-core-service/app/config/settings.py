@@ -27,11 +27,19 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from guardrails.sensitive_content.models import SensitiveContentCategory
+
 MODEL_INFO_TIMEOUT_SECONDS = 8.0
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 # Plain HTML tag name without attributes or brackets (canvas_allowed_html_tags).
 _HTML_TAG_NAME = re.compile(r"^[a-z][a-z0-9]*$")
+
+# allowed_link_domains sanity check: entries are glob-style patterns and
+# everything except '*' is interpreted literally, so even regex syntax never
+# escapes it — only the typo shapes that can never match a hostname (scheme,
+# port, userinfo, path, whitespace) fail.
+_LINK_PATTERN_INVALID = re.compile(r"[\s:/@]")
 
 # Raw HTML tags the canvas editor schema understands (mirrors
 # CANVAS_SUPPORTED_HTML_TAGS in mucgpt-frontend canvasHtmlWhitelist.ts;
@@ -127,12 +135,32 @@ DeepAgentBuiltinTool = Literal[
 ]
 
 
+DEFAULT_BUILTIN_TOOL_RUN_LIMITS: dict[DeepAgentBuiltinTool, int | None] = {
+    "read_file": 20,
+    "grep": 20,
+}
+
+
 class DeepAgentModelConfig(BaseModel):
     """Model-specific Deep Agents harness configuration."""
 
     enabled_builtin_tools: set[DeepAgentBuiltinTool] = Field(default_factory=set)
+    builtin_tool_run_limits: dict[DeepAgentBuiltinTool, PositiveInt | None] = Field(
+        default_factory=DEFAULT_BUILTIN_TOOL_RUN_LIMITS.copy
+    )
     enable_subagents: bool = False
     enable_summarization: bool | None = False
+
+    @field_validator("builtin_tool_run_limits", mode="before")
+    @staticmethod
+    def merge_builtin_tool_run_limits(value):
+        # Partial overrides retain defaults; explicit null disables one limit,
+        # and null for the whole section disables all of them.
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            return {**DEFAULT_BUILTIN_TOOL_RUN_LIMITS, **value}
+        return value
 
 
 class ProviderConfig(BaseModel):
@@ -451,6 +479,7 @@ class MCPToolOverride(BaseModel):
     group: str | None = None
     require_approval: bool | None = None
     data_classification: DataClassification | None = None
+    run_limit: PositiveInt | None = None
 
     @field_validator("group")
     @staticmethod
@@ -475,6 +504,7 @@ class MCPSourceConfig(BaseModel):
     require_approval: bool = False
     data_classification: DataClassification = DEFAULT_DATA_CLASSIFICATION
     overrides: list[MCPToolOverride] | None = None
+    run_limit: PositiveInt | None = None
 
     @field_validator("forward_auth_override", mode="before")
     @staticmethod
@@ -543,6 +573,24 @@ class DBConfig(BaseModel):
     password: SecretStr = SecretStr("admin")
 
 
+class SensitiveContentGuardrailConfig(BaseModel):
+    """Detect personal data and secrets in extracted document text."""
+
+    enabled: bool = True
+    # Own organisation's addresses (e.g. "muenchen.de") appear in nearly every
+    # official letter; ignoring them avoids flagging every upload.
+    ignored_email_domains: list[str] = Field(default_factory=list)
+    disabled_categories: list[SensitiveContentCategory] = Field(default_factory=list)
+
+
+class DocumentGuardrailsConfig(BaseModel):
+    """Guardrails applied while documents cross into MUCGPT storage."""
+
+    sensitive_content: SensitiveContentGuardrailConfig = Field(
+        default_factory=SensitiveContentGuardrailConfig
+    )
+
+
 class DocumentConfig(BaseModel):
     """Bounds for the extracted-text document library (not the legacy /parse API)."""
 
@@ -553,6 +601,9 @@ class DocumentConfig(BaseModel):
     ingestion_timeout: PositiveSeconds = 300.0
     deletion_timeout: PositiveSeconds = 90.0
     cleanup_timeout: PositiveSeconds = 60.0
+    guardrails: DocumentGuardrailsConfig = Field(
+        default_factory=DocumentGuardrailsConfig
+    )
 
 
 class PromptConfig(BaseModel):
@@ -655,6 +706,10 @@ class Settings(BaseSettings):
     ai_act_compliance_check_enabled: bool = True
     compliance_cache_enabled: bool = True
     compliance_cache_ttl_seconds: PositiveInt = 30 * 60
+    # Bound concurrent one-time browser chat imports across all core instances.
+    # Each lease expires so a crashed worker cannot consume a slot forever.
+    chat_migration_max_concurrent_imports: PositiveInt = 4
+    chat_migration_slot_ttl_seconds: PositiveInt = 5 * 60
 
     # Canvas
     # Maximum persisted canvas content length (characters); the agent tools and
@@ -669,6 +724,13 @@ class Settings(BaseSettings):
     # frontend sanitizer escapes to literal text. An empty list disables raw
     # HTML in the canvas entirely.
     canvas_allowed_html_tags: list[str] = ["u"]
+
+    # Glob-style host patterns ('*' matches any sequence of characters,
+    # everything else is literal) whose links render clickable without URL
+    # sanitization; matched in full against the URL hostname. "*.company.de"
+    # covers subdomains, the apex needs its own entry; invalid shapes fail
+    # startup validation.
+    allowed_link_domains: list[str] = []
 
     # Nested sub-configurations
     sso: SSOConfig = Field(default_factory=SSOConfig)
@@ -723,6 +785,47 @@ class Settings(BaseSettings):
                     f"canvas_allowed_html_tags entry {tag!r} is not supported by this "
                     f"release. Supported tags: {sorted(SUPPORTED_CANVAS_HTML_TAGS)}. "
                     "Extending the whitelist requires a core+frontend release."
+                )
+        return settings
+
+    @field_validator("allowed_link_domains", mode="before")
+    @classmethod
+    def normalize_allowed_link_domains(cls, value):
+        """Lowercases entries so YAML/env can carry 'WWW.Muenchen.de'."""
+        if not isinstance(value, list):
+            return value
+        return [entry.lower() if isinstance(entry, str) else entry for entry in value]
+
+    @model_validator(mode="after")
+    @staticmethod
+    def validate_allowed_link_domains(settings) -> "Settings":
+        """Glob pattern sanity: the frontend ports the same '*' translation,
+        so arbitrary regex syntax is a harmless literal — but entries
+        containing scheme/port/userinfo/path characters can never match a
+        hostname, non-ASCII entries can never match (URL hosts are punycode),
+        and a '*' whose remainder holds fewer than two dots reaches lookalike
+        hosts such as 'evil-company.de', always a config mistake."""
+        for domain in settings.allowed_link_domains:
+            if (
+                not isinstance(domain, str)
+                or not domain
+                or not domain.isascii()
+                or _LINK_PATTERN_INVALID.search(domain)
+            ):
+                raise ValueError(
+                    f"Invalid allowed_link_domains entry {domain!r}: entries are "
+                    "glob-style host patterns like '*.company.de' where '*' matches "
+                    "any sequence of characters. Lowercase ASCII hostnames only (use "
+                    "punycode 'xn--' A-labels for IDN) — empty entries, scheme, port, "
+                    "userinfo, path and whitespace never match — and a '*' must be "
+                    "followed by at least two dots so the pattern ends in a fixed "
+                    "domain ('*.de' or 'company.de*' are not allowed)."
+                )
+            if "*" in domain and domain[domain.rfind("*") + 1 :].count(".") < 2:
+                raise ValueError(
+                    f"Invalid allowed_link_domains entry {domain!r}: a '*' must be "
+                    "followed by at least two dots ('*.de' or 'company.de*' would "
+                    "also match lookalike hosts)."
                 )
         return settings
 

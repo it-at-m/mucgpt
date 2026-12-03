@@ -1,5 +1,6 @@
 """HTTP upload contract, identity, and real ingestion compensation without infra."""
 
+import json
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -13,6 +14,7 @@ from langgraph.store.memory import InMemoryStore
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+from tests.document_disconnect import upload_disconnected_during_extraction
 
 from api.routers import document_router
 from backend import api_app, backend
@@ -20,8 +22,12 @@ from config.settings import DocumentConfig, SSOSettings, get_sso_settings
 from core import document_service as services
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
-from core.virtual_file_system_helper import FileStoreManager, get_document_namespace
+from core.virtual_file_system_helper import (
+    FileStoreManager,
+    get_document_namespace,
+)
 from database.database_models import Base, Document
+from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
 
 pytestmark = pytest.mark.integration
 
@@ -43,6 +49,13 @@ def upload_api(monkeypatch):
                 session.rollback()
                 raise
 
+    @asynccontextmanager
+    async def session_scope():
+        with Session(engine) as session:
+            yield MagicMock(execute=AsyncMock(side_effect=session.execute))
+
+    session_factory = MagicMock(side_effect=session_scope, begin=begin)
+
     store = InMemoryStore()
     monkeypatch.setattr(FileStoreManager, "_file_store", store)
     parser = MagicMock(parse=AsyncMock(return_value="First line\r\nSecond line\n"))
@@ -54,10 +67,15 @@ def upload_api(monkeypatch):
 
     monkeypatch.setattr(services, "document_work_lock", work_lock)
     service = services.DocumentIngestionService(
-        MagicMock(begin=begin), DocumentConfig(preview_max_chars=10)
+        session_factory, DocumentConfig(preview_max_chars=10)
     )
     factory = MagicMock(return_value=service)
     monkeypatch.setattr(document_router, "DocumentIngestionService", factory)
+    monkeypatch.setattr(
+        document_router,
+        "DocumentReviewService",
+        lambda: services.DocumentReviewService(session_factory, service.settings),
+    )
     owner = AuthenticationResult(
         user_id="demo-user-5", token="secret-test-token", department="shared-department"
     )
@@ -121,6 +139,14 @@ def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_
         "preview_kind": "initial_excerpt",
         "path": f"/documents/{document_id}.txt",
         "created_at": metadata["created_at"],
+        "guardrails": {
+            "sensitive_content": {
+                "findings": [],
+                "occurrences": [],
+                "confirmed_at": None,
+                "redacted": False,
+            },
+        },
     }
     assert metadata["created_at"]
     row = rows(engine)[0]
@@ -195,13 +221,15 @@ def test_extraction_rejection_releases_reservation(upload_api, text, expected, d
     assert store.search(get_document_namespace(owner.user_id)) == []
 
 
-def test_eleventh_upload_returns_conflict_without_eviction(upload_api):
+def test_upload_beyond_library_limit_returns_conflict_without_eviction(upload_api):
     client, _, parser, engine, _, _, _ = upload_api
-    ids = [post_document(client).json()["id"] for _ in range(10)]
+    ids = [post_document(client).json()["id"] for _ in range(DOCUMENT_LIMIT)]
     response = post_document(client)
     assert response.status_code == 409
-    assert response.json() == {"detail": "Document library limit of 10 reached"}
-    assert parser.parse.await_count == 10
+    assert response.json() == {
+        "detail": f"Document library limit of {DOCUMENT_LIMIT} reached"
+    }
+    assert parser.parse.await_count == DOCUMENT_LIMIT
     assert {row.id for row in rows(engine)} == set(ids)
     assert all(row.status == "ready" for row in rows(engine))
 
@@ -273,8 +301,12 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
     schema = api_app.openapi()
     operation = schema["paths"]["/v1/documents"]["post"]
     assert "multipart/form-data" in operation["requestBody"]["content"]
+    assert operation["responses"]["202"]["content"]["application/json"]["schema"][
+        "$ref"
+    ] == ("#/components/schemas/PendingDocumentReviewReference")
     assert set(operation["responses"]) == {
         "201",
+        "202",
         "400",
         "409",
         "413",
@@ -288,3 +320,115 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
     properties = schema["components"]["schemas"]["DocumentMetadata"]["properties"]
     assert "preview" in properties and "path" in properties
     assert not {"content", "user_id", "storage_key", "namespace"} & properties.keys()
+
+
+def test_flagged_upload_is_pending_until_owner_reviews_and_confirms(upload_api):
+    client, _, parser, engine, store, owner, _ = upload_api
+    parser.parse.return_value = "Email: user@example.org"
+    pending = post_document(client)
+    assert pending.status_code == 202
+    assert pending.json()["status"] == "pending_review"
+    document_id = pending.json()["id"]
+    assert "user@example.org" not in pending.text
+    assert rows(engine)[0].status == "pending_review"
+    row = rows(engine)[0]
+    namespace = get_document_namespace(owner.user_id)
+    assert store.get(namespace, row.storage_key) is None
+    assert (
+        store.get(namespace, row.review_state["draft_storage_key"]).value["content"]
+        == "Email: user@example.org"
+    )
+
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review")
+    assert snapshot.status_code == 200
+    assert snapshot.headers["cache-control"] == "no-store"
+    assert snapshot.json()["text"] == "Email: user@example.org"
+    assert "user@example.org" not in str(snapshot.json()["occurrences"])
+    decisions = [
+        {"occurrence_index": index, "decision": "accept"}
+        for index, _ in enumerate(snapshot.json()["occurrences"])
+    ]
+    decided = client.post(
+        f"/api/v1/documents/{document_id}/review/decisions",
+        json={"revision": snapshot.json()["revision"], "decisions": decisions},
+    )
+    assert decided.status_code == 200
+    saved = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={"revision": decided.json()["revision"]},
+    )
+    assert saved.status_code == 200
+    guardrail = saved.json()["guardrails"]["sensitive_content"]
+    assert guardrail["confirmed_at"]
+    assert guardrail["findings"][0]["category"] == "email"
+    assert rows(engine)[0].status == "ready"
+
+
+@pytest.mark.asyncio
+async def test_disconnected_flagged_upload_remains_pending_for_review(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, store, owner, _ = upload_api
+
+    async def check_processing():
+        assert len(rows(engine)) == 1
+        assert rows(engine)[0].status == "processing"
+        assert store.search(get_document_namespace(owner.user_id)) == []
+
+    attempts = await upload_disconnected_during_extraction(
+        client.app, "/api/v1/documents", parser, monkeypatch, check_processing
+    )
+
+    assert (
+        next(
+            message for message in attempts if message["type"] == "http.response.start"
+        )["status"]
+        == 202
+    )
+    body = b"".join(message.get("body", b"") for message in attempts)
+    pending = json.loads(body)
+    assert pending["status"] == "pending_review"
+    assert b"user@example.org" not in body
+    row = rows(engine)[0]
+    assert row.status == "pending_review"
+    namespace = get_document_namespace(owner.user_id)
+    assert (
+        store.get(namespace, row.review_state["draft_storage_key"]).value["content"]
+        == "Contact: user@example.org"
+    )
+    assert store.get(namespace, row.storage_key) is None
+
+
+def test_pending_review_cleanup_failure_returns_safe_server_error(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, store, owner, _ = upload_api
+    parser.parse.return_value = "Email: user@example.org"
+    pending = post_document(client)
+    monkeypatch.setattr(
+        DocumentRepository,
+        "remove_after_cleanup",
+        AsyncMock(side_effect=RuntimeError("private catalog failure")),
+    )
+
+    response = client.delete(f"/api/v1/documents/{pending.json()['id']}/review")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Document review could not be cancelled."}
+    assert len(rows(engine)) == 1
+    assert rows(engine)[0].status == "deleting"
+    assert store.search(get_document_namespace(owner.user_id)) == []
+
+
+def test_scan_error_returns_retryable_response_and_stores_nothing(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, store, owner, _ = upload_api
+    monkeypatch.setattr(
+        services, "scan_text", MagicMock(side_effect=RuntimeError("private value"))
+    )
+    response = post_document(client)
+    assert response.status_code == 503
+    assert "private value" not in response.text
+    assert rows(engine) == []
+    assert store.search(get_document_namespace(owner.user_id)) == []

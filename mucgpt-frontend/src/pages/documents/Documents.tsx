@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+    AriaLiveAnnouncer,
     Body1,
     Caption1,
     Dialog,
@@ -15,18 +16,20 @@ import {
     Text,
     Title2,
     Title3,
-    mergeClasses
+    mergeClasses,
+    useAnnounce
 } from "@fluentui/react-components";
 import { ArrowClockwise16Regular, ArrowUpload20Regular, ArrowUpload32Regular, Dismiss20Regular } from "@fluentui/react-icons";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
-import { deleteDocumentApi, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import { deleteDocumentApi, isPendingDocumentReviewReference, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
 import type { DocumentLibraryEntry } from "../../api/models";
 import { DOCUMENT_LIBRARY_LIMIT } from "../../components/ChatDocuments/documentSelection";
 import { getUploadErrorKey } from "../../components/ChatDocuments/uploadErrors";
 import { useFileDropZone } from "../../components/ChatDocuments/useFileDropZone";
 import { useFilePicker } from "../../components/ChatDocuments/useFilePicker";
+import { useDocumentReview } from "../../components/ChatDocuments/useDocumentReview";
 import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import { useConfigContext } from "../../context/ConfigContext";
 import { getStoredParsedDocuments, removeStoredParsedDocument, type StoredParsedDocument } from "../../service/parsedDocumentStorage";
@@ -35,8 +38,10 @@ import { toIntlLocale } from "../../utils/locale";
 import { LegacyDocumentRow, LibraryDocumentRow, UploadRow, type PendingUpload } from "./DocumentRows";
 import styles from "./Documents.module.css";
 
-const Documents = () => {
+const DocumentsContent = () => {
     const { t, i18n } = useTranslation();
+    const { announce } = useAnnounce();
+    const { reviewDocument, dialog, isOpen: isReviewOpen } = useDocumentReview();
     const navigate = useNavigate();
     const { document_processing_enabled: isDocumentProcessingEnabled } = useConfigContext();
     const [documents, setDocuments] = useState<DocumentLibraryEntry[] | null>(null);
@@ -48,6 +53,20 @@ const Documents = () => {
     const [legacyDocuments, setLegacyDocuments] = useState<StoredParsedDocument[]>(getStoredParsedDocuments);
 
     const loadRequestIdRef = useRef(0);
+    const uploadControllersRef = useRef(new Map<string, AbortController>());
+    const uploadButtonRef = useRef<HTMLButtonElement>(null);
+    const restoreFocusRef = useRef(false);
+
+    useEffect(() => {
+        if (!restoreFocusRef.current || isReviewOpen) return;
+        restoreFocusRef.current = false;
+        if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
+        else document.getElementById("document-library-title")?.focus();
+    }, [isReviewOpen, uploads]);
+
+    const restoreUploadFocusIfNeeded = useCallback((id: string) => {
+        if (document.activeElement?.closest("[data-upload-id]")?.getAttribute("data-upload-id") === id) restoreFocusRef.current = true;
+    }, []);
 
     // Parallel uploads each reload the list; only the latest request reflects every finished upload.
     const loadDocuments = useCallback(async () => {
@@ -71,17 +90,41 @@ const Documents = () => {
 
     const runUpload = useCallback(
         async (upload: PendingUpload) => {
+            const controller = new AbortController();
+            uploadControllersRef.current.set(upload.id, controller);
+            let pendingReviewDocumentId = upload.pendingReviewDocumentId;
             try {
-                const document = await uploadDocumentApi(upload.file);
+                const uploaded = pendingReviewDocumentId
+                    ? { id: pendingReviewDocumentId, filename: upload.file.name, status: "pending_review" as const }
+                    : await uploadDocumentApi(upload.file, controller.signal);
+                if (controller.signal.aborted || uploadControllersRef.current.get(upload.id) !== controller) return;
+                if (isPendingDocumentReviewReference(uploaded)) pendingReviewDocumentId = uploaded.id;
+                const document = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id, controller.signal) : uploaded;
+                if (!document) {
+                    setUploads(current => current.filter(entry => entry.id !== upload.id));
+                    await loadDocuments();
+                    return;
+                }
                 // The row stays until the reloaded list contains the document, so it never disappears in between.
-                setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, documentId: document.id } : entry)));
+                restoreUploadFocusIfNeeded(upload.id);
+                setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, documentId: uploaded.id } : entry)));
             } catch (error) {
+                if (controller.signal.aborted || uploadControllersRef.current.get(upload.id) !== controller) return;
+                if (error instanceof DOMException && error.name === "AbortError") {
+                    restoreFocusRef.current = true;
+                    setUploads(current => current.filter(entry => entry.id !== upload.id));
+                    return;
+                }
                 console.error("Failed to upload document:", error);
-                setUploads(current => current.map(entry => (entry.id === upload.id ? { ...entry, errorMessage: t(getUploadErrorKey(error)) } : entry)));
+                setUploads(current =>
+                    current.map(entry => (entry.id === upload.id ? { ...entry, pendingReviewDocumentId, errorMessage: t(getUploadErrorKey(error)) } : entry))
+                );
+            } finally {
+                if (uploadControllersRef.current.get(upload.id) === controller) uploadControllersRef.current.delete(upload.id);
             }
             await loadDocuments();
         },
-        [loadDocuments, t]
+        [loadDocuments, reviewDocument, restoreUploadFocusIfNeeded, t]
     );
 
     const uploadFiles = useCallback(
@@ -95,11 +138,23 @@ const Documents = () => {
 
     const retryUpload = (upload: PendingUpload) => {
         const retried = { ...upload, errorMessage: undefined };
+        restoreUploadFocusIfNeeded(upload.id);
         setUploads(current => current.map(entry => (entry.id === upload.id ? retried : entry)));
         void runUpload(retried);
     };
 
-    const removeUpload = (upload: PendingUpload) => setUploads(current => current.filter(entry => entry.id !== upload.id));
+    const removeUpload = (upload: PendingUpload) => {
+        const controller = uploadControllersRef.current.get(upload.id);
+        // A successful upload waiting for the list to refresh can no longer be cancelled.
+        if (!upload.errorMessage && !controller) return;
+        if (controller) {
+            uploadControllersRef.current.delete(upload.id);
+            controller.abort();
+            announce(t("document_library.announce_upload_cancelled", { name: upload.file.name }), { polite: true });
+        }
+        restoreUploadFocusIfNeeded(upload.id);
+        setUploads(current => current.filter(entry => entry.id !== upload.id));
+    };
 
     const { openFilePicker, inputProps: fileInputProps } = useFilePicker(uploadFiles);
 
@@ -125,13 +180,28 @@ const Documents = () => {
         });
     };
 
+    const reviewLibraryDocument = (document: DocumentLibraryEntry) => {
+        setActionError(undefined);
+        return withBusy(document.id, async () => {
+            try {
+                await reviewDocument(document.id);
+            } catch (error) {
+                console.error("Failed to review document:", error);
+                setActionError(t("document_library.review_error"));
+            }
+            await loadDocuments();
+        });
+    };
+
     const migrateLegacyDocument = (document: StoredParsedDocument) => {
         setActionError(undefined);
         return withBusy(document.id, async () => {
             // Only the extracted text was kept in the browser, so it is stored as a text file.
             const filename = document.name.toLowerCase().endsWith(".txt") ? document.name : `${document.name}.txt`;
             try {
-                await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }));
+                const uploaded = await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }));
+                const published = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id) : uploaded;
+                if (!published) return;
                 removeStoredParsedDocument(document.id);
                 setLegacyDocuments(getStoredParsedDocuments());
             } catch (error) {
@@ -176,13 +246,13 @@ const Documents = () => {
         <main className={styles.page} {...dropZoneProps}>
             <div className={mergeClasses(styles.content, isDragActive && !isEmpty && styles.dragActive)}>
                 <header className={styles.header}>
-                    <Title2 as="h1" className={styles.title}>
+                    <Title2 as="h1" className={styles.title} id="document-library-title" tabIndex={-1}>
                         {t("document_library.page_title")}
                     </Title2>
                     {documents !== null && !isEmpty && (
                         <div className={styles.headerActions}>
                             <Text className={styles.quota}>{t("document_library.quota", usage)}</Text>
-                            <Button appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
+                            <Button ref={uploadButtonRef} appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
                                 {t("document_library.upload")}
                             </Button>
                         </div>
@@ -234,7 +304,7 @@ const Documents = () => {
                         </span>
                         <Subtitle2 as="h2">{t("document_library.empty_title")}</Subtitle2>
                         <Body1>{t("document_library.empty_message")}</Body1>
-                        <Button appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
+                        <Button ref={uploadButtonRef} appearance="primary" icon={<ArrowUpload20Regular />} disabled={!canUpload} onClick={openFilePicker}>
                             {t("document_library.upload")}
                         </Button>
                         {legacyDocuments.length > 0 && <Caption1 className={styles.emptyHint}>{t("document_library.empty_browser_hint")}</Caption1>}
@@ -253,6 +323,7 @@ const Documents = () => {
                                 isBusy={busyIds.includes(document.id)}
                                 formatDate={formatDate}
                                 onStartChat={() => navigate(`/chat?new=${Date.now()}&documents=${encodeURIComponent(document.id)}`)}
+                                onReview={() => void reviewLibraryDocument(document)}
                                 onDelete={() => setDocumentToDelete(document)}
                             />
                         ))}
@@ -282,6 +353,7 @@ const Documents = () => {
                 )}
             </div>
 
+            {dialog}
             <Dialog open={documentToDelete !== null} onOpenChange={(_, data) => !data.open && setDocumentToDelete(null)}>
                 <DialogSurface>
                     <DialogBody>
@@ -308,5 +380,11 @@ const Documents = () => {
         </main>
     );
 };
+
+const Documents = () => (
+    <AriaLiveAnnouncer>
+        <DocumentsContent />
+    </AriaLiveAnnouncer>
+);
 
 export default Documents;

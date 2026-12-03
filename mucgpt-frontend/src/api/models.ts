@@ -58,6 +58,56 @@ export type CanvasState = {
     truncated?: boolean;
 };
 
+/** Mirrors `SensitiveContentCategory` in the core service guardrail. */
+export type SensitiveContentCategory =
+    | "email"
+    | "phone"
+    | "iban"
+    | "credit_card"
+    | "tax_id"
+    | "social_security_number"
+    | "id_document_number"
+    | "date_of_birth"
+    | "private_key"
+    | "access_token"
+    | "jwt"
+    | "connection_string"
+    | "credential_assignment"
+    | "high_entropy_secret";
+
+/** Likely personal data or secrets found in a document's text; counts only, never the values. */
+export type SensitiveContentFinding = {
+    category: SensitiveContentCategory;
+    kind: "pii" | "secret";
+    confidence: "certain" | "likely";
+    count: number;
+};
+
+/** A value-free detector result positioned in the exact stored extracted text. */
+export type SensitiveContentOccurrence = {
+    category: SensitiveContentCategory;
+    kind: "pii" | "secret";
+    confidence: "certain" | "likely";
+    /** End-exclusive Unicode code-point offsets, not UTF-16 string indices. */
+    start: number;
+    end: number;
+    provenance: {
+        guardrail: "sensitive_content";
+        detector: string;
+    };
+};
+
+export type SensitiveContentGuardrail = {
+    findings: SensitiveContentFinding[] | null;
+    occurrences: SensitiveContentOccurrence[] | null;
+    confirmed_at: string | null;
+    redacted?: boolean;
+};
+
+export type DocumentGuardrails = {
+    sensitive_content: SensitiveContentGuardrail;
+};
+
 export type DocumentMetadata = {
     id: string;
     filename: string;
@@ -68,13 +118,35 @@ export type DocumentMetadata = {
     preview_kind: string;
     path: string;
     created_at: string;
+    guardrails: DocumentGuardrails;
 };
 
 export type DocumentLibraryEntry = Omit<DocumentMetadata, "text_length" | "preview" | "preview_kind"> & {
     text_length: number | null;
     preview: string | null;
     preview_kind: string | null;
-    status: "processing" | "ready" | "deleting";
+    status: "processing" | "pending_review" | "ready" | "deleting";
+};
+
+export type PendingDocumentReviewReference = {
+    id: string;
+    filename: string;
+    status: "pending_review";
+};
+
+export type DocumentReviewSnapshot = {
+    id: string;
+    filename: string;
+    text: string;
+    occurrences: SensitiveContentOccurrence[];
+    findings: SensitiveContentFinding[];
+    revision: string;
+    redacted: boolean;
+};
+
+export type DocumentReviewDecision = {
+    occurrence_index: number;
+    decision: "accept" | "redact";
 };
 
 export type ChatRequest = {
@@ -129,6 +201,8 @@ export interface ApplicationConfig {
     canvas_editor_max_chars: number;
     /** HTML tag names allowed inside canvas markdown (e.g. "u"); everything else is escaped to literal text by the canvas sanitizer. */
     canvas_allowed_html_tags: string[];
+    /** Glob-style host patterns ('*' matches any character sequence, everything else is literal) whose links render clickable without URL sanitization (full match on the URL hostname). Other links lose query string, fragment and userinfo but stay clickable. */
+    allowed_link_domains: string[];
     footer_link_url?: string;
     footer_label?: string;
     faq_url?: string;

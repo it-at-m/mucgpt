@@ -1,6 +1,9 @@
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -17,6 +20,7 @@ from core.document_service import (
     InvalidDocumentSelectionError,
     SelectedDocument,
 )
+from core.virtual_file_system_helper import get_document_storage_key
 from database import document_catalog, document_repo
 
 
@@ -57,15 +61,19 @@ def test_document_ids_require_a_list_of_strings(document_ids):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "error, status_code",
+    "error, status_code, detail",
     [
-        (None, None),
-        (InvalidDocumentSelectionError("Invalid IDs"), 400),
-        (DocumentUnavailableError("Documents unavailable"), 404),
+        (None, None, None),
+        (InvalidDocumentSelectionError("Invalid IDs"), 400, "Invalid IDs"),
+        (
+            DocumentUnavailableError("Documents unavailable"),
+            404,
+            "Documents unavailable",
+        ),
     ],
 )
 async def test_selection_uses_authenticated_service_and_closes_session(
-    monkeypatch, user_info, error, status_code
+    monkeypatch, user_info, error, status_code, detail
 ):
     session_context = MagicMock()
     session = session_context.__aenter__.return_value
@@ -77,17 +85,29 @@ async def test_selection_uses_authenticated_service_and_closes_session(
     )
     repository = MagicMock()
     monkeypatch.setattr(document_repo, "DocumentRepository", repository)
+    document_id = str(uuid4())
+    monkeypatch.setattr(
+        virtual_file_system_helper,
+        "document_work_lock",
+        lambda *_args, **_kwargs: _successful_work_lock(),
+    )
+    monkeypatch.setattr(
+        virtual_file_system_helper,
+        "read_document_storage_text",
+        AsyncMock(return_value="x"),
+    )
     documents = (
         SelectedDocument(
-            id="authorized-id",
+            id=document_id,
             filename="authorized.txt",
             mime_type="text/plain",
             original_size=1,
             text_length=1,
             preview="x",
             preview_kind="text",
-            path="/documents/authorized.txt",
+            path=f"/documents/{document_id}.txt",
             created_at=datetime.now(UTC),
+            storage_key=get_document_storage_key(document_id),
         ),
     )
     resolver = AsyncMock(
@@ -98,22 +118,31 @@ async def test_selection_uses_authenticated_service_and_closes_session(
         return_value=SimpleNamespace(resolve_selected_documents=resolver)
     )
     monkeypatch.setattr(document_service, "DocumentService", service)
-    request = completion_request(document_ids=["requested-id"])
+    request = completion_request(document_ids=[document_id])
 
     if error:
         with pytest.raises(HTTPException) as exc:
             await virtual_file_system_helper.get_documents_for_agent(request, user_info)
         assert exc.value.status_code == status_code
-        assert exc.value.detail == str(error)
+        assert exc.value.detail == detail
     else:
         assert await virtual_file_system_helper.get_documents_for_agent(
             request, user_info
-        ) == list(documents)
+        ) == [replace(documents[0], text_snapshot="x")]
 
-    repository.assert_called_once_with(session)
-    service.assert_called_once_with(repository.return_value)
-    resolver.assert_awaited_once_with(user_info, request.document_ids)
-    session_context.__aexit__.assert_awaited_once()
+    expected_calls = 1 if error else 2
+    assert repository.call_count == expected_calls
+    repository.assert_called_with(session)
+    assert service.call_count == expected_calls
+    service.assert_called_with(repository.return_value)
+    assert resolver.await_count == (1 if error else 2)
+    resolver.assert_any_await(user_info, request.document_ids)
+    assert session_context.__aexit__.await_count == (1 if error else 2)
+
+
+@asynccontextmanager
+async def _successful_work_lock():
+    yield True
 
 
 @pytest.mark.asyncio

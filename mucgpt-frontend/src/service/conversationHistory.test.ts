@@ -6,6 +6,7 @@ import { StorageService } from "./storage";
 import { ASSISTANT_STORE, CHAT_STORE } from "../constants";
 import { loadConversation, syncConversationHistory, toChatTurns } from "./conversationHistory";
 import { migrateLocalChatsToBackend } from "./chatMigration/chatMigration";
+import { getApprovedImageUrls } from "../components/MarkdownRenderer/imageApprovals";
 
 vi.mock("../api/conversations-client", () => ({
     getConversationMessagesApi: vi.fn(),
@@ -27,7 +28,7 @@ describe("conversation history", () => {
         vi.spyOn(StorageService.prototype, "connectToDB").mockResolvedValue({ put, close } as never);
         vi.spyOn(StorageService.prototype, "get").mockResolvedValue(undefined);
         vi.spyOn(StorageService.prototype, "getAll").mockResolvedValue([]);
-        vi.mocked(migrateLocalChatsToBackend).mockResolvedValue(undefined);
+        vi.mocked(migrateLocalChatsToBackend).mockResolvedValue({ migratedIds: new Set() });
         vi.mocked(listConversationsApi).mockResolvedValue([
             {
                 conversation_id: "thread",
@@ -44,6 +45,7 @@ describe("conversation history", () => {
         const order: string[] = [];
         vi.mocked(migrateLocalChatsToBackend).mockImplementation(async () => {
             order.push("migrate");
+            return { migratedIds: new Set() };
         });
         vi.mocked(listConversationsApi).mockImplementation(async () => {
             order.push("list");
@@ -63,6 +65,19 @@ describe("conversation history", () => {
 
         expect(listConversationsApi).toHaveBeenCalledTimes(1);
         expect(put).toHaveBeenCalledWith(CHAT_STORE.objectStore_name, expect.objectContaining({ id: "thread" }));
+    });
+
+    it("keeps chats migrated in this sync when the following server list is stale", async () => {
+        const deleteChat = vi.spyOn(StorageService.prototype, "delete").mockResolvedValue(true);
+        vi.mocked(migrateLocalChatsToBackend).mockResolvedValue({ migratedIds: new Set(["migrated", "CHAT_assistant-id_migrated"]) });
+        vi.mocked(StorageService.prototype.getAll)
+            .mockResolvedValueOnce([{ id: "migrated", backendPersisted: true, config: {}, messages: [] }])
+            .mockResolvedValueOnce([{ id: "CHAT_assistant-id_migrated", backendPersisted: true, config: {}, messages: [] }]);
+        vi.mocked(listConversationsApi).mockResolvedValue([]);
+
+        await syncConversationHistory();
+
+        expect(deleteChat).not.toHaveBeenCalled();
     });
 
     it("restores ordinary and assistant metadata in an empty browser without fetching transcripts", async () => {
@@ -215,10 +230,10 @@ describe("conversation history", () => {
         ]);
         const storage = new StorageService<ChatResponse, { system: string }>(ASSISTANT_STORE);
 
-        const chat = await loadConversation(storage, "CHAT_assistant-id_thread", "thread", { system: "Assistant prompt" });
+        const loaded = await loadConversation(storage, "CHAT_assistant-id_thread", "thread", { system: "Assistant prompt" });
 
         expect(getConversationMessagesApi).toHaveBeenCalledWith("thread");
-        expect(chat.messages).toEqual([{ user: "Question", response: { answer: "Answer" } }]);
+        expect(loaded.chat.messages).toEqual([{ user: "Question", response: { answer: "Answer" } }]);
         expect(put).toHaveBeenCalledWith(ASSISTANT_STORE.objectStore_name, expect.objectContaining({ id: "CHAT_assistant-id_thread" }));
     });
 
@@ -236,9 +251,9 @@ describe("conversation history", () => {
                 document_names: { ready: "Current.pdf", deleted: "Deleted policy.pdf" }
             }
         ]);
-        const chat = await loadConversation(new StorageService<ChatResponse, object>(CHAT_STORE), "thread", "thread", {});
-        expect(chat.documentIds).toEqual(["ready", "deleted"]);
-        expect(chat.documentNames).toEqual({ ready: "Current.pdf", deleted: "Deleted policy.pdf" });
+        const loaded = await loadConversation(new StorageService<ChatResponse, object>(CHAT_STORE), "thread", "thread", {});
+        expect(loaded.chat.documentIds).toEqual(["ready", "deleted"]);
+        expect(loaded.chat.documentNames).toEqual({ ready: "Current.pdf", deleted: "Deleted policy.pdf" });
         expect(put).toHaveBeenCalledWith(CHAT_STORE.objectStore_name, expect.objectContaining({ documentIds: ["ready", "deleted"] }));
     });
 
@@ -258,14 +273,14 @@ describe("conversation history", () => {
         ]);
         const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
 
-        const chat = await loadConversation(storage, "thread", "thread", {});
+        const loaded = await loadConversation(storage, "thread", "thread", {});
 
-        expect(chat.messages[0].response.activitySteps).toEqual([
+        expect(loaded.chat.messages[0].response.activitySteps).toEqual([
             { toolCallId: "search", toolName: "InternetSearch", status: "done", description: "Search Kita fees", detail: "Kita fees" },
             { toolCallId: "read", toolName: "web_url_read", status: "error", detail: "https://muenchen.de" }
         ]);
-        expect(chat.messages[1].response.activitySteps).toBeUndefined();
-        expect(put).toHaveBeenCalledWith(CHAT_STORE.objectStore_name, chat);
+        expect(loaded.chat.messages[1].response.activitySteps).toBeUndefined();
+        expect(put).toHaveBeenCalledWith(CHAT_STORE.objectStore_name, loaded.chat);
     });
 
     it("uses server steps while preserving matching local timings and usage", async () => {
@@ -296,10 +311,10 @@ describe("conversation history", () => {
         ]);
         const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
 
-        const chat = await loadConversation(storage, "thread", "thread", {});
+        const loaded = await loadConversation(storage, "thread", "thread", {});
 
-        expect(chat.messages[0].response.tokens).toBe(42);
-        expect(chat.messages[0].response.activitySteps).toEqual([
+        expect(loaded.chat.messages[0].response.tokens).toBe(42);
+        expect(loaded.chat.messages[0].response.activitySteps).toEqual([
             { toolCallId: "search", toolName: "InternetSearch", status: "done", description: "Search fees", startedAt: 1000, endedAt: 3000 }
         ]);
     });
@@ -324,10 +339,10 @@ describe("conversation history", () => {
         ]);
         const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
 
-        const chat = await loadConversation(storage, "thread", "thread", {});
+        const loaded = await loadConversation(storage, "thread", "thread", {});
 
-        expect(chat.messages[0].response).toEqual({ answer: "Answer", ...firstUsage });
-        expect(chat.messages[1].response).toEqual({ answer: "Next answer", ...secondUsage });
+        expect(loaded.chat.messages[0].response).toEqual({ answer: "Answer", ...firstUsage });
+        expect(loaded.chat.messages[1].response).toEqual({ answer: "Next answer", ...secondUsage });
     });
 
     it("prefers server usage over stale cache and retains unavailable legacy fields", async () => {
@@ -354,9 +369,9 @@ describe("conversation history", () => {
         ]);
         const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
 
-        const chat = await loadConversation(storage, "thread", "thread", {});
+        const loaded = await loadConversation(storage, "thread", "thread", {});
 
-        expect(chat.messages[0].response).toMatchObject({ context_tokens: 240, tokens: 60, usage_cost: 0.04, usage_max_input_tokens: 10000 });
+        expect(loaded.chat.messages[0].response).toMatchObject({ context_tokens: 240, tokens: 60, usage_cost: 0.04, usage_max_input_tokens: 10000 });
     });
 
     it("allows local-only transcripts on 404 but surfaces authorization and server errors", async () => {
@@ -364,7 +379,7 @@ describe("conversation history", () => {
         vi.mocked(StorageService.prototype.get).mockResolvedValue(cached);
         const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
         vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("Missing", 404));
-        expect(await loadConversation(storage, "local", "local", {})).toBe(cached);
+        expect((await loadConversation(storage, "local", "local", {})).chat).toBe(cached);
 
         for (const status of [403, 500]) {
             vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("Failed", status));
@@ -372,6 +387,39 @@ describe("conversation history", () => {
         }
         vi.mocked(StorageService.prototype.get).mockResolvedValue({ ...cached, backendPersisted: false });
         vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("No ownership row", 403));
-        expect((await loadConversation(storage, "local", "local", {})).messages).toEqual(cached.messages);
+        expect((await loadConversation(storage, "local", "local", {})).chat.messages).toEqual(cached.messages);
+    });
+
+    it("propagates approvals-listing failures instead of degrading to empty lists", async () => {
+        const cached = { id: "local", backendPersisted: false, config: {}, messages: [{ user: "Question", response: { answer: "Answer" } }] };
+        vi.mocked(StorageService.prototype.get).mockResolvedValue(cached);
+        const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
+        vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("Missing", 404));
+        vi.mocked(listConversationsApi).mockRejectedValue(new ApiError("Listing failed", 500));
+
+        await expect(loadConversation(storage, "local", "local", {})).rejects.toMatchObject({ status: 500 });
+    });
+
+    it("returns the conversation's image approvals alongside a cached transcript", async () => {
+        const cached = { id: "local", backendPersisted: false, config: {}, messages: [{ user: "Question", response: { answer: "Answer" } }] };
+        vi.mocked(StorageService.prototype.get).mockResolvedValue(cached);
+        const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
+        vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("Missing", 404));
+        vi.mocked(listConversationsApi).mockResolvedValue([
+            {
+                conversation_id: "local",
+                assistant_id: null,
+                title: "Chat",
+                created_at: "2026-10-20T10:00:00Z",
+                updated_at: "2026-10-20T10:00:00Z",
+                document_ids: [],
+                approved_images: ["https://example.com/show-me.png"]
+            }
+        ]);
+
+        const loaded = await loadConversation(storage, "local", "local", {});
+
+        expect(loaded.approvedImages).toEqual(["https://example.com/show-me.png"]);
+        expect(getApprovedImageUrls()).toEqual([]);
     });
 });

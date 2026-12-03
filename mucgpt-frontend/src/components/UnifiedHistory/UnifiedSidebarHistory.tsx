@@ -219,9 +219,22 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                     <Tab value="all" icon={<Globe20Regular />}>
                         {t("components.history.all_chats")}
                     </Tab>
-                    <Tab value="assistant" icon={<Bot20Regular />}>
-                        {t("components.history.current_assistant")}
-                    </Tab>
+                    <Tooltip
+                        content={
+                            pageContext?.kind === "assistant" && pageContext.assistantTitle?.trim()
+                                ? pageContext.assistantTitle
+                                : t("components.history.current_assistant")
+                        }
+                        relationship="description"
+                    >
+                        <Tab value="assistant" icon={<Bot20Regular />} className={styles.assistantTab}>
+                            <span className={styles.assistantTabLabel}>
+                                {pageContext?.kind === "assistant" && pageContext.assistantTitle?.trim()
+                                    ? pageContext.assistantTitle
+                                    : t("components.history.current_assistant")}
+                            </span>
+                        </Tab>
+                    </Tooltip>
                 </TabList>
             )}
 

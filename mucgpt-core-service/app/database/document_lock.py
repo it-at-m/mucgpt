@@ -23,14 +23,18 @@ class DocumentLockTimeoutError(TimeoutError):
 
 @asynccontextmanager
 async def document_work_lock(
-    session_factory: async_sessionmaker[AsyncSession], document_id: str
+    session_factory: async_sessionmaker[AsyncSession],
+    document_id: str,
+    *,
+    shared: bool = False,
 ):
-    """Coordinate workers without expiring live work or holding a transaction.
+    """Coordinate document work without holding a catalog transaction.
 
     A dedicated, unpooled PostgreSQL session owns the advisory lock until close,
     including after process death. It cannot exhaust the catalog transaction pool
-    or return a session-level lock to that pool. UUID hash collisions only serialize
-    unrelated work; they never permit concurrent work on the same document.
+    or return a session-level lock to that pool. Writers use an exclusive lock;
+    readers may request a shared lock so independent chats can snapshot the same
+    document concurrently while still excluding writers.
     """
     url = session_factory.kw["bind"].url
     key = "mucgpt-document:" + str(UUID(document_id))
@@ -59,8 +63,11 @@ async def document_work_lock(
     try:
         try:
             with fail_after(LOCK_TIMEOUT_SECONDS):
+                lock_function = (
+                    "pg_try_advisory_lock_shared" if shared else "pg_try_advisory_lock"
+                )
                 cursor = await connection.execute(
-                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (key,)
+                    f"SELECT {lock_function}(hashtextextended(%s, 0))", (key,)
                 )
         except (QueryCanceled, TimeoutError) as exc:
             # Only statement_timeout cancels statements on this private session.

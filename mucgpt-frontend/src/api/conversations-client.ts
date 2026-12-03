@@ -1,6 +1,6 @@
 import { API_BASE } from "./core-client";
 import type { ChatResponse } from "./models";
-import { ApiError, deleteConfig, getConfig, handleApiRequest, handleRedirect, patchConfig } from "./fetch-utils";
+import { ApiError, deleteConfig, getConfig, handleApiRequest, handleRedirect, patchConfig, putConfig } from "./fetch-utils";
 
 export interface ConversationMetadata {
     conversation_id: string;
@@ -10,6 +10,8 @@ export interface ConversationMetadata {
     updated_at: string;
     document_ids?: string[];
     document_names?: Record<string, string>;
+    approved_images?: string[];
+    rejected_images?: string[];
 }
 
 export interface ConversationMessage {
@@ -37,7 +39,7 @@ export interface ConversationMessage {
 
 /** Fetch live conversation metadata for the authenticated user without downloading transcripts. */
 export function listConversationsApi(): Promise<ConversationMetadata[]> {
-    return handleApiRequest(() => fetch(API_BASE + "v1/conversations", getConfig()), "Failed to load conversation history");
+    return handleApiRequest(() => fetch(API_BASE + "v1/conversations", { ...getConfig(), cache: "no-store" }), "Failed to load conversation history");
 }
 
 /** Fetch an authorized server transcript; HTTP and network failures propagate to the cache policy. */
@@ -78,3 +80,34 @@ export async function deleteConversationApi(conversationId: string): Promise<voi
         throw new ApiError("Failed to delete conversation", response.status);
     }
 }
+
+const pendingApprovedImageSaves = new Map<string, Promise<void>>();
+
+/** Persist the conversation's image decision lists (approved + rejected URLs). */
+export async function putApprovedImagesApi(conversationId: string, approvedImages: string[], rejectedImages: string[]): Promise<void> {
+    // The backend replaces both lists wholesale, so concurrent PUTs of
+    // different snapshots could commit out of order and lose a decision;
+    // serialize the saves per conversation.
+    const queued = (pendingApprovedImageSaves.get(conversationId) ?? Promise.resolve()).then(() =>
+        putApprovedImagesOnce(conversationId, approvedImages, rejectedImages)
+    );
+    pendingApprovedImageSaves.set(conversationId, queued);
+    try {
+        await queued;
+    } finally {
+        if (pendingApprovedImageSaves.get(conversationId) === queued) pendingApprovedImageSaves.delete(conversationId);
+    }
+}
+
+const putApprovedImagesOnce = async (conversationId: string, approvedImages: string[], rejectedImages: string[]): Promise<void> => {
+    const response = await fetch(
+        API_BASE + "v1/conversations/" + encodeURIComponent(conversationId) + "/approved-images",
+        putConfig({ approved_images: approvedImages, rejected_images: rejectedImages })
+    );
+    handleRedirect(response);
+    // A 404 means the conversation row does not exist yet; the caller retries
+    // once the chat request has created it.
+    if (!response.ok) {
+        throw new ApiError("Failed to save image approvals", response.status);
+    }
+};

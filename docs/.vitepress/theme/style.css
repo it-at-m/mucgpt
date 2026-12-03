@@ -1,0 +1,146 @@
+:root {
+    --muc-logo-filter: invert(0);
+    --vp-nav-logo-height: 28px; /* bigger size for the logo */
+}
+
+/* Dark mode specific configurations */
+.dark {
+    --muc-logo-filter: invert(1);
+}
+
+/* Global footer styles (structure mirrors ki.muenchen.de) */
+.site-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 64px;
+    border-top: 1px solid var(--vp-c-gutter);
+}
+
+/* Make the three footer sections take equal width so the center
+   section sits at the true page center */
+.footer-left,
+.footer-center,
+.footer-right {
+    flex: 1 1 0; /* grow | shrink | basis -> equal share */
+    min-width: 0; /* allow items to shrink inside flex containers */
+}
+
+/* Align content inside each section */
+.footer-left {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+}
+
+.footer-center {
+    display: flex;
+    gap: 18px;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+}
+
+.footer-right {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+}
+
+.footer-left img {
+    height: 32px;
+    width: auto;
+    max-width: 100%;
+    filter: var(--muc-logo-filter);
+}
+
+.follow-label {
+    font-weight: 600;
+    margin-right: 8px;
+}
+
+.social-links .social-icon svg,
+.social-links .social-icon img {
+    width: 20px;
+    height: 20px;
+    filter: var(--vp-icon-filter, brightness(0) invert(0.5));
+    transition: filter 0.2s ease;
+}
+
+.social-links .social-icon {
+    background: transparent;
+    border-radius: 6px;
+    color: var(--vp-c-text-1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+}
+
+.social-links .social-icon:hover img,
+.social-links .social-icon:hover svg {
+    filter: var(--vp-icon-hover-filter, brightness(0) invert(0.8));
+}
+
+/* medium-zoom overlay above all VitePress chrome */
+.medium-zoom-overlay {
+    backdrop-filter: blur(5rem);
+}
+
+.medium-zoom-overlay,
+.medium-zoom-image--opened {
+    z-index: 999;
+}
+
+@media (max-width: 768px) {
+    .site-footer {
+        flex-direction: column;
+        gap: 12px;
+        text-align: center;
+        padding-left: 24px;
+    }
+
+    .footer-left img {
+        height: 32px;
+        width: auto;
+        max-width: 100%;
+    }
+
+    .footer-right {
+        justify-content: center;
+    }
+
+    .footer-center {
+        order: 2;
+    }
+}
+
+/* Animated edelweiss replaces the default hero image: neutralize the
+   default theme's image sizing and background halo so the SVG centers
+   cleanly (same approach as innolab.muenchen.de). */
+.VPHome .VPHero .image {
+    margin: 0;
+}
+
+.VPHome .VPHero .image-container {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    transform: none;
+}
+
+.VPHome .VPHero .image-bg {
+    display: none;
+}
+
+/* Show only the image variant matching the active theme */
+html.dark .light-only {
+    display: none !important;
+}
+
+html:not(.dark) .dark-only {
+    display: none !important;
+}

@@ -43,6 +43,10 @@ export interface CanvasChange {
     newFragmentJson?: unknown;
     /** List wrapper for the new fragment when it consists of list items. */
     newFragmentTag?: "ul" | "ol";
+    /** Display number of the removed ordered-list item; undefined otherwise. */
+    oldFragmentStart?: number;
+    /** Display number of the added ordered-list item; undefined otherwise. */
+    newFragmentStart?: number;
     /**
      * Full-context preview of one inline change (static diff surfaces): the
      * whole paragraph/paragraph list item, with the hunk's word ranges inside
@@ -54,6 +58,7 @@ export interface CanvasChange {
         newText: string;
         newJson?: unknown;
         tag?: "ul" | "ol";
+        start?: number;
         oldStart: number;
         oldEnd: number;
         newStart: number;
@@ -81,6 +86,10 @@ export interface CanvasDiffPreviewItem {
     oldFragmentTag?: "ul" | "ol";
     newFragmentJson?: unknown;
     newFragmentTag?: "ul" | "ol";
+    /** Display number of the removed ordered-list item; undefined otherwise. */
+    oldFragmentStart?: number;
+    /** Display number of the added ordered-list item; undefined otherwise. */
+    newFragmentStart?: number;
     /** Full text belonging to oldFragmentJson when the item comes from an inline change. */
     oldContextText?: string;
     oldContextRanges?: Array<[number, number]>;
@@ -111,6 +120,8 @@ interface DiffPiece {
     prefix?: string;
     /** List wrapper tag for formatted fragment rendering; list items only. */
     listTag?: "ul" | "ol";
+    /** Display number of an ordered-list item; undefined otherwise. */
+    listStart?: number;
 }
 
 /** Upper bound for the LCS matrix; larger inputs degrade to a coarse comparison. */
@@ -323,7 +334,8 @@ const listItemPieces = (list: PMNode, listPos: number): DiffPiece[] => {
     const listTag: "ul" | "ol" = list.type.name === "orderedList" ? "ol" : "ul";
     list.forEach((item, offset, index) => {
         const prefix = list.type.name === "orderedList" ? `${start + index}. ` : "• ";
-        pieces.push({ node: item, from: listPos + 1 + offset, prefix, listTag });
+        const listStart = list.type.name === "orderedList" ? start + index : undefined;
+        pieces.push({ node: item, from: listPos + 1 + offset, prefix, listTag, listStart });
     });
     return pieces;
 };
@@ -392,7 +404,7 @@ const inlineChanges = (
     newTextStart: number,
     nextChangeId: () => string,
     previewPrefix?: string,
-    context?: { oldJson: unknown; newJson: unknown; tag?: "ul" | "ol" }
+    context?: { oldJson: unknown; newJson: unknown; tag?: "ul" | "ol"; start?: number }
 ): CanvasChange[] | null => {
     const segments = diffWords(oldText, newText);
     if (!segments) return null;
@@ -428,6 +440,7 @@ const inlineChanges = (
                       oldEnd: hunk.oldEnd,
                       newStart: hunk.newStart,
                       newEnd: hunk.newEnd,
+                      start: context.start,
                       deletions: hunk.oldText ? [{ at: hunk.newStart, text: hunk.oldText }] : []
                   }
                 : undefined
@@ -451,6 +464,8 @@ const blockChange = (
     // Pieces of one run share their container, so one list wrapper fits all.
     const oldFragmentTag = removed.every(piece => piece.listTag) ? removed[0]?.listTag : undefined;
     const newFragmentTag = added.every(piece => piece.listTag) ? added[0]?.listTag : undefined;
+    const oldFragmentStart = removed.every(piece => piece.listStart === removed[0]?.listStart) ? removed[0]?.listStart : undefined;
+    const newFragmentStart = added.every(piece => piece.listStart === added[0]?.listStart) ? added[0]?.listStart : undefined;
     return {
         id: nextChangeId(),
         level: "block",
@@ -462,8 +477,10 @@ const blockChange = (
         newText: newLines.join("\n"),
         oldFragmentJson: removed.length > 0 ? removed.map(piece => piece.node.toJSON()) : undefined,
         oldFragmentTag,
+        oldFragmentStart,
         newFragmentJson: added.length > 0 ? added.map(piece => piece.node.toJSON()) : undefined,
-        newFragmentTag
+        newFragmentTag,
+        newFragmentStart
     };
 };
 
@@ -481,8 +498,10 @@ const previewForChange = (change: CanvasChange): CanvasDiffPreviewItem => {
             newLines: showNew ? lines(context.newText) : [],
             oldFragmentJson: context.oldJson,
             oldFragmentTag: context.tag,
+            oldFragmentStart: context.start,
             newFragmentJson: context.newJson,
             newFragmentTag: context.tag,
+            newFragmentStart: context.start,
             oldContextText: context.oldText,
             newContextText: context.newText,
             oldContextRanges: context.oldText ? [[context.oldStart, context.oldEnd]] : [],
@@ -499,8 +518,10 @@ const previewForChange = (change: CanvasChange): CanvasDiffPreviewItem => {
         newLines: withPrefix(lines(change.newText)),
         oldFragmentJson: change.oldFragmentJson,
         oldFragmentTag: change.oldFragmentTag,
+        oldFragmentStart: change.oldFragmentStart,
         newFragmentJson: change.newFragmentJson,
-        newFragmentTag: change.newFragmentTag
+        newFragmentTag: change.newFragmentTag,
+        newFragmentStart: change.newFragmentStart
     };
 };
 
@@ -525,7 +546,8 @@ const emitEqual = (sink: DiffSink, piece: DiffPiece) => {
         oldLines: [],
         newLines: lines,
         newFragmentJson: [piece.node.toJSON()],
-        newFragmentTag: piece.listTag
+        newFragmentTag: piece.listTag,
+        newFragmentStart: piece.listStart
     });
 };
 
@@ -615,11 +637,18 @@ const diffListPair = (sink: DiffSink, baseline: PMNode, target: PMNode, oldList:
                           itemTextStart(newItem),
                           nextChangeId,
                           newItem.prefix,
-                          { oldJson: [oldItem.node.toJSON()], newJson: [newItem.node.toJSON()], tag: oldItem.listTag }
+                          { oldJson: [oldItem.node.toJSON()], newJson: [newItem.node.toJSON()], tag: oldItem.listTag, start: oldItem.listStart }
                       )
                     : null;
-            if (inline) inline.forEach(change => emitChange(sink, change));
-            else pushPairChange(sink, baseline, [oldItem], [newItem], oldItem.from, newItem.from, nextChangeId);
+            if (inline && inline.length > 0) {
+                inline.forEach(change => emitChange(sink, change));
+            } else if (inline && oldParagraph && newParagraph && oldParagraph.textContent === newParagraph.textContent && !oldParagraph.eq(newParagraph)) {
+                // A formatting-only edit produces no word hunks but the marks
+                // changed: one block decision keeps it reviewable and versioned.
+                pushPairChange(sink, baseline, [oldItem], [newItem], oldItem.from, newItem.from, nextChangeId);
+            } else if (!inline) {
+                pushPairChange(sink, baseline, [oldItem], [newItem], oldItem.from, newItem.from, nextChangeId);
+            }
         });
     }
 };
@@ -704,8 +733,15 @@ export function diffCanvas(baseline: PMNode, target: PMNode): { changes: CanvasC
                           { oldJson: oldTextblock.content.toJSON(), newJson: newTextblock.content.toJSON() }
                       )
                     : null;
-            if (inline) inline.forEach(change => emitChange(sink, change));
-            else pushPairChange(sink, baseline, [oldPiece], [newPiece], oldPiece.from, newPiece.from, nextChangeId);
+            if (inline && inline.length > 0) {
+                inline.forEach(change => emitChange(sink, change));
+            } else if (inline && oldTextblock && newTextblock && oldTextblock.textContent === newTextblock.textContent && !oldTextblock.eq(newTextblock)) {
+                // A formatting-only edit produces no word hunks but the marks
+                // changed: one block decision keeps it reviewable and versioned.
+                pushPairChange(sink, baseline, [oldPiece], [newPiece], oldPiece.from, newPiece.from, nextChangeId);
+            } else if (!inline) {
+                pushPairChange(sink, baseline, [oldPiece], [newPiece], oldPiece.from, newPiece.from, nextChangeId);
+            }
         });
     }
 
@@ -713,6 +749,15 @@ export function diffCanvas(baseline: PMNode, target: PMNode): { changes: CanvasC
 }
 
 export const computeCanvasChanges = (baseline: PMNode, target: PMNode): CanvasChange[] => diffCanvas(baseline, target).changes;
+
+/**
+ * Reject-All application order: descending start positions reverse afterwards
+ * so multiple insertions sharing one anchor land in their original document
+ * order, and among changes sharing a start the nonempty replacement runs
+ * first (a later insertion at the anchor would land inside it).
+ */
+export const rejectAllOrder = (changes: CanvasChange[]): CanvasChange[] =>
+    [...changes].reverse().sort((left, right) => right.from - left.from || Number(left.from === left.to) - Number(right.from === right.to));
 
 /**
  * Ordered static preview (versions drawer); identical grouping to the review.

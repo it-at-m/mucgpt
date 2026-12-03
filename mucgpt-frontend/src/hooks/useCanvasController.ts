@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Content, Editor } from "@tiptap/core";
 import { useEditor } from "@tiptap/react";
+import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
 import { Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet } from "@tiptap/pm/view";
@@ -17,7 +18,7 @@ import { canvasExtensions } from "../components/Canvas/canvasExtensions";
 import { flattenPastedLinks, imagePasteMarkdown } from "../components/Canvas/canvasLinkNeutralization";
 import { interceptLinkClicks, prepareCanvasMarkdown, withPolicyLinkMarks } from "../components/Canvas/canvasLinkPolicy";
 import { effectiveAllowedTags, sanitizeCanvasMarkdown } from "../utils/canvasHtmlWhitelist";
-import { computeCanvasChanges, type CanvasChange } from "../components/Canvas/canvasDiff";
+import { computeCanvasChanges, rejectAllOrder, type CanvasChange } from "../components/Canvas/canvasDiff";
 import {
     buildReviewDecorations,
     CANVAS_REVIEW_META,
@@ -91,10 +92,12 @@ export interface CanvasController {
     /** Rejects the change (restores the baseline text for that region). */
     rejectChange(changeId: string): void;
     acceptAllChanges(): void;
-    /** Restores the whole document to the state before the reviewed turn/restore. */
+    /** Reverts only the pending reviewed ranges; already accepted changes and
+     * unrelated user edits stay. */
     rejectAllChanges(): void;
-    /** First canvas stream event of a run: settles any pending review and stores
-     * the pre-turn baseline. Runs that never touch the canvas leave it untouched. */
+    /** First content-bearing canvas event of a run: settles any pending review
+     * and stores the pre-turn baseline. Events without content (and runs that
+     * never touch the canvas) leave the review untouched. */
     beginAgentCanvasWrite(): void;
     /** Run end after canvas activity: turns the diff against the baseline into review markup. */
     finishAgentCanvasWrite(): void;
@@ -141,6 +144,12 @@ const pushAutoDeduped = (ring: CanvasRevision[], schema: Schema | undefined, rev
             if (revision.source === "agent" && (newest.source === "agent_result" || newest.source === "autosave")) {
                 return [...ring.slice(0, -1), { ...newest, source: "agent" }];
             }
+            // A restore checkpoint carrying identical content keeps its "before
+            // the restore" claim despite the deduplication — against the result
+            // of the last agent turn as well as against a backup.
+            if (revision.source === "restore_before" && (newest.source === "agent_result" || newest.source === "autosave")) {
+                return [...ring.slice(0, -1), { ...newest, source: "restore_before" }];
+            }
             return ring;
         }
     }
@@ -167,8 +176,9 @@ const pushAutoCapped = (ring: CanvasRevision[], revision: CanvasRevision, cap: n
 
 const emptyRevisions = (): CanvasRevisions => ({ auto: [], manual: [] });
 
-/** No user-written text yet: the agent's first content write is auto-approved. */
-const isBlankCanvas = (doc: PMNode): boolean => doc.textContent.trim() === "";
+/** No content at all (textless nodes like images count as content):
+ * the agent's first content write is auto-approved. */
+const isBlankCanvas = (doc: PMNode): boolean => doc.eq(doc.type.schema.topNodeType.createAndFill()!);
 
 interface CanvasReviewSession {
     /** Pending changes; ranges are kept in sync with the live document. */
@@ -446,6 +456,10 @@ export function useCanvasController(conversationId: string | undefined, serverCo
     const [pendingChangeCount, setPendingChangeCount] = useState(0);
     const reviewRef = useRef<CanvasReviewSession | null>(null);
     const agentBaselineRef = useRef<PMNode | null>(null);
+    // JSON copy of the agent baseline: editor recreation (configured limits)
+    // rebuilds the editor, so a PMNode baseline must be rehydratable for the
+    // new instance.
+    const baselineJsonRef = useRef<Record<string, unknown> | null>(null);
     const processingReviewRef = useRef(false);
     const reviewLabelsRef = useRef<CanvasReviewLabels>({ acceptNew: "", keepOld: "", removeOld: "", removeNew: "" });
     reviewLabelsRef.current = {
@@ -618,6 +632,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         // onto another document.
         reviewRef.current = null;
         agentBaselineRef.current = null;
+        baselineJsonRef.current = null;
         setPendingChangeCount(0);
         const reviewEditor = editorRef.current;
         if (reviewEditor && !reviewEditor.isDestroyed) {
@@ -767,35 +782,49 @@ export function useCanvasController(conversationId: string | undefined, serverCo
 
     // User edits inside a pending change accept that change (rejection stays an
     // explicit decision); edits elsewhere leave the review untouched. Change
-    // ranges are kept in sync with the live document here.
+    // ranges are kept in sync with the live document here. Appended
+    // transactions (e.g. the size-limit clip) belong to the same edit.
     useEffect(() => {
         if (!editor) return;
-        const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+        const onTransaction = ({ transaction, appendedTransactions }: { transaction: Transaction; appendedTransactions?: Transaction[] }) => {
             const session = reviewRef.current;
-            if (!session || !transaction.docChanged) return;
+            const applied = [transaction, ...(appendedTransactions ?? [])];
+            if (!session || !applied.some(appliedTr => appliedTr.docChanged)) return;
             const touched = new Set<string>();
-            for (const step of transaction.steps) {
-                const map = step.getMap();
-                if (!processingReviewRef.current) {
-                    map.forEach((oldStart, oldEnd) => {
-                        for (const change of session.changes) {
-                            const insertedAt = oldStart === oldEnd;
-                            const overlaps = insertedAt ? oldStart > change.from && oldStart < change.to : oldStart < change.to && oldEnd > change.from;
-                            if (overlaps) touched.add(change.id);
+            for (const appliedTr of applied) {
+                if (!appliedTr.docChanged) continue;
+                for (const step of appliedTr.steps) {
+                    const map = step.getMap();
+                    if (!processingReviewRef.current) {
+                        if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) {
+                            // Mark steps keep every position, so their maps are
+                            // empty: formatting a pending passage counts as an
+                            // edit of that change.
+                            for (const change of session.changes) {
+                                if (step.to > change.from && step.from < change.to) touched.add(change.id);
+                            }
+                        } else {
+                            map.forEach((oldStart, oldEnd) => {
+                                for (const change of session.changes) {
+                                    const insertedAt = oldStart === oldEnd;
+                                    const overlaps = insertedAt ? oldStart > change.from && oldStart < change.to : oldStart < change.to && oldEnd > change.from;
+                                    if (overlaps) touched.add(change.id);
+                                }
+                            });
                         }
-                    });
-                }
-                for (const change of session.changes) {
-                    if (touched.has(change.id)) continue;
-                    if (change.from === change.to) {
-                        const pos = map.map(change.from);
-                        change.from = pos;
-                        change.to = pos;
-                    } else {
-                        // Inserts at either boundary stay outside the change range,
-                        // so a later reject never removes user text.
-                        change.from = map.map(change.from, 1);
-                        change.to = map.map(change.to, -1);
+                    }
+                    for (const change of session.changes) {
+                        if (touched.has(change.id)) continue;
+                        if (change.from === change.to) {
+                            const pos = map.map(change.from);
+                            change.from = pos;
+                            change.to = pos;
+                        } else {
+                            // Inserts at either boundary stay outside the change range,
+                            // so a later reject never removes user text.
+                            change.from = map.map(change.from, 1);
+                            change.to = map.map(change.to, -1);
+                        }
                     }
                 }
             }
@@ -841,8 +870,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             return;
         }
 
-        const remaining = session.changes.filter(entry => entry.id !== changeId);
-        reviewRef.current = remaining.length > 0 ? { changes: remaining } : null;
+        const stateBefore = current.state;
         processingReviewRef.current = true;
         try {
             // Undo is deliberately allowed here: Ctrl+Z brings the new text back
@@ -851,6 +879,14 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         } finally {
             processingReviewRef.current = false;
         }
+        if (current.state === stateBefore) {
+            // The editor filtered the replacement without throwing (e.g. the
+            // size limit): keep the change pending and its controls working.
+            console.error("Rejecting the change was blocked; the change stays pending for another attempt.");
+            return;
+        }
+        const remaining = session.changes.filter(entry => entry.id !== changeId);
+        reviewRef.current = remaining.length > 0 ? { changes: remaining } : null;
         setPendingChangeCount(remaining.length);
     }, []);
 
@@ -862,9 +898,10 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         if (!session || !current || current.isDestroyed) return;
         const tr = current.state.tr;
         try {
-            // Revert each pending range in reverse document order: unchanged blocks
-            // (including user edits made during the review) stay untouched.
-            for (const change of [...session.changes].sort((left, right) => right.from - left.from)) {
+            // Reverse document order, with the documented tie-breaking for
+            // changes whose ranges were mapped onto the same anchor: unchanged
+            // blocks (including user edits made during the review) stay untouched.
+            for (const change of rejectAllOrder(session.changes)) {
                 if (change.oldSliceJson) tr.replace(change.from, change.to, Slice.fromJSON(current.schema, change.oldSliceJson));
                 else tr.delete(change.from, change.to);
             }
@@ -872,14 +909,21 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             console.error("Restoring the canvas content of the rejected changes failed:", error);
             return;
         }
-        reviewRef.current = null;
-        setPendingChangeCount(0);
+        const stateBeforeRejectAll = current.state;
         processingReviewRef.current = true;
         try {
             current.view.dispatch(tr.setMeta(CANVAS_REVIEW_META, DecorationSet.empty));
         } finally {
             processingReviewRef.current = false;
         }
+        if (current.state === stateBeforeRejectAll) {
+            // The editor filtered the whole replacement (e.g. the size limit):
+            // keep every change pending and the controls working.
+            console.error("Rejecting the changes was blocked; the review stays pending for another attempt.");
+            return;
+        }
+        reviewRef.current = null;
+        setPendingChangeCount(0);
     }, []);
 
     // Click/keyboard activation on the review markup: the colored text itself and
@@ -954,14 +998,25 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         };
     }, [editor, acceptChange, rejectChange]);
 
-    // The editor is recreated when the configured limits arrive. Review markup
-    // and change ranges belong to one editor instance, so they must not leak
-    // across it: pending changes are auto-accepted here (approval default).
+    // The editor is recreated when the configured limits arrive. The recreation
+    // effect above reloads the latest document into the new instance, so
+    // run-scoped state survives: the agent baseline is rehydrated from its JSON
+    // (the JSON survives the old document node) and a pending review's markup
+    // is rebuilt for the new editor. Conversation switches clear both
+    // separately in the switch effect.
     useEffect(() => {
-        reviewRef.current = null;
-        agentBaselineRef.current = null;
-        setPendingChangeCount(0);
-    }, [editor]);
+        if (!editor || editor.isDestroyed) return;
+        const schema = editor.state.schema;
+        agentBaselineRef.current = baselineJsonRef.current ? schema.nodeFromJSON(baselineJsonRef.current) : null;
+        if (reviewRef.current && reviewRef.current.changes.length > 0) {
+            setPendingChangeCount(reviewRef.current.changes.length);
+            setReviewDecorations(
+                buildReviewDecorations(editor.state.doc, reviewRef.current.changes, reviewLabelsRef.current, schema, allowedDomainsRef.current)
+            );
+        } else {
+            setPendingChangeCount(0);
+        }
+    }, [editor, setReviewDecorations]);
 
     const getSelectionMarkdown = useCallback((): string | null => {
         const current = editorRef.current;
@@ -1157,12 +1212,14 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         const current = editorRef.current;
         if (!current) return;
         agentBaselineRef.current = current.state.doc;
+        baselineJsonRef.current = current.state.doc.toJSON();
     }, [clearReview]);
 
     const finishAgentCanvasWrite = useCallback(() => {
         const current = editorRef.current;
         const baseline = agentBaselineRef.current;
         agentBaselineRef.current = null;
+        baselineJsonRef.current = null;
         if (!current || current.isDestroyed || !baseline) return;
         // The first write into a canvas without text is not reviewed: approval is
         // the default and there is no prior content to reject back to. The
@@ -1195,12 +1252,14 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                 console.error("Canvas revision is not a valid document:", error);
                 return;
             }
+            const preRestore = current.state.doc;
+            if (current.schema.nodeFromJSON(docJson).eq(preRestore)) return;
             // Restoring is another reviewed change series: pending changes are
             // settled first (approval default), then the restored text is diffed
             // against the document it replaced so it can still be rejected.
+            // Restoring the live document is a no-op and must not settle a
+            // pending review.
             clearReview();
-            const preRestore = current.state.doc;
-            if (current.schema.nodeFromJSON(docJson).eq(preRestore)) return;
             // The pre-restore state becomes its own version: once the restore
             // review is accepted (or settled by the next agent write), it is the
             // only way back to the state the document had before the restore.

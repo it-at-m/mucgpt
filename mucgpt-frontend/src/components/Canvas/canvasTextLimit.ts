@@ -109,8 +109,9 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                     // overshoot — separators alone can keep the count above it.
                     let doc = newState.doc;
                     let target = exportLimitChars;
+                    let cut = 0;
                     while (target > 0 && textBetween(doc).length > exportLimitChars) {
-                        const cut = textPosForCharIndex(doc, target);
+                        cut = textPosForCharIndex(doc, target);
                         if (cut === 0 || cut >= doc.content.size) break;
                         const next = doc.cut(0, cut);
                         if (next.content.size >= doc.content.size) break;
@@ -118,7 +119,10 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                         target = 2 * exportLimitChars - textBetween(doc).length;
                     }
                     if (doc === newState.doc) return null;
-                    const clipped = newState.tr.replaceWith(0, newState.doc.content.size, doc);
+                    // Delete the excess tail only: a full-document replacement
+                    // would invalidate positions of unrelated content (e.g.
+                    // pending review ranges) while a tail deletion keeps them.
+                    const clipped = newState.tr.delete(cut, newState.doc.content.size);
                     if (transactions.some(tr => tr.getMeta("paste") !== undefined)) {
                         window.dispatchEvent(new CustomEvent(CANVAS_PASTE_CLIPPED_EVENT));
                     }

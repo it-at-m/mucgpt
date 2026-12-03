@@ -11,7 +11,8 @@ interface Props {
 /**
  * Review header for pending agent changes. The per-change controls live in the
  * document itself; this banner explains the interaction and offers the bulk
- * actions (also the primary keyboard path).
+ * actions (also the primary keyboard path). The banner only exists while
+ * changes are pending, which is outside a locked run by lifecycle.
  */
 export const CanvasReviewBanner = ({ controller }: Props) => {
     const { t } = useTranslation();
@@ -26,7 +27,7 @@ export const CanvasReviewBanner = ({ controller }: Props) => {
                     <Button size="small" appearance="primary" onClick={controller.acceptAllChanges}>
                         {t("canvas.review.accept_all")}
                     </Button>
-                    <Button size="small" appearance="secondary" onClick={controller.rejectAllChanges}>
+                    <Button size="small" appearance="secondary" disabled={controller.isLocked} onClick={controller.rejectAllChanges}>
                         {t("canvas.review.reject_all")}
                     </Button>
                 </div>

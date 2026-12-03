@@ -4,7 +4,7 @@ import { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 
 import { canvasExtensions } from "./canvasExtensions";
-import { computeCanvasChanges, describeCanvasDiff, diffHunks, diffWords } from "./canvasDiff";
+import { computeCanvasChanges, describeCanvasDiff, diffHunks, diffWords, rejectAllOrder, type CanvasChange } from "./canvasDiff";
 
 const editors: Editor[] = [];
 
@@ -152,6 +152,22 @@ describe("computeCanvasChanges", () => {
         expect(deleted[0].from).toBe(deleted[0].to);
     });
 
+    it("keeps formatting-only edits reviewable as one block change", () => {
+        const editor = editorFor();
+        const changes = computeCanvasChanges(docFrom(editor, "Der **alte** Hund."), docFrom(editor, "Der alte Hund."));
+        expect(changes).toHaveLength(1);
+        expect(changes[0].level).toBe("block");
+        expect(changes[0].kind).toBe("replace");
+        // The text is identical; the marks differ, so Reject restores the mark.
+        expect(changes[0].oldText).toBe(changes[0].newText);
+        expect(JSON.stringify(changes[0].oldFragmentJson)).toContain("bold");
+    });
+
+    it("ignores whitespace-only edits", () => {
+        const editor = editorFor();
+        expect(computeCanvasChanges(docFrom(editor, "Der Hund bellt."), docFrom(editor, "Der Hund  bellt."))).toHaveLength(0);
+    });
+
     it("reviews adjacent rewritten paragraphs as separate inline changes", () => {
         const editor = editorFor();
         const changes = computeCanvasChanges(docFrom(editor, "Erster Absatz\n\nZweiter Absatz"), docFrom(editor, "Dritter Absatz\n\nVierter Absatz"));
@@ -236,6 +252,7 @@ describe("computeCanvasChanges", () => {
     it("carries fragments for unchanged preview blocks", () => {
         const editor = editorFor();
         const items = describeCanvasDiff(docFrom(editor, "A\n\nB"), docFrom(editor, "A\n\nB"));
+        expect(items.map(item => item.kind)).toEqual(["equal", "equal"]);
         expect(items.every(item => Array.isArray(item.newFragmentJson))).toBe(true);
     });
 
@@ -354,5 +371,46 @@ describe("describeCanvasDiff", () => {
         const items = describeCanvasDiff(docFrom(editor, "A\n\nB"), docFrom(editor, "A"));
         expect(items.map(item => item.kind)).toEqual(["equal", "delete"]);
         expect(items[1]).toMatchObject({ kind: "delete", oldLines: ["B"], newLines: [] });
+    });
+
+    it("carries ordered-list item numbers into the preview fragments", () => {
+        const editor = editorFor();
+        const items = describeCanvasDiff(docFrom(editor, "3. Erster\n4. Zweiter"), docFrom(editor, "3. Erster\n4. Umgeändert"));
+
+        expect(items.map(item => item.kind)).toEqual(["equal", "replace"]);
+        expect(items[1].newFragmentTag).toBe("ol");
+        expect(items[1].newFragmentStart).toBe(4);
+        expect(items[1].oldFragmentStart).toBe(4);
+    });
+});
+
+describe("rejectAllOrder", () => {
+    const change = (over: Partial<CanvasChange>): CanvasChange => ({
+        id: "x",
+        level: "block",
+        kind: "delete",
+        from: 0,
+        to: 0,
+        oldSliceJson: null,
+        oldText: "",
+        newText: "",
+        ...over
+    });
+
+    it("runs the nonempty replacement at a shared anchor before the insertion", () => {
+        // After user edits two changes can share a start: a later insertion at
+        // that anchor must not land inside the replacement range.
+        const replacement = change({ from: 0, to: 5, oldSliceJson: {} });
+        const deletion = change({ from: 0, to: 0, oldSliceJson: {} });
+        expect(rejectAllOrder([replacement, deletion])).toEqual([replacement, deletion]);
+        expect(rejectAllOrder([deletion, replacement])).toEqual([replacement, deletion]);
+    });
+
+    it("keeps document order among deletions sharing an anchor", () => {
+        // Emission order is document order; reverse-stable sorting restores the
+        // last block first so both insertions end up in the original order.
+        const first = change({ from: 0, to: 0, oldSliceJson: {} });
+        const second = change({ from: 0, to: 0, oldSliceJson: {} });
+        expect(rejectAllOrder([first, second])).toEqual([second, first]);
     });
 });

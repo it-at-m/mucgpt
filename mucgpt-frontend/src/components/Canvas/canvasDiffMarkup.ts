@@ -38,7 +38,8 @@ export const appendDiffFragment = (
     schema: Schema,
     fragmentJson: unknown,
     listTag: "ul" | "ol" | undefined,
-    allowedDomains: readonly string[]
+    allowedDomains: readonly string[],
+    listStart?: number
 ): boolean => {
     try {
         if (!Array.isArray(fragmentJson) || fragmentJson.length === 0) return false;
@@ -53,6 +54,9 @@ export const appendDiffFragment = (
             container.append(wrapper);
         } else if (listTag) {
             const list = document.createElement(listTag);
+            // Item fragments are lifted out of their list: an ordered wrapper
+            // must carry the item's original number or every diff shows "1.".
+            if (listTag === "ol" && listStart !== undefined) list.setAttribute("start", String(listStart));
             list.append(dom);
             container.append(list);
         } else {

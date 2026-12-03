@@ -280,15 +280,17 @@ const Chat = () => {
         let runHadCanvasActivity = false;
         return {
             getCanvasState: () => canvasRef.current.toCanvasState(),
+            settleCanvasReview: () => canvasRef.current.acceptAllChanges(),
             streamContentLimit: canvasLimits.editorLimitChars,
             onStreamEvent: event => {
                 const c = canvasRef.current;
-                if (!runHadCanvasActivity) {
+                // STARTED carries no canvas content: settling the pending review
+                // here would discard the user's open decisions when a run drops
+                // without writing. The baseline and the settlement happen with
+                // the first content event; reviews were already settled when the
+                // message was submitted.
+                if (!runHadCanvasActivity && (event.state === "UPDATE" || event.state === "APPEND")) {
                     runHadCanvasActivity = true;
-                    // Pending review changes are accepted when the agent actually
-                    // writes again; the settled document becomes the diff baseline
-                    // of this turn (runs without canvas activity leave the pending
-                    // review and the revision rings untouched).
                     c.beginAgentCanvasWrite();
                     // The canvas is always editable: an agent change while the
                     // panel is closed opens the view so the user follows along.
@@ -301,7 +303,7 @@ const Chat = () => {
                 runHadCanvasActivity = false;
                 // The guard reset and lock must run for every run: even a closed
                 // canvas is sent with the request (its content rides along), so
-                // the agent may write — the first canvas event auto-opens the view.
+                // the agent may write — the first content event auto-opens the view.
                 c.beginRun();
             },
             onRunFinished: () => {

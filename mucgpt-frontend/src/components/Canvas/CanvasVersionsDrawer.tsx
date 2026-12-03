@@ -38,6 +38,8 @@ interface DiffEntry {
     kind: "equal" | "insert" | "delete" | "replace";
     fragmentJson?: unknown;
     listTag?: "ul" | "ol";
+    /** Display number of an ordered-list item; undefined otherwise. */
+    listStart?: number;
     lines: string[];
     /** Word ranges marked as inserted inside the rendered fragment. */
     ranges?: Array<[number, number]>;
@@ -47,7 +49,15 @@ interface DiffEntry {
 
 const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
     if (item.kind === "equal") {
-        return [{ kind: "equal", fragmentJson: item.newFragmentJson, listTag: item.newFragmentTag, lines: item.newLines }];
+        return [
+            {
+                kind: "equal",
+                fragmentJson: item.newFragmentJson,
+                listTag: item.newFragmentTag,
+                listStart: item.newFragmentStart,
+                lines: item.newLines
+            }
+        ];
     }
     if (item.newContextText !== undefined) {
         // Inline changes render in one pass (review parity): the current text
@@ -68,6 +78,7 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
                 kind: item.kind,
                 fragmentJson: item.newFragmentJson,
                 listTag: item.newFragmentTag,
+                listStart: item.newFragmentStart,
                 lines: fallbackText(item.newContextText),
                 ranges: item.newContextRanges,
                 deletions
@@ -82,6 +93,7 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
                       kind: "insert" as const,
                       fragmentJson: item.newFragmentJson,
                       listTag: item.newFragmentTag,
+                      listStart: item.newFragmentStart,
                       lines: item.newLines,
                       ranges: item.newContextRanges
                   }
@@ -93,6 +105,7 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
                       kind: "delete" as const,
                       fragmentJson: item.oldFragmentJson,
                       listTag: item.oldFragmentTag,
+                      listStart: item.oldFragmentStart,
                       lines: item.oldLines,
                       ranges: item.oldContextRanges
                   }
@@ -201,7 +214,7 @@ const DiffEntryView = ({ entry, schema, allowedDomains }: { entry: DiffEntry; sc
         const container = ref.current;
         if (!container) return;
         container.replaceChildren();
-        if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag, allowedDomains)) {
+        if (entry.fragmentJson && schema && appendDiffFragment(container, schema, entry.fragmentJson, entry.listTag, allowedDomains, entry.listStart)) {
             if (entry.kind !== "equal") {
                 // Deletions go first: their struck spans sit before the added
                 // words, and the insert ranges shift by the injected lengths

@@ -1147,6 +1147,42 @@ describe("agent change review", () => {
         expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent", "agent_result"]);
     });
 
+    it("reviews an agent edit on an image-only canvas instead of auto-approving it", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "![Bild](https://example.com/bild.png)", "Text statt Bild");
+        // Image nodes are content: the edit needs a review and its version pair.
+        expect(harness.current.pendingChangeCount).toBe(1);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent", "agent_result"]);
+    });
+
+    it("auto-approves a first write that inserts only an image", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "", "![Bild](https://example.com/bild.png)");
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent_result"]);
+    });
+
+    it("keeps a pending review when a restore reproduces the current document", () => {
+        const storeManualSnapshotOfCurrent = (harness: ReturnType<typeof renderController>) => {
+            harness.current.snapshot("manual");
+        };
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Alt", "Neu");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        act(() => {
+            storeManualSnapshotOfCurrent(harness);
+        });
+        const revision = harness.current.revisions.manual[0].revision;
+        act(() => {
+            harness.current.restore(revision);
+        });
+        // A no-op restore must not settle the open review.
+        expect(harness.current.pendingChangeCount).toBe(1);
+    });
+
     it("stores nothing when an agent write changes nothing", () => {
         const harness = renderController();
         harness.render(undefined);
@@ -1462,6 +1498,49 @@ describe("agent change review", () => {
         });
         expect(harness.current.pendingChangeCount).toBe(0);
         expect(harness.current.getMarkdown()).toContain("GeYänderter");
+    });
+
+    it("auto-accepts a change the user formats and keeps unrelated changes pending", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Erster Absatz\n\nZweiter Absatz\n\nDritter Absatz", "Erster Teil eins\n\nZweiter Teil zwei\n\nDritter Absatz");
+        // Two word-level changes; the unchanged third paragraph is outside them.
+        expect(harness.current.pendingChangeCount).toBe(2);
+
+        act(() => {
+            const editor = harness.current.editor!;
+            // Bold a word inside the first pending replacement: mark steps keep
+            // all positions, so only the range intersection can settle it.
+            editor
+                .chain()
+                .setTextSelection({ from: posOf(editor, "Teil"), to: posOf(editor, "Teil") + 4 })
+                .toggleBold()
+                .run();
+        });
+        expect(harness.current.pendingChangeCount).toBe(1);
+
+        act(() => {
+            const editor = harness.current.editor!;
+            // Bolding the unchanged paragraph outside both ranges leaves the
+            // remaining change pending.
+            editor
+                .chain()
+                .setTextSelection({ from: posOf(editor, "Dritter"), to: posOf(editor, "Dritter") + 4 })
+                .toggleBold()
+                .run();
+        });
+        expect(harness.current.pendingChangeCount).toBe(1);
+
+        act(() => {
+            const editor = harness.current.editor!;
+            // "zwei" sits inside the second change's replacement hunk.
+            editor
+                .chain()
+                .setTextSelection({ from: posOf(editor, "zwei"), to: posOf(editor, "zwei") + 4 })
+                .toggleBold()
+                .run();
+        });
+        expect(harness.current.pendingChangeCount).toBe(0);
     });
 
     it("reviews and rejects only the changed bullet of a list", () => {

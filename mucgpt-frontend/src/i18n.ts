@@ -229,7 +229,7 @@ i18n
                         review: {
                             pending_one: "1 Änderung zu prüfen",
                             pending_other: "{{count}} Änderungen zu prüfen",
-                            hint: "Klicke grün markierten Text an, um die Änderung zu übernehmen. Rot durchgestrichenen Text anklicken, um ihn abzulehnen. Die Schaltflächen ✓ und ✕ an jeder Änderung erledigen dies auch per Tastatur. Nicht geprüfte Änderungen werden beim nächsten Schreibvorgang des Agenten automatisch übernommen.",
+                            hint: "Klicke grün markierten Text an, um die Änderung zu übernehmen. Rot durchgestrichenen Text anklicken, um ihn abzulehnen. Die Schaltflächen ✓ und ✕ an jeder Änderung erledigen dies auch per Tastatur. Nicht geprüfte Änderungen werden bei der nächsten Nachricht an den Assistenten automatisch übernommen.",
                             accept_all: "Alle übernehmen",
                             reject_all: "Alle ablehnen",
                             accept_new: "Neuen Text übernehmen",
@@ -1260,7 +1260,7 @@ i18n
                         review: {
                             pending_one: "1 change to review",
                             pending_other: "{{count}} changes to review",
-                            hint: "Click green highlighted text to accept a change. Click red strikethrough text to reject it. The ✓ and ✕ buttons next to each change can also be operated via the keyboard. Unreviewed changes are accepted automatically the next time the agent writes.",
+                            hint: "Click green highlighted text to accept a change. Click red strikethrough text to reject it. The ✓ and ✕ buttons next to each change can also be operated via the keyboard. Unreviewed changes are applied automatically with the next message to the assistant.",
                             accept_all: "Accept all",
                             reject_all: "Reject all",
                             accept_new: "Accept new text",
@@ -2320,7 +2320,7 @@ i18n
                         review: {
                             pending_one: "1 Änderung zum Prüfa",
                             pending_other: "{{count}} Änderungen zum Prüfa",
-                            hint: "Klick auf grien markiertn Text, um de Änderung z' übernehma. Auf rot durchgstrichna Text klicka, um eahm abz'lehna. De Schaltflächn ✓ und ✕ bei jeder Änderung machn des a per Tastatur. Ned ogschaugte Änderungen wern beim nächstn Schreibvorgang vom Agentn automatisch übernomma.",
+                            hint: "Klick auf grien markiertn Text, um de Änderung z' übernehma. Auf rot durchgstrichna Text klicka, um eahm abz'lehna. De Schaltflächn ✓ und ✕ bei jeder Änderung machn des a per Tastatur. Ned ogschaugte Änderungen wern bei da nächstn Nochricht an Assistentn automatisch übernomma.",
                             accept_all: "Alle übernehma",
                             reject_all: "Alle ab'lehna",
                             accept_new: "Neien Text übernehma",
@@ -3258,7 +3258,7 @@ i18n
                         review: {
                             pending_one: "1 modification à examiner",
                             pending_other: "{{count}} modifications à examiner",
-                            hint: "Cliquez sur le texte surligné en vert pour accepter une modification. Cliquez sur le texte barré en rouge pour la rejeter. Les boutons ✓ et ✕ à côté de chaque modification font de même au clavier. Les modifications non examinées sont acceptées automatiquement la prochaine fois que l'agent écrit.",
+                            hint: "Cliquez sur le texte surligné en vert pour accepter une modification. Cliquez sur le texte barré en rouge pour la rejeter. Les boutons ✓ et ✕ à côté de chaque modification font de même au clavier. Les modifications non examinées sont appliquées automatiquement lors du prochain message à l'assistant.",
                             accept_all: "Tout accepter",
                             reject_all: "Tout rejeter",
                             accept_new: "Accepter le nouveau texte",
@@ -4255,11 +4255,11 @@ i18n
                             agent_revise_template: "Будь ласка, доопрацюйте наступний виділений текст із canvas:\n\n{{selection}}"
                         },
                         review: {
-                            pending_one: "1 зміна до перевірки",
+                            pending_one: "{{count}} зміна до перевірки",
                             pending_few: "{{count}} зміни до перевірки",
                             pending_many: "{{count}} змін до перевірки",
                             pending_other: "{{count}} змін до перевірки",
-                            hint: "Натисніть на текст, виділений зеленим, щоб прийняти зміну. Натисніть на перекреслений червоний текст, щоб відхилити її. Кнопки ✓ і ✕ біля кожної зміни роблять те саме з клавіатури. Непереглянуті зміни приймаються автоматично, коли агент наступного разу пише.",
+                            hint: "Натисніть на текст, виділений зеленим, щоб прийняти зміну. Натисніть на перекреслений червоний текст, щоб відхилити її. Кнопки ✓ і ✕ біля кожної зміни роблять те саме з клавіатури. Непереглянуті зміни застосовуються автоматично під час наступного повідомлення асистенту.",
                             accept_all: "Прийняти всі",
                             reject_all: "Відхилити всі",
                             accept_new: "Прийняти новий текст",

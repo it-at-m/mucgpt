@@ -4,7 +4,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-import { fragmentText, summarizeChangeSide, type CanvasChange } from "./canvasDiff";
+import { summarizeChangeSide, type CanvasChange } from "./canvasDiff";
 import { appendDiffFragment } from "./canvasDiffMarkup";
 import styles from "./CanvasDiffReview.module.css";
 
@@ -76,14 +76,16 @@ const changeSpec = (change: CanvasChange): Record<string, unknown> => ({ changeI
  * the old text (or removes the new one when nothing was removed).
  */
 const tooltip = (labels: CanvasReviewLabels, change: CanvasChange, action: "accept" | "reject"): string => {
-    // Image-only content has no document text, so the fragments decide which
-    // side actually carries content (and provide the "alt (url)" snippets).
+    // The change kind decides the action: text excerpts can be empty while the
+    // saved fragment still restores content (image nodes, empty table cells),
+    // and the fragment provides the "alt (url)" snippet for such content.
     const oldSummary = summarizeChangeSide(change.oldText, change.oldFragmentJson);
     const newSummary = summarizeChangeSide(change.newText, change.newFragmentJson);
+    const withExcerpt = (label: string, excerpt: string): string => (excerpt ? `${label}: ${excerpt}` : label);
     if (action === "accept") {
-        return newSummary ? `${labels.acceptNew}: ${newSummary}` : `${labels.removeOld}: ${oldSummary}`;
+        return change.kind === "delete" ? withExcerpt(labels.removeOld, oldSummary) : withExcerpt(labels.acceptNew, newSummary);
     }
-    return oldSummary ? `${labels.keepOld}: ${oldSummary}` : `${labels.removeNew}: ${newSummary}`;
+    return change.kind === "insert" ? withExcerpt(labels.removeNew, newSummary) : withExcerpt(labels.keepOld, oldSummary);
 };
 
 const controlButton = (className: string, glyph: string, change: CanvasChange, action: "accept" | "reject", label: string): HTMLButtonElement => {
@@ -129,7 +131,7 @@ const deletionWidget =
             (root as HTMLButtonElement).type = "button";
         }
         root.className = block ? styles.deletionBlock : styles.deletion;
-        if (!appendDiffFragment(root, schema, change.oldFragmentJson, change.oldFragmentTag, allowedDomains)) {
+        if (!appendDiffFragment(root, schema, change.oldFragmentJson, change.oldFragmentTag, allowedDomains, change.oldFragmentStart)) {
             root.textContent = change.oldText;
         }
         const rejectText = tooltip(labels, change, "reject");
@@ -209,21 +211,25 @@ const blockDecorations = (
 ): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
+        // Identical markup for every covered paragraph (the whole-document
+        // fallback can cover thousands of them): compute the label once.
+        const acceptTooltip = tooltip(labels, change, "accept");
         for (const { node, pos } of coveredNodes(doc, change.from, change.to)) {
             decorations.push(
                 Decoration.node(
                     pos,
                     pos + node.nodeSize,
-                    { class: styles.insertedBlock, title: tooltip(labels, change, "accept"), ...changeAttrs(change, "accept") },
+                    { class: styles.insertedBlock, title: acceptTooltip, ...changeAttrs(change, "accept") },
                     changeSpec(change)
                 )
             );
         }
     }
     // Order matches the accept/reject controls: green block, red box, buttons.
-    // Image-only removals carry no document text but visible fragments, so the
-    // fragment decides — exactly like the tooltip branch logic.
-    if (change.oldText.trim() || fragmentText(change.oldFragmentJson).trim()) {
+    // Structural removals (image-only ranges, tables with empty cells) carry no
+    // document text but a stored fragment renders them.
+    const removedFragment = Array.isArray(change.oldFragmentJson) && change.oldFragmentJson.length > 0;
+    if (change.oldText.trim() || removedFragment) {
         decorations.push(
             Decoration.widget(change.to, deletionWidget(change, labels, true, list, schema, allowedDomains), {
                 side: -2,

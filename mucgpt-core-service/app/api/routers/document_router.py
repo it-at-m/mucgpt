@@ -36,6 +36,7 @@ from core.document_service import (
 from core.document_service import (
     PendingDocumentReviewReference as PendingDocumentReviewServiceResult,
 )
+from core.document_upload_logging import timed_document_upload_stage
 from core.logtools import getLogger
 from database.document_repo import DocumentQuotaExceededError
 
@@ -58,7 +59,10 @@ async def list_documents(
     user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
 ) -> list[LibraryDocument]:
     try:
-        return await DocumentLibraryService().list_documents(user_info)
+        async with timed_document_upload_stage("document_library_list") as stage:
+            documents = await DocumentLibraryService().list_documents(user_info)
+            stage["document_count"] = len(documents)
+            return documents
     except Exception as exc:
         logger.exception("Document library listing failed")
         raise HTTPException(
@@ -132,7 +136,18 @@ async def upload_document(
     # FastAPI owns the multipart upload's lifetime. Ingestion bounds actual file
     # reads before parsing; these limits do not bound HTTP multipart spooling.
     try:
-        result = await DocumentIngestionService().ingest_document(user_info, file)
+        async with timed_document_upload_stage(
+            "ingestion",
+            upload_size_bytes=file.size,
+            content_type=file.content_type,
+        ) as stage:
+            result = await DocumentIngestionService().ingest_document(user_info, file)
+            stage["document_id"] = result.id
+            stage["result_status"] = (
+                "pending_review"
+                if isinstance(result, PendingDocumentReviewServiceResult)
+                else "ready"
+            )
         if isinstance(result, PendingDocumentReviewServiceResult):
             response.status_code = 202
             return PendingDocumentReviewReference.model_validate(

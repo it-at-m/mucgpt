@@ -3,6 +3,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from time import perf_counter
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,6 +17,10 @@ from config.settings import (
     get_settings,
 )
 from core.auth_models import AuthenticationResult
+from core.document_upload_logging import (
+    log_document_upload_event,
+    timed_document_upload_stage,
+)
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
     create_document_backend,
@@ -501,15 +506,32 @@ class DocumentIngestionService:
         mime_type = mime_type or "application/octet-stream"
         if file.size is not None and file.size > self.settings.max_upload_bytes:
             raise DocumentSizeExceededError("Document upload exceeds the byte limit")
-        parser = get_parser()
+        async with timed_document_upload_stage("parser_selection") as stage:
+            parser = get_parser()
+            stage["parser_backend"] = None if parser is None else type(parser).__name__
         if parser is None:
             raise DocumentProcessingDisabledError("Document processing is not enabled")
-        original_size = await self._validate_upload_size(file)
+        async with timed_document_upload_stage(
+            "upload_size_validation", declared_size_bytes=file.size
+        ) as stage:
+            original_size = await self._validate_upload_size(file)
+            stage["actual_size_bytes"] = original_size
 
         reserved_id = str(uuid4())
         # Acquire before publishing processing metadata; keep ownership through
         # finalization or compensation, including failed/cancelled uploads.
+        lock_started_at = perf_counter()
+        log_document_upload_event(
+            "stage_started", stage="document_work_lock_acquire", document_id=reserved_id
+        )
         async with document_work_lock(self.session_factory, reserved_id) as acquired:
+            log_document_upload_event(
+                "stage_completed",
+                stage="document_work_lock_acquire",
+                document_id=reserved_id,
+                duration_ms=round((perf_counter() - lock_started_at) * 1000, 1),
+                acquired=acquired,
+            )
             if not acquired:
                 raise DocumentStorageError("Document work lock could not be acquired")
             document_id = None
@@ -517,31 +539,63 @@ class DocumentIngestionService:
             try:
                 # Shield reservation publication so cancellation cannot lose a committed
                 # row's ID before compensation can identify it.
-                with CancelScope(shield=True):
-                    async with self.session_factory.begin() as session:
-                        document = await DocumentRepository(session).reserve_document(
-                            user_info.user_id,
-                            filename=filename,
-                            mime_type=mime_type,
-                            original_size=original_size,
-                            document_id=reserved_id,
-                        )
-                        document_id = document.id
-                        created_at = document.created_at
+                async with timed_document_upload_stage(
+                    "catalog_reservation", document_id=reserved_id
+                ):
+                    with CancelScope(shield=True):
+                        async with self.session_factory.begin() as session:
+                            document = await DocumentRepository(
+                                session
+                            ).reserve_document(
+                                user_info.user_id,
+                                filename=filename,
+                                mime_type=mime_type,
+                                original_size=original_size,
+                                document_id=reserved_id,
+                            )
+                            document_id = document.id
+                            created_at = document.created_at
 
                 if document_id is None:
                     raise DocumentStorageError("Document reservation was not published")
 
-                text = await parser.parse(file)
-                self._validate_text(text)
-                preview = await to_thread.run_sync(
-                    create_initial_excerpt, text, self.settings
-                )
-                report = await to_thread.run_sync(
-                    scan_document_text,
-                    text,
-                    self.settings.guardrails.sensitive_content,
-                )
+                async with timed_document_upload_stage(
+                    "document_parsing",
+                    document_id=document_id,
+                    parser_backend=type(parser).__name__,
+                    upload_size_bytes=original_size,
+                ) as stage:
+                    text = await parser.parse(file)
+                    stage["extracted_characters"] = (
+                        len(text) if isinstance(text, str) else None
+                    )
+
+                async with timed_document_upload_stage(
+                    "extracted_text_validation", document_id=document_id
+                ) as stage:
+                    self._validate_text(text)
+                    stage["extracted_characters"] = len(text)
+
+                async with timed_document_upload_stage(
+                    "initial_excerpt_creation", document_id=document_id
+                ) as stage:
+                    preview = await to_thread.run_sync(
+                        create_initial_excerpt, text, self.settings
+                    )
+                    stage["preview_characters"] = len(preview)
+
+                async with timed_document_upload_stage(
+                    "sensitive_content_scan", document_id=document_id
+                ) as stage:
+                    report = await to_thread.run_sync(
+                        scan_document_text,
+                        text,
+                        self.settings.guardrails.sensitive_content,
+                    )
+                    stage["scan_enabled"] = report is not None
+                    stage["occurrence_count"] = (
+                        0 if report is None else len(report.occurrences)
+                    )
                 occurrences = (
                     None
                     if report is None
@@ -553,48 +607,67 @@ class DocumentIngestionService:
                     else [finding.model_dump() for finding in report.findings]
                 )
                 if occurrences:
-                    draft_key = get_document_review_storage_key(document_id)
-                    revision = document_review_revision(
-                        user_info.user_id, document_id, text, occurrences
-                    )
-                    review_state = {
-                        "mode": "new",
-                        "draft_storage_key": draft_key,
-                        "draft_cleanup_keys": [],
-                        "revision": revision,
-                        "occurrences": occurrences,
-                        "findings": findings,
-                        "redacted": False,
-                        "decisions_revision": None,
-                        "previous": None,
-                    }
+                    async with timed_document_upload_stage(
+                        "review_metadata_preparation", document_id=document_id
+                    ) as stage:
+                        draft_key = get_document_review_storage_key(document_id)
+                        revision = document_review_revision(
+                            user_info.user_id, document_id, text, occurrences
+                        )
+                        review_state = {
+                            "mode": "new",
+                            "draft_storage_key": draft_key,
+                            "draft_cleanup_keys": [],
+                            "revision": revision,
+                            "occurrences": occurrences,
+                            "findings": findings,
+                            "redacted": False,
+                            "decisions_revision": None,
+                            "previous": None,
+                        }
+                        stage["occurrence_count"] = len(occurrences)
                     written_keys.add(draft_key)
-                    result = await create_document_backend(user_info.user_id).awrite(
-                        draft_key, text
-                    )
+                    async with timed_document_upload_stage(
+                        "document_body_storage",
+                        document_id=document_id,
+                        storage_kind="review_draft",
+                        extracted_characters=len(text),
+                    ):
+                        result = await create_document_backend(
+                            user_info.user_id
+                        ).awrite(draft_key, text)
                     if result.error:
                         raise DocumentStorageError("Document body could not be stored")
-                    with CancelScope(shield=True):
-                        async with self.session_factory.begin() as session:
-                            if not await DocumentRepository(
-                                session
-                            ).mark_pending_review(
-                                user_info.user_id,
-                                document_id,
-                                review_state=review_state,
-                            ):
-                                raise DocumentStorageError(
-                                    "Document review could not be started"
-                                )
+                    async with timed_document_upload_stage(
+                        "catalog_finalize_pending_review", document_id=document_id
+                    ):
+                        with CancelScope(shield=True):
+                            async with self.session_factory.begin() as session:
+                                if not await DocumentRepository(
+                                    session
+                                ).mark_pending_review(
+                                    user_info.user_id,
+                                    document_id,
+                                    review_state=review_state,
+                                ):
+                                    raise DocumentStorageError(
+                                        "Document review could not be started"
+                                    )
                     return PendingDocumentReviewReference(
                         id=document_id, filename=filename
                     )
 
                 published_key = get_document_storage_key(document_id)
                 written_keys.add(published_key)
-                result = await create_document_backend(user_info.user_id).awrite(
-                    published_key, text
-                )
+                async with timed_document_upload_stage(
+                    "document_body_storage",
+                    document_id=document_id,
+                    storage_kind="published",
+                    extracted_characters=len(text),
+                ):
+                    result = await create_document_backend(user_info.user_id).awrite(
+                        published_key, text
+                    )
                 if result.error:
                     raise DocumentStorageError("Document body could not be stored")
 
@@ -622,36 +695,44 @@ class DocumentIngestionService:
                         )
                     ),
                 )
-                with CancelScope(shield=True):
-                    async with self.session_factory.begin() as session:
-                        if not await DocumentRepository(session).mark_ready(
-                            user_info.user_id,
-                            document_id,
-                            text_length=len(text),
-                            preview=preview,
-                            guardrails=None
-                            if occurrences is None
-                            else {
-                                "sensitive_content": {
-                                    "occurrences": occurrences,
-                                    "confirmed_at": None,
-                                    "coverage": "complete",
-                                    "redacted": False,
-                                    "review_history": [],
-                                }
-                            },
-                        ):
-                            raise DocumentStorageError(
-                                "Document could not be marked ready"
-                            )
+                async with timed_document_upload_stage(
+                    "catalog_finalize_ready", document_id=document_id
+                ):
+                    with CancelScope(shield=True):
+                        async with self.session_factory.begin() as session:
+                            if not await DocumentRepository(session).mark_ready(
+                                user_info.user_id,
+                                document_id,
+                                text_length=len(text),
+                                preview=preview,
+                                guardrails=None
+                                if occurrences is None
+                                else {
+                                    "sensitive_content": {
+                                        "occurrences": occurrences,
+                                        "confirmed_at": None,
+                                        "coverage": "complete",
+                                        "redacted": False,
+                                        "review_history": [],
+                                    }
+                                },
+                            ):
+                                raise DocumentStorageError(
+                                    "Document could not be marked ready"
+                                )
                 return metadata
             except BaseException:
                 if document_id is not None:
                     with CancelScope(shield=True):
                         try:
-                            await self._compensate(
-                                user_info.user_id, document_id, written_keys
-                            )
+                            async with timed_document_upload_stage(
+                                "failure_compensation",
+                                document_id=document_id,
+                                written_key_count=len(written_keys),
+                            ):
+                                await self._compensate(
+                                    user_info.user_id, document_id, written_keys
+                                )
                         except Exception:
                             logger.exception(
                                 "Document ingestion cleanup failed for %s", document_id

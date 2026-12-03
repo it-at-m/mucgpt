@@ -138,9 +138,11 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, ch
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = `${exportBaseName()}.md`;
+        const fileName = `${exportBaseName()}.md`;
+        anchor.download = fileName;
         anchor.click();
         URL.revokeObjectURL(url);
+        showSuccess(t("canvas.toolbar.export_started", { filename: fileName }));
     };
 
     // backend conversion via /v1/export; the converters consume the HTML serialization

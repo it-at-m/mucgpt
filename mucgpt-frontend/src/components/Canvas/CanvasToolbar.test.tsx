@@ -256,8 +256,9 @@ describe("CanvasToolbar export filename", () => {
         }
     };
 
-    it("uses the sanitized chat title as file name", async () => {
+    it("uses the sanitized chat title as file name and confirms the download", async () => {
         expect(await exportMarkdown({ chatTitle: "Beantragung: Zuschüsse?" })).toBe("Beantragung_ Zuschüsse_.md");
+        expect(showSuccess).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Beantragung_ Zuschüsse_.md"}');
     });
 
     it("falls back to Canvas without a chat title and for the unnamed placeholder", async () => {

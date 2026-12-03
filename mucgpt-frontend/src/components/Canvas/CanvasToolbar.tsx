@@ -33,6 +33,7 @@ import type { CanvasController } from "../../hooks/useCanvasController";
 import { useCanvasLimits } from "./canvasLimits";
 import { inlineApprovedImages, markdownForExport } from "./canvasImageExport";
 import { useConfigContext } from "../../context/ConfigContext";
+import { sanitizeFilenamePart } from "../../utils/filename";
 import styles from "./CanvasToolbar.module.css";
 
 interface Props {
@@ -40,6 +41,10 @@ interface Props {
     controller: CanvasController;
     onOpenVersions: () => void;
     disabled: boolean;
+    /** Chat title used as the export file base name; falls back to "Canvas" when absent. */
+    chatTitle?: string;
+    /** Optional name prefix (e.g. assistant name) joined with the title part. */
+    titlePrefix?: string;
 }
 
 const tooltipPositioning = "above";
@@ -83,7 +88,7 @@ const useFailureListStyles = makeStyles({
     }
 });
 
-export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: Props) => {
+export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, chatTitle, titlePrefix }: Props) => {
     const { t } = useTranslation();
     const { allowed_link_domains: allowedDomains } = useConfigContext();
     const limits = useCanvasLimits();
@@ -93,6 +98,13 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
     const failureListStyles = useFailureListStyles();
     const activeClass = activeStyles.active;
     const [isExporting, setIsExporting] = useState<ExportTarget | null>(null);
+
+    const exportBaseName = () => {
+        const unnamed = !chatTitle || chatTitle === t("components.history.unnamed_chat");
+        const titlePart = (unnamed ? "" : sanitizeFilenamePart(chatTitle)) || "Canvas";
+        const prefix = sanitizeFilenamePart(titlePrefix ?? "");
+        return prefix ? `${prefix} - ${titlePart}` : titlePart;
+    };
 
     const state = useEditorState({
         editor,
@@ -126,7 +138,7 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = "canvas.md";
+        anchor.download = `${exportBaseName()}.md`;
         anchor.click();
         URL.revokeObjectURL(url);
     };
@@ -146,7 +158,7 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
             anchor.href = url;
-            anchor.download = `canvas.${EXPORT_FILE_EXTENSIONS[target]}`;
+            anchor.download = `${exportBaseName()}.${EXPORT_FILE_EXTENSIONS[target]}`;
             anchor.click();
             URL.revokeObjectURL(url);
             // Backend counts plus frontend-only failures; the sets are

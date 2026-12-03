@@ -71,36 +71,103 @@ const CLICKABLE_TEXT_RE =
  * Applies the link policy to a document: text like `(https://host/path)`
  * (the plain-text link view), bare URLs and bare `www.`-autolink domains
  * become a link mark on the URL part; existing marks are re-classified and
- * unsanitized/blocked marks are removed. Idempotent: nothing changes when
- * everything already complies.
+ * unsanitized/blocked marks are removed. Spans are rebuilt across adjacent
+ * text nodes within a paragraph, so a link keeps growing while the URL is
+ * typed (the Link mark is not inclusive, typed characters would otherwise
+ * detach into an unmarked node). Idempotent: nothing changes when everything
+ * already complies.
  */
+const URL_SHAPED_TEXT_RE = /^(?:https?:\/\/|mailto:|www\.)/i;
+
+interface InlineUnit {
+    from: number;
+    to: number;
+    text: string;
+    linkHref: string | null;
+    code: boolean;
+    charStart: number;
+}
+
 const policyTransactions = (state: EditorState, allowedDomains: readonly string[]): Transaction | null => {
     const markType = state.schema.marks.link;
     if (!markType) return null;
     const tr = state.tr;
-    state.doc.descendants((node, position) => {
-        if (!node.isText) return;
-        const text = node.text ?? "";
-        for (const mark of node.marks) {
-            if (mark.type !== markType) continue;
-            const { kind, url } = classifyUrl(String(mark.attrs.href ?? ""), allowedDomains);
-            if (kind === "allowed") continue;
-            const from = position;
-            const to = position + text.length;
-            if (kind === "blocked") tr.removeMark(from, to, markType);
-            else tr.addMark(from, to, markType.create({ href: url }));
-        }
-        if (node.marks.some(mark => mark.type.name === "code")) return;
-        for (const match of text.matchAll(CLICKABLE_TEXT_RE)) {
-            const parenthesized = match[1];
-            const bareDomain = parenthesized === undefined && match[0].toLowerCase().startsWith("www.");
-            const candidate = parenthesized ?? (bareDomain ? `http://${match[0]}` : match[0]);
+    state.doc.descendants((block, blockPos) => {
+        if (!block.isTextblock) return;
+        const units: InlineUnit[] = [];
+        let concatenated = "";
+        block.forEach((child, offset) => {
+            const from = blockPos + 1 + offset;
+            const code = child.marks.some(mark => mark.type.name === "code");
+            const link = child.marks.find(mark => mark.type === markType);
+            const unit: InlineUnit = {
+                from,
+                to: from + child.nodeSize,
+                text: child.isText ? (child.text ?? "") : "",
+                linkHref: link ? String(link.attrs.href ?? "") : null,
+                code,
+                charStart: concatenated.length
+            };
+            units.push(unit);
+            concatenated += code || !child.isText ? " " : unit.text;
+        });
+
+        // inline nodes (images, breaks) and code spans take one placeholder
+        // character so URLs never reach across them
+        const docPos = (charIndex: number): number | null => {
+            for (const unit of units) {
+                const width = unit.code || !unit.text || unit.from === unit.to ? 1 : unit.text.length;
+                if (charIndex < unit.charStart + width) {
+                    if (unit.code || !unit.text) return null;
+                    return unit.from + (charIndex - unit.charStart);
+                }
+            }
+            if (charIndex === concatenated.length) {
+                const tail = [...units].reverse().find(unit => !unit.code && unit.text);
+                return tail ? tail.to : null;
+            }
+            return null;
+        };
+
+        const spans: Array<{ from: number; to: number }> = [];
+        for (const match of concatenated.matchAll(CLICKABLE_TEXT_RE)) {
+            const inner = match[1];
+            const parenthesized = typeof inner === "string";
+            const bareDomain = !parenthesized && match[0].toLowerCase().startsWith("www.");
+            const candidate = parenthesized ? inner : bareDomain ? `http://${match[0]}` : match[0];
             const { kind, url: classifiedUrl } = classifyUrl(candidate, allowedDomains);
             if (kind === "blocked") continue;
-            const href = anchorHrefOf(kind, classifiedUrl);
-            const start = position + match.index + (parenthesized ? 1 : 0);
-            const end = position + match.index + match[0].length - (parenthesized ? 1 : 0);
-            tr.addMark(start, end, markType.create({ href }));
+            const from = docPos(match.index + (parenthesized ? 1 : 0));
+            const to = docPos(match.index + match[0].length - (parenthesized ? 1 : 0));
+            if (from === null || to === null) continue;
+            tr.removeMark(from, to, markType);
+            tr.addMark(from, to, markType.create({ href: anchorHrefOf(kind, classifiedUrl) }));
+            spans.push({ from, to });
+        }
+
+        // spans covered everything relevant; what remains is mark repair:
+        // link marks on URL-shaped text outside any span are edit residue, and
+        // label marks (e.g. "Formular" from `[label](url)` parsing) keep their
+        // classification
+        for (const unit of units) {
+            if (!unit.linkHref || unit.code) continue;
+            if (spans.some(span => span.from <= unit.from && unit.to <= span.to)) continue;
+            const staleUrlText = URL_SHAPED_TEXT_RE.test(unit.text);
+            const { kind, url } = classifyUrl(unit.linkHref, allowedDomains);
+            if (!staleUrlText && kind === "allowed") continue;
+            const covering = spans.filter(span => span.from < unit.to && span.to > unit.from).sort((left, right) => left.from - right.from);
+            let cursor = unit.from;
+            const boundaries: number[] = [];
+            for (const span of covering) {
+                if (span.from > cursor) boundaries.push(cursor, Math.min(span.from, unit.to));
+                cursor = Math.max(cursor, Math.min(span.to, unit.to));
+                if (cursor >= unit.to) break;
+            }
+            if (cursor < unit.to) boundaries.push(cursor, unit.to);
+            for (let index = 0; index < boundaries.length; index += 2) {
+                if (kind === "blocked" || staleUrlText) tr.removeMark(boundaries[index], boundaries[index + 1], markType);
+                else tr.addMark(boundaries[index], boundaries[index + 1], markType.create({ href: url }));
+            }
         }
     });
     return tr.docChanged ? tr : null;

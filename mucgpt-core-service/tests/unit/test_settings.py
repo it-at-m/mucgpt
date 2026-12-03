@@ -189,27 +189,48 @@ class TestSettings:
             settings = Settings()
             assert settings.canvas_allowed_html_tags == []
 
-    def test_allowed_link_domains_defaults_to_muenchen(self):
+    def test_allowed_link_domains_defaults_to_empty(self):
         with patch.dict(os.environ, {}, clear=True):
             settings = Settings()
-            assert settings.allowed_link_domains == ["www.muenchen.de"]
+            assert settings.allowed_link_domains == []
+
+    def test_allowed_link_domains_accepts_glob_patterns(self):
+        with patch.dict(
+            os.environ,
+            {
+                "MUCGPT_CORE_ALLOWED_LINK_DOMAINS": '["*.muenchen.de", "muenchen-de.example.org", "srv*.muenchen.de"]'
+            },
+            clear=True,
+        ):
+            settings = Settings()
+            assert settings.allowed_link_domains == [
+                "*.muenchen.de",
+                "muenchen-de.example.org",
+                "srv*.muenchen.de",
+            ]
 
     def test_allowed_link_domains_normalizes_case_from_env(self):
         with patch.dict(
             os.environ,
-            {"MUCGPT_CORE_ALLOWED_LINK_DOMAINS": '["WWW.Muenchen.de"]'},
+            {"MUCGPT_CORE_ALLOWED_LINK_DOMAINS": '["*.Muenchen.de"]'},
             clear=True,
         ):
             settings = Settings()
-            assert settings.allowed_link_domains == ["www.muenchen.de"]
+            assert settings.allowed_link_domains == ["*.muenchen.de"]
 
-    def test_allowed_link_domains_rejects_entries_beyond_bare_hostnames(self):
+    def test_allowed_link_domains_rejects_hostname_never_matching_entries(self):
         for bad in (
             '["https://www.muenchen.de"]',
             '["www.muenchen.de:8443"]',
-            '["*.muenchen.de"]',
             '["evil@www.muenchen.de"]',
             '["/path"]',
+            '["*. muenchen.de"]',
+            '["*company.de"]',
+            '["*.de"]',
+            '["srv*.de"]',
+            '["company.de*"]',
+            '["münchen.de"]',
+            '[""]',
         ):
             with patch.dict(
                 os.environ,

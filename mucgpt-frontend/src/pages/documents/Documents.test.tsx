@@ -242,29 +242,12 @@ it("keeps every finished upload when list reloads resolve out of order", async (
     expect(screen.getAllByText("B.txt").length).toBeGreaterThan(0);
 });
 
-it("keeps a flagged upload pending on cancel and publishes only after review", async () => {
+it("keeps a flagged upload pending when review is cancelled", async () => {
     const user = userEvent.setup();
     const filename = "Flagged.txt";
-    const saved: DocumentLibraryEntry[] = [];
-    vi.mocked(listDocumentsApi).mockImplementation(async () => [...saved]);
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
     vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
-    const published = entry({
-        id: "Flagged.txt",
-        filename: "Flagged.txt",
-        guardrails: {
-            sensitive_content: {
-                findings: reviewSnapshot().findings,
-                occurrences: reviewSnapshot().occurrences,
-                confirmed_at: new Date().toISOString(),
-                redacted: false
-            }
-        }
-    });
-    vi.mocked(confirmDocumentReviewApi).mockImplementation(async () => {
-        saved.push(published);
-        return { ...published, text_length: 14, preview: "Phone 555-1234", preview_kind: "initial_excerpt" } as DocumentMetadata;
-    });
     renderPage();
     await screen.findByText("document_library.empty_title");
     const start = () => {
@@ -283,9 +266,28 @@ it("keeps a flagged upload pending on cancel and publishes only after review", a
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
     await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
-    expect(saved).toHaveLength(0);
-    start();
-    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
+    expect(cancelDocumentReviewApi).toHaveBeenCalledWith("Flagged.txt");
+    expect(screen.queryByText("Phone 555-1234")).not.toBeInTheDocument();
+});
+
+it("publishes a flagged upload only after review", async () => {
+    const user = userEvent.setup();
+    const filename = "Flagged.txt";
+    const saved: DocumentLibraryEntry[] = [];
+    vi.mocked(listDocumentsApi).mockImplementation(async () => [...saved]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename, status: "pending_review" });
+    vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
+    const published = entry({ id: "Flagged.txt", filename });
+    vi.mocked(confirmDocumentReviewApi).mockImplementation(async () => {
+        saved.push(published);
+        return { ...published, text_length: 14, preview: "Phone 555-1234", preview_kind: "initial_excerpt" } as DocumentMetadata;
+    });
+    renderPage();
+    await screen.findByText("document_library.empty_title");
+    fireEvent.change(screen.getByLabelText("document_library.upload", { selector: "input" }), {
+        target: { files: [new File(["text"], filename)] }
+    });
+
     await user.click(await screen.findByRole("radio", { name: "document_library.review_accept" }));
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));

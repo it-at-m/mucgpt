@@ -104,7 +104,7 @@ def get_temperature_from_request(request: ChatCompletionRequest) -> float:
 
 
 async def get_messages_for_agent(
-    request: ChatCompletionRequest, user_id: str, *, refresh_activity: bool = True
+    request: ChatCompletionRequest, user_id: str
 ) -> list[ChatCompletionMessage]:
     """Authorize the conversation and pick the messages the agent receives.
 
@@ -126,12 +126,13 @@ async def get_messages_for_agent(
             detail="conversation_id is required when persist is enabled.",
         )
 
-    # Verify the conversation belongs to this user (row is created on first use).
+    # Verify ownership without refreshing activity. The endpoint does that only
+    # after the agent run completes successfully.
     authorized = await PersistanceHelpers.verify_user_in_conversation(
         user_id,
         conversation_id,
         request.assistant_id,
-        refresh_activity=refresh_activity,
+        refresh_activity=False,
     )
     if not authorized:
         raise HTTPException(
@@ -533,7 +534,7 @@ async def ag_ui_chat_endpoint(
             messages_for_agent = []
         else:
             messages_for_agent = await get_messages_for_agent(
-                chat_request, user_info.user_id, refresh_activity=False
+                chat_request, user_info.user_id
             )
 
         agent = await init_agent(

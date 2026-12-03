@@ -1559,6 +1559,8 @@ export const handlers = [
         return new HttpResponse(null, { status: 204 });
     }),
 
+    http.put("/api/backend/v1/conversations/:conversationId/favorite", () => new HttpResponse(null, { status: 204 })),
+
     http.delete("/api/backend/v1/conversations/:conversationId", async () => {
         await delay(100);
         return new HttpResponse(null, { status: 204 });

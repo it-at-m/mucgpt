@@ -23,6 +23,7 @@ describe("unified history deletion", () => {
         vi.stubGlobal("document", { cookie: "" });
         fetchMock.mockReset();
         vi.spyOn(StorageService.prototype, "delete").mockResolvedValue(true);
+        vi.spyOn(StorageService.prototype, "get").mockResolvedValue({ messages: [], config: {}, backendPersisted: true });
     });
 
     afterEach(() => vi.unstubAllGlobals());
@@ -66,6 +67,43 @@ describe("unified history deletion", () => {
         await service.deleteEntry(entries[0]);
         expect(await service.getAllHistoryEntries()).toEqual([]);
         expect(listConversationsApi).toHaveBeenCalledOnce();
+    });
+});
+
+describe("unified history favorites", () => {
+    const service = new UnifiedHistoryStorage();
+    const fetchMock = vi.fn<typeof fetch>();
+    const entry: UnifiedHistoryEntry = { id: "thread", kind: "chat", lastEdited: 0 };
+
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        vi.stubGlobal("fetch", fetchMock);
+        vi.stubGlobal("document", { cookie: "" });
+        fetchMock.mockReset();
+        fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+        vi.spyOn(StorageService.prototype, "get").mockResolvedValue({ id: entry.id, messages: [], config: {}, backendPersisted: true });
+        vi.spyOn(StorageService.prototype, "changeFavouritesInDb").mockResolvedValue({ favorite: true } as never);
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("persists a server-backed favorite before updating the local cache", async () => {
+        await service.changeFavourite(entry, true);
+
+        expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+            "/api/backend/v1/conversations/thread/favorite",
+            expect.objectContaining({ method: "PUT", body: JSON.stringify({ favorite: true }) })
+        );
+        expect(StorageService.prototype.changeFavouritesInDb).toHaveBeenCalledExactlyOnceWith("thread", true);
+    });
+
+    it("keeps browser-only favorites local", async () => {
+        vi.spyOn(StorageService.prototype, "get").mockResolvedValue({ id: entry.id, messages: [], config: {} });
+
+        await service.changeFavourite(entry, true);
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(StorageService.prototype.changeFavouritesInDb).toHaveBeenCalledExactlyOnceWith("thread", true);
     });
 });
 

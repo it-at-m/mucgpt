@@ -79,6 +79,7 @@ describe("chat migration", () => {
             {
                 conversation_id: CHAT_ID,
                 title: "Kita Gebühren",
+                favorite: true,
                 last_edited: new Date(LAST_EDITED).toISOString(),
                 turns: [{ user: "q1", assistant: "a1" }]
             }

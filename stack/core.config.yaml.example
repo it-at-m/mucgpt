@@ -57,6 +57,49 @@ canvas_allowed_html_tags: ["u"]
 # hosted on these hosts server-side (https only). Empty list (code default):
 # every link stays sanitized.
 allowed_link_domains: ["*.muenchen.de"]
+# Central classification catalogs (confidentiality and personal data). Empty
+# by default; levels are referenced by `id`, `value` is the comparable rank and
+# must be unique per dimension and never reused. A configured dimension needs
+# at least one level with supported: true. Values are shown verbatim (not
+# translated); colors are semantic roles: neutral | info | success | warning |
+# danger | brand. Override the whole section via MUCGPT_CORE_CLASSIFICATIONS.
+classifications:
+  confidentiality:
+    levels:
+      - id: "public"
+        value: 0
+        title: "Öffentlich"
+        description: "Daten, die für die Veröffentlichung freigegeben sind."
+        info_url: "https://intranet.example.org/datenklassifikation#oeffentlich"
+        icon: "globe"
+        color: "neutral"
+        supported: true
+      - id: "internal"
+        value: 1
+        title: "Intern"
+        description: "Daten für den internen Dienstgebrauch."
+        info_url: "https://intranet.example.org/datenklassifikation#intern"
+        icon: "shield"
+        color: "info"
+        supported: true
+  personal_data:
+    levels:
+      - id: "none"
+        value: 0
+        title: "Keine personenbezogenen Daten"
+        description: "Inhalte ohne Bezug zu einer natürlichen Person."
+        info_url: "https://intranet.example.org/datenschutz#keine"
+        icon: "person"
+        color: "neutral"
+        supported: true
+      - id: "personal"
+        value: 1
+        title: "Personenbezogene Daten"
+        description: "Inhalte mit Bezug zu einer natürlichen Person."
+        info_url: "https://intranet.example.org/datenschutz#personenbezogen"
+        icon: "person"
+        color: "warning"
+        supported: true
 app_version: "2.0"
 frontend_version: "0.0.2"
 assistant_version: "0.0.3"

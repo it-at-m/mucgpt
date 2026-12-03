@@ -66,6 +66,56 @@ canvas_allowed_html_tags: ["u"]
 # every link stays sanitized.
 allowed_link_domains: ["*.muenchen.de"]
 
+# Central classification catalogs. Two independent dimensions: confidentiality
+# and personal data. Empty by default — a dimension without levels is "not
+# configured". Features that classify documents, chats, MCP sources or
+# assistants use these levels later. Levels are referenced by `id`; `value` is
+# the comparable rank (higher = more sensitive), must be unique per dimension
+# and must never be reused. A dimension that has levels needs at least one
+# with supported: true; supported: false retires a level while keeping
+# existing classifications readable. Values are configured and shown verbatim
+# (not translated). Colors are semantic roles (neutral | info | success |
+# warning | danger | brand), not raw color values.
+# Override the whole section via MUCGPT_CORE_CLASSIFICATIONS (JSON object).
+classifications:
+  confidentiality:
+    levels:
+      # Fictional sample levels for a deployment.
+      - id: "public"
+        value: 0
+        title: "Öffentlich"
+        description: "Daten, die für die Veröffentlichung freigegeben sind."
+        info_url: "https://intranet.example.org/datenklassifikation#oeffentlich"
+        icon: "globe"
+        color: "neutral"
+        supported: true
+      - id: "internal"
+        value: 1
+        title: "Intern"
+        description: "Daten für den internen Dienstgebrauch."
+        info_url: "https://intranet.example.org/datenklassifikation#intern"
+        icon: "shield"
+        color: "info"
+        supported: true
+  personal_data:
+    levels:
+      - id: "none"
+        value: 0
+        title: "Keine personenbezogenen Daten"
+        description: "Inhalte ohne Bezug zu einer natürlichen Person."
+        info_url: "https://intranet.example.org/datenschutz#keine"
+        icon: "person"
+        color: "neutral"
+        supported: true
+      - id: "personal"
+        value: 1
+        title: "Personenbezogene Daten"
+        description: "Inhalte mit Bezug zu einer natürlichen Person."
+        info_url: "https://intranet.example.org/datenschutz#personenbezogen"
+        icon: "person"
+        color: "warning"
+        supported: true
+
 frontend_version: "unknown"
 assistant_version: "unknown"
 footer_link_url: ""

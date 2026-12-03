@@ -39,16 +39,17 @@ cp assistant.config.yaml.example assistant.config.yaml
 
 ## 📚 Betriebsleitfäden
 
-| Leitfaden                                                 | Inhalte                                                                          |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [Konfiguration](./operations/configuration.md)            | Secrets, Konfigurationspriorität, Umgebungsvariablen-Overrides, Datenspeicherung |
-| [Modelle](./operations/models.md)                         | Provider und Modelle (YAML oder Umgebungsvariablen), `model_info`-Felder         |
-| [Prompts](./operations/prompts.md)                        | Langfuse-Prompt-Konfiguration und lokale Fallback-Prompts                        |
-| [Dokumente](./operations/documents.md)                    | Dokumentenparsung, Guardrails für sensible Inhalte, virtuelles Dateisystem       |
-| [Transkription](./operations/transcription.md)            | Browserbasiertes Speech-to-Text (Beta)                                           |
-| [Canvas-HTML-Whitelist](./operations/canvas-whitelist.md) | Zulässige rohe HTML-Tags auf dem Canvas                                          |
-| [LDAP](./operations/ldap.md)                              | Abteilungsbaum für die Veröffentlichung von Assistenten                          |
-| [SSO](./operations/sso.md)                                | OpenID-Connect-Rollen und -Claims                                                |
-| [MCP](./operations/mcp.md)                                | MCP-Tool-Quellen und Budgets für Toolaufrufe                                     |
-| [Docker-Stack](./operations/docker-stack.md)              | Lokaler Compose-Stack, vorgebaute Images, Reihenfolge der Datenbankmigrationen   |
-| [Fehlerbehebung](./operations/troubleshooting.md)         | Häufige Fehlerfälle                                                              |
+| Leitfaden                                                       | Inhalte                                                                          |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [Konfiguration](./operations/configuration.md)                  | Secrets, Konfigurationspriorität, Umgebungsvariablen-Overrides, Datenspeicherung |
+| [Modelle](./operations/models.md)                               | Provider und Modelle (YAML oder Umgebungsvariablen), `model_info`-Felder         |
+| [Prompts](./operations/prompts.md)                              | Langfuse-Prompt-Konfiguration und lokale Fallback-Prompts                        |
+| [Dokumente](./operations/documents.md)                          | Dokumentenparsung, Guardrails für sensible Inhalte, virtuelles Dateisystem       |
+| [Klassifizierungsstufen](./operations/classification-levels.md) | Kataloge für Vertraulichkeit und personenbezogene Daten                          |
+| [Transkription](./operations/transcription.md)                  | Browserbasiertes Speech-to-Text (Beta)                                           |
+| [Canvas-HTML-Whitelist](./operations/canvas-whitelist.md)       | Zulässige rohe HTML-Tags auf dem Canvas                                          |
+| [LDAP](./operations/ldap.md)                                    | Abteilungsbaum für die Veröffentlichung von Assistenten                          |
+| [SSO](./operations/sso.md)                                      | OpenID-Connect-Rollen und -Claims                                                |
+| [MCP](./operations/mcp.md)                                      | MCP-Tool-Quellen und Budgets für Toolaufrufe                                     |
+| [Docker-Stack](./operations/docker-stack.md)                    | Lokaler Compose-Stack, vorgebaute Images, Reihenfolge der Datenbankmigrationen   |
+| [Fehlerbehebung](./operations/troubleshooting.md)               | Häufige Fehlerfälle                                                              |

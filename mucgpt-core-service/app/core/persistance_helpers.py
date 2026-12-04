@@ -142,7 +142,7 @@ class PersistanceHelpers:
             kwargs=_create_connection_args(settings, "mucgpt-conversations"),
         )
         engine, session_factory = create_engine_and_session_factory(
-            settings, application_name="mucgpt-catalog"
+            settings, application_name="mucgpt-chats"
         )
         try:
             await pool.open()

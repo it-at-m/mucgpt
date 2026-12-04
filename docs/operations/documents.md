@@ -114,15 +114,21 @@ works when `parser_backend: "none"`.
 
 ## PostgreSQL pool sizing and diagnostics
 
-The core service runs one process per container and keeps three PostgreSQL
+The core service runs one process per container and keeps these PostgreSQL
 resources, all configured under `db`:
 
-| Resource                        | Sessions                                   | `application_name`      |
-| ------------------------------- | ------------------------------------------ | ----------------------- |
-| Document store pool             | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
-| Conversation persistence pool   | `pool_min_size` … `pool_max_size`          | `mucgpt-conversations`  |
-| Catalog engine (SQLAlchemy)     | 5 pooled + 10 overflow                     | `mucgpt-catalog`        |
-| Document advisory-lock sessions | one per running document operation         | `mucgpt-document-lock`  |
+| Resource                             | Sessions                                   | `application_name`      |
+| ------------------------------------ | ------------------------------------------ | ----------------------- |
+| Document store pool                  | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
+| Conversation persistence pool        | `pool_min_size` … `pool_max_size`          | `mucgpt-conversations`  |
+| Chats/canvas engine (SQLAlchemy)     | 5 pooled + 10 overflow                     | `mucgpt-chats`          |
+| Document catalog engine (SQLAlchemy) | 5 pooled + 10 overflow                     | `mucgpt-catalog`        |
+| Document advisory-lock sessions      | one per running document operation         | `mucgpt-document-lock`  |
+
+Only the two psycopg pools follow `pool_min_size` and `pool_max_size`. Each
+SQLAlchemy engine keeps its own pool at SQLAlchemy's defaults (5 pooled plus 10
+overflow connections), so a reduced `pool_max_size` does not lower the catalog
+or chats/canvas connection count.
 
 Two settings bound how long a document operation waits for its PostgreSQL
 connection:

@@ -19,11 +19,8 @@ async def test_checkpoint_pool_checks_connections_before_checkout(monkeypatch):
     pool_constructor = MagicMock(return_value=pool)
     pool_constructor.__getitem__.return_value = pool_constructor
     monkeypatch.setattr(persistence, "AsyncConnectionPool", pool_constructor)
-    monkeypatch.setattr(
-        persistence,
-        "create_engine_and_session_factory",
-        MagicMock(return_value=(engine, session_factory)),
-    )
+    create_engine = MagicMock(return_value=(engine, session_factory))
+    monkeypatch.setattr(persistence, "create_engine_and_session_factory", create_engine)
     checkpointer = MagicMock()
     monkeypatch.setattr(
         persistence, "FencedPostgresSaver", MagicMock(return_value=checkpointer)
@@ -42,6 +39,9 @@ async def test_checkpoint_pool_checks_connections_before_checkout(monkeypatch):
         kwargs=persistence._create_connection_args(settings, "mucgpt-conversations"),
     )
     pool.open.assert_awaited_once()
+    # The engine and the checkpointer pool are distinct resources, so each gets
+    # its own label in pg_stat_activity.
+    create_engine.assert_called_once_with(settings, application_name="mucgpt-chats")
     assert persistence.PersistanceHelpers.get_checkpointer() is checkpointer
 
     await persistence.PersistanceHelpers.close()

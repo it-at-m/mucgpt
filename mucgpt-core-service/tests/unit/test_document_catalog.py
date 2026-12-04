@@ -227,12 +227,12 @@ async def test_catalog_initialization_publishes_database_resources(monkeypatch):
     monkeypatch.setattr(manager, "_session_factory", None)
     engine = MagicMock(dispose=AsyncMock())
     factory = MagicMock()
-    monkeypatch.setattr(
-        document_catalog,
-        "create_engine_and_session_factory",
-        lambda _: (engine, factory),
-    )
-    await manager.init(MagicMock())
+    created = MagicMock(return_value=(engine, factory))
+    monkeypatch.setattr(document_catalog, "create_engine_and_session_factory", created)
+    settings = MagicMock()
+    await manager.init(settings)
+    # Operators filter pg_stat_activity by this label, so it must be explicit.
+    created.assert_called_once_with(settings, application_name="mucgpt-catalog")
     assert manager.get_session_factory() is factory
     await manager.close()
     with pytest.raises(RuntimeError, match="not initialized"):

@@ -43,11 +43,11 @@ export default withMermaid(
                         dark: "/edelweiss_white_96.svg"
                     },
                     nav: [
-                        { text: "Home", link: "/" },
                         { text: "Features", link: "/features" },
-                        { text: "Getting Started", link: "/getting-started" },
-                        { text: "Roadmap", link: "/roadmap" },
-                        { text: "Architecture", link: "/architecture" }
+                        { text: "Operations", link: "/getting-started", activeMatch: "^/(getting-started|operations/)" },
+                        { text: "Architecture", link: "/architecture" },
+                        { text: "Development", link: "/development/" },
+                        { text: "Roadmap", link: "/roadmap" }
                     ],
                     sidebar: [
                         {
@@ -62,6 +62,8 @@ export default withMermaid(
                             items: [
                                 { text: "Quick start", link: "/getting-started" },
                                 { text: "Configuration basics", link: "/operations/configuration" },
+                                { text: "Branding & links", link: "/operations/branding-and-links" },
+                                { text: "Services & storage", link: "/operations/services" },
                                 { text: "Deployment", link: "/operations/docker-stack" },
                                 { text: "Troubleshooting", link: "/operations/troubleshooting" }
                             ]
@@ -110,6 +112,7 @@ export default withMermaid(
                         },
                         {
                             text: "Development",
+                            collapsed: true,
                             items: [
                                 { text: "Overview", link: "/development/" },
                                 { text: "Development guide", link: "/development/workflow" },
@@ -157,11 +160,11 @@ export default withMermaid(
                         dark: "/edelweiss_white_96.svg"
                     },
                     nav: [
-                        { text: "Start", link: "/de/" },
                         { text: "Funktionen", link: "/de/features" },
-                        { text: "Erste Schritte", link: "/de/getting-started" },
-                        { text: "Roadmap", link: "/de/roadmap" },
-                        { text: "Architektur", link: "/de/architecture" }
+                        { text: "Betrieb", link: "/de/getting-started", activeMatch: "^/de/(getting-started|operations/)" },
+                        { text: "Architektur", link: "/de/architecture" },
+                        { text: "Entwicklung", link: "/development/" },
+                        { text: "Roadmap", link: "/de/roadmap" }
                     ],
                     sidebar: [
                         {
@@ -176,6 +179,8 @@ export default withMermaid(
                             items: [
                                 { text: "Schnellstart", link: "/de/getting-started" },
                                 { text: "Konfigurationsgrundlagen", link: "/de/operations/configuration" },
+                                { text: "Branding & Links", link: "/de/operations/branding-and-links" },
+                                { text: "Dienste & Speicher", link: "/de/operations/services" },
                                 { text: "Bereitstellung", link: "/de/operations/docker-stack" },
                                 { text: "Fehlerbehebung", link: "/de/operations/troubleshooting" }
                             ]
@@ -226,6 +231,7 @@ export default withMermaid(
                             // The development docs are English-only; the items
                             // intentionally link to the English tree.
                             text: "Entwicklung",
+                            collapsed: true,
                             items: [
                                 { text: "Overview", link: "/development/" },
                                 { text: "Development guide", link: "/development/workflow" },

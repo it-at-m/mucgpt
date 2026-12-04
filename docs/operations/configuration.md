@@ -64,6 +64,8 @@ Notes:
     - LDAP directory cache: configured via `ldap.cache_ttl` (default: 14d)
     - Compliance verification cache: configured via `compliance_cache_ttl_seconds` (default: 30m)
 
+Connection settings for both databases and the cache: [Services & storage](./services.md).
+
 ## Browser storage (frontend)
 
 In addition to backend storage, the frontend uses browser storage for UX state and local history:

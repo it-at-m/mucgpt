@@ -6,6 +6,16 @@ title: Einstellungsübersicht
 
 Alles, was Betreiber ein-, ausschalten oder justieren können — und wo die Details stehen. Alle Einstellungen erfolgen in `core.config.yaml` oder `assistant.config.yaml`, alternativ über Umgebungsvariablen mit dem Präfix `MUCGPT_CORE_` / `MUCGPT_ASSISTANT_` (siehe [Konfigurationsgrundlagen](./configuration.md)).
 
+## Häufige Aufgaben
+
+- Ein Sprachmodell hinzufügen oder ändern → [Sprachmodelle](./models.md)
+- Einen MCP-Server anbinden → [MCP](./mcp.md)
+- Diktat im Browser aktivieren → [Modelle im Browser](./transcription.md)
+- Stufen für Vertraulichkeit und personenbezogene Daten konfigurieren → [Datenschutzstufen](./data-protection-policies.md)
+- Assistenten mit Abteilungen teilen → [LDAP](./ldap.md)
+- EU-AI-Act-Prüfung und rechtliche Freigabe aktivieren → [KI-Governance](../ai-governance.md)
+- Datenbank, Cache, Branding oder Support-Links konfigurieren → [Dienste & Speicher](./services.md), [Branding & Links](./branding-and-links.md)
+
 Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabstimmung ohne sichtbare Auswirkung ist bei der jeweiligen Funktion dokumentiert.
 
 ## Modelle & Prompts
@@ -32,6 +42,15 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | `mcp.sources`, `mcp.cache_ttl`         | core   | keine Quellen / 12 h                 | externe MCP-Tool-Server und Tool-Cache        | [MCP](./mcp.md) |
 | `mcp.sources.*.run_limit`, `overrides` | core   | 10 Aufrufe pro Nutzeranfrage je Tool | Budgets für MCP-Toolaufrufe                   | [MCP](./mcp.md) |
 | `models[].deep_agent.*`                | core   | je Modell; `read_file`/`grep` 20     | integrierte Deep-Agents-Werkzeuge und Budgets | [MCP](./mcp.md) |
+
+## Bereitstellung & Dienste
+
+| Einstellung                                                                                                    | Dienst          | Standard             | Steuert                                                            | Details                                     |
+| -------------------------------------------------------------------------------------------------------------- | --------------- | -------------------- | ------------------------------------------------------------------ | ------------------------------------------- |
+| `db.*`, `redis.*`                                                                                              | core, assistant | Stack-Standards      | Verbindungen zu Datenbank und Cache                                | [Dienste & Speicher](./services.md)         |
+| `env_name`, `alternative_logo`                                                                                 | core            | `MUCGPT`, aus        | Umgebungskennzeichnung und Logo                                    | [Branding & Links](./branding-and-links.md) |
+| `footer_link_url`, `footer_label`, `faq_url`, `incident_report_url`, `feature_request_url`, `contact_mail_url` | core            | nicht gesetzt        | Fußzeilen- und Support-Links                                       | [Branding & Links](./branding-and-links.md) |
+| `ad2image_url`, `owner_profile_url_template`, `unauthorized_user_redirect_url`, `release_notes`                | core            | nicht gesetzt / leer | Avatare, Verantwortlichen-Profile, Weiterleitung, Versionshinweise | [Branding & Links](./branding-and-links.md) |
 
 ## Dokumente, Canvas und Links
 

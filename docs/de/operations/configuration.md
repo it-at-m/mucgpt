@@ -63,6 +63,8 @@ Hinweise:
     - LDAP-Verzeichnis-Cache: konfiguriert über `ldap.cache_ttl` (Standard: 14d)
     - Cache für Compliance-Prüfungen: konfiguriert über `compliance_cache_ttl_seconds` (Standard: 30m)
 
+Verbindungseinstellungen für beide Datenbanken und den Cache: [Dienste & Speicher](./services.md).
+
 ## Browser-Speicher im Frontend
 
 Zusätzlich zum Backend-Speicher nutzt das Frontend Browser-Speicher für UX-Zustände und lokalen Verlauf:

@@ -6,6 +6,16 @@ title: Settings overview
 
 Everything an operator can switch on, off or tune, and where the details live. All settings are made in `core.config.yaml` or `assistant.config.yaml` — or via environment variables with the `MUCGPT_CORE_` / `MUCGPT_ASSISTANT_` prefix (see [Configuration basics](./configuration.md)).
 
+## Common tasks
+
+- Add or change a language model → [Language models](./models.md)
+- Connect an MCP server → [MCP](./mcp.md)
+- Turn on dictation in the browser → [On-device models](./transcription.md)
+- Configure confidentiality and personal-data levels → [Data protection levels](./data-protection-policies.md)
+- Share assistants with departments → [LDAP](./ldap.md)
+- Enable EU AI Act screening and legal review → [AI governance](../ai-governance.md)
+- Configure the database, cache, branding or support links → [Services & storage](./services.md), [Branding & links](./branding-and-links.md)
+
 The tables list the operator-facing settings only. Internal tuning that has no user-visible effect lives with the feature it belongs to.
 
 ## Models & prompts
@@ -32,6 +42,15 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 | `mcp.sources`, `mcp.cache_ttl`         | core    | no sources / 12 h                | external MCP tool servers and tool cache     | [MCP](./mcp.md) |
 | `mcp.sources.*.run_limit`, `overrides` | core    | 10 calls per user turn, per tool | MCP tool call budgets                        | [MCP](./mcp.md) |
 | `models[].deep_agent.*`                | core    | per model; `read_file`/`grep` 20 | Deep Agents built-in tools and their budgets | [MCP](./mcp.md) |
+
+## Deployment & services
+
+| Setting                                                                                                        | Service         | Default        | What it controls                                 | Details                                     |
+| -------------------------------------------------------------------------------------------------------------- | --------------- | -------------- | ------------------------------------------------ | ------------------------------------------- |
+| `db.*`, `redis.*`                                                                                              | core, assistant | stack defaults | database and cache connections                   | [Services & storage](./services.md)         |
+| `env_name`, `alternative_logo`                                                                                 | core            | `MUCGPT`, off  | environment label and header logo                | [Branding & links](./branding-and-links.md) |
+| `footer_link_url`, `footer_label`, `faq_url`, `incident_report_url`, `feature_request_url`, `contact_mail_url` | core            | unset          | footer and support links                         | [Branding & links](./branding-and-links.md) |
+| `ad2image_url`, `owner_profile_url_template`, `unauthorized_user_redirect_url`, `release_notes`                | core            | unset / empty  | avatars, owner profiles, redirect, version notes | [Branding & links](./branding-and-links.md) |
 
 ## Documents, canvas and links
 

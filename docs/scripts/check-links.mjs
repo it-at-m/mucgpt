@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+/**
+ * Fails on internal links that do not resolve against the built site.
+ *
+ * The VitePress build already reports links to missing pages, but it does not
+ * validate `#fragments` and it does not cover links inside code examples. This
+ * check runs after `vitepress build` and uses the generated HTML ids as the
+ * source of truth for anchors, so it cannot drift from the real slugifier.
+ *
+ * Usage: npm run build && npm run check:links
+ */
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const docsRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const distRoot = path.join(docsRoot, ".vitepress", "dist");
+
+const EXTERNAL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+function walk(dir) {
+    return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+        if (entry.name === "node_modules" || entry.name === ".vitepress") return [];
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return walk(full);
+        return entry.name.endsWith(".md") ? [full] : [];
+    });
+}
+
+/** Removes fenced blocks and inline code so examples are not treated as links. */
+function stripCode(markdown) {
+    return markdown.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+}
+
+function decodeEntities(value) {
+    return value
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'");
+}
+
+function builtHtmlPath(resolved, pathPart) {
+    let relative = path.relative(docsRoot, resolved);
+    if (relative.endsWith(".md")) {
+        relative = `${relative.slice(0, -3)}.html`;
+    } else if (pathPart.endsWith("/") || relative === "") {
+        relative = path.join(relative, "index.html");
+    } else {
+        relative = `${relative}.html`;
+    }
+    return path.join(distRoot, relative);
+}
+
+function main() {
+    if (!existsSync(distRoot)) {
+        console.error(`Built site not found at ${distRoot}. Run "npm run build" first.`);
+        process.exit(1);
+    }
+
+    const errors = [];
+    const files = walk(docsRoot);
+
+    for (const file of files) {
+        const relativeSource = path.relative(docsRoot, file);
+        const markdown = stripCode(readFileSync(file, "utf8"));
+
+        for (const match of markdown.matchAll(/]\(([^)\s]+)\)/g)) {
+            const target = match[1];
+            if (EXTERNAL_SCHEME.test(target) || target.startsWith("//")) continue;
+
+            const hashIndex = target.indexOf("#");
+            const pathPart = hashIndex >= 0 ? target.slice(0, hashIndex) : target;
+            const anchor = hashIndex >= 0 ? target.slice(hashIndex + 1) : "";
+            const extension = path.extname(pathPart).toLowerCase();
+            if (extension && extension !== ".md" && extension !== ".html") continue;
+
+            const resolved = pathPart === "" ? file : pathPart.startsWith("/") ? path.join(docsRoot, pathPart) : path.resolve(path.dirname(file), pathPart);
+            if (!resolved.startsWith(docsRoot)) {
+                errors.push(`${relativeSource}: ${target} (outside the docs tree)`);
+                continue;
+            }
+
+            const built = builtHtmlPath(resolved, pathPart);
+            if (!existsSync(built)) {
+                errors.push(`${relativeSource}: ${target} (page not found: ${path.relative(docsRoot, built)})`);
+                continue;
+            }
+            if (!anchor) continue;
+
+            const html = readFileSync(built, "utf8");
+            const decoded = decodeEntities(anchor);
+            if (!html.includes(`id="${decoded}"`) && !html.includes(`id="${anchor}"`)) {
+                errors.push(`${relativeSource}: ${target} (anchor not found)`);
+            }
+        }
+    }
+
+    if (errors.length > 0) {
+        console.error(`Found ${errors.length} broken internal link(s):`);
+        for (const error of errors) console.error(`  ${error}`);
+        process.exit(1);
+    }
+    console.log(`Internal links and anchors OK (${files.length} markdown files).`);
+}
+
+main();

@@ -8,7 +8,10 @@
         "build": "vitepress build",
         "preview": "vitepress preview",
         "lint": "prettier . --check",
-        "fix": "prettier . --write"
+        "fix": "prettier . --write",
+        "check:links": "node scripts/check-links.mjs",
+        "check:i18n": "node scripts/check-locale-parity.mjs",
+        "check:docs": "npm run build && npm run check:links && npm run check:i18n"
     },
     "engines": {
         "node": ">=20"

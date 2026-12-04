@@ -29,7 +29,29 @@ function walk(dir) {
 
 /** Removes fenced blocks and inline code so examples are not treated as links. */
 function stripCode(markdown) {
-    return markdown.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+    const lines = markdown.split(/(?<=\n)/);
+    const visibleLines = [];
+    let fence = null;
+
+    for (const line of lines) {
+        const content = line.replace(/\r?\n$/, "");
+        if (fence) {
+            const closingFence = content.match(/^ {0,3}(`+|~+)[ \t]*$/);
+            if (closingFence && closingFence[1][0] === fence.marker && closingFence[1].length >= fence.length) {
+                fence = null;
+            }
+            continue;
+        }
+
+        const openingFence = content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+        if (openingFence && !(openingFence[1][0] === "`" && openingFence[2].includes("`"))) {
+            fence = { marker: openingFence[1][0], length: openingFence[1].length };
+            continue;
+        }
+        visibleLines.push(line);
+    }
+
+    return visibleLines.join("").replace(/`[^`\n]*`/g, "");
 }
 
 const HTML_ENTITIES = new Map([

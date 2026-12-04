@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
+import { Fragment } from "@tiptap/pm/model";
 
 import { fallbackCanvasLimits } from "./canvasLimits";
 import { CANVAS_PASTE_CLIPPED_EVENT, canvasTextLimitKey, textLength, textPosForCharIndex } from "./canvasTextLimit";
@@ -52,6 +53,23 @@ describe("canvas text limit", () => {
         editor.commands.deleteRange({ from: 1, to: 20 });
         expect(textLength(editor.state.doc)).toBeLessThan(before);
         editor.destroy();
+    });
+
+    it("does not clip existing end content when no appended paragraphs fit", () => {
+        const editor = new Editor({
+            extensions: canvasExtensions({ exportLimitChars: 6, warnChars: 5 }),
+            content: ""
+        });
+        createdEditors.push(editor);
+        editor.commands.setContent("A\n\nBCDE");
+        const before = docText(editor);
+        const paragraph = (text: string) => editor.schema.node("paragraph", null, editor.schema.text(text));
+        const transaction = editor.state.tr.insert(editor.state.doc.content.size, Fragment.fromArray([paragraph("F"), paragraph("G")]));
+
+        editor.view.dispatch(transaction);
+
+        expect(before).toBe("A\nBCDE");
+        expect(docText(editor)).toBe(before);
     });
 
     it("fires the paste-clipped event when a paste transaction is clipped", () => {

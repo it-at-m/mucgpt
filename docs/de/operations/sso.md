@@ -4,7 +4,7 @@ title: SSO & Rollen
 
 # SSO & Rollen
 
-Die Authentifizierung erfolgt vor den Diensten über ein OpenID-Connect-kompatibles API-Gateway. MUCGPT validiert das Access-Token selbst: Akzeptiert werden Nutzende, die eine der konfigurierten Rollen besitzen; konfigurierbare Claims liefern Benutzeridentität und organisatorische Zuordnung.
+Das API-Gateway ist die erforderliche Sicherheitsgrenze: Es übernimmt die OpenID-Connect-Anmeldung und validiert die Signatur des Access-Tokens, bevor es Anfragen an die Dienste weiterleitet. Die MUCGPT-Dienste verifizieren die Signatur nicht selbst, sondern lesen Claims aus dem vom Gateway validierten Token und prüfen die konfigurierten Rollen; weitere konfigurierbare Claims liefern Benutzeridentität und organisatorische Zuordnung. Direkter Zugriff auf die Dienste unter Umgehung des Gateways ist daher nicht sicher und muss verhindert werden.
 
 ## Rollen und Berechtigungen
 

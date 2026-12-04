@@ -12,6 +12,7 @@ export interface ConversationMetadata {
     document_names?: Record<string, string>;
     approved_images?: string[];
     rejected_images?: string[];
+    favorite?: boolean;
 }
 
 export interface ConversationMessage {
@@ -58,6 +59,15 @@ export function renameConversationApi(conversationId: string, title: string): Pr
         () => fetch(API_BASE + "v1/conversations/" + encodeURIComponent(conversationId), patchConfig({ title })),
         "Failed to rename conversation"
     );
+}
+
+/** Persist a conversation's favorite state on the server. */
+export async function putConversationFavoriteApi(conversationId: string, favorite: boolean): Promise<void> {
+    const response = await fetch(API_BASE + "v1/conversations/" + encodeURIComponent(conversationId) + "/favorite", putConfig({ favorite }));
+    handleRedirect(response);
+    if (!response.ok) {
+        throw new ApiError("Failed to update conversation favorite", response.status);
+    }
 }
 
 /** Re-bind a persisted conversation to another assistant. Never creates or revives conversations. */

@@ -36,6 +36,7 @@ class ConversationImportRequest(BaseModel):
     conversation_id: str = Field(min_length=1, max_length=128)
     title: str = Field(min_length=1, max_length=IMPORT_MAX_TITLE_CHARS)
     assistant_id: str | None = Field(default=None, min_length=1)
+    favorite: bool = False
     # keeps the history order the user is used to
     last_edited: datetime | None = None
     turns: list[ImportedTurn] = Field(min_length=1, max_length=IMPORT_MAX_TURNS)

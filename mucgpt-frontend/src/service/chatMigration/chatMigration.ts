@@ -33,6 +33,7 @@ export interface ImportConversationPayload {
     conversation_id: string;
     title: string;
     assistant_id?: string;
+    favorite?: boolean;
     last_edited?: string;
     turns: ImportTurn[];
 }
@@ -150,6 +151,7 @@ async function migrate(): Promise<ChatMigrationResult> {
                         conversation_id: conversationId,
                         title: (chat.name?.trim() || FALLBACK_TITLE).slice(0, MAX_TITLE_CHARS),
                         assistant_id: key.assistantId,
+                        favorite: chat.favorite ?? false,
                         last_edited: chat._last_edited ? new Date(chat._last_edited).toISOString() : undefined,
                         turns
                     },

@@ -4,10 +4,7 @@ from typing import cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from ag_ui.core.events import (
-    EventType,
-    RunErrorEvent,
-)
+from ag_ui.core.events import EventType, RunErrorEvent, RunFinishedEvent
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
@@ -149,6 +146,47 @@ class TestChatRouter:
         error = next(event for event in events if event.get("type") == "RUN_ERROR")
         assert error["code"] == RATE_LIMITED
         assert error["metadata"]["detail"] == error["message"]
+
+    @patch("api.routers.chat_router.init_agent", new_callable=AsyncMock)
+    def test_ag_ui_run_finished_is_delivered_when_activity_refresh_fails(
+        self,
+        mock_init_agent: AsyncMock,
+        test_client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from core.persistance_helpers import PersistanceHelpers
+
+        async def finished_stream():
+            yield RunFinishedEvent(
+                type=EventType.RUN_FINISHED,
+                thread_id=DUMMY_CONVERSATION_ID,
+                run_id="run-42",
+            )
+
+        mock_agent = Mock()
+        mock_agent.run_agui_with_streaming.return_value = finished_stream()
+        mock_init_agent.return_value = mock_agent
+        touch_activity = AsyncMock(side_effect=RuntimeError("database unavailable"))
+        monkeypatch.setattr(
+            PersistanceHelpers, "touch_conversation_activity", touch_activity
+        )
+        payload = ChatCompletionRequest(
+            model="gpt-4o-mini",
+            messages=[ChatCompletionMessage(role="user", content="hi")],
+            conversation_id=DUMMY_CONVERSATION_ID,
+            persist=True,
+        ).model_dump()
+
+        response = test_client.post("/v1/chat/v2/completions", json=payload)
+
+        assert response.status_code == 200
+        events = [
+            json.loads(line[6:])
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        assert any(event.get("type") == "RUN_FINISHED" for event in events)
+        touch_activity.assert_awaited_once_with("test_user_123", DUMMY_CONVERSATION_ID)
 
     @pytest.mark.parametrize("stream", [False, True])
     def test_ag_ui_rejects_unknown_model(
@@ -528,3 +566,46 @@ class TestConversationApprovedImages:
         )
 
         assert response.status_code == 422, response.text
+
+
+class TestConversationFavorite:
+    def test_put_favorite_persists_the_owner_setting(
+        self, monkeypatch: pytest.MonkeyPatch, test_client: TestClient
+    ) -> None:
+        from core.persistance_helpers import PersistanceHelpers
+
+        monkeypatch.setattr(
+            PersistanceHelpers, "conversation_exists", AsyncMock(return_value=True)
+        )
+        store = AsyncMock(return_value=True)
+        monkeypatch.setattr(PersistanceHelpers, "set_favorite", store)
+
+        response = test_client.put(
+            f"/v1/conversations/{DUMMY_CONVERSATION_ID}/favorite",
+            json={"favorite": True},
+        )
+
+        assert response.status_code == 204, response.text
+        store.assert_awaited_once_with("test_user_123", DUMMY_CONVERSATION_ID, True)
+
+    def test_put_favorite_rejects_foreign_conversations(
+        self, monkeypatch: pytest.MonkeyPatch, test_client: TestClient
+    ) -> None:
+        from core.persistance_helpers import PersistanceHelpers
+
+        monkeypatch.setattr(
+            PersistanceHelpers, "conversation_exists", AsyncMock(return_value=True)
+        )
+        monkeypatch.setattr(
+            PersistanceHelpers, "is_user_in_conversation", AsyncMock(return_value=False)
+        )
+        store = AsyncMock(return_value=True)
+        monkeypatch.setattr(PersistanceHelpers, "set_favorite", store)
+
+        response = test_client.put(
+            f"/v1/conversations/{DUMMY_CONVERSATION_ID}/favorite",
+            json={"favorite": False},
+        )
+
+        assert response.status_code == 403
+        store.assert_not_awaited()

@@ -153,7 +153,7 @@ const CONFIG_RESPONSE: ApplicationConfig = {
     canvas_content_max_chars: 256 * 1024,
     canvas_editor_max_chars: 512 * 1024,
     canvas_allowed_html_tags: ["u"],
-    allowed_link_domains: ["www.muenchen.de"],
+    allowed_link_domains: ["*.muenchen.de"],
     footer_link_url: "https://intranet.example.org",
     footer_label: "Example Organization",
     faq_url: "https://intranet.example.org/help",
@@ -1627,6 +1627,8 @@ export const handlers = [
         await delay(100);
         return new HttpResponse(null, { status: 204 });
     }),
+
+    http.put("/api/backend/v1/conversations/:conversationId/favorite", () => new HttpResponse(null, { status: 204 })),
 
     http.delete("/api/backend/v1/conversations/:conversationId", async () => {
         await delay(100);

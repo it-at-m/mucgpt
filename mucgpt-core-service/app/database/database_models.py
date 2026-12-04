@@ -44,6 +44,9 @@ class Chat(Base):
     rejected_images: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list, server_default="[]"
     )
+    favorite: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default="false"
+    )
     chat_title: Mapped[str] = mapped_column(
         String, nullable=False, server_default="New Chat"
     )

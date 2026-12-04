@@ -233,7 +233,7 @@ CANVAS_EDITOR_MAX_CHARS = _canvas_settings.canvas_editor_max_chars
 CANVAS_ALLOWED_HTML_TAGS: frozenset[str] = frozenset(
     _canvas_settings.canvas_allowed_html_tags
 )
-# Hostnames whose links render clickable without URL sanitization.
+# Host patterns whose links render clickable without URL sanitization.
 ALLOWED_LINK_DOMAINS: frozenset[str] = frozenset(_canvas_settings.allowed_link_domains)
 # Full canvas reads stop here so the tool result stays inside the model context;
 # the remaining document is reached via canvas_read(around_cursor).
@@ -782,6 +782,12 @@ class ConversationAssistantRebindRequest(BaseModel):
     )
 
 
+class ConversationFavoriteRequest(BaseModel):
+    """Whether the conversation should be protected as a user favorite."""
+
+    favorite: bool
+
+
 class ConversationMetadata(BaseModel):
     """One row of the caller's conversation list (metadata only, no messages)."""
 
@@ -798,7 +804,7 @@ class ConversationMetadata(BaseModel):
     )
     updated_at: datetime = Field(
         ...,
-        description="Last activity on the conversation (new message or title change).",
+        description="Last activity timestamp used to order the conversation history.",
     )
     document_ids: list[str] = Field(
         default_factory=list,
@@ -815,6 +821,10 @@ class ConversationMetadata(BaseModel):
     rejected_images: list[str] = Field(
         default_factory=list,
         description="Image URLs the user declined; they render as plain text in this conversation.",
+    )
+    favorite: bool = Field(
+        default=False,
+        description="Whether the user has favorited this conversation.",
     )
 
     @field_validator("title", mode="before")
@@ -986,5 +996,5 @@ class ConfigResponse(BaseModel):
     )
     allowed_link_domains: list[str] = Field(
         default_factory=lambda: sorted(ALLOWED_LINK_DOMAINS),
-        description="Hostnames whose links are rendered clickable without URL sanitization (exact host match). All other links lose query string, fragment and userinfo but stay clickable.",
+        description="Glob-style host patterns whose links are rendered clickable without URL sanitization ('*' matches any sequence of characters, everything else is literal, matched in full against the URL hostname). All other links lose query string, fragment and userinfo but stay clickable.",
     )

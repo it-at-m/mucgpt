@@ -247,29 +247,12 @@ it("keeps every finished upload when list reloads resolve out of order", async (
     expect(screen.getAllByText("B.txt").length).toBeGreaterThan(0);
 });
 
-it("keeps a flagged upload pending on cancel and publishes only after review", async () => {
+it("discards a flagged upload when review is cancelled", async () => {
     const user = userEvent.setup();
     const filename = "Flagged.txt";
-    const saved: DocumentLibraryEntry[] = [];
-    vi.mocked(listDocumentsApi).mockImplementation(async () => [...saved]);
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
     vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
-    const published = entry({
-        id: "Flagged.txt",
-        filename: "Flagged.txt",
-        guardrails: {
-            sensitive_content: {
-                findings: reviewSnapshot().findings,
-                occurrences: reviewSnapshot().occurrences,
-                confirmed_at: new Date().toISOString(),
-                redacted: false
-            }
-        }
-    });
-    vi.mocked(confirmDocumentReviewApi).mockImplementation(async () => {
-        saved.push(published);
-        return { ...published, text_length: 14, preview: "Phone 555-1234", preview_kind: "initial_excerpt" } as DocumentMetadata;
-    });
     renderPage();
     await screen.findByText("document_library.empty_title");
     const start = () => {
@@ -288,7 +271,8 @@ it("keeps a flagged upload pending on cancel and publishes only after review", a
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
     await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
-    expect(saved).toHaveLength(0);
+    expect(cancelDocumentReviewApi).toHaveBeenCalledWith("Flagged.txt");
+    expect(screen.queryByText("Phone 555-1234")).not.toBeInTheDocument();
 });
 
 it("publishes a pending upload only after its owner confirms review", async () => {
@@ -323,6 +307,8 @@ it("publishes a pending upload only after its owner confirms review", async () =
 
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
     await user.click(within(reviewDialog).getByRole("radio", { name: "document_library.review_accept" }));
+    expect(within(reviewDialog).queryByRole("button", { name: "document_library.review_confirm" })).not.toBeInTheDocument();
+    expect(saved).toHaveLength(0);
     await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
     await user.click(await within(reviewDialog).findByRole("button", { name: "document_library.review_confirm" }));
 

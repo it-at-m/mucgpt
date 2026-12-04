@@ -10,6 +10,7 @@
  * Usage: npm run build && npm run check:links
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import MarkdownIt from "markdown-it";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +18,7 @@ const docsRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const distRoot = path.join(docsRoot, ".vitepress", "dist");
 
 const EXTERNAL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const markdownParser = new MarkdownIt();
 
 function walk(dir) {
     return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -72,6 +74,19 @@ function decodeEntities(value) {
     return value.replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) => HTML_ENTITIES.get(entity));
 }
 
+/** Returns destinations from parsed Markdown links and images. */
+export function linkDestinations(markdown) {
+    return markdownParser
+        .parse(stripCode(markdown), {})
+        .flatMap(token => (token.type === "inline" ? (token.children ?? []) : []))
+        .flatMap(token => {
+            if (token.type === "link_open") return [token.attrGet("href")];
+            if (token.type === "image") return [token.attrGet("src")];
+            return [];
+        })
+        .filter(Boolean);
+}
+
 function builtHtmlPath(resolved, pathPart) {
     let relative = path.relative(docsRoot, resolved);
     if (relative.endsWith(".md")) {
@@ -97,10 +112,9 @@ function main() {
 
     for (const file of files) {
         const relativeSource = path.relative(docsRoot, file);
-        const markdown = stripCode(readFileSync(file, "utf8"));
+        const markdown = readFileSync(file, "utf8");
 
-        for (const match of markdown.matchAll(/]\(([^)\s]+)\)/g)) {
-            const target = match[1];
+        for (const target of linkDestinations(markdown)) {
             if (EXTERNAL_SCHEME.test(target) || target.startsWith("//")) continue;
 
             const hashIndex = target.indexOf("#");
@@ -138,4 +152,4 @@ function main() {
     console.log(`Internal links and anchors OK (${files.length} markdown files).`);
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

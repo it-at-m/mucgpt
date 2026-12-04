@@ -99,7 +99,7 @@ stateDiagram-v2
     inactive --> active: later approved version is appended
 ```
 
-Eine Administratorentscheidung hängt eine weitere unveränderliche Version an, statt die geprüfte Version zu verändern. Die Prüfwarteschlange ist über die Admin-API unter `GET /api/assistant/admin/assistant/review` verfügbar, und Entscheidungen werden mit `PATCH /api/assistant/admin/assistant/{assistant_id}/state` erfasst.
+Eine Administratorentscheidung hängt eine weitere unveränderliche Version an, statt die geprüfte Version zu verändern. Die Prüfwarteschlange ist über die Admin-API unter `GET /api/admin/assistant/review` verfügbar, und Entscheidungen werden mit `PATCH /api/admin/assistant/{assistant_id}/state` erfasst. Das Compose-Gateway leitet `/api/admin/**` ohne Umschreiben des Pfads an den Assistant-Service weiter.
 
 ### Unveränderte Prompts
 

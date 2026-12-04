@@ -178,7 +178,6 @@ class TestSettings:
         assert DBConfig(pool_min_size=4, pool_max_size=4)
         with pytest.raises(ValidationError, match="pool_min_size"):
             DBConfig(pool_min_size=5, pool_max_size=4)
->>>>>>> e1f2ab13 (✨ Reclaim stale document rows on an interval)
 
     @pytest.mark.parametrize(
         "field_name",

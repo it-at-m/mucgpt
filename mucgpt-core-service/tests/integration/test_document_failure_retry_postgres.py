@@ -547,7 +547,6 @@ async def test_late_store_write_is_fenced_from_deletion_and_recovery(
                 reclamation_task = asyncio.create_task(
                     recovery.reconcile_once(now=datetime.now(UTC) + timedelta(days=1))
                 )
-            )
             # Prove the reclaimer reached the catalog row before releasing the
             # writer; a fixed sleep could pass without overlap.
             await _wait_for_blocked_lifecycle_update()

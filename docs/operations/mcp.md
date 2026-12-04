@@ -32,9 +32,9 @@ export MUCGPT_CORE_MCP__CACHE_TTL=43200
         - `transport`: Transport protocol (`"sse"` or `"streamable_http"`), see <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
         - `group`: Group the source's tools appear under in the UI (default: the source id). Users select tool groups, not individual tools.
 - `cache_ttl`: Time-to-live of cached MCP tools in seconds (default: 12h).
-- `force_reload`: If `true`, the tool cache is bypassed and tools are rediscovered on the next load (default: `false`). Useful after changing an MCP server; per-request reloads do not need a restart.
+- `force_reload`: If `true`, agent tool loads bypass the cache and rediscover tools every time (default: `false`). This is a persistent setting, not a one-time refresh; changing core configuration requires a core-service restart.
 
-MCP tools are discovered per user and cached in Redis/Valkey under the configured `cache_ttl`; server-side changes become visible after the cache expires or after a forced reload.
+MCP tools are discovered per user and cached in Redis/Valkey under the configured `cache_ttl`. To refresh the tool list immediately for the current user, call the authenticated gateway endpoint `GET /api/backend/v1/tools?force_reload=true` (direct core-service URL: `/api/v1/tools?force_reload=true`). This bypasses and refreshes that user's cache. The endpoint's `force_reload` query parameter defaults to `false` and is separate from the `mcp.force_reload` setting, which controls agent tool loads. Otherwise, server-side changes become visible after the cache expires.
 
 ## Authentication
 

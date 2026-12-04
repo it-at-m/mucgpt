@@ -32,9 +32,9 @@ export MUCGPT_CORE_MCP__CACHE_TTL=43200
         - `transport`: Transportprotokoll (`"sse"` oder `"streamable_http"`), siehe <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
         - `group`: Gruppe, unter der die Werkzeuge der Quelle in der Oberfläche erscheinen (Standard: die Quell-ID). Nutzende wählen Werkzeuggruppen aus, nicht einzelne Werkzeuge.
 - `cache_ttl`: Time-to-Live der zwischengespeicherten MCP-Werkzeuge in Sekunden (Standard: 12h).
-- `force_reload`: Wenn `true`, wird der Werkzeug-Cache umgangen und die Werkzeuge beim nächsten Laden neu erkannt (Standard: `false`). Nützlich nach Änderungen an einem MCP-Server; ein Neustart ist dafür nicht nötig.
+- `force_reload`: Wenn `true`, umgehen die Werkzeug-Ladevorgänge des Agenten den Cache und erkennen die Werkzeuge jedes Mal neu (Standard: `false`). Diese dauerhafte Einstellung löst kein einmaliges Neuladen aus; Änderungen an der Core-Konfiguration erfordern einen Neustart des Core-Service.
 
-MCP-Werkzeuge werden pro Nutzer ermittelt und für die konfigurierte `cache_ttl` in Redis/Valkey zwischengespeichert; serverseitige Änderungen werden nach Ablauf des Caches oder nach einem erzwungenen Neuladen sichtbar.
+MCP-Werkzeuge werden pro Nutzer ermittelt und für die konfigurierte `cache_ttl` in Redis/Valkey zwischengespeichert. Um die Werkzeugliste sofort für den aktuellen Nutzer zu aktualisieren, rufen Sie den authentifizierten Gateway-Endpunkt `GET /api/backend/v1/tools?force_reload=true` auf (direkte Core-Service-URL: `/api/v1/tools?force_reload=true`). Dadurch wird der Cache dieses Nutzers umgangen und aktualisiert. Der Query-Parameter `force_reload` des Endpunkts ist standardmäßig `false` und unabhängig von der Einstellung `mcp.force_reload`, die die Werkzeug-Ladevorgänge des Agenten steuert. Andernfalls werden serverseitige Änderungen nach Ablauf des Caches sichtbar.
 
 ## Authentifizierung
 

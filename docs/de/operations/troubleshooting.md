@@ -31,7 +31,7 @@ Prüfen Sie zuerst die Dienst-Logs; jeder Eintrag verlinkt auf die Seite mit der
 
 ## MCP und Werkzeuge
 
-- **Neue oder umbenannte MCP-Werkzeuge erscheinen nicht** — Werkzeuge werden für `mcp.cache_ttl` zwischengespeichert (Standard: 12 h). Warten Sie auf den Ablauf oder setzen Sie `mcp.force_reload: true` für das nächste Laden. Siehe [MCP](./mcp.md#quellen).
+- **Neue oder umbenannte MCP-Werkzeuge erscheinen nicht** — Werkzeuge werden pro Nutzer für `mcp.cache_ttl` zwischengespeichert (Standard: 12 h). Warten Sie auf den Ablauf oder aktualisieren Sie die Werkzeugliste des aktuellen Nutzers über den authentifizierten Endpunkt `GET /api/backend/v1/tools?force_reload=true`. `mcp.force_reload: true` deaktiviert dagegen bei jedem Werkzeug-Ladevorgang des Agenten das Lesen aus dem Cache; Änderungen an dieser Einstellung erfordern einen Neustart des Core-Service. Siehe [MCP](./mcp.md#quellen).
 - **Ein Werkzeug gibt einen Budget-Fehler zurück** — das Budget pro Nutzeranfrage ist erschöpft. Erhöhen Sie `run_limit` der Quelle oder des Werkzeugs über `overrides` (siehe [Budgets für Toolaufrufe](./mcp.md#budgets-fur-toolaufrufe)).
 - **Ein Werkzeugaufruf verlangt unerwartet eine Freigabe** — `require_approval` ist an der Quelle oder in einem Werkzeug-Override aktiv; die Bestätigung zeigt die konfigurierte `data_classification` (siehe [Freigabe und Datenklassifizierung](./mcp.md#freigabe-und-datenklassifizierung)).
 

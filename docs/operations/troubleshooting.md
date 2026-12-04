@@ -31,7 +31,7 @@ Check the service logs first; every entry below links to the page that owns the 
 
 ## MCP and tools
 
-- **New or renamed MCP tools do not appear** — tools are cached for `mcp.cache_ttl` (default 12 h). Wait for expiry, or set `mcp.force_reload: true` for the next load. See [MCP](./mcp.md#sources).
+- **New or renamed MCP tools do not appear** — tools are cached per user for `mcp.cache_ttl` (default 12 h). Wait for expiry, or refresh the current user's tool list with the authenticated `GET /api/backend/v1/tools?force_reload=true` endpoint. `mcp.force_reload: true` instead disables cache reads on every agent tool load and requires a core-service restart after configuration changes. See [MCP](./mcp.md#sources).
 - **A tool returns a budget error** — the per-turn tool budget was exhausted. Raise `run_limit` on the source or for that tool via `overrides` (see [Tool call budgets](./mcp.md#tool-call-budgets)).
 - **A tool call asks for approval unexpectedly** — `require_approval` is enabled on the source or on a tool override; the confirmation shows the configured `data_classification` (see [Approval and data classification](./mcp.md#approval-and-data-classification)).
 

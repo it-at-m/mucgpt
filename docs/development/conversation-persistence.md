@@ -198,12 +198,14 @@ uv run ruff check app tests
 uv run ruff format --check app tests
 ```
 
-The opt-in lifecycle suite requires a disposable PostgreSQL server and a user with
-`CREATEDB`; it creates/drops uniquely named databases. Without the opt-in host it
-skips. Run against the test server, never a production database:
+The `postgres`-marked lifecycle suite requires a disposable PostgreSQL server and a
+user with `CREATEDB`; it creates/drops uniquely named databases. Without a
+configured server or container runtime it skips (set `MUCGPT_TEST_POSTGRES=off`
+to opt out locally, `on` to make a missing server fail). Run against the test
+server, never a production database:
 
 ```bash
-MUCGPT_LIFECYCLE_POSTGRES_HOST=127.0.0.1 MUCGPT_LIFECYCLE_POSTGRES_PORT=5433 uv run pytest tests/integration/test_conversation_lifecycle_postgres.py
+MUCGPT_LIFECYCLE_POSTGRES_HOST=127.0.0.1 MUCGPT_LIFECYCLE_POSTGRES_PORT=5433 uv run pytest -m postgres
 ```
 
 Optional credentials use `MUCGPT_LIFECYCLE_POSTGRES_USER` and

@@ -56,6 +56,13 @@ npm run build        # tsc && vite build
 
 ### Core PostgreSQL lifecycle tests
 
+- Every real PostgreSQL lifecycle module carries `pytest.mark.postgres`. The
+  marker — not a file-name heuristic — makes the pytest session provide a
+  server: `uv run pytest -m postgres` selects exactly that coverage, and
+  `MUCGPT_TEST_POSTGRES=off|on` opts out or makes a missing server fail (a
+  configured `MUCGPT_LIFECYCLE_POSTGRES_*` server always wins). CI runs the
+  marker suite explicitly with `MUCGPT_TEST_POSTGRES=on`, so it cannot
+  silently skip.
 - The core PostgreSQL lifecycle suites use the shared harness in
   `mucgpt-core-service/tests/postgres.py`. Reuse its isolated database context
   and migration helpers; do not add ad-hoc containers, database names, or

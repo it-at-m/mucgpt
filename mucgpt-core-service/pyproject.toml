@@ -96,6 +96,7 @@ testpaths = [
 markers = [
     "integration: mark a test as a integration test",
     "unit: mark test as a unit test",
+    "postgres: requires a real PostgreSQL server (Testcontainers or MUCGPT_LIFECYCLE_POSTGRES_*)",
 ]
 filterwarnings = [
     # Ubuntu 22.04 lacks HarfBuzz-Subset. WeasyPrint still supports the

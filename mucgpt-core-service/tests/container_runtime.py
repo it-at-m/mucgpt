@@ -10,7 +10,8 @@ block indefinitely.
 
 Knobs:
 - MUCGPT_TEST_CONTAINER_RUNTIME=auto|docker|podman (default auto)
-- MUCGPT_TEST_POSTGRES=off disables PostgreSQL-based tests entirely.
+- MUCGPT_TEST_POSTGRES=off|auto|on is interpreted by the pytest conftest
+  (see tests/postgres.py); this module only starts containers.
 """
 
 from __future__ import annotations
@@ -148,26 +149,6 @@ def configure_podman_pipe(pipe: str) -> None:
     # conftest imports Testcontainers before this function runs, so changing
     # the environment alone is too late for the already-loaded configuration.
     testcontainers_config.ryuk_disabled = True
-
-
-def _disabled(name: str) -> bool:
-    return os.getenv(name, "auto").strip().lower() in {"off", "false", "0", "no"}
-
-
-def postgres_container_requested() -> bool:
-    """Cheap import-time probe: should Postgres-based tests be collected?"""
-    if _disabled("MUCGPT_TEST_POSTGRES"):
-        return False
-    if _disabled("MUCGPT_TEST_CONTAINER_RUNTIME"):
-        return False
-    requested = os.getenv("MUCGPT_TEST_CONTAINER_RUNTIME", "auto").strip().lower()
-    if requested == "docker":
-        return True
-    if requested == "podman":
-        if os.name == "nt":
-            return shutil.which("podman") is not None
-        return any(socket.exists() for socket in _podman_socket_candidates())
-    return True
 
 
 def start_postgres_container() -> RunningNetworkContainer | None:

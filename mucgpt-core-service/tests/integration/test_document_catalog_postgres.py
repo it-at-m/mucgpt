@@ -1,13 +1,15 @@
-"""Opt-in PostgreSQL tests; each test creates and drops an isolated database.
+"""Real PostgreSQL tests; each test creates and drops an isolated database.
 
-Use the MUCGPT_LIFECYCLE_POSTGRES_HOST/PORT/USER/PASSWORD test-server settings.
+Marked with ``pytest.mark.postgres``; the disposable test server comes from
+``MUCGPT_LIFECYCLE_POSTGRES_*`` or an automatically started Testcontainers
+instance.
 """
 
 import asyncio
-import os
 import unittest
 from uuid import uuid4
 
+import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from tests.postgres import isolated_postgres_database
 
@@ -17,10 +19,9 @@ from database.document_catalog import DocumentCatalogManager
 from database.document_lock import document_work_lock
 from database.document_repo import DocumentQuotaExceededError, DocumentRepository
 
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
-@unittest.skipUnless(
-    os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"), "real PostgreSQL opt-in required"
-)
+
 class DocumentCatalogPostgresTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.database_context = isolated_postgres_database(prefix="document_test_")

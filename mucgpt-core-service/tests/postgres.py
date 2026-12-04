@@ -14,6 +14,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -25,6 +26,31 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from config.settings import DBConfig, Settings
+
+PostgresMode = Literal["off", "auto", "on"]
+
+_DISABLED_VALUES = frozenset({"off", "false", "0", "no"})
+_REQUIRED_VALUES = frozenset({"on", "true", "1", "yes", "required"})
+
+
+def postgres_mode() -> PostgresMode:
+    """Return the requested real-PostgreSQL mode from ``MUCGPT_TEST_POSTGRES``.
+
+    ``off`` disables the lifecycle tests (documented local opt-out), ``on``
+    makes a missing server a hard failure (CI), and the default ``auto`` uses a
+    configured server or a container runtime and skips gracefully otherwise.
+    """
+    value = os.getenv("MUCGPT_TEST_POSTGRES", "auto").strip().lower()
+    if value in _DISABLED_VALUES:
+        return "off"
+    if value in _REQUIRED_VALUES:
+        return "on"
+    return "auto"
+
+
+def lifecycle_server_configured() -> bool:
+    """Whether ``MUCGPT_LIFECYCLE_POSTGRES_*`` points at an existing server."""
+    return bool(os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"))
 
 
 @dataclass(frozen=True)

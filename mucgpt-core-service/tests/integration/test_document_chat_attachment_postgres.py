@@ -1,7 +1,6 @@
 """Real PostgreSQL coverage for document attachments in persisted chats."""
 
 import asyncio
-import os
 from collections.abc import Sequence
 from uuid import UUID, uuid4
 
@@ -32,13 +31,7 @@ from core.virtual_file_system_helper import (
 )
 from database.document_catalog import DocumentCatalogManager
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(
-        not os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"),
-        reason="real PostgreSQL opt-in required",
-    ),
-]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 def _browser_history(*turns: tuple[str, str], prompt: str) -> list[dict[str, str]]:

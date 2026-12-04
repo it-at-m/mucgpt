@@ -63,26 +63,46 @@ uv run pytest
 
 ### Real PostgreSQL in tests via Testcontainers
 
-The core-service opt-in lifecycle tests (`tests/integration/test_*_postgres.py`) and
-the assistant-service database tests (`tests/database/`, parameterized `postgres` runs)
-can use [Testcontainers](https://testcontainers.com) with a throwaway `postgres:17.4`
-container. Their behavior differs:
+The core-service lifecycle suites are marked with `pytest.mark.postgres`. The
+marker is the only source of truth (not file names): whenever a run contains
+marked tests, the pytest session provides a real PostgreSQL server for them —
+either the instance configured through `MUCGPT_LIFECYCLE_POSTGRES_*` (CI or an
+externally managed server) or a throwaway `postgres:17.4` container started with
+[Testcontainers](https://testcontainers.com). The tests create, migrate and drop
+one uniquely named database per test. The assistant-service database tests
+(`tests/database/`, parameterized `postgres` runs) start their own container and
+ignore `MUCGPT_LIFECYCLE_POSTGRES_HOST`.
 
-- Core: when `MUCGPT_LIFECYCLE_POSTGRES_HOST` is set (as in CI), tests use that
-  server and do so even when `MUCGPT_TEST_POSTGRES=off`. Otherwise,
-  `MUCGPT_TEST_POSTGRES=off` prevents container startup and the affected tests skip.
-- Assistant: the database fixture ignores `MUCGPT_LIFECYCLE_POSTGRES_HOST`; it
-  starts a container when available, or omits PostgreSQL parameterized runs when
-  container tests are disabled or no runtime is detected. Assistant tests may not
-  use the configured lifecycle PostgreSQL server.
-- otherwise: a container starts automatically when a container runtime is reachable.
-  Docker is tried first, then the Podman API socket (rootless before rootful) —
-  Podman is the preferred local runtime; the socket service must be enabled
-  (`systemctl --user enable --now podman.socket`). On Windows, the running
-  Podman machine is managed through the `podman` CLI instead, avoiding the
-  unreliable Docker SDK named-pipe transport.
-- `MUCGPT_TEST_CONTAINER_RUNTIME=docker|podman` forces one runtime.
-- No container runtime reachable: the affected tests skip gracefully; nothing fails.
+```bash
+# Only the real PostgreSQL coverage
+uv run pytest -m postgres
+# Everything except it (fast local loop)
+uv run pytest -m "not postgres"
+```
+
+`MUCGPT_TEST_POSTGRES` decides what happens when no server is available:
+
+- `off` — documented local opt-out: no container is started and the
+  `postgres` tests skip (a configured `MUCGPT_LIFECYCLE_POSTGRES_HOST` server is
+  still used).
+- `on` — a real server is mandatory (CI uses this). If neither
+  `MUCGPT_LIFECYCLE_POSTGRES_*` nor a container runtime is usable, the run
+  fails instead of skipping; the session also fails when any
+  `postgres`-marked test still reports skipped.
+- unset or `auto` (default) — use the configured server, otherwise start a
+  container when a runtime is reachable, otherwise skip gracefully.
+
+`MUCGPT_LIFECYCLE_POSTGRES_HOST` always wins and suppresses container startup.
+Without it, Docker is tried first, then the Podman API socket (rootless before
+rootful) — Podman is the preferred local runtime; the socket service must be
+enabled (`systemctl --user enable --now podman.socket`).
+`MUCGPT_TEST_CONTAINER_RUNTIME=docker|podman` forces one runtime.
+
+CI runs the lifecycle coverage explicitly: `uv run pytest -m "not postgres"`
+followed by `uv run pytest -m postgres --cov-append`, with
+`MUCGPT_TEST_POSTGRES=on`. A missing PostgreSQL service, a collection that no
+longer selects the marker, or a skipped lifecycle test therefore fails the
+build, and the coverage gate is enforced on the combined report.
 
 #### Windows and Podman
 
@@ -99,7 +119,7 @@ required. You can force the Podman path when troubleshooting:
 
 ```powershell
 $env:MUCGPT_TEST_CONTAINER_RUNTIME = "podman"
-uv run pytest tests/integration/test_document_catalog_postgres.py
+uv run pytest -m postgres
 ```
 
 Windows uses a selector event loop because `psycopg`'s asynchronous driver does
@@ -116,12 +136,14 @@ When the host is set, no Testcontainers container is started.
 
 Core PostgreSQL lifecycle tests share the isolated database context in
 `mucgpt-core-service/tests/postgres.py`; new lifecycle tests should reuse it
-instead of creating their own containers, databases, or migration setup.
+instead of creating their own containers, databases, or migration setup, and
+must carry `pytest.mark.postgres` so the suite starts the server for them.
 
 Coverage gates are enforced on full-suite runs (`--cov-fail-under` in each
 service's `pyproject.toml` addopts and `thresholds` in the frontend's
-`vitest.config.ts`; partial runs like `pytest tests/unit` skip the gate). If you
-add code, raise the floor instead of lowering it.
+`vitest.config.ts`; partial runs like `pytest tests/unit` skip the gate). Runs
+with `--cov-append` keep the gate because the report combines all collected
+runs. If you add code, raise the floor instead of lowering it.
 
 ```bash
 # Frontend (inside mucgpt-frontend/) — runs tests with coverage and thresholds

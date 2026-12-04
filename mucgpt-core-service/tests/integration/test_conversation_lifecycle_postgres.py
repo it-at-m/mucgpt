@@ -1,12 +1,11 @@
-"""Opt-in real PostgreSQL lifecycle tests (also runnable with unittest).
+"""Real PostgreSQL lifecycle tests (also runnable with unittest).
 
-Set MUCGPT_LIFECYCLE_POSTGRES_HOST to an isolated test PostgreSQL server.
-Each test creates and drops its own database; never use production credentials.
+Marked with ``pytest.mark.postgres``. Each test creates and drops its own
+database on the disposable test server; never use production credentials.
 """
 
 import asyncio
 import json
-import os
 import traceback
 import unittest
 from types import SimpleNamespace
@@ -14,6 +13,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -55,10 +55,9 @@ from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
 from database.fenced_checkpointer import ConversationDeletedError, FencedPostgresSaver
 
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
-@unittest.skipUnless(
-    os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"), "real PostgreSQL opt-in required"
-)
+
 class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         legacy_schema = self._testMethodName in {

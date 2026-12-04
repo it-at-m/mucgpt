@@ -13,6 +13,9 @@ jobs:
       MUCGPT_LIFECYCLE_POSTGRES_PORT: 5432
       MUCGPT_LIFECYCLE_POSTGRES_USER: admin
       MUCGPT_LIFECYCLE_POSTGRES_PASSWORD: admin
+      # Real PostgreSQL coverage is mandatory in CI: a missing server or a
+      # skipped `postgres`-marked test fails the run instead of skipping.
+      MUCGPT_TEST_POSTGRES: on
     services:
       postgres:
         image: postgres:17.4
@@ -52,7 +55,11 @@ jobs:
       - name: Run Python tests
         run: |
           cd ./mucgpt-core-service
-          uv run pytest
+          uv run pytest -m "not postgres" --cov-fail-under=0
+      - name: Run PostgreSQL lifecycle tests
+        run: |
+          cd ./mucgpt-core-service
+          uv run pytest -m postgres --cov-append
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

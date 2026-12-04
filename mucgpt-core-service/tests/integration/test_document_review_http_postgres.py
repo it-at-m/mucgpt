@@ -1,6 +1,5 @@
 """Real PostgreSQL HTTP coverage for sensitive-document review workflows."""
 
-import os
 from uuid import UUID, uuid4
 
 import pytest
@@ -16,13 +15,7 @@ from core.virtual_file_system_helper import (
 from database.document_catalog import DocumentCatalogManager
 from database.document_repo import DocumentRepository
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(
-        not os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"),
-        reason="real PostgreSQL opt-in required",
-    ),
-]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 async def _catalog_document(user_id: str, document_id: str):

@@ -1,6 +1,5 @@
 """Real PostgreSQL HTTP coverage for the persisted chat lifecycle."""
 
-import os
 from collections.abc import Sequence
 from typing import Literal, TypedDict
 from uuid import uuid4
@@ -30,13 +29,7 @@ class CanvasRevisions(TypedDict):
     manual: list[CanvasRevision]
 
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(
-        not os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"),
-        reason="real PostgreSQL opt-in required",
-    ),
-]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 def _browser_history(*turns: tuple[str, str], prompt: str) -> list[dict[str, str]]:

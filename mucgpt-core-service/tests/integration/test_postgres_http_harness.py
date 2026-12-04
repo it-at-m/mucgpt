@@ -1,7 +1,5 @@
 """Focused contract tests for the reusable PostgreSQL HTTP harness."""
 
-import os
-
 import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.store.postgres import AsyncPostgresStore
@@ -14,13 +12,7 @@ from tests.integration.postgres_http_harness import (
 from core.persistance_helpers import PersistanceHelpers
 from core.virtual_file_system_helper import FileStoreManager
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(
-        not os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"),
-        reason="real PostgreSQL opt-in required",
-    ),
-]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 @pytest.mark.asyncio

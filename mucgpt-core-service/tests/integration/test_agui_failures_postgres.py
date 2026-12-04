@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from collections.abc import MutableMapping, Sequence
 from typing import Any
 from unittest.mock import AsyncMock
@@ -36,13 +35,7 @@ from api.routers.chat_router import CONVERSATION_RUN_LOCK_PREFIX
 from core.persistance_helpers import PersistanceHelpers
 from init_app import init_agent as production_init_agent
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(
-        not os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"),
-        reason="real PostgreSQL opt-in required",
-    ),
-]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 _TERMINAL_EVENTS = {"RUN_FINISHED", "RUN_ERROR"}
 _TEST_TIMEOUT_SECONDS = 10

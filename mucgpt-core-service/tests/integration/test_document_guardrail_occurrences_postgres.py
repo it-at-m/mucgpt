@@ -1,20 +1,13 @@
 """PostgreSQL migration coverage for document guardrail occurrences."""
 
 import json
-import os
 
 import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 from tests.postgres import isolated_postgres_database, migrate_database
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(
-        not os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"),
-        reason="real PostgreSQL opt-in required",
-    ),
-]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 @pytest.mark.asyncio

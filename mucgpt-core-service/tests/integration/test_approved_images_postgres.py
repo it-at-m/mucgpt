@@ -1,15 +1,15 @@
-"""Real PostgreSQL round-trip for the approved-images endpoint (opt-in).
+"""Real PostgreSQL round-trip for the approved-images endpoint.
 
-Requires MUCGPT_LIFECYCLE_POSTGRES_HOST (see tests/postgres.py); each test
-runs against its own migrated database, so the endpoint is exercised with
-real persistence instead of mocked helpers.
+Marked with ``pytest.mark.postgres``; each test runs against its own migrated
+database (see tests/postgres.py), so the endpoint is exercised with real
+persistence instead of mocked helpers.
 """
 
-import os
 import unittest
 from uuid import uuid4
 
 import psycopg
+import pytest
 from fastapi import HTTPException, Response
 from psycopg.conninfo import make_conninfo
 from tests.postgres import isolated_postgres_database
@@ -19,10 +19,9 @@ from api.routers.chat_router import list_conversations, put_conversation_approve
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
 
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
-@unittest.skipUnless(
-    os.getenv("MUCGPT_LIFECYCLE_POSTGRES_HOST"), "real PostgreSQL opt-in required"
-)
+
 class ApprovedImagesPostgresTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.database_context = isolated_postgres_database(prefix="approved_images_")

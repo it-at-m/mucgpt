@@ -143,6 +143,17 @@ def ingestion(monkeypatch):
     service = services.DocumentIngestionService(
         cast("async_sessionmaker[AsyncSession]", sessions), DocumentConfig()
     )
+
+    async def fake_fenced_store_write(user_id, document_id, storage_key, text):
+        async with sessions() as session:
+            row = await DocumentRepository(session).get_document(user_id, document_id)
+        if row is None or row.status != "processing":
+            raise services.DocumentStorageError(
+                "Document is no longer accepting an ingestion write"
+            )
+        return await create_document_backend(user_id).awrite(storage_key, text)
+
+    monkeypatch.setattr(services, "document_store_write", fake_fenced_store_write)
     yield service, sessions, store, parser
     engine.dispose()
 
@@ -394,14 +405,12 @@ async def test_storage_deadline_compensates_and_releases_the_work_lock(
     async def write(*_):
         await anyio.sleep_forever()
 
-    monkeypatch.setattr(
-        services, "document_store_write", AsyncMock(side_effect=write)
-    )
+    monkeypatch.setattr(services, "document_store_write", AsyncMock(side_effect=write))
     with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
         await service.ingest_document(user(), upload())
-    # A queued store operation may still finish after the deadline, so its slot
-    # stays deleting until background cleanup can delete the final body safely.
-    assert sessions.rows()[0].status == "deleting"
+    # The catalog check/write transaction is still pending, so its reservation
+    # remains processing and continues to occupy the slot.
+    assert sessions.rows()[0].status == "processing"
     assert sessions.locked_ids == set()
 
 
@@ -415,7 +424,7 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
     allow_write = asyncio.Event()
     write_started = asyncio.Event()
 
-    async def delayed_write(_user_id, path, text):
+    async def delayed_write(_user_id, _document_id, path, text):
         write_started.set()
         await allow_write.wait()
         return await real_backend.awrite(path, text)
@@ -429,7 +438,7 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
 
     await write_started.wait()
     row = sessions.rows()[0]
-    assert row.status == "deleting"
+    assert row.status == "processing"
     assert store.get(get_document_namespace(user().user_id), row.storage_key) is None
 
     allow_write.set()
@@ -450,7 +459,7 @@ async def test_pending_write_settling_within_the_budget_is_cleaned_inline(
     real_backend = create_document_backend(user().user_id)
     allow_write = asyncio.Event()
 
-    async def delayed_write(_user_id, path, text):
+    async def delayed_write(_user_id, _document_id, path, text):
         await allow_write.wait()
         return await real_backend.awrite(path, text)
 
@@ -486,7 +495,7 @@ async def test_cancelled_late_write_cleanup_keeps_the_row_for_recovery(
     allow_write = asyncio.Event()
     write_started = asyncio.Event()
 
-    async def delayed_write(_user_id, path, text):
+    async def delayed_write(_user_id, _document_id, path, text):
         write_started.set()
         await allow_write.wait()
         return await real_backend.awrite(path, text)
@@ -517,7 +526,7 @@ async def test_cancelled_late_write_cleanup_keeps_the_row_for_recovery(
         if store.search(get_document_namespace(user().user_id)):
             break
     rows = sessions.rows()
-    assert [row.status for row in rows] == ["deleting"]
+    assert [row.status for row in rows] == ["processing"]
     assert store.get(get_document_namespace(user().user_id), rows[0].storage_key)
 
 
@@ -530,11 +539,11 @@ async def test_review_draft_key_is_durable_before_its_body_is_written(
     real_write = services.document_store_write
     observed_retired_keys: list[list[str]] = []
 
-    async def spy_write(user_id, path, content):
+    async def spy_write(user_id, document_id, path, content):
         observed_retired_keys.append(
             list(sessions.rows()[0].retired_storage_keys or [])
         )
-        return await real_write(user_id, path, content)
+        return await real_write(user_id, document_id, path, content)
 
     monkeypatch.setattr(services, "document_store_write", spy_write)
 
@@ -631,7 +640,7 @@ async def test_storage_and_finalization_failures_compensate(
     service, sessions, store, parser = ingestion
     real_backend = create_document_backend(user().user_id)
 
-    async def write(_user_id, path, text):
+    async def write(_user_id, _document_id, path, text):
         assert sessions.active == 0
         assert sessions.rows()[0].status == "processing"
         assert sessions.rows()[0].id in sessions.locked_ids
@@ -644,9 +653,7 @@ async def test_storage_and_finalization_failures_compensate(
             result.error = "storage unavailable"
         return result
 
-    monkeypatch.setattr(
-        services, "document_store_write", AsyncMock(side_effect=write)
-    )
+    monkeypatch.setattr(services, "document_store_write", AsyncMock(side_effect=write))
     if failure == "ready_false":
         monkeypatch.setattr(
             DocumentRepository, "mark_ready", AsyncMock(return_value=False)

@@ -635,7 +635,9 @@ class DocumentIngestionService:
                                     "Document review could not be started"
                                 )
                     write_task = asyncio.create_task(
-                        document_store_write(user_info.user_id, draft_key, text)
+                        document_store_write(
+                            user_info.user_id, document_id, draft_key, text
+                        )
                     )
                     result = await asyncio.shield(write_task)
                     if result.error:
@@ -662,7 +664,9 @@ class DocumentIngestionService:
                 published_key = get_document_storage_key(document_id)
                 written_keys.add(published_key)
                 write_task = asyncio.create_task(
-                    document_store_write(user_info.user_id, published_key, text)
+                    document_store_write(
+                        user_info.user_id, document_id, published_key, text
+                    )
                 )
                 result = await asyncio.shield(write_task)
                 if result.error:
@@ -731,26 +735,24 @@ class DocumentIngestionService:
     ) -> None:
         """Finish cleanup while the work lock is still held, or retain the row.
 
-        A queued store write can still land after cancellation, so compensation
-        waits for it (bounded by ``cleanup_timeout``) before deleting its keys and
-        the catalog row. A write that outlives that budget keeps its deleting row
-        and recorded keys, and a background task finishes it after the write
-        settles.
+        A store write that already holds the catalog row lock must be allowed to
+        settle before compensation changes that row. Its key is recorded before
+        the write starts, so the processing row remains recoverable during the
+        bounded wait. A write that outlives the cleanup budget is finished by a
+        background task or the stale-row recovery service.
         """
         pending = (
-            write_task
-            if write_task is not None and not write_task.done()
-            else None
+            write_task if write_task is not None and not write_task.done() else None
         )
         with CancelScope(shield=True):
             try:
                 with fail_after(self.settings.cleanup_timeout):
                     if pending is not None:
-                        # Persist the keys before waiting: the row must stay
-                        # discoverable if this process dies while waiting.
-                        await self._compensate(
-                            user_id, document_id, written_keys, write_pending=True
-                        )
+                        # The reservation already records the canonical key;
+                        # flagged uploads durably record their draft key before
+                        # starting the write. Do not update the row here: that
+                        # update would wait on the writer's row lock and prevent
+                        # this bounded cleanup path from returning.
                         try:
                             await asyncio.shield(pending)
                         except asyncio.CancelledError:
@@ -828,8 +830,6 @@ class DocumentIngestionService:
         user_id: str,
         document_id: str,
         written_keys: set[str] | bool,
-        *,
-        write_pending: bool = False,
     ) -> None:
         # First hide even an ambiguously committed ready row. Never free capacity
         # before an uncertain/partial write has been deleted successfully.
@@ -843,10 +843,6 @@ class DocumentIngestionService:
                     else tuple(written_keys)
                 ),
             )
-        if write_pending:
-            # The store write may still land after this point. Keep the row and
-            # its quota slot until late-write cleanup can safely delete the key.
-            return
         storage_keys = (
             {get_document_storage_key(document_id)}
             if written_keys is True
@@ -872,9 +868,9 @@ class DocumentIngestionService:
             try:
                 await asyncio.shield(write_task)
             except asyncio.CancelledError:
-                # Cancellation is not a settled write: the queued write may still
-                # reach storage after this task stops. The row is already deleting
-                # with its keys recorded, so recovery finishes it later.
+                # Cancellation is not a settled write: the write transaction may
+                # still commit after this task stops. Its processing row and
+                # pre-recorded keys remain available to stale-row recovery.
                 logger.warning(
                     "Late document write cleanup cancelled for %s; retaining the "
                     "deleting row for recovery",

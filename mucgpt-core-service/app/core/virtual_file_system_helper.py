@@ -1,19 +1,23 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from deepagents import FilesystemPermission
 from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
-from deepagents.backends.utils import create_file_data
+from deepagents.backends.protocol import WriteResult
+from deepagents.backends.utils import create_file_data, update_file_data
 from fastapi import HTTPException
+from langgraph.store.base import GetOp, Item, PutOp
 from langgraph.store.memory import InMemoryStore
 from langgraph.store.postgres import AsyncPostgresStore
+from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from config.settings import Settings
@@ -153,9 +157,7 @@ async def delete_document_storage_key(user_id: str, storage_key: str) -> None:
         )
 
 
-async def delete_document_key(
-    user_id: str, document_id: str, storage_key: str
-) -> None:
+async def delete_document_key(user_id: str, document_id: str, storage_key: str) -> None:
     """Idempotently delete one known body or draft key of a document."""
     if storage_key == get_document_storage_key(document_id):
         await delete_document_body(user_id, document_id)
@@ -167,15 +169,87 @@ async def write_document_storage_text(
     user_id: str, storage_key: str, text: str
 ) -> None:
     """Write extracted text to a server-selected published or draft key."""
-    result = await document_store_write(user_id, storage_key, text)
-    if result.error:
-        raise ValueError("Document body could not be stored")
-
-
-async def document_store_write(user_id: str, storage_key: str, text: str) -> Any:
-    """Write one body or draft key and return the store's write result."""
     async with store_operation("write document body"):
-        return await create_document_backend(user_id).awrite(storage_key, text)
+        result = await create_document_backend(user_id).awrite(storage_key, text)
+        if result.error:
+            raise ValueError("Document body could not be stored")
+
+
+class DocumentStoreWriteFencedError(RuntimeError):
+    """The catalog row no longer permits an ingestion body write."""
+
+
+async def document_store_write(
+    user_id: str, document_id: str, storage_key: str, text: str
+) -> WriteResult:
+    """Write an ingestion body atomically with its catalog lifecycle check.
+
+    The normal store is backed by a pool and batches writes in a background
+    task. That makes cancellation of its caller insufficient to prove a queued
+    write cannot land later. Lease one store connection, lock and validate the
+    catalog row on it, and bind StoreBackend's write to that same connection.
+    The body write and lifecycle check then commit or roll back together.
+    """
+    canonical_id = str(UUID(document_id))
+    if not is_document_storage_key(canonical_id, storage_key):
+        raise ValueError("Document storage key does not match its catalog row")
+
+    async with store_operation("write document body"):
+        async with FileStoreManager.get_pool().connection() as connection:
+            # The pool is configured with dict_row; its unparameterized type
+            # cannot express that row factory to the store's generic signature.
+            connection = cast("AsyncConnection[dict[str, Any]]", connection)
+            async with connection.transaction():
+                cursor = await connection.execute(
+                    "SELECT status FROM documents "
+                    "WHERE id = %s AND user_id = %s FOR UPDATE",
+                    (canonical_id, user_id),
+                )
+                row = await cursor.fetchone()
+                if row is None or row.get("status") != "processing":
+                    raise DocumentStoreWriteFencedError(
+                        "Document is no longer accepting an ingestion write"
+                    )
+
+                # AsyncPostgresStore constructed with a connection (not a pool)
+                # runs abatch on this exact connection. Do not use aput here:
+                # it queues work independently of this transaction.
+                transaction_store = AsyncPostgresStore(conn=connection)
+                backend = StoreBackend(
+                    store=transaction_store,
+                    namespace=lambda _runtime: get_document_namespace(user_id),
+                )
+                try:
+                    namespace = get_document_namespace(user_id)
+                    item = cast(
+                        "Item | None",
+                        (
+                            await transaction_store.abatch(
+                                [GetOp(namespace, storage_key)]
+                            )
+                        )[0],
+                    )
+                    file_data = (
+                        create_file_data(text)
+                        if item is None
+                        else update_file_data(
+                            backend._convert_store_item_to_file_data(item), text
+                        )
+                    )
+                    file_data["encoding"] = "utf-8"
+                    value = backend._convert_file_data_to_store_value(file_data)
+                    await transaction_store.abatch(
+                        [PutOp(namespace, storage_key, value)]
+                    )
+                    return WriteResult(path=storage_key)
+                finally:
+                    # Its constructor starts an idle batch worker even though
+                    # this path only uses direct abatch calls. Avoid retaining
+                    # one idle worker task per document upload.
+                    batch_task = transaction_store._task
+                    if batch_task is not None and not batch_task.done():
+                        batch_task.cancel()
+                        await asyncio.gather(batch_task, return_exceptions=True)
 
 
 async def get_documents_for_agent(
@@ -360,3 +434,10 @@ class FileStoreManager:
         if FileStoreManager._file_store is None:
             raise RuntimeError("FileStoreManager not initialized")
         return FileStoreManager._file_store
+
+    @staticmethod
+    def get_pool() -> AsyncConnectionPool:
+        """Return the pool so a fenced write can share its connection/transaction."""
+        if FileStoreManager._pool is None:
+            raise RuntimeError("FileStoreManager not initialized")
+        return FileStoreManager._pool

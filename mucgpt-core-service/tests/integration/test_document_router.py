@@ -24,6 +24,7 @@ from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
     FileStoreManager,
+    create_document_backend,
     get_document_namespace,
 )
 from database.database_models import Base, Document
@@ -70,6 +71,17 @@ def upload_api(monkeypatch):
     service = services.DocumentIngestionService(
         session_factory, DocumentConfig(preview_max_chars=10)
     )
+
+    async def fake_fenced_store_write(user_id, document_id, storage_key, text):
+        async with session_factory() as session:
+            row = await DocumentRepository(session).get_document(user_id, document_id)
+        if row is None or row.status != "processing":
+            raise services.DocumentStorageError(
+                "Document is no longer accepting an ingestion write"
+            )
+        return await create_document_backend(user_id).awrite(storage_key, text)
+
+    monkeypatch.setattr(services, "document_store_write", fake_fenced_store_write)
     factory = MagicMock(return_value=service)
     monkeypatch.setattr(document_router, "DocumentIngestionService", factory)
     monkeypatch.setattr(

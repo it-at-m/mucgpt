@@ -72,7 +72,7 @@ def upload_api(monkeypatch):
         session_factory, DocumentConfig(preview_max_chars=10)
     )
 
-    async def fake_fenced_store_write(user_id, document_id, storage_key, text):
+    async def fake_fenced_store_write(user_id, document_id, storage_key, text, **_):
         async with session_factory() as session:
             row = await DocumentRepository(session).get_document(user_id, document_id)
         if row is None or row.status != "processing":

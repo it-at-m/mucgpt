@@ -5,6 +5,7 @@ import re
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
+from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
@@ -180,7 +181,12 @@ class DocumentStoreWriteFencedError(RuntimeError):
 
 
 async def document_store_write(
-    user_id: str, document_id: str, storage_key: str, text: str
+    user_id: str,
+    document_id: str,
+    storage_key: str,
+    text: str,
+    *,
+    deadline: float | None = None,
 ) -> WriteResult:
     """Write an ingestion body atomically with its catalog lifecycle check.
 
@@ -189,6 +195,12 @@ async def document_store_write(
     write cannot land later. Lease one store connection, lock and validate the
     catalog row on it, and bind StoreBackend's write to that same connection.
     The body write and lifecycle check then commit or roll back together.
+
+    ``deadline`` is the caller's absolute monotonic deadline, or ``None`` when
+    the operation is unbounded. After the connection is leased, the transaction
+    derives its server-side statement limit from the smaller of
+    ``ingestion_timeout`` and the time left, so a wedged statement cannot keep
+    the connection and the catalog row lock past the caller's deadline.
     """
     canonical_id = str(UUID(document_id))
     if not is_document_storage_key(canonical_id, storage_key):
@@ -199,15 +211,18 @@ async def document_store_write(
             # The pool is configured with dict_row; its unparameterized type
             # cannot express that row factory to the store's generic signature.
             connection = cast("AsyncConnection[dict[str, Any]]", connection)
+            # Compute the budget after the connection is leased: waiting for the
+            # pool must not extend the caller's deadline.
+            budget = get_settings().documents.ingestion_timeout
+            if deadline is not None:
+                budget = min(budget, max(0.0, deadline - monotonic()))
+            limit_ms = max(1, round(budget * 1000))
             async with connection.transaction():
-                # Server-side bound as well: a wedged statement must not keep this
-                # connection and the catalog row lock indefinitely.
-                statement_timeout_ms = max(
-                    1000, round(get_settings().documents.ingestion_timeout * 1000)
-                )
+                # Server-side bound: a wedged statement must not keep this
+                # connection and the catalog row lock past the caller's deadline.
                 await connection.execute(
                     "SELECT set_config('statement_timeout', %s, true)",
-                    (str(statement_timeout_ms),),
+                    (str(limit_ms),),
                 )
                 cursor = await connection.execute(
                     "SELECT status FROM documents "

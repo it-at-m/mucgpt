@@ -118,6 +118,12 @@ def shielded_within_deadline() -> Generator[None]:
         raise TimeoutError
 
 
+def operation_deadline() -> float | None:
+    """Return this operation's absolute deadline, or None when unbounded."""
+    deadline = current_effective_deadline()
+    return None if deadline == float("inf") else deadline
+
+
 def create_initial_excerpt(
     text: str,
     settings: DocumentConfig,
@@ -669,7 +675,14 @@ class DocumentIngestionService:
                 written_keys.add(draft_key)
                 write_task = asyncio.create_task(
                     document_store_write(
-                        user_info.user_id, document_id, draft_key, text
+                        user_info.user_id,
+                        document_id,
+                        draft_key,
+                        text,
+                        # The task does not inherit this operation's cancel
+                        # scope, so pass the absolute deadline explicitly and
+                        # let the server bound the write with it.
+                        deadline=operation_deadline(),
                     )
                 )
                 result = await asyncio.shield(write_task)

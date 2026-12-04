@@ -3,6 +3,7 @@
 import asyncio
 import io
 from contextlib import asynccontextmanager
+from time import monotonic
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 
@@ -160,7 +161,7 @@ def ingestion(monkeypatch):
         cast("async_sessionmaker[AsyncSession]", sessions), DocumentConfig()
     )
 
-    async def fake_fenced_store_write(user_id, document_id, storage_key, text):
+    async def fake_fenced_store_write(user_id, document_id, storage_key, text, **_):
         async with sessions() as session:
             row = await DocumentRepository(session).get_document(user_id, document_id)
         if row is None or row.status != "processing":
@@ -436,7 +437,7 @@ async def test_storage_deadline_compensates_and_releases_the_work_lock(
     service, sessions, _, _ = ingestion
     service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=1)
 
-    async def write(*_):
+    async def write(*_, **__):
         await anyio.sleep_forever()
 
     monkeypatch.setattr(services, "document_store_write", AsyncMock(side_effect=write))
@@ -458,7 +459,7 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
     allow_write = asyncio.Event()
     write_started = asyncio.Event()
 
-    async def delayed_write(_user_id, _document_id, path, text):
+    async def delayed_write(_user_id, _document_id, path, text, **_):
         write_started.set()
         await allow_write.wait()
         return await real_backend.awrite(path, text)
@@ -494,7 +495,7 @@ async def test_pending_write_settling_within_the_budget_is_cleaned_inline(
     real_backend = create_document_backend(user().user_id)
     allow_write = asyncio.Event()
 
-    async def delayed_write(_user_id, _document_id, path, text):
+    async def delayed_write(_user_id, _document_id, path, text, **_):
         await allow_write.wait()
         return await real_backend.awrite(path, text)
 
@@ -530,7 +531,7 @@ async def test_cancelled_late_write_cleanup_keeps_the_row_for_recovery(
     allow_write = asyncio.Event()
     write_started = asyncio.Event()
 
-    async def delayed_write(_user_id, _document_id, path, text):
+    async def delayed_write(_user_id, _document_id, path, text, **_):
         write_started.set()
         await allow_write.wait()
         return await real_backend.awrite(path, text)
@@ -580,7 +581,7 @@ async def test_unsettled_late_write_does_not_retain_cleanup_forever(
     service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=0.05)
     allow_write = asyncio.Event()
 
-    async def stuck_write(*_):
+    async def stuck_write(*_, **__):
         await allow_write.wait()
 
     monkeypatch.setattr(
@@ -614,7 +615,7 @@ async def test_review_draft_key_is_durable_before_its_body_is_written(
     real_write = services.document_store_write
     observed_draft_keys: list[object] = []
 
-    async def spy_write(user_id, document_id, path, content):
+    async def spy_write(user_id, document_id, path, content, **_):
         observed_draft_keys.append(
             (sessions.rows()[0].review_state or {}).get("draft_storage_key")
         )
@@ -629,6 +630,17 @@ async def test_review_draft_key_is_durable_before_its_body_is_written(
     # discoverable from the catalog alone.
     assert observed_draft_keys == [row.review_state["draft_storage_key"]]
     assert not row.retired_storage_keys
+
+
+@pytest.mark.asyncio
+async def test_operation_deadline_is_absolute_when_bounded():
+    # The writer task cannot read this task's cancel scope, so the caller hands
+    # it the absolute deadline instead of a duration measured earlier.
+    assert services.operation_deadline() is None
+    with anyio.fail_after(0.5):
+        deadline = services.operation_deadline()
+    assert deadline is not None
+    assert 0 < deadline - monotonic() <= 0.5
 
 
 @pytest.mark.asyncio
@@ -724,7 +736,7 @@ async def test_storage_and_finalization_failures_compensate(
     service, sessions, store, parser = ingestion
     real_backend = create_document_backend(user().user_id)
 
-    async def write(_user_id, _document_id, path, text):
+    async def write(_user_id, _document_id, path, text, **_):
         assert sessions.active == 0
         assert sessions.rows()[0].status == "processing"
         assert sessions.rows()[0].id in sessions.locked_ids

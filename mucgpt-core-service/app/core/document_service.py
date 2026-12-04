@@ -1456,17 +1456,30 @@ class DocumentReviewService:
                 )
                 continue
             remaining = [key for key in keys if key != storage_key]
-            state["draft_cleanup_keys"] = remaining
-            async with self.session_factory.begin() as session:
-                row = await DocumentRepository(session).get_document(
-                    user_id, document_id
+            try:
+                async with self.session_factory.begin() as session:
+                    repository = DocumentRepository(session)
+                    row = await repository.get_document(user_id, document_id)
+                    if row is not None and row.status == "pending_review":
+                        next_state = dict(row.review_state or {})
+                        next_state["draft_cleanup_keys"] = remaining
+                        if not await repository.update_review_state(
+                            user_id, document_id, next_state
+                        ):
+                            raise DocumentReviewConflictError(
+                                "Review cleanup bookkeeping could not be updated."
+                            )
+            except Exception:
+                # The body is already deleted, but the catalog still tracks its
+                # key. A later review operation can safely retry this idempotent
+                # delete and bookkeeping update without failing the committed edit.
+                logger.exception(
+                    "Retired review draft cleanup bookkeeping failed for %s",
+                    document_id,
                 )
-                if row is not None and row.status == "pending_review":
-                    next_state = dict(row.review_state or {})
-                    next_state["draft_cleanup_keys"] = remaining
-                    await DocumentRepository(session).update_review_state(
-                        user_id, document_id, next_state
-                    )
+                continue
+            keys = remaining
+            state["draft_cleanup_keys"] = remaining
 
     async def _load_snapshot(
         self, user_id: str, row: Document

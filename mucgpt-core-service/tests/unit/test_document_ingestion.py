@@ -961,6 +961,73 @@ async def test_manual_review_without_prior_scan_can_still_edit_text(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_committed_review_edit_survives_cleanup_bookkeeping_failure_and_retries(
+    ingestion,
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Plain extracted text."
+    service.settings.guardrails.sensitive_content.enabled = True
+    pending = await service.ingest_document(user(), upload())
+    ready = await confirm_pending(sessions, service.settings, pending)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), ready.id)
+    namespace = get_document_namespace(user().user_id)
+    first_edit = await review.save_text(
+        user(), ready.id, snapshot.revision, "First edited text."
+    )
+    retired_draft = sessions.rows()[0].review_state["draft_storage_key"]
+    sessions.fail_commit = sessions.phases + 3
+
+    edited = await review.save_text(
+        user(), ready.id, first_edit.revision, "Updated extracted text."
+    )
+
+    row = sessions.rows()[0]
+    assert row.review_state["revision"] == edited.revision
+    assert retired_draft in row.review_state["draft_cleanup_keys"]
+    assert store.get(namespace, retired_draft) is None
+
+    retried = await review.save_text(
+        user(), ready.id, edited.revision, "Updated extracted text again."
+    )
+
+    row = sessions.rows()[0]
+    assert retried.text == "Updated extracted text again."
+    assert retired_draft not in row.review_state["draft_cleanup_keys"]
+    assert store.get(namespace, retired_draft) is None
+
+
+@pytest.mark.asyncio
+async def test_review_edit_still_reports_failure_before_state_commit(ingestion):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Plain extracted text."
+    service.settings.guardrails.sensitive_content.enabled = True
+    pending = await service.ingest_document(user(), upload())
+    ready = await confirm_pending(sessions, service.settings, pending)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), ready.id)
+    original_key = sessions.rows()[0].review_state["draft_storage_key"]
+    sessions.fail_commit = sessions.phases + 2
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await review.save_text(
+            user(), ready.id, snapshot.revision, "Updated extracted text."
+        )
+
+    row = sessions.rows()[0]
+    assert row.review_state["revision"] == snapshot.revision
+    assert row.review_state["draft_storage_key"] == original_key
+    assert (
+        store.get(get_document_namespace(user().user_id), original_key).value["content"]
+        == snapshot.text
+    )
+
+
+@pytest.mark.asyncio
 async def test_publication_database_failure_does_not_log_sensitive_values(
     ingestion, monkeypatch
 ):

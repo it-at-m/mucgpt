@@ -47,10 +47,12 @@ one deadline per operation:
   `xberg_timeout` setting is an HTTP inactivity timeout; the whole upload is
   bounded by `ingestion_timeout`.
 
-If a store write is still pending when ingestion times out, the document stays
-hidden in a deleting state until the write settles and cleanup can safely remove
-its body. Cleanup failures likewise retain the row for retry rather than freeing
-the quota slot while a body might remain.
+An ingestion body write and its catalog-state check share one PostgreSQL
+transaction. Deletion and recovery serialize with that write: they cannot remove
+the row while a body write that already passed the check is still in flight, and
+a later write is rejected once the row stops being `processing`. After a timeout,
+the hidden row may remain `processing` or `deleting`; either state retains its
+quota slot until cleanup succeeds.
 
 Keep `ingestion_timeout + cleanup_timeout` below the timeout of any proxy or
 ingress in front of core, so the client connection does not expire before the
@@ -77,10 +79,12 @@ The core service sweeps for such rows and finishes them:
 A sweep reclaims a row only after acquiring that document's advisory lock, so a
 live upload or deletion is never interrupted; a busy row is skipped and retried
 on the next sweep. Stale `processing` rows are first moved to `deleting` and then
-cleaned like a failed upload. Recovery deletes only keys that belong to the row's
-own document; malformed or foreign keys are logged and left untouched. Slots are
-released only after every known body delete succeeded, so a persistent store
-failure keeps the row and leaves the next attempt to a later sweep.
+cleaned like a failed upload. The catalog row lock also fences a write that has
+already outlived its request's advisory lock. Recovery deletes only keys that
+belong to the row's own document; malformed or foreign keys are logged and left
+untouched. Slots are released only after every known body delete succeeded, so a
+persistent store failure keeps the row and leaves the next attempt to a later
+sweep.
 
 Sweeps log a summary when they examined any row, and per-row failures log the
 document ID and the exception. Recovery does not need the parser, so it also

@@ -304,6 +304,27 @@ describe("computeCanvasChanges", () => {
         expect(changes[0]).toMatchObject({ level: "block", kind: "replace", oldText: "A | B\n1 | 2" });
     });
 
+    it("keeps image-bearing paragraphs at block level instead of creating text offsets", () => {
+        const editor = editorFor();
+        const schema = editor.schema;
+        const paragraph = (suffix: string) =>
+            schema.node("paragraph", null, [
+                schema.text("Before "),
+                schema.node("image", { src: "https://example.com/image.png", alt: "Diagram" }),
+                schema.text(suffix)
+            ]);
+        const baseline = schema.node("doc", null, [paragraph(" old")]);
+        const target = schema.node("doc", null, [paragraph(" new")]);
+
+        const changes = computeCanvasChanges(baseline, target);
+        const preview = describeCanvasDiff(baseline, target);
+        expect(changes).toHaveLength(1);
+        expect(changes[0].level).toBe("block");
+        expect(changes[0].previewContext).toBeUndefined();
+        expect(preview[0].oldContextRanges).toBeUndefined();
+        expect(preview[0].newContextRanges).toBeUndefined();
+    });
+
     it("keeps merge/split runs with unequal block counts as one block change", () => {
         const editor = editorFor();
         const changes = computeCanvasChanges(docFrom(editor, "A\n\nB"), docFrom(editor, "A\n\nX\n\nY"));
@@ -351,6 +372,29 @@ describe("describeCanvasDiff", () => {
         expect(items[1]).toMatchObject({ kind: "insert", oldLines: [], newLines: ["Eins neu"] });
         expect(items[2]).toMatchObject({ kind: "insert", oldLines: [], newLines: ["Zwei neu"] });
         expect(items[3].newLines).toEqual(["Footer"]);
+    });
+
+    it("keeps empty structural blocks as equal preview context", () => {
+        const editor = editorFor();
+        const schema = editor.schema;
+        const emptyCode = schema.node("codeBlock");
+        const paragraph = (text: string) => schema.node("paragraph", null, schema.text(text));
+        const baseline = schema.node("doc", null, [emptyCode, paragraph("Old"), schema.node("paragraph")]);
+        const target = schema.node("doc", null, [emptyCode, paragraph("New"), schema.node("paragraph")]);
+
+        const items = describeCanvasDiff(baseline, target);
+        expect(items.map(item => item.kind)).toEqual(["equal", "replace"]);
+        expect(items[0].newFragmentJson).toEqual([emptyCode.toJSON()]);
+    });
+
+    it("keeps multiple insertion hunks insertion-only when coalescing preview items", () => {
+        const editor = editorFor();
+        const items = describeCanvasDiff(docFrom(editor, "One A B C"), docFrom(editor, "One extra A B C tail"));
+
+        expect(items).toHaveLength(1);
+        expect(items[0].kind).toBe("insert");
+        expect(items[0].oldContextRanges).toEqual([]);
+        expect(items[0].newContextRanges).toHaveLength(2);
     });
 
     it("keeps image-bearing paragraphs in the preview even without text", () => {

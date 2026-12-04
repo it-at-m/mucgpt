@@ -137,17 +137,16 @@ const controlsWidget = (change: CanvasChange, labels: CanvasReviewLabels, block:
     return list ? listWrapper(container) : container;
 };
 
-/** Strikethrough button holding the removed text; clicking/activating it rejects the change. */
+/** Shows removed content; block content stays readable beside the reject control. */
 const deletionWidget =
     (change: CanvasChange, labels: CanvasReviewLabels, block: boolean, list: boolean, schema: Schema, allowedDomains: readonly string[], locked: boolean) =>
     () => {
-        // Block-level removals may contain block content (lists, tables), which a
-        // <button> must not contain — a focusable role="button" div is used instead.
+        // Block-level removals may contain block content (lists, tables), so
+        // render them as readable content and leave rejection to the separate
+        // named control. Inline text remains a compact rejection button.
         const root = document.createElement(block ? "div" : "button");
         if (block) {
-            root.setAttribute("role", "button");
-            root.setAttribute("tabindex", locked ? "-1" : "0");
-            if (locked) root.setAttribute("aria-disabled", "true");
+            root.setAttribute("contenteditable", "false");
         } else {
             (root as HTMLButtonElement).type = "button";
             (root as HTMLButtonElement).disabled = locked;
@@ -158,9 +157,11 @@ const deletionWidget =
         }
         const rejectText = tooltip(labels, change, "reject");
         const oldSummary = summarizeChangeSide(change.oldText, change.oldFragmentJson);
-        root.setAttribute("aria-label", `${labels.removedText}${oldSummary ? ` ${oldSummary}` : ""}. ${labels.keepOld}`);
+        if (!block) root.setAttribute("aria-label", `${labels.removedText}${oldSummary ? ` ${oldSummary}` : ""}. ${labels.keepOld}`);
         root.title = rejectText;
-        for (const [name, value] of Object.entries(changeAttrs(change, "reject"))) root.setAttribute(name, value);
+        if (!block) {
+            for (const [name, value] of Object.entries(changeAttrs(change, "reject"))) root.setAttribute(name, value);
+        }
         return list && block ? listWrapper(root) : root;
     };
 

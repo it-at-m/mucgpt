@@ -4,6 +4,7 @@ import { act } from "react";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Editor } from "@tiptap/core";
+import { Fragment } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import * as prosemirrorModel from "prosemirror-model";
 
@@ -1194,6 +1195,26 @@ describe("agent change review", () => {
         expect(harness.current.pendingChangeCount).toBe(1);
     });
 
+    it("retags a restored document as the before-agent baseline", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("Version B");
+            harness.current.snapshot("manual");
+            harness.current.setMarkdown("Version A");
+            harness.current.snapshot("manual");
+            harness.current.setMarkdown("Version B");
+        });
+        const revisionA = harness.current.revisions.manual.find(entry => JSON.stringify(entry.doc_json).includes("Version A"))!.revision;
+        act(() => harness.current.restore(revisionA));
+        expect(harness.current.revisions.auto.at(-1)?.source).toBe("restore");
+        harness.current.unlock();
+        runCanvasTurn(harness, "Version A", "Version C");
+
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["restore_before", "agent", "agent_result"]);
+        expect(JSON.stringify(harness.current.revisions.auto[1].doc_json)).toContain("Version A");
+    });
+
     it("stores nothing when an agent write changes nothing", () => {
         const harness = renderController();
         harness.render(undefined);
@@ -1266,11 +1287,10 @@ describe("agent change review", () => {
         harness.render(undefined);
         runCanvasTurn(harness, "A\n\nB", "New");
         act(() => harness.current.beginRun());
-        const reject = harness.current.editor!.view.dom.querySelector<HTMLElement>('[role="button"][data-canvas-review-action="reject"]');
+        const reject = harness.current.editor!.view.dom.querySelector<HTMLButtonElement>('button[data-canvas-review-action="reject"]');
         expect(reject).not.toBeNull();
 
-        expect(reject?.getAttribute("aria-disabled")).toBe("true");
-        expect(reject?.getAttribute("tabindex")).toBe("-1");
+        expect(reject?.disabled).toBe(true);
         const changeId = reject!.getAttribute("data-canvas-review-change")!;
         act(() => harness.current.rejectChange(changeId));
         expect(harness.current.pendingChangeCount).toBe(1);
@@ -1302,13 +1322,13 @@ describe("agent change review", () => {
         act(() => editor.view.dispatch(editor.state.tr.delete(0, 3)));
         expect(harness.current.getMarkdown()).toBe("D");
 
-        const rejectC = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('[role="button"][data-canvas-review-action="reject"]')).find(element =>
-            element.textContent?.includes("C")
+        const rejectC = Array.from(editor.view.dom.querySelectorAll<HTMLButtonElement>('button[data-canvas-review-action="reject"]')).find(element =>
+            element.getAttribute("aria-label")?.includes("C")
         );
         expect(rejectC).toBeDefined();
         act(() => rejectC!.click());
-        const rejectA = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('[role="button"][data-canvas-review-action="reject"]')).find(element =>
-            element.textContent?.includes("A")
+        const rejectA = Array.from(editor.view.dom.querySelectorAll<HTMLButtonElement>('button[data-canvas-review-action="reject"]')).find(element =>
+            element.getAttribute("aria-label")?.includes("A")
         );
         expect(rejectA).toBeDefined();
         act(() => rejectA!.click());
@@ -1339,6 +1359,54 @@ describe("agent change review", () => {
 
         expect(harness.current.pendingChangeCount).toBe(0);
         expect(harness.current.getMarkdown()).toBe("Start new extra");
+    });
+
+    it("keeps the review when copy-in is rejected by the editor text limit", () => {
+        canvasLimitsMock.editorLimitChars = 12;
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Old", "New");
+        expect(harness.current.pendingChangeCount).toBe(1);
+
+        act(() => harness.current.setMarkdown("This replacement is far too long"));
+
+        expect(harness.current.getMarkdown()).toBe("New");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        act(() => reviewElement(harness, "reject")!.click());
+        expect(harness.current.getMarkdown()).toBe("Old");
+        expect(harness.current.pendingChangeCount).toBe(0);
+    });
+
+    it("preserves pending review ranges when an end paste has no room", () => {
+        canvasLimitsMock.editorLimitChars = 6;
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "A\n\nBCDE", "Z\n\nBCDE");
+        const editor = harness.current.editor!;
+        const paragraph = (text: string) => editor.schema.node("paragraph", null, editor.schema.text(text));
+        const append = editor.state.tr.insert(editor.state.doc.content.size, Fragment.fromArray([paragraph("F"), paragraph("G")]));
+
+        act(() => editor.view.dispatch(append));
+
+        expect(harness.current.getMarkdown()).toBe("Z\n\nBCDE");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        act(() => reviewElement(harness, "reject")!.click());
+        expect(harness.current.getMarkdown()).toBe("A\n\nBCDE");
+    });
+
+    it("drops only pending changes whose ranges no longer fit after limit-driven editor recreation", async () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Start old", "Start replacement");
+        expect(harness.current.pendingChangeCount).toBe(1);
+
+        canvasLimitsMock.editorLimitChars = 9;
+        canvasLimitsMock.warnChars = 8;
+        await harness.rerender(undefined);
+
+        expect(harness.current.getMarkdown()).toBe("Start rep");
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(harness.current.editor!.view.dom.querySelector("[data-canvas-review-change]")).toBeNull();
     });
 
     it("auto-accepts only the edited phrase hunk and rejects another independently", () => {
@@ -1424,8 +1492,11 @@ describe("agent change review", () => {
         expect(rejectTooltip).toContain("Bild (https://example.com/bild.png)");
         // The red widget must show the removed image visibly, not as the
         // editor's contentless non-fetching span serialization.
-        const deletionWidget = harness.current.editor!.view.dom.querySelector('[role="button"][data-canvas-review-action="reject"]');
+        const deletionWidget = Array.from(harness.current.editor!.view.dom.querySelectorAll<HTMLElement>('[contenteditable="false"]')).find(element =>
+            element.textContent?.includes("Bild (https://example.com/bild.png)")
+        );
         expect(deletionWidget?.textContent).toContain("Bild (https://example.com/bild.png)");
+        expect(harness.current.editor!.view.dom.querySelector('button[data-canvas-review-action="reject"]')).not.toBeNull();
 
         act(() => {
             reviewElement(harness, "accept")!.click();
@@ -1462,7 +1533,9 @@ describe("agent change review", () => {
         expect(harness.current.pendingChangeCount).toBe(1);
         const mixedReject = reviewElement(harness, "reject")!.getAttribute("aria-label")!;
         expect(mixedReject).toContain("Doku (https://example.de/doku.pdf)");
-        const deletionWidget = harness.current.editor!.view.dom.querySelector('[role="button"][data-canvas-review-action="reject"]');
+        const deletionWidget = Array.from(harness.current.editor!.view.dom.querySelectorAll<HTMLElement>('[contenteditable="false"]')).find(element =>
+            element.textContent?.includes("Bild (https://example.com/bild.png)")
+        );
         expect(deletionWidget?.textContent).toContain("Bild (https://example.com/bild.png)");
         expect(deletionWidget?.textContent).toContain("Doku (https://example.de/doku.pdf)");
     });
@@ -1558,6 +1631,22 @@ describe("agent change review", () => {
 
         expect(harness.current.pendingChangeCount).toBe(0);
         expect(harness.current.getMarkdown()).toBe("Erster Agententwurf");
+    });
+
+    it("auto-approves a first write after literal whitespace was typed into the blank paragraph", () => {
+        const harness = renderController();
+        harness.render(undefined);
+
+        act(() => {
+            const editor = harness.current.editor!;
+            editor.view.dispatch(editor.state.tr.insertText("   ", 1));
+            harness.current.beginAgentCanvasWrite();
+            harness.current.applyStreamEvent({ state: "UPDATE", content: "First draft", metadata: { canvas_revision: 1 } });
+            harness.current.finishAgentCanvasWrite();
+        });
+
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["agent_result"]);
     });
 
     it("does not add a revision or review when a restore restores the current document", () => {
@@ -1686,21 +1775,43 @@ describe("agent change review", () => {
         expect(harness.current.getMarkdown()).toContain("- B");
     });
 
-    it("renders the removed content formatted and activates it via keyboard", () => {
+    it("renders block removals as readable content beside a separate reject button", () => {
         const harness = renderController();
         harness.render(undefined);
         runCanvasTurn(harness, "- Erster Punkt\n- Zweiter Punkt", "Ersetzt");
 
         expect(harness.current.pendingChangeCount).toBe(1);
         // The red removal box renders the real list structure, not plain text.
-        const redBox = harness.current.editor!.view.dom.querySelector('[data-canvas-review-action="reject"][role="button"]');
+        const redBox = Array.from(harness.current.editor!.view.dom.querySelectorAll<HTMLElement>('[contenteditable="false"]')).find(element =>
+            element.textContent?.includes("Erster Punkt")
+        );
         expect(redBox?.querySelector("ul li")).not.toBeNull();
-
-        act(() => {
-            redBox!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-        });
+        expect(redBox?.hasAttribute("aria-label")).toBe(false);
+        const reject = harness.current.editor!.view.dom.querySelector<HTMLButtonElement>('button[data-canvas-review-action="reject"]');
+        expect(reject?.getAttribute("aria-label")).toContain("Erster Punkt");
+        act(() => reject!.click());
         expect(harness.current.pendingChangeCount).toBe(0);
         expect(harness.current.getMarkdown()).toBe("- Erster Punkt\n- Zweiter Punkt");
+    });
+
+    it("keeps full removed table content readable beyond the reject button excerpt", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        const finalReason = "The complete legal reason remains available in the final table cell.";
+        const table = `| Reason |\n| --- |\n| ${"A detailed explanation ".repeat(4)}${finalReason} |`;
+        runCanvasTurn(harness, table, "Replacement");
+
+        const editorDom = harness.current.editor!.view.dom;
+        const removedContent = Array.from(editorDom.querySelectorAll<HTMLElement>('[contenteditable="false"]')).find(element =>
+            element.textContent?.includes(finalReason)
+        );
+        const reject = editorDom.querySelector<HTMLButtonElement>('button[data-canvas-review-action="reject"]');
+        expect(removedContent?.querySelector("table")).not.toBeNull();
+        expect(removedContent?.textContent).toContain(finalReason);
+        expect(removedContent?.getAttribute("role")).toBeNull();
+        expect(removedContent?.getAttribute("aria-label")).toBeNull();
+        expect(reject?.getAttribute("aria-label")).toContain("canvas.review.keep_old:");
+        expect(reject?.getAttribute("aria-label")).not.toContain(finalReason);
     });
 
     it("highlights all green parts of a change on hover", () => {
@@ -1730,7 +1841,9 @@ describe("agent change review", () => {
 
         // Delete-only: accepting removes the old text, rejecting keeps it.
         runCanvasTurn(harness, "Erster Absatz\n\nZweiter Absatz", "Erster Absatz");
-        const redBox = harness.current.editor!.view.dom.querySelector('[data-canvas-review-action="reject"][role="button"]') as HTMLElement;
+        const redBox = Array.from(harness.current.editor!.view.dom.querySelectorAll<HTMLElement>('[contenteditable="false"]')).find(element =>
+            element.textContent?.includes("Zweiter Absatz")
+        ) as HTMLElement;
         expect(redBox.title).toContain("canvas.review.keep_old:");
         expect(redBox.title).toContain("Zweiter Absatz");
         const check = harness.current.editor!.view.dom.querySelector('[data-canvas-review-action="accept"]') as HTMLElement;

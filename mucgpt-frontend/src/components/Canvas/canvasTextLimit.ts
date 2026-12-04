@@ -99,9 +99,23 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                     // text; appendTransaction clips it to fit
                     return textBetween(tr.doc).startsWith(textBetween(state.doc));
                 },
-                appendTransaction: (transactions, _oldState, newState) => {
+                appendTransaction: (transactions, oldState, newState) => {
                     if (!transactions.some(tr => tr.docChanged)) return null;
                     if (!exceedsCanvasEditorLimit(newState.doc, exportLimitChars)) return null;
+
+                    // Preserve the original document for a true end append.
+                    // Appends inside the final textblock start before its
+                    // closing token; appends after a structural block start at
+                    // the document content end. Map that boundary through all
+                    // transactions so clipping cannot eat pre-existing text.
+                    const originalFits = textLength(oldState.doc) <= exportLimitChars;
+                    let appendBoundary = oldState.doc.lastChild?.isTextblock ? oldState.doc.content.size - 1 : oldState.doc.content.size;
+                    if (originalFits) {
+                        for (const transaction of transactions) appendBoundary = transaction.mapping.map(appendBoundary, -1);
+                    } else {
+                        appendBoundary = 0;
+                    }
+                    appendBoundary = Math.min(appendBoundary, newState.doc.content.size);
 
                     // textLength counts block separators while the clip position
                     // walks text characters; clip repeatedly so the kept prefix
@@ -112,7 +126,7 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                     let target = exportLimitChars;
                     let cut = 0;
                     while (target > 0 && textBetween(doc).length > exportLimitChars) {
-                        cut = textPosForCharIndex(doc, target);
+                        cut = Math.max(textPosForCharIndex(doc, target), appendBoundary);
                         if (cut === 0 || cut >= doc.content.size) break;
                         const next = doc.cut(0, cut);
                         if (next.content.size >= doc.content.size) break;

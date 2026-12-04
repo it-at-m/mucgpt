@@ -11,6 +11,7 @@ import type { CanvasControllerInstance } from "../../hooks/useCanvasController";
 import { canvasExtensions } from "./canvasExtensions";
 import { describeCanvasDiff, type CanvasDiffPreviewItem } from "./canvasDiff";
 import { appendDiffFragment, appendStaticContent } from "./canvasDiffMarkup";
+import { withPolicyLinkMarks } from "./canvasLinkPolicy";
 import styles from "./CanvasVersionsDrawer.module.css";
 
 // Previews render through the static materializer, which needs a schema even
@@ -245,7 +246,15 @@ const DiffEntryView = ({
                 // words, and the insert ranges shift by the injected lengths
                 // (deletion offsets are their hunk starts, never mid-range).
                 if (entry.deletions) injectDiffDeletions(container, entry.deletions, removedTextLabel);
-                if (entry.ranges) wrapDiffRanges(container, shiftedDiffRanges(entry.ranges, entry.deletions ?? []), "insert", addedTextLabel);
+                if (entry.ranges) {
+                    const isDeletion = entry.kind === "delete";
+                    wrapDiffRanges(
+                        container,
+                        shiftedDiffRanges(entry.ranges, entry.deletions ?? []),
+                        isDeletion ? "delete" : "insert",
+                        isDeletion ? removedTextLabel : addedTextLabel
+                    );
+                }
             }
             return;
         }
@@ -295,7 +304,7 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
         if (!open || !currentDoc || !schema) return map;
         for (const revision of [...controller.revisions.manual, ...controller.revisions.auto]) {
             try {
-                const revisionDoc = schema.nodeFromJSON(revision.doc_json);
+                const revisionDoc = schema.nodeFromJSON(withPolicyLinkMarks(revision.doc_json, allowedDomains));
                 revisionDoc.check();
                 map.set(revisionKey(revision), describeCanvasDiff(currentDoc, revisionDoc));
             } catch (error) {
@@ -303,7 +312,7 @@ export const CanvasVersionsDrawer = ({ open, onClose, controller, disabled = fal
             }
         }
         return map;
-    }, [currentDoc, schema, controller.revisions, open]);
+    }, [currentDoc, schema, controller.revisions, open, allowedDomains]);
 
     const formatTimestamp = (timestamp: number) =>
         new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(timestamp));

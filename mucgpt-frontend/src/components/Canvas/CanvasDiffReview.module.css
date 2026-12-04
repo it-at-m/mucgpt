@@ -45,12 +45,12 @@
     border: none;
     font: inherit;
     text-align: start;
-    cursor: pointer;
 }
 
 .deletion {
     border-radius: var(--borderRadiusSmall);
     padding: 0;
+    cursor: pointer;
 }
 
 .deletionBlock {
@@ -62,14 +62,12 @@
     border-radius: var(--borderRadiusMedium);
 }
 
-.deletion:not(:disabled):hover,
-.deletionBlock:not([aria-disabled="true"]):hover {
+.deletion:not(:disabled):hover {
     outline: 1px solid var(--colorNeutralStrokeAccessible);
     outline-offset: 1px;
 }
 
 .deletion:disabled,
-.deletionBlock[aria-disabled="true"],
 .rejectControl:disabled {
     cursor: default;
 }
@@ -123,8 +121,7 @@
 
 .acceptControl:focus-visible,
 .rejectControl:focus-visible,
-.deletion:focus-visible,
-.deletionBlock:focus-visible {
+.deletion:focus-visible {
     outline: 2px solid var(--colorStrokeFocus2);
     outline-offset: 1px;
 }

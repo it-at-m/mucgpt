@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Content, Editor } from "@tiptap/core";
 import { useEditor } from "@tiptap/react";
 import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
-import { Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
+import { DOMParser as ProseMirrorDOMParser, Slice, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
@@ -121,6 +121,7 @@ export const CANVAS_REJECT_BLOCKED_EVENT = "mucgpt-canvas-reject-blocked";
 
 interface MarkdownEditorStorage {
     serializer: { serialize(node: PMNode): string };
+    parser: { parse(markdown: string): string };
 }
 
 export const markdownStorage = (editor: Editor): MarkdownEditorStorage =>
@@ -146,7 +147,7 @@ const pushAutoDeduped = (ring: CanvasRevision[], schema: Schema | undefined, rev
             identical = false;
         }
         if (identical) {
-            if (revision.source === "agent" && (newest.source === "agent_result" || newest.source === "autosave")) {
+            if (revision.source === "agent" && (newest.source === "agent_result" || newest.source === "autosave" || newest.source === "restore")) {
                 return [...ring.slice(0, -1), { ...newest, source: "agent" }];
             }
             // A restore checkpoint carrying identical content keeps its "before
@@ -183,11 +184,21 @@ const emptyRevisions = (): CanvasRevisions => ({ auto: [], manual: [] });
 
 /** No content at all (textless nodes like images count as content):
  * the agent's first content write is auto-approved. */
-const isBlankCanvas = (doc: PMNode): boolean => doc.eq(doc.type.schema.topNodeType.createAndFill()!);
+const isBlankCanvas = (doc: PMNode): boolean =>
+    doc.content.content.every(node => {
+        if (node.type.name !== "paragraph") return false;
+        let blank = true;
+        node.forEach(child => {
+            if (!child.isText || child.text?.trim()) blank = false;
+        });
+        return blank;
+    });
 
 interface CanvasReviewSession {
     /** Pending changes; ranges are kept in sync with the live document. */
     changes: CanvasChange[];
+    /** Last document these ranges were mapped against, for editor recreation. */
+    docJson: Record<string, unknown>;
 }
 
 /**
@@ -807,7 +818,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                 clearReview();
                 return 0;
             }
-            reviewRef.current = { changes };
+            reviewRef.current = { changes, docJson: current.state.doc.toJSON() };
             setPendingChangeCount(changes.length);
             setReviewDecorations(
                 buildReviewDecorations(current.state.doc, changes, reviewLabelsRef.current, current.schema, allowedDomainsRef.current, isLockedRef.current)
@@ -875,9 +886,12 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                     }
                 }
             }
-            if (touched.size === 0) return;
+            if (touched.size === 0) {
+                session.docJson = editor.state.doc.toJSON();
+                return;
+            }
             const remaining = session.changes.filter(change => !touched.has(change.id));
-            reviewRef.current = remaining.length > 0 ? { changes: remaining } : null;
+            reviewRef.current = remaining.length > 0 ? { changes: remaining, docJson: editor.state.doc.toJSON() } : null;
             setPendingChangeCount(remaining.length);
             setReviewDecorations(filterReviewDecorations(editor.state, spec => !touched.has(String(spec.changeId))));
         };
@@ -893,7 +907,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             const current = editorRef.current;
             if (!session || !current || current.isDestroyed) return;
             const remaining = session.changes.filter(change => change.id !== changeId);
-            reviewRef.current = remaining.length > 0 ? { changes: remaining } : null;
+            reviewRef.current = remaining.length > 0 ? { changes: remaining, docJson: session.docJson } : null;
             setPendingChangeCount(remaining.length);
             setReviewDecorations(filterReviewDecorations(current.state, spec => spec.changeId !== changeId));
         },
@@ -956,7 +970,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                 return;
             }
             const remaining = session.changes.filter(entry => entry.id !== changeId);
-            reviewRef.current = remaining.length > 0 ? { changes: remaining } : null;
+            reviewRef.current = remaining.length > 0 ? { changes: remaining, docJson: current.state.doc.toJSON() } : null;
             setPendingChangeCount(remaining.length);
             setReviewDecorations(
                 buildReviewDecorations(current.state.doc, remaining, reviewLabelsRef.current, current.schema, allowedDomainsRef.current, isLockedRef.current)
@@ -1101,17 +1115,26 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         if (!editor || editor.isDestroyed) return;
         const schema = editor.state.schema;
         agentBaselineRef.current = baselineJsonRef.current ? schema.nodeFromJSON(baselineJsonRef.current) : null;
-        if (reviewRef.current && reviewRef.current.changes.length > 0) {
-            setPendingChangeCount(reviewRef.current.changes.length);
+        const session = reviewRef.current;
+        if (session && session.changes.length > 0) {
+            let reloadedMatches = false;
+            try {
+                reloadedMatches = schema.nodeFromJSON(session.docJson).eq(editor.state.doc);
+            } catch {
+                reloadedMatches = false;
+            }
+            const changes = reloadedMatches
+                ? session.changes
+                : session.changes.filter(change => change.from >= 0 && change.to >= change.from && change.to <= editor.state.doc.content.size);
+            if (changes.length === 0) {
+                reviewRef.current = null;
+                setPendingChangeCount(0);
+                return;
+            }
+            reviewRef.current = { changes, docJson: editor.state.doc.toJSON() };
+            setPendingChangeCount(changes.length);
             setReviewDecorations(
-                buildReviewDecorations(
-                    editor.state.doc,
-                    reviewRef.current.changes,
-                    reviewLabelsRef.current,
-                    schema,
-                    allowedDomainsRef.current,
-                    isLockedRef.current
-                )
+                buildReviewDecorations(editor.state.doc, changes, reviewLabelsRef.current, schema, allowedDomainsRef.current, isLockedRef.current)
             );
         } else {
             setPendingChangeCount(0);
@@ -1167,9 +1190,40 @@ export function useCanvasController(conversationId: string | undefined, serverCo
 
     const setMarkdown = useCallback(
         (md: string) => {
-            // A copied-in fragment is a user action: settle the pending review first.
-            clearReview();
-            editorRef.current?.commands.setContent(sanitize(md));
+            const current = editorRef.current;
+            if (!current || current.isDestroyed) return;
+            const content = sanitize(md);
+            const before = current.state.doc;
+            let candidate: PMNode | null = null;
+            try {
+                const parsedHtml = markdownStorage(current).parser.parse(content);
+                const container = document.createElement("div");
+                container.innerHTML = parsedHtml;
+                candidate = ProseMirrorDOMParser.fromSchema(current.schema).parse(container);
+                candidate.check();
+            } catch {
+                // setContent remains the source of truth if a custom parser is
+                // unavailable; the applied document is checked below.
+            }
+            const textBetween = (doc: PMNode) => doc.textBetween(0, doc.content.size, "\n", "\n");
+            if (candidate && exceedsCanvasEditorLimit(candidate, editorLimitRef.current) && !textBetween(candidate).startsWith(textBetween(before))) {
+                // The editor's size filter rejects oversized replacements but
+                // permits append-only content to be clipped at the end.
+                return;
+            }
+            if (candidate?.eq(before)) {
+                clearReview();
+                return;
+            }
+            suppressReviewMappingRef.current = true;
+            try {
+                current.commands.setContent(content);
+            } finally {
+                suppressReviewMappingRef.current = false;
+            }
+            // A filtered replacement leaves the document as-is. Keep its review
+            // available; a real (possibly clipped append) copy settles it.
+            if (!current.state.doc.eq(before)) clearReview();
         },
         [clearReview, sanitize]
     );

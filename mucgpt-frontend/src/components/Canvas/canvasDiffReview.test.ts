@@ -107,4 +107,39 @@ describe("canvas diff review accessibility", () => {
         expect(label?.parentElement?.tagName).toBe("LI");
         expect(label?.parentElement?.parentElement?.tagName).toBe("UL");
     });
+
+    it("keeps full removed block content readable outside the short reject name", () => {
+        const schema = getSchema(canvasExtensions());
+        const reason = "The final cell contains the complete reason the change must be rejected.";
+        const table = schema.node("table", null, [
+            schema.node("tableRow", null, [
+                schema.node("tableCell", null, [schema.node("paragraph", null, schema.text(`${"Long explanation ".repeat(5)}${reason}`))])
+            ])
+        ]);
+        const doc = schema.node("doc", null, [schema.node("paragraph", null, schema.text("new"))]);
+        const change: CanvasChange = {
+            id: "change-table",
+            level: "block",
+            kind: "replace",
+            from: 0,
+            to: doc.content.size,
+            oldSliceJson: null,
+            oldText: table.textContent,
+            newText: "new",
+            oldFragmentJson: [table.toJSON()]
+        };
+        const decorations = buildReviewDecorations(doc, [change], labels, schema, []);
+        const plugin = new Plugin({ props: { decorations: () => decorations } });
+        const container = document.createElement("div");
+        document.body.append(container);
+        view = new EditorView(container, { state: EditorState.create({ doc, plugins: [plugin] }) });
+
+        const removed = Array.from(container.querySelectorAll<HTMLElement>('[contenteditable="false"]')).find(element => element.textContent?.includes(reason));
+        const reject = container.querySelector<HTMLButtonElement>('button[data-canvas-review-action="reject"]');
+        expect(removed?.querySelector("table")).not.toBeNull();
+        expect(removed?.getAttribute("role")).toBeNull();
+        expect(removed?.getAttribute("aria-label")).toBeNull();
+        expect(removed?.textContent).toContain(reason);
+        expect(reject?.getAttribute("aria-label")).not.toContain(reason);
+    });
 });

@@ -549,8 +549,8 @@ const previewForChange = (change: CanvasChange): CanvasDiffPreviewItem => {
             newFragmentStart: context.newListStart,
             oldContextText: context.oldText,
             newContextText: context.newText,
-            oldContextRanges: context.oldText ? [[context.oldStart, context.oldEnd]] : [],
-            newContextRanges: context.newText ? [[context.newStart, context.newEnd]] : [],
+            oldContextRanges: context.oldEnd > context.oldStart ? [[context.oldStart, context.oldEnd]] : [],
+            newContextRanges: context.newEnd > context.newStart ? [[context.newStart, context.newEnd]] : [],
             deletions: context.deletions ?? []
         };
     }
@@ -582,10 +582,9 @@ const emitChange = (sink: DiffSink, change: CanvasChange) => {
 
 const emitEqual = (sink: DiffSink, piece: DiffPiece) => {
     const lines = describePiece(piece);
-    // Empty filler blocks (e.g. a trailing paragraph after a list) carry no
-    // preview information and would only add blank rows — image-bearing
-    // paragraphs are visible content even without text and stay in.
-    if (lines.every(line => line.trim() === "") && !containsImage(piece.node)) return;
+    // Only empty paragraphs are filler. Empty code blocks and other structural
+    // nodes still carry document content and must remain visible in the preview.
+    if (piece.node.type.name === "paragraph" && piece.node.childCount === 0) return;
     sink.preview.push({
         kind: "equal",
         oldLines: [],
@@ -594,18 +593,6 @@ const emitEqual = (sink: DiffSink, piece: DiffPiece) => {
         newFragmentTag: piece.listTag,
         newFragmentStart: piece.listStart
     });
-};
-
-const containsImage = (node: PMNode): boolean => {
-    let found = false;
-    node.descendants(child => {
-        if (child.type.name === "image") {
-            found = true;
-            return false;
-        }
-        return true;
-    });
-    return found;
 };
 
 const pushPairChange = (

@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: "de" } })
 }));
+vi.mock("../../context/ConfigContext", () => ({ useConfigContext: () => ({ allowed_link_domains: [] }) }));
 
 import { CanvasVersionsDrawer } from "./CanvasVersionsDrawer";
 import { canvasExtensions } from "./canvasExtensions";
@@ -150,6 +151,30 @@ describe("CanvasVersionsDrawer", () => {
         expect(text).not.toContain("Aktueller Text");
     });
 
+    it("compares a revision after applying the same link policy as restore", () => {
+        const schema = getSchema(canvasExtensions());
+        const doc = (href: string) => schema.node("doc", null, [schema.node("paragraph", null, [schema.text("link", [schema.mark("link", { href })])])]);
+        const currentDoc = doc("https://external.example/path");
+        const storedRevision = {
+            type: "doc",
+            content: [
+                {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "link", marks: [{ type: "link", attrs: { href: "https://external.example/path?secret=1#part" } }] }]
+                }
+            ]
+        };
+
+        renderDrawerWith({
+            revisions: { auto: [{ revision: 1, doc_json: storedRevision, timestamp: 1, source: "manual" }], manual: [] },
+            restore: () => {},
+            editor: { state: { doc: currentDoc, schema } }
+        } as unknown as CanvasControllerInstance);
+
+        expect(document.body.textContent).toContain("canvas.versions.no_difference");
+        expect(document.body.textContent).not.toContain("canvas.versions.diff_caption");
+    });
+
     it("marks exactly the changed word inside formatted text (review parity)", () => {
         const schema = getSchema(canvasExtensions());
         const bold = { type: "bold" };
@@ -286,6 +311,8 @@ describe("CanvasVersionsDrawer", () => {
         expect(redEntry?.querySelector("ul li")).not.toBeNull();
         expect(visibleDiffText(redEntry)).toContain("Entfallener Punkt");
         expect(document.querySelector('[data-canvas-diff-kind="insert"]')).toBeNull();
+        expect(redEntry?.querySelector('[data-canvas-diff-word="delete"]')).not.toBeNull();
+        expect(redEntry?.querySelector('[data-canvas-diff-word="insert"]')).toBeNull();
     });
 
     it("only marks the changed block and keeps unchanged blocks plain", () => {

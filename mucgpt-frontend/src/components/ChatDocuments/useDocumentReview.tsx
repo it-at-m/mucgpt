@@ -643,51 +643,52 @@ export function useDocumentReview(scope?: string) {
                                     )}
                                     <div className={styles.footerStatus} data-testid="document-review-status">
                                         {blocker?.state === "blocked" ? (
-                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
                                                     <strong>{t("document_library.review_leave_title")}</strong> {t("document_library.review_unsaved_warning")}
                                                 </MessageBarBody>
                                             </MessageBar>
                                         ) : cancelConfirmationOpen ? (
-                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
                                                     {t("document_library.review_cancel_confirmation_message")}
                                                     {dirty && ` ${t("document_library.review_unsaved_warning")}`}
                                                 </MessageBarBody>
                                             </MessageBar>
                                         ) : discardConfirmationOpen ? (
-                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_unsaved_warning")}</MessageBarBody>
                                             </MessageBar>
                                         ) : documentBusy && dirty ? (
-                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_busy_notice")}</MessageBarBody>
                                             </MessageBar>
                                         ) : revisionConflict ? (
-                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_revision_conflict_notice")}</MessageBarBody>
                                             </MessageBar>
                                         ) : conflictedDraft !== undefined ? (
-                                            <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="info" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_conflict_draft_notice")}</MessageBarBody>
                                             </MessageBar>
                                         ) : error ? (
-                                            <MessageBar intent="error" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="error" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
                                                     {t(dirty ? "document_library.review_dirty_error" : "document_library.review_error")}
                                                 </MessageBarBody>
                                             </MessageBar>
                                         ) : editBlocked ? (
-                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_protected_notice")}</MessageBarBody>
                                             </MessageBar>
                                         ) : dirty ? (
-                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_dirty_notice")}</MessageBarBody>
                                             </MessageBar>
                                         ) : active.snapshot.redacted && !isFinalReviewStep ? (
                                             <MessageBar
                                                 intent={active.snapshot.occurrences.length > 0 ? "warning" : "success"}
+                                                layout="multiline"
                                                 role="status"
                                                 aria-live="polite"
                                                 className={styles.footerMessage}
@@ -701,19 +702,19 @@ export function useDocumentReview(scope?: string) {
                                                 </MessageBarBody>
                                             </MessageBar>
                                         ) : !dirty && active.snapshot.edited ? (
-                                            <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="info" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_edited_notice")}</MessageBarBody>
                                             </MessageBar>
                                         ) : isFinalReviewStep ? (
-                                            <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="info" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_final_intro")}</MessageBarBody>
                                             </MessageBar>
                                         ) : active.snapshot.occurrences.length === 0 ? (
-                                            <MessageBar intent="success" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="success" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_no_findings")}</MessageBarBody>
                                             </MessageBar>
                                         ) : (
-                                            <MessageBar intent="info" role="status" aria-live="polite" className={styles.footerMessage}>
+                                            <MessageBar intent="info" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
                                                     {t(
                                                         allDecisionsMade

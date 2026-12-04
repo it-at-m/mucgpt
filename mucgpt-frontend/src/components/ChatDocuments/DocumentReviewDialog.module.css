@@ -230,3 +230,10 @@
         grid-column: 1;
     }
 }
+
+@media (max-width: 48rem) {
+    .footerStatus,
+    .footerActions {
+        grid-column: 1 / -1;
+    }
+}

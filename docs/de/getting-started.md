@@ -35,6 +35,8 @@ Passen Sie anschließend `core.config.yaml` (Provider, Modelle, MCP-Quellen) und
 
 ## 2. Stack starten
 
+Die folgenden Befehle verwenden Podman. Für Docker wenden Sie zuerst die Postgres-Volume-Anpassungen in der [Docker-spezifischen Stack-Anleitung](https://github.com/it-at-m/mucgpt/blob/main/stack/README.md#using-docker-instead-of-podman) an; die Compose-Datei ist ansonsten auf rootless Podman ausgelegt. Ersetzen Sie anschließend in den folgenden Befehlen `podman compose` durch `docker compose` und `podman volume` durch `docker volume`.
+
 ```bash
 podman compose up -d
 ```

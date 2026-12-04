@@ -35,6 +35,8 @@ Then adjust `core.config.yaml` (providers, models, MCP sources) and `assistant.c
 
 ## 2. Start the stack
 
+The commands below use Podman. To use Docker, first apply the Postgres volume changes in the [Docker-specific stack instructions](https://github.com/it-at-m/mucgpt/blob/main/stack/README.md#using-docker-instead-of-podman); the Compose file otherwise targets rootless Podman. Then replace `podman compose` with `docker compose` and `podman volume` with `docker volume` in the commands below.
+
 ```bash
 podman compose up -d
 ```

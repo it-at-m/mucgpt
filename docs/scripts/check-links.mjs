@@ -32,13 +32,22 @@ function stripCode(markdown) {
     return markdown.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
 }
 
+const HTML_ENTITIES = new Map([
+    ["amp", "&"],
+    ["lt", "<"],
+    ["gt", ">"],
+    ["quot", '"'],
+    ["#39", "'"]
+]);
+
+/**
+ * Decodes the HTML entities that can appear in link anchors.
+ *
+ * A single pass is required: chained `.replace()` calls would decode the output
+ * of an earlier step again (`&amp;#39;` would become `'` instead of `&#39;`).
+ */
 function decodeEntities(value) {
-    return value
-        .replace(/&amp;/g, "&")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'");
+    return value.replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) => HTML_ENTITIES.get(entity));
 }
 
 function builtHtmlPath(resolved, pathPart) {

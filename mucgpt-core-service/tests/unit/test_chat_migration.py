@@ -129,7 +129,18 @@ async def test_new_chat_is_imported(monkeypatch, saver, chats):
     row = _row(chats)
     assert row.chat_title == "Kita Gebühren"
     assert row.assistant_id == "assistant-1"
+    assert row.favorite is False
     assert row.updated_at.replace(tzinfo=None) == LAST_EDITED.replace(tzinfo=None)
+
+
+@pytest.mark.asyncio
+async def test_import_preserves_a_local_favorite(monkeypatch, saver, chats):
+    _ownership(monkeypatch, owned=False)
+    _add_row(chats)
+
+    assert await import_chat(_request(favorite=True), "owner") == "imported"
+
+    assert _row(chats).favorite is True
 
 
 @pytest.mark.asyncio
@@ -183,6 +194,22 @@ async def test_owned_row_without_checkpoint_is_imported(monkeypatch, saver, chat
 
     verify.assert_not_awaited()
     assert len(await _stored_messages(saver)) == 4
+
+
+@pytest.mark.asyncio
+async def test_retry_preserves_server_favorite_on_owned_row_without_checkpoint(
+    monkeypatch, saver, chats
+):
+    _ownership(monkeypatch, owned=True)
+    _add_row(chats)
+    with Session(chats) as session:
+        row = session.execute(select(Chat)).scalar_one()
+        row.favorite = True
+        session.commit()
+
+    await import_chat(_request(favorite=False), "owner")
+
+    assert _row(chats).favorite is True
 
 
 def _fail_checkpoint(monkeypatch):

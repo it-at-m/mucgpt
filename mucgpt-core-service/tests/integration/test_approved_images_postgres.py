@@ -66,6 +66,51 @@ class ApprovedImagesPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rejected, persisted[0].rejected_images)
         self.assertEqual([], await list_conversations(self.other, Response()))
 
+    async def test_favorite_is_listed_and_does_not_refresh_activity(self):
+        before = next(
+            row["updated_at"]
+            for row in await PersistanceHelpers.get_conversations_for_user(
+                self.owner.user_id
+            )
+            if row["conversation_id"] == self.conversation_id
+        )
+
+        self.assertTrue(
+            await PersistanceHelpers.set_favorite(
+                self.owner.user_id, self.conversation_id, True
+            )
+        )
+
+        conversations = await list_conversations(self.owner, Response())
+        persisted = next(
+            row for row in conversations if row.conversation_id == self.conversation_id
+        )
+        self.assertTrue(persisted.favorite)
+        after = next(
+            row["updated_at"]
+            for row in await PersistanceHelpers.get_conversations_for_user(
+                self.owner.user_id
+            )
+            if row["conversation_id"] == self.conversation_id
+        )
+        self.assertEqual(before, after)
+
+    async def test_favorite_cannot_be_set_by_another_user(self):
+        self.assertFalse(
+            await PersistanceHelpers.set_favorite(
+                self.other.user_id, self.conversation_id, True
+            )
+        )
+        self.assertFalse(
+            next(
+                row["favorite"]
+                for row in await PersistanceHelpers.get_conversations_for_user(
+                    self.owner.user_id
+                )
+                if row["conversation_id"] == self.conversation_id
+            )
+        )
+
     async def test_put_is_rejected_for_foreign_users(self):
         request = ApprovedImagesUpsertRequest(approved_images=["https://x.test/a.png"])
 

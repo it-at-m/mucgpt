@@ -161,3 +161,24 @@ async def test_approved_images_replacement_is_scoped_to_live_owned_rows() -> Non
     assert "chats.user_id = %(user_id_1)s" in sql
     assert "chats.deleted_at IS NULL" in sql
     assert "RETURNING chats.conversation_id" in sql
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_favorite_replacement_is_scoped_to_live_owned_rows_without_refreshing_activity() -> (
+    None
+):
+    session = AsyncMock()
+    session.execute.return_value = Mock(
+        scalar_one_or_none=Mock(return_value="conversation")
+    )
+    repository = ConversationRepository(session)
+
+    assert await repository.set_favorite("owner", "conversation", True)
+
+    sql = _compiled(session.execute.await_args.args[0])
+    assert "favorite=true" in sql
+    assert "chats.user_id = 'owner'" in sql
+    assert "chats.deleted_at IS NULL" in sql
+    assert "updated_at" not in sql
+    assert "RETURNING chats.conversation_id" in sql

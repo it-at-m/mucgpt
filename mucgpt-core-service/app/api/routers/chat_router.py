@@ -29,6 +29,7 @@ from api.api_models import (
     ChatCompletionRequest,
     ChatTitleResult,
     ConversationAssistantRebindRequest,
+    ConversationFavoriteRequest,
     ConversationMessage,
     ConversationMetadata,
     ConversationRenameRequest,
@@ -126,9 +127,13 @@ async def get_messages_for_agent(
             detail="conversation_id is required when persist is enabled.",
         )
 
-    # Verify the conversation belongs to this user (row is created on first use).
+    # Verify ownership without refreshing activity. The endpoint does that only
+    # after the agent run completes successfully.
     authorized = await PersistanceHelpers.verify_user_in_conversation(
-        user_id, conversation_id, request.assistant_id
+        user_id,
+        conversation_id,
+        request.assistant_id,
+        refresh_activity=False,
     )
     if not authorized:
         raise HTTPException(
@@ -267,6 +272,26 @@ async def rebind_conversation_assistant(
         if await PersistanceHelpers.conversation_exists(conversation_id):
             raise HTTPException(status_code=403, detail="Conversation access denied")
         raise HTTPException(status_code=404, detail="Conversation not found")
+
+
+@router.put(
+    "/conversations/{conversation_id}/favorite",
+    summary="Set conversation favorite state",
+    status_code=204,
+    responses={403: {"description": "Forbidden"}, 404: {"description": "Not found"}},
+)
+async def put_conversation_favorite(
+    conversation_id: str,
+    request: ConversationFavoriteRequest,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> Response:
+    """Persist whether the authenticated owner protects this conversation."""
+    await _authorize_conversation_access(conversation_id, user_info.user_id)
+    if not await PersistanceHelpers.set_favorite(
+        user_info.user_id, conversation_id, request.favorite
+    ):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return Response(status_code=204)
 
 
 @router.delete(
@@ -635,6 +660,17 @@ async def ag_ui_chat_endpoint(
                     trace_name="Agent",
                 ):
                     async for event in events:
+                        if chat_request.persist and event.type == "RUN_FINISHED":
+                            conversation_id = chat_request.conversation_id
+                            assert conversation_id is not None
+                            try:
+                                await PersistanceHelpers.touch_conversation_activity(
+                                    user_info.user_id, conversation_id
+                                )
+                            except Exception:
+                                logger.exception(
+                                    "Failed to refresh conversation activity after a completed run"
+                                )
                         yield encoder.encode(event)
         finally:
             lock_renewal_stop.set()

@@ -65,6 +65,16 @@ def request(conversation_id="owned", *, persist=True, ids=()):
 
 
 @pytest.mark.asyncio
+async def test_favorite_round_trips_in_server_conversation_metadata(catalog):
+    assert await PersistanceHelpers.set_favorite("owner", "owned", True)
+
+    rows = await PersistanceHelpers.get_conversations_for_user("owner")
+
+    assert next(row for row in rows if row["conversation_id"] == "owned")["favorite"]
+    assert all(row["conversation_id"] != "foreign" for row in rows)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("ids", [[], [str(uuid4())]])
 async def test_agui_saves_validated_selection_and_explicit_empty(
     catalog, monkeypatch, ids

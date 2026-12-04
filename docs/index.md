@@ -34,6 +34,10 @@ features:
       title: Extensible tools
       details: Built-in and extendable tools, from summarization to MCP integrations with your internal services.
       link: /features#extensible-tools
+    - icon: 🔐
+      title: Privacy by design
+      details: Confidentiality and personal-data levels describe content consistently across chats, documents, assistants, and connected services.
+      link: /privacy-by-design
     - icon: 🛡️
       title: Governance
       details: Assistant prompts are screened against EU AI Act high-risk use cases before publication.

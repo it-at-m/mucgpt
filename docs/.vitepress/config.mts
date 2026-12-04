@@ -52,7 +52,10 @@ export default withMermaid(
                     sidebar: [
                         {
                             text: "Product",
-                            items: [{ text: "Features", link: "/features" }]
+                            items: [
+                                { text: "Features", link: "/features" },
+                                { text: "Privacy by design", link: "/privacy-by-design" }
+                            ]
                         },
                         {
                             text: "Operations",
@@ -62,6 +65,7 @@ export default withMermaid(
                                 { text: "Models", link: "/operations/models" },
                                 { text: "Prompts", link: "/operations/prompts" },
                                 { text: "Documents", link: "/operations/documents" },
+                                { text: "Data protection policies", link: "/operations/data-protection-policies" },
                                 { text: "Transcription", link: "/operations/transcription" },
                                 { text: "Canvas HTML whitelist", link: "/operations/canvas-whitelist" },
                                 { text: "Link domain allowlist", link: "/operations/link-domain-allowlist" },
@@ -141,7 +145,10 @@ export default withMermaid(
                     sidebar: [
                         {
                             text: "Produkt",
-                            items: [{ text: "Funktionen", link: "/de/features" }]
+                            items: [
+                                { text: "Funktionen", link: "/de/features" },
+                                { text: "Privacy by Design", link: "/de/privacy-by-design" }
+                            ]
                         },
                         {
                             text: "Betrieb",
@@ -151,6 +158,7 @@ export default withMermaid(
                                 { text: "Modelle", link: "/de/operations/models" },
                                 { text: "Prompts", link: "/de/operations/prompts" },
                                 { text: "Dokumente", link: "/de/operations/documents" },
+                                { text: "Datenschutzrichtlinien", link: "/de/operations/data-protection-policies" },
                                 { text: "Transkription", link: "/de/operations/transcription" },
                                 { text: "Canvas-HTML-Whitelist", link: "/de/operations/canvas-whitelist" },
                                 { text: "Link-Domain-Allowlist", link: "/de/operations/link-domain-allowlist" },

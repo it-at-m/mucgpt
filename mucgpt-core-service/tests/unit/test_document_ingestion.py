@@ -776,6 +776,73 @@ async def test_accepted_sensitive_value_is_excluded_from_document_previews(inges
 
 
 @pytest.mark.asyncio
+async def test_manual_rereview_without_scanning_preserves_known_preview_mask(ingestion):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    accepted = await review.submit_decisions(
+        user(),
+        pending.id,
+        snapshot.revision,
+        [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(snapshot.occurrences))
+        ],
+    )
+    published = await review.confirm(user(), pending.id, accepted.revision)
+    prior_scan = published.guardrails.sensitive_content
+    assert prior_scan.occurrences
+    assert "user@example.org" not in published.preview
+
+    service.settings.guardrails.sensitive_content.enabled = False
+    rereview = await review.start_or_resume(user(), pending.id)
+    assert rereview.occurrences == ()
+    unchanged = await review.confirm(user(), pending.id, rereview.revision)
+
+    assert unchanged.preview == published.preview
+    assert unchanged.guardrails.sensitive_content.occurrences == prior_scan.occurrences
+    assert (
+        unchanged.guardrails.sensitive_content.confirmed_at == prior_scan.confirmed_at
+    )
+
+    changed_review = await review.start_or_resume(user(), pending.id)
+    with pytest.raises(services.DocumentScanError):
+        await review.save_text(
+            user(),
+            pending.id,
+            changed_review.revision,
+            changed_review.text.replace("assistance", "help"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_manual_review_without_prior_scan_can_still_edit_text(ingestion):
+    service, sessions, _, parser = ingestion
+    service.settings.guardrails.sensitive_content.enabled = False
+    parser.parse.return_value = "Plain extracted text."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    published = await confirm_pending(sessions, service.settings, pending)
+    snapshot = await review.start_or_resume(user(), published.id)
+
+    edited = await review.save_text(
+        user(), published.id, snapshot.revision, "Updated plain extracted text."
+    )
+    result = await review.confirm(user(), published.id, edited.revision)
+
+    assert result.preview.startswith("Updated plain extracted text.")
+    assert result.guardrails.sensitive_content.occurrences is None
+
+
+@pytest.mark.asyncio
 async def test_publication_database_failure_does_not_log_sensitive_values(
     ingestion, monkeypatch
 ):

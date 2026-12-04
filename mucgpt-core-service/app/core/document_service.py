@@ -854,11 +854,23 @@ class DocumentReviewService:
             if updated_text == snapshot.text:
                 return snapshot
 
+            state = dict(row.review_state or {})
             report = await to_thread.run_sync(
                 scan_document_text,
                 updated_text,
                 self.settings.guardrails.sensitive_content,
             )
+            previous_sensitive = (
+                ((state.get("previous") or {}).get("guardrails") or {}).get(
+                    "sensitive_content", {}
+                )
+                if state.get("mode") == "manual"
+                else {}
+            )
+            if report is None and previous_sensitive.get("coverage") == "complete":
+                raise DocumentScanError(
+                    "Sensitive-content scanning is disabled; edited text cannot be checked safely."
+                )
             occurrences = (
                 []
                 if report is None
@@ -869,7 +881,6 @@ class DocumentReviewService:
                 if report is None
                 else [item.model_dump() for item in report.findings]
             )
-            state = dict(row.review_state or {})
             previous_key = state.get("draft_storage_key")
             original_key = state.get("original_storage_key", previous_key)
             if not isinstance(previous_key, str) or not isinstance(original_key, str):
@@ -1149,26 +1160,42 @@ class DocumentReviewService:
             now = datetime.now(UTC)
             old_guardrails = previous.get("guardrails") or row.guardrails or {}
             old_sensitive = old_guardrails.get("sensitive_content", {})
+            scan_enabled = bool(state.get("scan_enabled", True))
+            preserve_prior_scan = (
+                state.get("mode") == "manual"
+                and not scan_enabled
+                and snapshot.text == snapshot.original_text
+                and old_sensitive.get("coverage") == "complete"
+            )
             history = list(old_sensitive.get("review_history", []))
             history.append(
                 {
                     "reviewed_at": now.isoformat(),
                     "redacted": bool(state.get("redacted", False)),
-                    "occurrence_count": len(snapshot.occurrences),
+                    "occurrence_count": len(old_sensitive.get("occurrences") or [])
+                    if preserve_prior_scan
+                    else len(snapshot.occurrences),
                     "edited": bool(state.get("edited", False)),
                     "edited_by": state.get("edited_by"),
                     "edited_at": state.get("edited_at"),
                 }
             )
-            scan_enabled = bool(state.get("scan_enabled", True))
             guardrails = {
                 "sensitive_content": {
-                    "occurrences": [item.model_dump() for item in snapshot.occurrences]
-                    if scan_enabled
-                    else None,
-                    "confirmed_at": now.isoformat() if scan_enabled else None,
+                    **(
+                        old_sensitive
+                        if preserve_prior_scan
+                        else {
+                            "occurrences": [
+                                item.model_dump() for item in snapshot.occurrences
+                            ]
+                            if scan_enabled
+                            else None,
+                            "confirmed_at": now.isoformat() if scan_enabled else None,
+                            "coverage": "complete" if scan_enabled else "disabled",
+                        }
+                    ),
                     "review_revision": revision,
-                    "coverage": "complete" if scan_enabled else "disabled",
                     "redacted": bool(state.get("redacted", False)),
                     "edited": bool(state.get("edited", False)),
                     "edited_by": state.get("edited_by"),
@@ -1194,12 +1221,15 @@ class DocumentReviewService:
                 await write_document_storage_text(
                     user_info.user_id, publish_key, snapshot.text
                 )
-            preview = await to_thread.run_sync(
-                create_initial_excerpt,
-                snapshot.text,
-                self.settings,
-                [item.model_dump() for item in snapshot.occurrences],
-            )
+            if preserve_prior_scan and isinstance(previous.get("preview"), str):
+                preview = previous["preview"]
+            else:
+                preview = await to_thread.run_sync(
+                    create_initial_excerpt,
+                    snapshot.text,
+                    self.settings,
+                    [item.model_dump() for item in snapshot.occurrences],
+                )
             try:
                 async with self.session_factory.begin() as session:
                     repository = DocumentRepository(session)

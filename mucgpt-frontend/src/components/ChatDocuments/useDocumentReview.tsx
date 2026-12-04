@@ -261,6 +261,9 @@ export function useDocumentReview(scope?: string) {
                         setSubmittedRevision(undefined);
                         setError(false);
                         setDocumentBusy(false);
+                        setRevisionConflict(false);
+                        setConflictedDraft(undefined);
+                        setEditorSeed(undefined);
                     }
                     if (index === 0) setBusy(false);
                     void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));

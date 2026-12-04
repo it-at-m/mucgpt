@@ -90,6 +90,17 @@ function QueuedReviewHarness({ scope, queuedSignal }: { scope: string; queuedSig
     );
 }
 
+function AbortedConflictReviewHarness({ activeSignal }: { activeSignal: AbortSignal }) {
+    const { reviewDocument, dialog } = useDocumentReview();
+    return (
+        <>
+            <button onClick={() => void reviewDocument("document-a", activeSignal)}>Open A</button>
+            <button onClick={() => void reviewDocument("document-b")}>Open B</button>
+            {dialog}
+        </>
+    );
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(startDocumentReviewApi).mockResolvedValue(snapshot);
@@ -316,6 +327,49 @@ it("loads a conflicting revision without misapplying findings or resubmitting th
         expect(savedEditor).toHaveTextContent("corrected newer email phone");
         expect(savedEditor.querySelector("mark")).toHaveTextContent("email");
     });
+});
+
+it("does not carry an aborted review's conflict draft into the next queued review", async () => {
+    const controller = new AbortController();
+    const firstSnapshot = { ...snapshot, id: "document-a", filename: "A.txt" };
+    const secondSnapshot = {
+        ...snapshot,
+        id: "document-b",
+        filename: "B.txt",
+        text: "B document",
+        original_text: "B document",
+        occurrences: []
+    };
+    const reloadedSnapshot = { ...firstSnapshot, text: "A updated on server", revision: "revision-2" };
+    let finishReload!: (value: DocumentReviewSnapshot) => void;
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(firstSnapshot).mockResolvedValueOnce(secondSnapshot);
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi).mockReturnValue(
+        new Promise(resolve => {
+            finishReload = resolve;
+        })
+    );
+    vi.mocked(cancelDocumentReviewApi).mockResolvedValue();
+    render(<AbortedConflictReviewHarness activeSignal={controller.signal} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open A" }));
+    const editorA = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editorA, { clipboardData: { getData: () => "A draft " } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload" }));
+    await waitFor(() => expect(getDocumentReviewApi).toHaveBeenCalledWith("document-a"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Open B" }));
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
+    await act(async () => controller.abort());
+
+    const editorB = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(editorB).toHaveTextContent("B document");
+    expect(screen.queryByRole("button", { name: "document_library.review_reapply_edits" })).not.toBeInTheDocument();
+
+    await act(async () => finishReload(reloadedSnapshot));
+    expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("B document");
+    expect(screen.queryByRole("button", { name: "document_library.review_reapply_edits" })).not.toBeInTheDocument();
 });
 
 it("uses a conflicted editor seed only while its draft differs from the saved snapshot", () => {

@@ -76,6 +76,26 @@ async def test_parse_unexpected_payload_shape_returns_empty(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"results": [None]},
+        {"results": ["text"]},
+        {"results": {"content": "not a list"}},
+        {"results": [{"content": 42}]},
+    ],
+)
+async def test_parse_rejects_malformed_results(monkeypatch, payload):
+    """A malformed 200 response must reach the upstream-error handler, not a 500."""
+    backend = _backend(
+        monkeypatch, _transport(lambda request: httpx.Response(200, json=payload))
+    )
+
+    with pytest.raises(xberg.ParserResponseError, match="invalid response"):
+        await backend.parse(_upload())
+
+
+@pytest.mark.asyncio
 async def test_parse_error_response_raises(monkeypatch):
     backend = _backend(
         monkeypatch,
@@ -130,9 +150,7 @@ async def test_parse_fails_when_decoding_outlived_the_caller_deadline(monkeypatc
     backend = _backend(
         monkeypatch,
         _transport(
-            lambda request: httpx.Response(
-                200, json={"results": [{"content": "late"}]}
-            )
+            lambda request: httpx.Response(200, json={"results": [{"content": "late"}]})
         ),
     )
     monkeypatch.setattr(xberg, "monotonic", lambda: 10.0)
@@ -140,4 +158,3 @@ async def test_parse_fails_when_decoding_outlived_the_caller_deadline(monkeypatc
 
     with pytest.raises(TimeoutError):
         await backend.parse(_upload())
-

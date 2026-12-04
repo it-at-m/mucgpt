@@ -87,7 +87,7 @@ class XbergBackend(ParserBackend):
 
 
 def _extract_text(payload: object) -> str:
-    """Accept both Xberg response formats."""
+    """Accept both Xberg response formats and reject malformed entries."""
 
     # Xberg >= 1.0 returns {"results": [...], "errors": [...], "summary": {...}}.
     if isinstance(payload, dict):
@@ -100,6 +100,17 @@ def _extract_text(payload: object) -> str:
         results = payload
     else:
         logger.warning("Unexpected Xberg response shape: %s", type(payload).__name__)
-        results = []
+        return ""
 
-    return "\n\n".join(r["content"] for r in results if r.get("content"))
+    # A non-list "results" or a non-object entry (e.g. {"results": [null]}) is a
+    # malformed upstream response, not a document without text.
+    if not isinstance(results, list):
+        raise TypeError("Xberg results must be a list")
+    contents: list[str] = []
+    for result in results:
+        if not isinstance(result, dict):
+            raise TypeError("Xberg results must be objects")
+        content = result.get("content")
+        if content:
+            contents.append(content)
+    return "\n\n".join(contents)

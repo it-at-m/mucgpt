@@ -68,6 +68,7 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | ---------------------------------------------------------- | --------- | -------------- | ------------------------------------------------------- | -------------------------------------------------- |
 | `classifications.*`                                        | core      | leer           | Stufen für Vertraulichkeit und personenbezogene Daten   | [Datenschutzstufen](./data-protection-policies.md) |
 | `ai_act_compliance_check_enabled`                          | core      | `true`         | EU-AI-Act-Prüfung von Assistenten-Prompts               | [KI-Governance](../ai-governance.md)               |
+| `compliance_require_verification`                          | assistant | `true`         | verifiziert übermittelte Ergebnisse serverseitig        | [KI-Governance](../ai-governance.md)               |
 | `compliance_require_legal_review`                          | assistant | `true`         | hält Hochrisiko-Versionen für die rechtliche Prüfung an | [KI-Governance](../ai-governance.md)               |
 | `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | Cache für Prüfergebnisse                                | [KI-Governance](../ai-governance.md)               |
 

@@ -68,6 +68,7 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 | ---------------------------------------------------------- | --------- | -------------- | ----------------------------------------- | ------------------------------------------------------- |
 | `classifications.*`                                        | core      | empty          | confidentiality and personal-data levels  | [Data protection levels](./data-protection-policies.md) |
 | `ai_act_compliance_check_enabled`                          | core      | `true`         | EU AI Act screening of assistant prompts  | [AI governance](../ai-governance.md)                    |
+| `compliance_require_verification`                          | assistant | `true`         | requires server-side result verification  | [AI governance](../ai-governance.md)                    |
 | `compliance_require_legal_review`                          | assistant | `true`         | holds high-risk versions for legal review | [AI governance](../ai-governance.md)                    |
 | `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | cache for screening results               | [AI governance](../ai-governance.md)                    |
 

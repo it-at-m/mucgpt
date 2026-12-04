@@ -4,6 +4,8 @@
 
 This page starts the full stack on one machine. For container images, release tags and database migration ordering see [Deployment](./operations/docker-stack.md).
 
+Operators looking for the complete operations documentation: [Operations overview](./operations/).
+
 ## Prerequisites
 
 - Podman or Docker with Compose.

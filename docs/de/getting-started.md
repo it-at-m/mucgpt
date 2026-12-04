@@ -4,6 +4,8 @@
 
 Diese Seite startet den vollständigen Stack auf einem Rechner. Container-Images, Release-Tags und die Reihenfolge der Datenbankmigrationen finden Sie unter [Bereitstellung](./operations/docker-stack.md).
 
+Betreiber finden die vollständige Betriebsdokumentation unter [Betriebsübersicht](./operations/).
+
 ## Voraussetzungen
 
 - Podman oder Docker mit Compose.

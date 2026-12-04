@@ -43,11 +43,31 @@ export default withMermaid(
                         dark: "/edelweiss_white_96.svg"
                     },
                     nav: [
-                        { text: "Features", link: "/features" },
-                        { text: "Operations", link: "/getting-started", activeMatch: "^/(getting-started|operations/)" },
-                        { text: "Architecture", link: "/architecture" },
-                        { text: "Development", link: "/development/" },
-                        { text: "Roadmap", link: "/roadmap" }
+                        {
+                            text: "Product",
+                            activeMatch: "^/(features|privacy-by-design|architecture|roadmap)",
+                            items: [
+                                { text: "Features", link: "/features" },
+                                { text: "Privacy by design", link: "/privacy-by-design" },
+                                { text: "Architecture", link: "/architecture" },
+                                { text: "Roadmap", link: "/roadmap" }
+                            ]
+                        },
+                        { text: "Operations", link: "/operations/", activeMatch: "^/(getting-started|operations/)" },
+                        {
+                            text: "Development",
+                            activeMatch: "^/development/",
+                            items: [
+                                { text: "Overview", link: "/development/" },
+                                { text: "Development guide", link: "/development/workflow" },
+                                { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
+                                { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
+                                { text: "Tools & MCP", link: "/development/tools-mcp" },
+                                { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
+                                { text: "Conversation persistence", link: "/development/conversation-persistence" },
+                                { text: "Virtual file system", link: "/development/virtual-file-system" }
+                            ]
+                        }
                     ],
                     sidebar: [
                         {
@@ -58,8 +78,9 @@ export default withMermaid(
                             ]
                         },
                         {
-                            text: "Getting started",
+                            text: "Operations",
                             items: [
+                                { text: "Overview", link: "/operations/" },
                                 { text: "Quick start", link: "/getting-started" },
                                 { text: "Configuration basics", link: "/operations/configuration" },
                                 { text: "Branding & links", link: "/operations/branding-and-links" },
@@ -161,11 +182,31 @@ export default withMermaid(
                         dark: "/edelweiss_white_96.svg"
                     },
                     nav: [
-                        { text: "Funktionen", link: "/de/features" },
-                        { text: "Betrieb", link: "/de/getting-started", activeMatch: "^/de/(getting-started|operations/)" },
-                        { text: "Architektur", link: "/de/architecture" },
-                        { text: "Entwicklung", link: "/development/" },
-                        { text: "Roadmap", link: "/de/roadmap" }
+                        {
+                            text: "Produkt",
+                            activeMatch: "^/de/(features|privacy-by-design|architecture|roadmap)",
+                            items: [
+                                { text: "Funktionen", link: "/de/features" },
+                                { text: "Privacy by Design", link: "/de/privacy-by-design" },
+                                { text: "Architektur", link: "/de/architecture" },
+                                { text: "Roadmap", link: "/de/roadmap" }
+                            ]
+                        },
+                        { text: "Betrieb", link: "/de/operations/", activeMatch: "^/de/(getting-started|operations/)" },
+                        {
+                            text: "Entwicklung",
+                            activeMatch: "^/development/",
+                            items: [
+                                { text: "Overview", link: "/development/" },
+                                { text: "Development guide", link: "/development/workflow" },
+                                { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
+                                { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
+                                { text: "Tools & MCP", link: "/development/tools-mcp" },
+                                { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
+                                { text: "Conversation persistence", link: "/development/conversation-persistence" },
+                                { text: "Virtual file system", link: "/development/virtual-file-system" }
+                            ]
+                        }
                     ],
                     sidebar: [
                         {
@@ -176,8 +217,9 @@ export default withMermaid(
                             ]
                         },
                         {
-                            text: "Erste Schritte",
+                            text: "Betrieb",
                             items: [
+                                { text: "Übersicht", link: "/de/operations/" },
                                 { text: "Schnellstart", link: "/de/getting-started" },
                                 { text: "Konfigurationsgrundlagen", link: "/de/operations/configuration" },
                                 { text: "Branding & Links", link: "/de/operations/branding-and-links" },

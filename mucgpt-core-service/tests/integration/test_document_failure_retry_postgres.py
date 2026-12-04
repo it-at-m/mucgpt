@@ -3,6 +3,7 @@
 import asyncio
 import io
 import os
+from datetime import UTC, datetime, timedelta
 from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -22,6 +23,7 @@ from tests.integration.postgres_http_harness import postgres_http_harness
 import core.document_service as document_service
 from config.settings import DocumentConfig
 from core import virtual_file_system_helper
+from core.document_recovery import DocumentRecoveryService
 from core.virtual_file_system_helper import (
     FileStoreManager,
     create_document_backend,
@@ -386,16 +388,94 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["processing", "deleting"])
+async def test_recovery_reclaims_a_stale_row_and_its_body(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    """A row left by a dead worker is finished once no worker owns its lock."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        document_id = "6b9c4f2e-3e58-4a1b-9f13-2b7f0c7f9d21"
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            repository = DocumentRepository(session)
+            await repository.reserve_document(
+                harness.owner.user_id,
+                filename="stale.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+            if status == "deleting":
+                assert await repository.mark_deleting(
+                    harness.owner.user_id, document_id
+                )
+            await session.execute(
+                update(Document)
+                .where(Document.id == document_id)
+                .values(created_at=datetime.now(UTC) - timedelta(hours=1))
+            )
+        result = await create_document_backend(harness.owner.user_id).awrite(
+            get_document_storage_key(document_id), "stale"
+        )
+        assert result.error is None
+
+        report = await DocumentRecoveryService(
+            DocumentCatalogManager.get_session_factory()
+        ).reconcile_once()
+
+        assert (report.recovered, report.failed) == (1, 0)
+        assert await _catalog_document(harness.owner.user_id, document_id) is None
+        assert not await _body_exists(harness.owner.user_id, document_id)
+        assert (await harness.client.get("/v1/documents")).json() == []
+        await _assert_lock_released(document_id)
+
+
 @pytest.mark.asyncio
-async def test_late_store_write_is_fenced_from_deletion(
+async def test_recovery_leaves_a_row_owned_by_a_live_worker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Deletion waits for a pending upload's catalog-row transaction."""
+    """The advisory lock keeps recovery away from in-flight work."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        document_id = "d0f2a9a1-6a2e-4f43-b4d3-1f4f2a1f9d10"
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            repository = DocumentRepository(session)
+            await repository.reserve_document(
+                harness.owner.user_id,
+                filename="busy.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+            await session.execute(
+                update(Document)
+                .where(Document.id == document_id)
+                .values(created_at=datetime.now(UTC) - timedelta(hours=1))
+            )
+        async with document_work_lock(
+            DocumentCatalogManager.get_session_factory(), document_id
+        ) as acquired:
+            assert acquired
+            report = await DocumentRecoveryService(
+                DocumentCatalogManager.get_session_factory()
+            ).reconcile_once()
+
+        assert (report.recovered, report.failed) == (0, 0)
+        assert report.busy == 1
+        document = await _catalog_document(harness.owner.user_id, document_id)
+        assert document is not None and document.status == "processing"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reclaimer", ["deletion", "recovery"])
+async def test_late_store_write_is_fenced_from_deletion_and_recovery(
+    monkeypatch: pytest.MonkeyPatch, reclaimer: str
+) -> None:
+    """Deletion/recovery waits for a pending upload's catalog-row transaction."""
     async with postgres_http_harness(monkeypatch) as harness:
         settings = DocumentConfig(
             ingestion_timeout=10,
             cleanup_timeout=0.05,
             deletion_timeout=10,
+            recovery_stale_after_seconds=0.01,
         )
         monkeypatch.setattr(
             document_service,
@@ -453,9 +533,19 @@ async def test_late_store_write_is_fenced_from_deletion(
             assert rows[0].status == "processing"
             assert not await _body_exists(harness.owner.user_id, document_id)
 
-            reclamation_task = asyncio.create_task(
-                document_service.DocumentLibraryService().delete_document(
-                    harness.owner, document_id
+            if reclaimer == "deletion":
+                reclamation_task = asyncio.create_task(
+                    document_service.DocumentLibraryService().delete_document(
+                        harness.owner, document_id
+                    )
+                )
+            else:
+                # An advanced clock nominates the row despite the pending write.
+                recovery = DocumentRecoveryService(
+                    DocumentCatalogManager.get_session_factory(), settings
+                )
+                reclamation_task = asyncio.create_task(
+                    recovery.reconcile_once(now=datetime.now(UTC) + timedelta(days=1))
                 )
             )
             # Prove the reclaimer reached the catalog row before releasing the
@@ -466,7 +556,9 @@ async def test_late_store_write_is_fenced_from_deletion(
             assert row is not None and row.status == "processing"
 
             allow_write.set()
-            await asyncio.wait_for(reclamation_task, timeout=5)
+            result = await asyncio.wait_for(reclamation_task, timeout=5)
+            if reclaimer == "recovery":
+                assert result.recovered == 1
             assert await _catalog_document(harness.owner.user_id, document_id) is None
             assert not await _body_exists(harness.owner.user_id, document_id)
         finally:

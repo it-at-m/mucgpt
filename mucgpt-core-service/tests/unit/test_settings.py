@@ -155,13 +155,30 @@ class TestSettings:
         with pytest.raises(ValidationError, match="statement_timeout"):
             DBConfig(statement_timeout=2_147_484)
 
-    def test_db_pool_timeouts_bound_each_process_pool(self):
+    def test_document_recovery_defaults_bound_the_sweep(self):
+        defaults = DocumentConfig()
+        assert defaults.recovery_enabled is True
+        assert defaults.recovery_interval_seconds == 300.0
+        assert defaults.recovery_stale_after_seconds == 900.0
+        assert defaults.recovery_batch_size == 50
+        # A row must stay untouched while a queued store write may still settle.
+        assert defaults.recovery_stale_after_seconds > defaults.cleanup_timeout
+
+    def test_db_pool_settings_bound_each_process_pool(self):
         defaults = DBConfig()
+        assert (defaults.pool_min_size, defaults.pool_max_size) == (4, 20)
         assert defaults.pool_timeout == 30.0
         assert defaults.connect_timeout == 10.0
         assert defaults.statement_timeout == 60.0
-        sized = DBConfig(pool_timeout=5, connect_timeout=2.5)
-        assert (sized.pool_timeout, sized.connect_timeout) == (5.0, 2.5)
+        sized = DBConfig(pool_max_size=8, pool_timeout=5, connect_timeout=2.5)
+        assert (sized.pool_max_size, sized.pool_timeout) == (8, 5.0)
+        assert sized.connect_timeout == 2.5
+
+    def test_db_pool_size_range_is_rejected_at_load(self):
+        assert DBConfig(pool_min_size=4, pool_max_size=4)
+        with pytest.raises(ValidationError, match="pool_min_size"):
+            DBConfig(pool_min_size=5, pool_max_size=4)
+>>>>>>> e1f2ab13 (✨ Reclaim stale document rows on an interval)
 
     @pytest.mark.parametrize(
         "field_name",

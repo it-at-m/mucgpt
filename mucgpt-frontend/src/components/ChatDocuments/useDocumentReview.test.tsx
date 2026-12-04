@@ -95,7 +95,7 @@ function QueuedReviewHarness({ scope, queuedSignal }: { scope: string; queuedSig
     return (
         <>
             <button onClick={() => void reviewDocument("document-a")}>Open A</button>
-            <button onClick={() => void reviewDocument("document-b", queuedSignal)}>Open B</button>
+            <button data-testid="queue-document-b" onClick={() => void reviewDocument("document-b", queuedSignal)}>Open B</button>
             {dialog}
         </>
     );
@@ -106,7 +106,7 @@ function AbortedConflictReviewHarness({ activeSignal }: { activeSignal: AbortSig
     return (
         <>
             <button onClick={() => void reviewDocument("document-a", activeSignal)}>Open A</button>
-            <button onClick={() => void reviewDocument("document-b")}>Open B</button>
+            <button data-testid="queue-document-b" onClick={() => void reviewDocument("document-b")}>Open B</button>
             {dialog}
         </>
     );
@@ -433,7 +433,7 @@ it("does not carry an aborted review's conflict draft into the next queued revie
     fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload" }));
     await waitFor(() => expect(getDocumentReviewApi).toHaveBeenCalledWith("document-a"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Open B" }));
+    fireEvent.click(screen.getByTestId("queue-document-b"));
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
     await act(async () => controller.abort());
 
@@ -523,7 +523,7 @@ it("keeps the active editor read-only while an aborted queued review is removed"
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
     await waitFor(() => expect(editor).toHaveAttribute("aria-readonly", "true"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Open B" }));
+    fireEvent.click(screen.getByTestId("queue-document-b"));
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
     controller.abort();
     await waitFor(() => expect(cancelDocumentReviewApi).toHaveBeenCalledWith("document-b"));
@@ -560,7 +560,7 @@ it("ignores a confirmation completion after its queued task loses ownership", as
     await screen.findByText("A review");
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
     rerender(<QueuedReviewHarness scope="second" />);
-    fireEvent.click(screen.getByRole("button", { name: "Open B" }));
+    fireEvent.click(screen.getByTestId("queue-document-b"));
     await screen.findByText("B review");
 
     await act(async () => finishConfirmation({ id: "document-a" } as DocumentMetadata));

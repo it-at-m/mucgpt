@@ -37,7 +37,7 @@ The core service does not create or upgrade its database schema at startup: run 
 
 ## Feature configuration
 
-- [Documents](./documents.md) — document parsing, sensitive-content warnings, the document library.
+- [Documents](./documents.md) — document upload and parsing, the mandatory owner review, and the document library.
 - [Canvas](./canvas-whitelist.md) — raw HTML tags and content limits of the canvas.
 - [Links & images](./link-domain-allowlist.md) — trusted domains for rendered links and images.
 

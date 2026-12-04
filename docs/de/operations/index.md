@@ -37,7 +37,7 @@ Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim Star
 
 ## Funktionskonfiguration
 
-- [Dokumente](./documents.md) — Dokumentenparsing, Warnungen bei sensiblen Inhalten, die Dokumentenbibliothek.
+- [Dokumente](./documents.md) — Upload und Parsing, die verpflichtende Prüfung durch die besitzende Person und die Dokumentenbibliothek.
 - [Canvas](./canvas-whitelist.md) — rohe HTML-Tags und Inhaltsgrenzen der Canvas.
 - [Links & Bilder](./link-domain-allowlist.md) — vertrauenswürdige Domains für gerenderte Links und Bilder.
 

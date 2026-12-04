@@ -59,7 +59,7 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | Einstellung                                           | Dienst | Standard                  | Steuert                                                        | Details                                      |
 | ----------------------------------------------------- | ------ | ------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
 | `parser_backend`, `xberg_url`, `xberg_timeout`        | core   | `none` (aus)              | Dokumentenparsing über den Xberg-Dienst                        | [Dokumente](./documents.md)                  |
-| `documents.guardrails.sensitive_content.*`            | core   | aktiviert                 | Warnung bei personenbezogenen Daten/Secrets                    | [Dokumente](./documents.md)                  |
+| `documents.guardrails.sensitive_content.*`            | core   | aktiviert                 | Funde, die die Prüfung vor dem Anhängen klären muss            | [Dokumente](./documents.md)                  |
 | `canvas_allowed_html_tags`                            | core   | `["u"]`                   | rohe HTML-Tags, die die Canvas rendern darf                    | [Canvas](./canvas-whitelist.md)              |
 | `canvas_content_max_chars`, `canvas_editor_max_chars` | core   | 262 144 / 524 288 Zeichen | wie viel Canvas-Inhalt gelesen, gespeichert und editierbar ist | [Canvas](./canvas-whitelist.md)              |
 | `allowed_link_domains`                                | core   | `[]`                      | vertrauenswürdige Domains für Links und Bilder                 | [Links & Bilder](./link-domain-allowlist.md) |

@@ -56,13 +56,13 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 
 ## Documents, canvas and links
 
-| Setting                                               | Service | Default                 | What it controls                                  | Details                                      |
-| ----------------------------------------------------- | ------- | ----------------------- | ------------------------------------------------- | -------------------------------------------- |
-| `parser_backend`, `xberg_url`, `xberg_timeout`        | core    | `none` (off)            | document parsing via the Xberg service            | [Documents](./documents.md)                  |
-| `documents.guardrails.sensitive_content.*`            | core    | enabled                 | personal-data/secret warning on upload            | [Documents](./documents.md)                  |
-| `canvas_allowed_html_tags`                            | core    | `["u"]`                 | raw HTML tags the canvas may render               | [Canvas](./canvas-whitelist.md)              |
-| `canvas_content_max_chars`, `canvas_editor_max_chars` | core    | 262 144 / 524 288 chars | how much canvas content is read, stored, editable | [Canvas](./canvas-whitelist.md)              |
-| `allowed_link_domains`                                | core    | `[]`                    | trusted domains for links and images              | [Links & images](./link-domain-allowlist.md) |
+| Setting                                               | Service | Default                 | What it controls                                   | Details                                      |
+| ----------------------------------------------------- | ------- | ----------------------- | -------------------------------------------------- | -------------------------------------------- |
+| `parser_backend`, `xberg_url`, `xberg_timeout`        | core    | `none` (off)            | document parsing via the Xberg service             | [Documents](./documents.md)                  |
+| `documents.guardrails.sensitive_content.*`            | core    | enabled                 | findings the review must resolve before attachment | [Documents](./documents.md)                  |
+| `canvas_allowed_html_tags`                            | core    | `["u"]`                 | raw HTML tags the canvas may render                | [Canvas](./canvas-whitelist.md)              |
+| `canvas_content_max_chars`, `canvas_editor_max_chars` | core    | 262 144 / 524 288 chars | how much canvas content is read, stored, editable  | [Canvas](./canvas-whitelist.md)              |
+| `allowed_link_domains`                                | core    | `[]`                    | trusted domains for links and images               | [Links & images](./link-domain-allowlist.md) |
 
 ## Governance
 

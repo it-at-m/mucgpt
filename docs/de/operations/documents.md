@@ -4,8 +4,9 @@ title: Dokumente
 
 # Dokumente
 
-Upload von Dokumenten, Dokumentenparsen, Guardrails für sensible Inhalte sowie
-das virtuelle Dateisystem, über das der Agent ausgewählte Dokumente erhält.
+Upload von Dokumenten, Dokumentenparsen, die verpflichtende Prüfung durch die
+besitzende Person, Guardrails für sensible Inhalte sowie das virtuelle
+Dateisystem, über das der Agent ausgewählte Dokumente erhält.
 
 ## Konfiguration des Dokumentenparsens (YAML)
 
@@ -25,7 +26,7 @@ Bedeutung:
 - `xberg_url`: Verweist auf Ihren Xberg-Parsing-Dienst.
 - `xberg_timeout`: Timeout für die Ausführung in Sekunden.
 
-## Warnungen zu personenbezogenen Daten und Secrets in Dokumenten
+## Dokumentprüfung und Guardrails für sensible Inhalte
 
 Nach der Extraktion scannt der Core-Service jedes hochgeladene Dokument auf wahrscheinliche
 personenbezogene Daten (IBAN, Steuer-ID, Sozialversicherungsnummer, Ausweisnummern,
@@ -44,7 +45,7 @@ Konfigurieren Sie den dokumentlokalen Guardrail unter `documents.guardrails.sens
 documents:
     guardrails:
         sensitive_content:
-            enabled: true # scan new uploads
+            enabled: true # scannt Uploads für die Prüfung
             ignored_email_domains: ["muenchen.de"]
             disabled_categories: [] # e.g. ["phone"]
 ```
@@ -55,8 +56,8 @@ Die für hochgeladene Dokumente angezeigten Stufen für Vertraulichkeit und pers
 
 ## Virtuelles Dateisystem für ausgewählte Dokumente
 
-Nachdem ein Dokument hochgeladen und geparst wurde, wird sein extrahierter Text im
-PostgreSQL-basierten Dateispeicher des Core-Services abgelegt. Wählt eine Chat-Anfrage ein oder
+Nachdem ein Dokument geprüft und bestätigt wurde, wird sein Text im
+PostgreSQL-basierten Dateispeicher des Core-Services veröffentlicht. Wählt eine Chat-Anfrage ein oder
 mehrere Dokumente aus, erhält der Agent sie über einen schreibgeschützten `/documents/`
 Dateisystem-Mount. Der Mount unterstützt weder `ls` noch `glob` zum Auffinden von Pfaden.
 Das Modell muss die im Prompt angegebenen Dokumentpfade verwenden; `read_file` und

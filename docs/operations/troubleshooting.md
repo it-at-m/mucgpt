@@ -37,8 +37,8 @@ Check the service logs first; every entry below links to the page that owns the 
 
 ## Documents, canvas and links
 
-- **Upload returns HTTP 409 `guardrail_confirmation_required`** — the sensitive-content scan flagged the file. Confirm to save, or configure the scanner under `documents.guardrails.sensitive_content` (see [Documents](./documents.md#personal-data-and-secret-warnings-for-documents)).
-- **Upload returns HTTP 503** — the scanner failed; retry. Persistent failures usually mean the core service is misconfigured or the file is unreadable.
+- **A document cannot be attached to a chat** — `POST /v1/documents` returns `202`, and the document stays `pending_review` until its owner has reviewed and confirmed it; only confirmed documents are selectable. The library keeps it with a pending review, where the review can be resumed (see [Documents](./documents.md#document-review-and-sensitive-content-guardrails)).
+- **Upload or review returns HTTP 503** — the scanner failed, and an unscanned revision cannot be published. Retry; persistent failures usually mean the core service is misconfigured or the file is unreadable.
 - **The agent cannot read attached documents** — the parser must be enabled (`parser_backend: "xberg"`, `xberg_url`), and the model needs the filesystem built-ins (`read_file`, `grep`, …) under its `deep_agent.enabled_builtin_tools` (see [Documents](./documents.md#virtual-filesystem-for-selected-documents)).
 
 ## On-device transcription

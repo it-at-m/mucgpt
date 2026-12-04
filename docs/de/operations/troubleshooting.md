@@ -37,8 +37,8 @@ Prüfen Sie zuerst die Dienst-Logs; jeder Eintrag verlinkt auf die Seite mit der
 
 ## Dokumente, Canvas und Links
 
-- **Upload liefert HTTP 409 `guardrail_confirmation_required`** — die Prüfung auf sensible Inhalte hat die Datei markiert. Bestätigen Sie zum Speichern oder konfigurieren Sie die Prüfung unter `documents.guardrails.sensitive_content` (siehe [Dokumente](./documents.md#warnungen-zu-personenbezogenen-daten-und-secrets-in-dokumenten)).
-- **Upload liefert HTTP 503** — die Prüfung ist fehlgeschlagen; versuchen Sie es erneut. Dauerhafte Fehler deuten meist auf eine Fehlkonfiguration des Core-Service oder eine unlesbare Datei hin.
+- **Ein Dokument lässt sich nicht an einen Chat anhängen** — `POST /v1/documents` liefert `202`, und das Dokument bleibt `pending_review`, bis die besitzende Person es geprüft und bestätigt hat; nur bestätigte Dokumente sind auswählbar. Die Bibliothek behält es mit ausstehender Prüfung, die dort fortgesetzt werden kann (siehe [Dokumente](./documents.md#dokumentprufung-und-guardrails-fur-sensible-inhalte)).
+- **Upload oder Prüfung liefert HTTP 503** — der Scanner ist fehlgeschlagen, und eine ungeprüfte Fassung kann nicht veröffentlicht werden. Versuchen Sie es erneut; dauerhafte Fehler deuten meist auf eine Fehlkonfiguration des Core-Service oder eine unlesbare Datei hin.
 - **Der Agent kann angehängte Dokumente nicht lesen** — der Parser muss aktiviert sein (`parser_backend: "xberg"`, `xberg_url`), und das Modell benötigt die Dateisystem-Werkzeuge (`read_file`, `grep`, …) unter `deep_agent.enabled_builtin_tools` (siehe [Dokumente](./documents.md#virtuelles-dateisystem-fur-ausgewahlte-dokumente)).
 
 ## Transkription im Browser

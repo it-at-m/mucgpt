@@ -220,6 +220,38 @@ async def test_unusable_storage_keys_are_never_deleted(recovery):
 
 
 @pytest.mark.asyncio
+async def test_non_string_storage_keys_are_counted_and_do_not_block_recovery(
+    recovery, monkeypatch
+):
+    """A JSON object or array in a key list is unusable, not an exception."""
+    service, sessions, store, engine = recovery
+    old = datetime.now(UTC) - timedelta(hours=1)
+    document_id = add_row(engine, status="deleting", created_at=old)
+    own_key = get_document_storage_key(document_id)
+    with Session(engine) as session:
+        row = session.get(Document, document_id)
+        assert row is not None
+        row.retired_storage_keys = cast(
+            "list[str]", [own_key, {"nested": "key"}, [own_key], own_key]
+        )
+        session.commit()
+    write_body(store, own_key, "own body")
+    warning = MagicMock()
+    monkeypatch.setattr(recovery_module.logger, "warning", warning)
+
+    report = await service.reconcile_once()
+
+    assert report.recovered == 1
+    assert sessions.rows() == []
+    assert body(store, own_key) is None
+    # The object and the array count individually; the duplicated own key is
+    # deduplicated and valid.
+    warnings = session_warnings(warning)
+    assert len(warnings) == 1
+    assert warnings[0].args[2] == 2
+
+
+@pytest.mark.asyncio
 async def test_failed_body_delete_keeps_the_row(recovery, monkeypatch):
     service, sessions, store, engine = recovery
     old = datetime.now(UTC) - timedelta(hours=1)

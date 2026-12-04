@@ -46,7 +46,9 @@ def known_storage_keys(document: Document) -> tuple[list[str], int]:
     Recovery deletes only server-shaped keys that belong to this document. A
     malformed or foreign key is never passed to storage, so a corrupted row
     cannot remove another document's body. An absent key is not "unusable": only
-    entries that were actually recorded and failed the check are counted.
+    entries that were actually recorded and failed the check are counted. A
+    recorded entry that is not a string cannot name a body at all and is counted
+    as unusable.
     """
     review_state = document.review_state or {}
     recorded: list[object] = [
@@ -57,13 +59,18 @@ def known_storage_keys(document: Document) -> tuple[list[str], int]:
         *(review_state.get("draft_cleanup_keys") or []),
     ]
     present = [key for key in recorded if key is not None]
+    # A JSON object or array in a key list is not a key: it is unusable and
+    # unhashable, so it must never reach a set membership check.
     valid = {
         key
         for key in present
         if isinstance(key, str) and is_document_storage_key(document.id, key)
     }
-    unusable = {key for key in present if key not in valid}
-    return sorted(valid), len(unusable)
+    unusable_strings = {
+        key for key in present if isinstance(key, str) and key not in valid
+    }
+    unusable_others = sum(1 for key in present if not isinstance(key, str))
+    return sorted(valid), len(unusable_strings) + unusable_others
 
 
 class DocumentRecoveryService:

@@ -95,7 +95,9 @@ function QueuedReviewHarness({ scope, queuedSignal }: { scope: string; queuedSig
     return (
         <>
             <button onClick={() => void reviewDocument("document-a")}>Open A</button>
-            <button data-testid="queue-document-b" onClick={() => void reviewDocument("document-b", queuedSignal)}>Open B</button>
+            <button data-testid="queue-document-b" onClick={() => void reviewDocument("document-b", queuedSignal)}>
+                Open B
+            </button>
             {dialog}
         </>
     );
@@ -106,7 +108,9 @@ function AbortedConflictReviewHarness({ activeSignal }: { activeSignal: AbortSig
     return (
         <>
             <button onClick={() => void reviewDocument("document-a", activeSignal)}>Open A</button>
-            <button data-testid="queue-document-b" onClick={() => void reviewDocument("document-b")}>Open B</button>
+            <button data-testid="queue-document-b" onClick={() => void reviewDocument("document-b")}>
+                Open B
+            </button>
             {dialog}
         </>
     );

@@ -4,7 +4,7 @@ title: Modelle im Browser
 
 # Modelle im Browser (Transkription)
 
-Einige Modelle laufen direkt im Browser der Nutzenden statt auf dem Server. Die Bereitstellung schaltet die Funktion nur frei; die Inhalte verlassen das Gerät nie. Das gilt derzeit für Speech-to-Text-Diktat (Beta): Der Browser transkribiert das Audio, und nur der entstehende Text wird in die Chat-Eingabe eingefügt und kann über die normale Chat-Anfrage abgeschickt werden.
+Einige Modelle laufen direkt im Browser der Nutzenden statt auf dem Server. Das gilt derzeit für Speech-to-Text-Diktat (Beta): Die Mikrofon-Audiodaten werden lokal verarbeitet und nicht an MUCGPT hochgeladen. Das Transkript wird in die Chat-Eingabe eingefügt; wenn Nutzende es absenden, wird der Text mit der normalen Chat-Anfrage an den Server übertragen.
 
 Diese Seite beschreibt alle browserseitigen Modelle; eine künftige On-Device-Funktion wird hier neben der Transkription konfiguriert und dokumentiert.
 

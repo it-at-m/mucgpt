@@ -74,4 +74,4 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 
 ## Funktionen im Browser
 
-Einige Funktionen laufen vollständig im Browser der Nutzenden: Die Bereitstellung schaltet sie nur frei, keine Inhalte verlassen das Gerät. Das gilt derzeit für Speech-to-Text-Diktat — die Audiodaten werden lokal transkribiert, nur der erzeugte Text landet im Chat-Eingabefeld. Modellauswahl, Hardware-Anforderungen und der Schalter stehen unter [Modelle im Browser](./transcription.md).
+Einige Funktionen laufen im Browser der Nutzenden. Das gilt derzeit für Speech-to-Text-Diktat: Mikrofon-Audiodaten werden lokal verarbeitet und nicht an MUCGPT hochgeladen; das Transkript wird nur dann an den Server übertragen, wenn Nutzende es als Chat-Anfrage absenden. Modellauswahl, Hardware-Anforderungen und der Schalter stehen unter [Modelle im Browser](./transcription.md).

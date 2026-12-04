@@ -4,7 +4,7 @@ title: On-device models
 
 # On-device models (transcription)
 
-Some models run directly in the user's browser instead of on the server. The deployment only switches the feature on; the content never leaves the device. Today this is speech-to-text dictation (beta): the browser transcribes the audio, and only the resulting text is placed in the chat input, ready to be sent through the normal chat request.
+Some models run directly in the user's browser instead of on the server. Today this is speech-to-text dictation (beta): microphone audio is processed locally and is not uploaded to MUCGPT. The resulting transcript is placed in the chat input; if the user submits it, the text is sent to the server through the normal chat request.
 
 This page covers all browser-side models; any future on-device feature is configured and documented here alongside transcription.
 

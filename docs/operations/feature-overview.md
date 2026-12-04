@@ -74,4 +74,4 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 
 ## On-device features
 
-Some features run entirely in the user's browser: the deployment only switches them on, and no content leaves the device. Today that is speech-to-text dictation — audio is transcribed locally, and only the resulting text is placed in the chat input. See [On-device models](./transcription.md) for the model line-up, hardware requirements and the enable flag.
+Some features run in the user's browser. Today that is speech-to-text dictation: microphone audio is processed locally and is not uploaded to MUCGPT; the transcript is sent to the server only if the user submits it as a chat request. See [On-device models](./transcription.md) for the model line-up, hardware requirements and the enable flag.

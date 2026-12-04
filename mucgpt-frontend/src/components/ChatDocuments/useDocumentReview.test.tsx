@@ -329,6 +329,43 @@ it("loads a conflicting revision without misapplying findings or resubmitting th
     });
 });
 
+it("warns before leaving or refreshing while a conflicted draft is available to reapply", async () => {
+    const currentSnapshot = {
+        ...snapshot,
+        text: "newer email phone",
+        occurrences: [{ ...snapshot.occurrences[0], start: 6, end: 11 }],
+        revision: "revision-2"
+    };
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi).mockResolvedValue(currentSnapshot);
+    const router = createMemoryRouter(
+        [
+            { path: "/", element: <ReviewHarness /> },
+            { path: "/away", element: <div>Other page</div> }
+        ],
+        { initialEntries: ["/away", "/"], initialIndex: 1 }
+    );
+    render(<RouterProvider router={router} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload" }));
+
+    const reapplyButton = await screen.findByRole("button", { name: "document_library.review_reapply_edits" });
+    expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("newer email phone");
+    expect(screen.queryByRole("button", { name: "document_library.review_save_edits" })).not.toBeInTheDocument();
+    const beforeUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(beforeUnload);
+    expect(beforeUnload.defaultPrevented).toBe(true);
+
+    await act(async () => {
+        await router.navigate(-1);
+    });
+    expect(await screen.findByText("document_library.review_leave_title")).toBeInTheDocument();
+    expect(reapplyButton).toBeInTheDocument();
+});
+
 it("does not offer to reapply a conflicted draft after the owner discards it", async () => {
     vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
     vi.mocked(getDocumentReviewApi).mockRejectedValueOnce(new Error("reload failed"));

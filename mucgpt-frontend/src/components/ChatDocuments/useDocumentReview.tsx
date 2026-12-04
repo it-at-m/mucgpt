@@ -177,6 +177,7 @@ export function useDocumentReview(scope?: string) {
     const hadDiscardConfirmation = useRef(false);
     const [findingAnnouncement, setFindingAnnouncement] = useState("");
     const dirty = Boolean(active) && textDraft !== active!.snapshot.text;
+    const hasUnsavedWork = dirty || conflictedDraft !== undefined;
     const findingCharacters = useMemo(() => (active?.snapshot.occurrences.length ? Array.from(active.snapshot.text) : []), [active?.snapshot]);
     const editorSeedForActive =
         active && editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision ? editorSeed : undefined;
@@ -212,14 +213,14 @@ export function useDocumentReview(scope?: string) {
     }, [discardConfirmationOpen]);
 
     useEffect(() => {
-        if (!dirty) return;
+        if (!hasUnsavedWork) return;
         const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
             event.preventDefault();
             event.returnValue = true;
         };
         window.addEventListener("beforeunload", warnBeforeLeaving);
         return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
-    }, [dirty]);
+    }, [hasUnsavedWork]);
 
     const scopeGeneration = useRef(0);
     useEffect(() => {
@@ -479,7 +480,7 @@ export function useDocumentReview(scope?: string) {
     };
 
     const dialog = active && (
-        <ReviewNavigationGuard when={dirty}>
+        <ReviewNavigationGuard when={hasUnsavedWork}>
             {blocker => (
                 <Dialog
                     open

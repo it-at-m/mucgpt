@@ -870,6 +870,75 @@ async def test_manual_rereview_without_scanning_preserves_known_preview_mask(ing
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stored_preview", ["[REDACTED] transfer", None])
+async def test_manual_rereview_without_scanning_does_not_rebuild_legacy_preview(
+    ingestion, stored_preview
+):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    published = await confirm_pending(sessions, service.settings, pending)
+    findings = [
+        finding.model_dump()
+        for finding in published.guardrails.sensitive_content.findings or ()
+    ]
+    assert findings
+
+    async with sessions.begin() as session:
+        row = await DocumentRepository(session).get_document(user().user_id, pending.id)
+        assert row is not None
+        row.preview = "[REDACTED] transfer"
+        row.preview_kind = "initial_excerpt"
+        row.guardrails = {
+            "sensitive_content": {
+                "legacy_findings": findings,
+                "occurrences": None,
+                "confirmed_at": None,
+                "coverage": "incomplete",
+            }
+        }
+
+    service.settings.guardrails.sensitive_content.enabled = False
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    with pytest.raises(services.DocumentScanError, match="cannot be checked safely"):
+        await review.save_text(
+            user(), pending.id, snapshot.revision, f"{snapshot.text} edited"
+        )
+
+    if stored_preview is None:
+        async with sessions.begin() as session:
+            row = await DocumentRepository(session).get_document(
+                user().user_id, pending.id
+            )
+            assert row is not None and row.review_state is not None
+            state = dict(row.review_state)
+            previous = dict(state["previous"])
+            previous["preview"] = None
+            state["previous"] = previous
+            row.review_state = state
+            row.preview = None
+            row.preview_kind = None
+        with pytest.raises(services.DocumentScanError, match="preview"):
+            await review.confirm(user(), pending.id, snapshot.revision)
+        assert sessions.rows()[0].status == "pending_review"
+        return
+
+    unchanged = await review.confirm(user(), pending.id, snapshot.revision)
+
+    assert unchanged.preview == stored_preview
+    assert "Sommer2024!" not in unchanged.preview
+    assert "DE89 3704 0044 0532 0130 00" not in unchanged.preview
+    assert unchanged.guardrails.sensitive_content.findings
+    assert (
+        sessions.rows()[0].guardrails["sensitive_content"]["coverage"] == "incomplete"
+    )
+
+
+@pytest.mark.asyncio
 async def test_manual_review_without_prior_scan_can_still_edit_text(ingestion):
     service, sessions, _, parser = ingestion
     service.settings.guardrails.sensitive_content.enabled = False

@@ -867,7 +867,10 @@ class DocumentReviewService:
                 if state.get("mode") == "manual"
                 else {}
             )
-            if report is None and previous_sensitive.get("coverage") == "complete":
+            if report is None and previous_sensitive.get("coverage") in {
+                "complete",
+                "incomplete",
+            }:
                 raise DocumentScanError(
                     "Sensitive-content scanning is disabled; edited text cannot be checked safely."
                 )
@@ -1161,12 +1164,23 @@ class DocumentReviewService:
             old_guardrails = previous.get("guardrails") or row.guardrails or {}
             old_sensitive = old_guardrails.get("sensitive_content", {})
             scan_enabled = bool(state.get("scan_enabled", True))
+            previous_preview = previous.get("preview")
             preserve_prior_scan = (
                 state.get("mode") == "manual"
                 and not scan_enabled
                 and snapshot.text == snapshot.original_text
-                and old_sensitive.get("coverage") == "complete"
+                and isinstance(previous_preview, str)
+                and bool(previous_preview)
             )
+            if (
+                state.get("mode") == "manual"
+                and not scan_enabled
+                and snapshot.text == snapshot.original_text
+                and not preserve_prior_scan
+            ):
+                raise DocumentScanError(
+                    "Sensitive-content scanning is disabled; a safe preview is unavailable."
+                )
             history = list(old_sensitive.get("review_history", []))
             history.append(
                 {

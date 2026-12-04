@@ -3,7 +3,7 @@ import re
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -30,6 +30,7 @@ from pydantic_settings import (
 from guardrails.sensitive_content.models import SensitiveContentCategory
 
 MODEL_INFO_TIMEOUT_SECONDS = 8.0
+PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 # Plain HTML tag name without attributes or brackets (canvas_allowed_html_tags).
 _HTML_TAG_NAME = re.compile(r"^[a-z][a-z0-9]*$")
@@ -570,6 +571,10 @@ class DBConfig(BaseModel):
     name: str = "checkpoints"
     user: str = "admin"
     password: SecretStr = SecretStr("admin")
+    # Seconds to wait for a pooled connection before failing the operation.
+    pool_timeout: PositiveSeconds = 30.0
+    # Bounds one TCP/TLS connect attempt so a pool worker cannot hang forever.
+    connect_timeout: PositiveSeconds = 10.0
 
 
 class SensitiveContentGuardrailConfig(BaseModel):
@@ -595,7 +600,11 @@ class DocumentConfig(BaseModel):
 
     max_upload_bytes: PositiveInt = 100 * 1024 * 1024
     max_text_bytes: PositiveInt = 5 * 1024 * 1024
+    parser_response_max_bytes: PositiveInt = 10 * 1024 * 1024
     preview_max_chars: PositiveInt = 1000
+    ingestion_timeout: PositiveSeconds = 300.0
+    deletion_timeout: PositiveSeconds = 90.0
+    cleanup_timeout: PositiveSeconds = 60.0
     guardrails: DocumentGuardrailsConfig = Field(
         default_factory=DocumentGuardrailsConfig
     )
@@ -849,6 +858,9 @@ class Settings(BaseSettings):
     parser_backend: ParserBackendType = ParserBackendType.NONE
     xberg_url: str = ""
     xberg_timeout: float = 120.0
+    # Total wall-clock limit for one /v1/parse request. xberg_timeout only bounds
+    # HTTP inactivity, so a trickling response needs its own deadline.
+    parse_timeout: PositiveSeconds = 180.0
 
     # Frontend feature flags
     # Enables the browser-based speech-to-text UI. Transcription runs fully

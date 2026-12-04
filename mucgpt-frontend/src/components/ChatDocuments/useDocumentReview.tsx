@@ -813,6 +813,7 @@ export function useDocumentReview(scope?: string) {
                                                     disabled={busy}
                                                     onClick={() => {
                                                         setEditorSeed(undefined);
+                                                        setConflictedDraft(undefined);
                                                         setTextDraft(active.snapshot.text);
                                                         setEditorVersion(value => value + 1);
                                                         setEditBlocked(false);

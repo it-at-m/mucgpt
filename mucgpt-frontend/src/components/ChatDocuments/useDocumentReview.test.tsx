@@ -329,6 +329,26 @@ it("loads a conflicting revision without misapplying findings or resubmitting th
     });
 });
 
+it("does not offer to reapply a conflicted draft after the owner discards it", async () => {
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi).mockRejectedValueOnce(new Error("reload failed"));
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload" }));
+    await waitFor(() => expect(getDocumentReviewApi).toHaveBeenCalledWith("review-1"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_reload" })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_edits" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_confirm" }));
+
+    const restoredEditor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    await waitFor(() => expect(restoredEditor).toHaveTextContent("email phone"));
+    expect(screen.queryByRole("button", { name: "document_library.review_reapply_edits" })).not.toBeInTheDocument();
+});
+
 it("does not carry an aborted review's conflict draft into the next queued review", async () => {
     const controller = new AbortController();
     const firstSnapshot = { ...snapshot, id: "document-a", filename: "A.txt" };

@@ -60,10 +60,10 @@ that point, so a stall between statements cannot outlive it, and each statement
 also carries a server-side limit. Cancelling rolls the transaction
 back and releases the catalog row lock. A commit that the server stalls while
 finalizing is covered by neither bound, and a writer that cannot be cancelled
-keeps its row until reconciliation. Deletion serializes with that write: they
-cannot remove the row while a body write that already passed the check is still
-in flight, and a later write is rejected once the row stops being `processing`.
-After a timeout,
+keeps its row until reconciliation. Deletion and recovery serialize with that
+write: they cannot remove the row while a body write that already passed the
+check is still in flight, and a later write is rejected once the row stops being
+`processing`. After a timeout,
 the hidden row may remain `processing` or `deleting`; either state retains its
 quota slot until cleanup succeeds.
 
@@ -76,7 +76,59 @@ late results and bound server-side work; they are not a promise of a maximum
 response time. The dedicated PostgreSQL advisory-lock connection and query each
 have a fixed 10-second timeout.
 
-## PostgreSQL pool diagnostics
+## Automatic recovery of stale document rows
+
+Every document row occupies one of ten library slots, including rows in
+`processing` or `deleting`. Cleanup therefore never frees a slot before the
+stored text is gone. If the document store is unavailable, the row is retained
+and the upload or deletion fails; without recovery that user would stay at the
+limit even after the store recovers.
+
+The core service sweeps for such rows and finishes them:
+
+- `recovery_enabled` (default `true`) turns the sweeper on or off.
+- `recovery_interval_seconds` (default 300) is the time between sweeps.
+- `recovery_stale_after_seconds` (default 900) is how old a row must be before a
+  sweep may touch it. Keep it above `cleanup_timeout` so a queued store write is
+  not raced by recovery.
+- `recovery_batch_size` (default 50) caps how many rows one sweep examines.
+
+A sweep reclaims a row only after acquiring that document's advisory lock, so a
+live upload or deletion is never interrupted; a busy row is skipped and retried
+on the next sweep. Each row is reclaimed under `deletion_timeout`, so a stalled
+store delete releases the lock instead of blocking the rest of the sweep. Stale `processing` rows are first moved to `deleting` and then
+cleaned like a failed upload. The catalog row lock also fences a write that has
+already outlived its request's advisory lock. Recovery deletes only keys that
+belong to the row's own document; malformed or foreign keys are logged and left
+untouched. Slots are released only after every known body delete succeeded, so a
+persistent store failure keeps the row and leaves the next attempt to a later
+sweep.
+
+The sweep window rotates: it still examines at most `recovery_batch_size` rows,
+but the starting point advances between sweeps. A row whose cleanup keeps failing
+therefore cannot occupy the batch forever and starve newer stale rows.
+
+Sweeps log a summary when they examined any row, and per-row failures log the
+document ID and the exception. Recovery does not need the parser, so it also
+works when `parser_backend: "none"`.
+
+## PostgreSQL pool sizing and diagnostics
+
+The core service runs one process per container and keeps these PostgreSQL
+resources, all configured under `db`:
+
+| Resource                             | Sessions                                   | `application_name`      |
+| ------------------------------------ | ------------------------------------------ | ----------------------- |
+| Document store pool                  | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
+| Conversation persistence pool        | `pool_min_size` … `pool_max_size`          | `mucgpt-conversations`  |
+| Chats/canvas engine (SQLAlchemy)     | 5 pooled + 10 overflow                     | `mucgpt-chats`          |
+| Document catalog engine (SQLAlchemy) | 5 pooled + 10 overflow                     | `mucgpt-catalog`        |
+| Document advisory-lock sessions      | one per running document operation         | `mucgpt-document-lock`  |
+
+Only the two psycopg pools follow `pool_min_size` and `pool_max_size`. Each
+SQLAlchemy engine keeps its own pool at SQLAlchemy's defaults (5 pooled plus 10
+overflow connections), so a reduced `pool_max_size` does not lower the catalog
+or chats/canvas connection count.
 
 Two settings bound how long a document operation waits for its PostgreSQL
 connection:
@@ -93,6 +145,10 @@ connection:
   task even after the request is cancelled. A server that stalls while
   finalizing therefore delays the response past its deadline; only keepalives
   help when the peer itself has gone away.
+- `pool_max_size` (default 20) and `pool_min_size` (default 4) size both psycopg
+  pools; a `pool_min_size` above `pool_max_size` is rejected at settings load.
+  Total capacity is per replica, so keep the sum across replicas, including
+  unpooled lock sessions, below the server's `max_connections`.
 
 The document store and conversation pools enable TCP keepalives
 (`keepalives_idle` 60 s, `keepalives_interval` 10 s, `keepalives_count` 6), so a
@@ -105,7 +161,8 @@ When an operation cannot obtain a connection from the document store pool within
 live pool counters (`pool_size`, `pool_available`, `requests_waiting`,
 `requests_errors`, …). That distinguishes a saturated pool from an unreachable
 database without inspecting document contents. The counters appear only on the
-failure path; use `pg_stat_activity` for a live view.
+failure path; use `pg_stat_activity` for a live view, filtered by the
+`application_name` values above.
 
 ## Personal data and secret warnings for documents
 

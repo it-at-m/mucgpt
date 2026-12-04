@@ -42,11 +42,12 @@ async def test_failed_initialization_cleans_up_and_can_retry(
     settings = get_settings()
     cast("MagicMock", vfs.AsyncConnectionPool).assert_called_with(
         conninfo="",
-        max_size=20,
+        min_size=settings.db.pool_min_size,
+        max_size=settings.db.pool_max_size,
         timeout=settings.db.pool_timeout,
         open=False,
         check=vfs.AsyncConnectionPool.check_connection,
-        kwargs=vfs._create_connection_args(settings),
+        kwargs=vfs._create_connection_args(settings, "mucgpt-document-store"),
     )
     # The monkeypatched constructors are MagicMocks at runtime; the module
     # attributes keep their real class types for the checker.

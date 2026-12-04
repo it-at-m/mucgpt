@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -306,6 +307,27 @@ class DocumentRepository:
             .returning(Document.id)
         )
         return result.scalar_one_or_none() is not None
+
+    async def list_stale_lifecycle_rows(
+        self, cutoff: datetime, limit: int, offset: int = 0
+    ) -> list[tuple[str, str]]:
+        """Return (document_id, user_id) of unfinished rows older than the cutoff.
+
+        Recovery re-reads and locks every row, so this only nominates candidates.
+        ``offset`` rotates the bounded window between sweeps so a row that keeps
+        failing cannot block newer stale rows from being examined.
+        """
+        result = await self.session.execute(
+            select(Document.id, Document.user_id)
+            .where(
+                Document.status.in_(("processing", "deleting")),
+                Document.created_at <= cutoff,
+            )
+            .order_by(Document.created_at, Document.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        return [(row[0], row[1]) for row in result.all()]
 
     async def mark_deleting(
         self,

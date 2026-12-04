@@ -127,8 +127,10 @@ db:
   # Demo value for the local stack only (matches POSTGRES_PASSWORD in docker-compose.yml).
   # For real deployments provide it via MUCGPT_CORE_DB__PASSWORD instead of storing it here.
   password: "admin"
-  # Seconds to wait for a pooled connection and to establish one. See
-  # docs/operations/documents.md#postgresql-pool-diagnostics.
+  # Per-process psycopg pools. Keep the sum across replicas below the server's
+  # max_connections. See docs/operations/documents.md.
+  pool_min_size: 4
+  pool_max_size: 20
   pool_timeout: 30.0
   connect_timeout: 10.0
   # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
@@ -149,6 +151,11 @@ documents:
   ingestion_timeout: 300.0
   deletion_timeout: 90.0
   cleanup_timeout: 60.0
+  # Retry stale processing/deleting rows so their quota slots return.
+  recovery_enabled: true
+  recovery_interval_seconds: 300.0
+  recovery_stale_after_seconds: 900.0
+  recovery_batch_size: 50
   guardrails:
     # Detect personal data and secrets in extracted text. Flagged documents show
     # a warning and must be confirmed once before their text is stored. Findings

@@ -15,7 +15,7 @@ Prüfen Sie zuerst die Dienst-Logs; jeder Eintrag verlinkt auf die Seite mit der
 ## Chat und Modellantworten
 
 - **`Prompt configuration missing`** — Prompts werden bei entsprechender Konfiguration aus Langfuse geladen; andernfalls nutzt der Core-Service die eingecheckten Fallback-Dateien unter `mucgpt-core-service/app/agent/prompt_pool/` (siehe [Prompt-Konfiguration](./prompts.md#prompt-konfiguration)). Eine fehlende Datei wurde entfernt oder umbenannt: Stellen Sie sie wieder her oder konfigurieren Sie einen Langfuse-Prompt mit diesem Namen und bauen Sie das Core-Service-Image neu.
-- **Eine Antwort bricht mitten im Stream ab** — der Modell-Provider oder das Gateway hat die Generierung möglicherweise wegen einer Inhaltsrichtlinie beendet (`content_filter` / `content_policy_violation`). Analysieren Sie den Trace mit `app/scripts/analyze_langfuse_trace.py` (siehe [Analyze a Langfuse trace](../../development/workflow.md#analyze-a-langfuse-trace)); die Anwendung meldet den Fehler, aber die Provider-Richtlinie selbst kann MUCGPT nicht aufheben.
+- **Eine Antwort bricht mitten im Stream ab** — der Modell-Provider oder das Gateway hat die Generierung möglicherweise wegen einer Inhaltsrichtlinie beendet (`content_filter` / `content_policy_violation`). Analysieren Sie den Trace mit `app/scripts/analyze_langfuse_trace.py` (siehe [Einen einzelnen Lauf analysieren](./observability.md#einen-einzelnen-lauf-analysieren)); die Anwendung meldet den Fehler, aber die Provider-Richtlinie selbst kann MUCGPT nicht aufheben.
 
 ## Authentifizierung und Zugriff
 

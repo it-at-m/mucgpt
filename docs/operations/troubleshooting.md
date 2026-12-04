@@ -15,7 +15,7 @@ Check the service logs first; every entry below links to the page that owns the 
 ## Chat and model responses
 
 - **`Prompt configuration missing`** — prompts are fetched from Langfuse when configured; otherwise the core service uses the committed fallback files in `mucgpt-core-service/app/agent/prompt_pool/` (see [Prompt Configuration](./prompts.md#prompt-configuration)). A missing prompt means the file was removed or renamed: restore it, or configure a Langfuse prompt for that name, then rebuild the core-service image.
-- **An answer stops mid-stream** — the model provider or gateway may have terminated the generation with a content policy (`content_filter` / `content_policy_violation`). Analyze the trace with `app/scripts/analyze_langfuse_trace.py` (see [Analyze a Langfuse trace](../development/workflow.md#analyze-a-langfuse-trace)); the application reports the failure, but the provider policy itself cannot be removed by MUCGPT.
+- **An answer stops mid-stream** — the model provider or gateway may have terminated the generation with a content policy (`content_filter` / `content_policy_violation`). Analyze the trace with `app/scripts/analyze_langfuse_trace.py` (see [Analyzing a single run](./observability.md#analyzing-a-single-run)); the application reports the failure, but the provider policy itself cannot be removed by MUCGPT.
 
 ## Authentication and access
 

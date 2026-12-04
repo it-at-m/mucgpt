@@ -14,6 +14,7 @@ Everything an operator can switch on, off or tune, and where the details live. A
 - Configure confidentiality and personal-data levels → [Data protection levels](./data-protection-policies.md)
 - Share assistants with departments → [LDAP](./ldap.md)
 - Enable EU AI Act screening and legal review → [AI governance](../ai-governance.md)
+- Turn on tracing or check service health → [Tracing & observability](./observability.md)
 - Configure the database, cache, branding or support links → [Services & storage](./services.md), [Branding & links](./branding-and-links.md)
 
 The tables list the operator-facing settings only. Internal tuning that has no user-visible effect lives with the feature it belongs to.
@@ -45,12 +46,13 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 
 ## Deployment & services
 
-| Setting                                                                                                        | Service         | Default        | What it controls                                 | Details                                     |
-| -------------------------------------------------------------------------------------------------------------- | --------------- | -------------- | ------------------------------------------------ | ------------------------------------------- |
-| `db.*`, `redis.*`                                                                                              | core, assistant | stack defaults | database and cache connections                   | [Services & storage](./services.md)         |
-| `env_name`, `alternative_logo`                                                                                 | core            | `MUCGPT`, off  | environment label and header logo                | [Branding & links](./branding-and-links.md) |
-| `footer_link_url`, `footer_label`, `faq_url`, `incident_report_url`, `feature_request_url`, `contact_mail_url` | core            | unset          | footer and support links                         | [Branding & links](./branding-and-links.md) |
-| `ad2image_url`, `owner_profile_url_template`, `unauthorized_user_redirect_url`, `release_notes`                | core            | unset / empty  | avatars, owner profiles, redirect, version notes | [Branding & links](./branding-and-links.md) |
+| Setting                                                                                                        | Service         | Default        | What it controls                                 | Details                                       |
+| -------------------------------------------------------------------------------------------------------------- | --------------- | -------------- | ------------------------------------------------ | --------------------------------------------- |
+| `db.*`, `redis.*`                                                                                              | core, assistant | stack defaults | database and cache connections                   | [Services & storage](./services.md)           |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` (env only)                                       | core            | tracing off    | export execution traces to Langfuse              | [Tracing & observability](./observability.md) |
+| `env_name`, `alternative_logo`                                                                                 | core            | `MUCGPT`, off  | environment label and header logo                | [Branding & links](./branding-and-links.md)   |
+| `footer_link_url`, `footer_label`, `faq_url`, `incident_report_url`, `feature_request_url`, `contact_mail_url` | core            | unset          | footer and support links                         | [Branding & links](./branding-and-links.md)   |
+| `ad2image_url`, `owner_profile_url_template`, `unauthorized_user_redirect_url`, `release_notes`                | core            | unset / empty  | avatars, owner profiles, redirect, version notes | [Branding & links](./branding-and-links.md)   |
 
 ## Documents, canvas and links
 

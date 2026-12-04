@@ -20,7 +20,7 @@ MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY=sk-...
 MUCGPT_ASSISTANT_DB__PASSWORD=secret
 MUCGPT_ASSISTANT_LDAP__BIND_PASSWORD=secret
 
-# Langfuse (standard SDK variables, no MUCGPT_CORE_ prefix)
+# Langfuse tracing (standard SDK variables, no MUCGPT_CORE_ prefix)
 LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
 LANGFUSE_HOST=https://your-langfuse-host.example.com
@@ -30,7 +30,7 @@ Inject them via Kubernetes Secrets, docker-compose `environment:` entries, or a 
 
 Model API keys are configured **per provider** in the `providers` section (see [Models Configuration](./models.md#models-configuration-yaml)) and can be overridden per provider via environment variables: `MUCGPT_CORE_PROVIDERS__<PROVIDER>__API_KEY`. The middle segment must mirror the provider key (case-insensitively): provider `my_gateway` maps to `MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY`. Prefer hyphen-free provider keys so the variable is a valid shell identifier. Whole sections can also be replaced: `MUCGPT_CORE_PROVIDERS` (JSON object) and `MUCGPT_CORE_MODELS` (JSON array, see [below](./models.md#models-configuration-environment-variable)) — which can themselves be injected as secrets.
 
-> **Warning:** `MUCGPT_CORE_LANGFUSE__*` environment variables are **no longer read** (silently ignored) — a common migration error. Langfuse is configured exclusively via the standard SDK variables `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_HOST` (the host defaults to Langfuse cloud if unset). Tracing degrades gracefully: without credentials the core service logs this and runs with tracing disabled.
+> **Warning:** `MUCGPT_CORE_LANGFUSE__*` environment variables are **no longer read** (silently ignored) — a common migration error. Use the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` variables instead; see [Tracing & observability](./observability.md#enabling-tracing).
 
 ## Configuration Priority
 
@@ -109,7 +109,7 @@ MUCGPT_CORE_REDIS__HOST=valkey          # → redis: { host: "valkey" }
 MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY=sk-...  # → providers.my_gateway.api_key
 ```
 
-> **Warning:** `MUCGPT_CORE_LANGFUSE__*` environment variables are no longer read (silently ignored). Use the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` variables instead — see [Secrets](#secrets).
+> **Warning:** `MUCGPT_CORE_LANGFUSE__*` environment variables are no longer read (silently ignored). Use the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` variables instead — see [Tracing & observability](./observability.md#enabling-tracing).
 
 ## Upgrading from older versions
 
@@ -117,7 +117,7 @@ The configuration format has changed over time. These steps apply when upgrading
 
 - **Lowercase the `config.yaml` keys** (e.g. `models:`, `redis:`, `host:`, `password:`). Most legacy uppercase keys are ignored — but a top-level `SSO:` section and `ROLE`/`ADMIN_ROLE` under `sso` **fail startup validation** with an actionable error, because silently ignoring them would disable the SSO role check. Other mistakes also fail loudly at startup (missing required database fields, empty models list).
 - **Move model connection settings into a `providers` section** and reference it from each model via `provider: <key>` (see [Models Configuration](./models.md#models-configuration-yaml)). Inline `type`/`endpoint`/`api_key`/`api_version` on `models[]` entries are rejected at startup with a pointer to the new scheme.
-- **Replace `MUCGPT_CORE_LANGFUSE__*` environment variables with the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST`** — the old prefixed variables are silently ignored (see [Secrets](#secrets)).
+- **Replace `MUCGPT_CORE_LANGFUSE__*` environment variables with the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST`** — the old prefixed variables are silently ignored (see [Tracing & observability](./observability.md#enabling-tracing)).
 - **Replace `MUCGPT_ASSISTANT_DATABASE_URL` with nested DB settings** such as `MUCGPT_ASSISTANT_DB__HOST`, `__NAME`, `__USER`, and `__PASSWORD`. The full-URL override is no longer supported; missing nested settings fail migration startup with an actionable error.
 - **Remove `MIGRATION_SHOW_SQL` from assistant migration jobs.** It is no longer supported and is ignored.
 

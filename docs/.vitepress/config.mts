@@ -64,6 +64,7 @@ export default withMermaid(
                                 { text: "Configuration basics", link: "/operations/configuration" },
                                 { text: "Branding & links", link: "/operations/branding-and-links" },
                                 { text: "Services & storage", link: "/operations/services" },
+                                { text: "Tracing & observability", link: "/operations/observability" },
                                 { text: "Deployment", link: "/operations/docker-stack" },
                                 { text: "Troubleshooting", link: "/operations/troubleshooting" }
                             ]
@@ -181,6 +182,7 @@ export default withMermaid(
                                 { text: "Konfigurationsgrundlagen", link: "/de/operations/configuration" },
                                 { text: "Branding & Links", link: "/de/operations/branding-and-links" },
                                 { text: "Dienste & Speicher", link: "/de/operations/services" },
+                                { text: "Tracing & Observability", link: "/de/operations/observability" },
                                 { text: "Bereitstellung", link: "/de/operations/docker-stack" },
                                 { text: "Fehlerbehebung", link: "/de/operations/troubleshooting" }
                             ]

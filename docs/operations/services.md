@@ -59,4 +59,5 @@ Most cache entries can be repopulated on demand, but a full Redis flush is not a
 
 - **Back up the PostgreSQL databases** (both of them): they are the source of truth for conversations, documents, assistants and subscriptions. Redis needs no backup.
 - **Schema changes go through the migration images**, never through manual DDL. See [Deployment](./docker-stack.md) for the required order and the [conversation persistence rollout](../development/conversation-persistence.md#schema-migration-and-rollout) for the fence-aware procedure.
+- **Both services expose a health route for probes**, and the core service can export traces to Langfuse — see [Tracing & observability](./observability.md).
 - **Credentials belong in environment variables**, not in `config.yaml` (see [Configuration basics](./configuration.md#secrets)).

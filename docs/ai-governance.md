@@ -197,7 +197,8 @@ updates.
   deactivate it. Approval is a governance decision, not an automatic model
   conclusion.
 - **Service operators**: keep the internal task model, Langfuse prompts, cache,
-  and observability configuration available and monitored.
+  and [observability configuration](./operations/observability.md) available and
+  monitored.
 - **Prompt maintainers**: evaluate category-prompt changes against the compliance
   dataset before deploying them.
 

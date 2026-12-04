@@ -59,4 +59,5 @@ Die meisten Cache-Einträge können bei Bedarf neu aufgebaut werden; ein vollst�
 
 - **Sichern Sie die PostgreSQL-Datenbanken** (beide): Sie sind die Quelle der Wahrheit für Konversationen, Dokumente, Assistenten und Abonnements. Redis benötigt keine Sicherung.
 - **Schemaänderungen erfolgen über die Migrations-Images**, niemals über manuelles DDL. Die erforderliche Reihenfolge steht unter [Bereitstellung](./docker-stack.md), das fence-aware Verfahren unter [Rollout der Konversationspersistenz](../../development/conversation-persistence.md#schema-migration-and-rollout).
+- **Beide Dienste stellen eine Health-Route für Probes bereit**, und der Core-Service kann Traces an Langfuse senden — siehe [Tracing & Observability](./observability.md).
 - **Zugangsdaten gehören in Umgebungsvariablen**, nicht in `config.yaml` (siehe [Konfigurationsgrundlagen](./configuration.md#secrets)).

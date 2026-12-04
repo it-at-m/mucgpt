@@ -69,11 +69,13 @@ it("keeps adjacent lone CR and LF breaks distinct through later edits", () => {
     expect(text.replace(/\r\n?/g, "\n")).toBe("a\n\nupdated");
 });
 
-function ReviewHarness() {
+type ReviewDocumentResult = Awaited<ReturnType<ReturnType<typeof useDocumentReview>["reviewDocument"]>>;
+
+function ReviewHarness({ onResult }: { onResult?: (result: ReviewDocumentResult) => void }) {
     const { reviewDocument, dialog } = useDocumentReview();
     return (
         <>
-            <button onClick={() => void reviewDocument("document-1")}>Open review</button>
+            <button onClick={() => void reviewDocument("document-1").then(result => onResult?.(result))}>Open review</button>
             {dialog}
         </>
     );
@@ -142,7 +144,7 @@ it("keeps review status in the footer, saves plain-text edits and accepts the re
     expect(findings?.parentElement).toBe(status.parentElement);
     expect(footerActions.parentElement).toBe(status.parentElement);
     expect(Array.from(status.parentElement!.children)).toEqual([editorRegion, findings, status, footerActions]);
-    expect(within(footerActions).getByRole("button", { name: "document_library.review_cancel" })).toBeInTheDocument();
+    expect(within(footerActions).getByRole("button", { name: "document_library.review_later" })).toBeInTheDocument();
     const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
     expect(editor).toHaveTextContent("email phone");
     fireEvent.paste(editor, { clipboardData: { getData: () => "corrected " } });
@@ -157,19 +159,21 @@ it("keeps review status in the footer, saves plain-text edits and accepts the re
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
 });
 
-it("offers a visible close action and confirms before leaving the review", async () => {
-    render(<ReviewHarness />);
+it("leaves a document pending when the user defers review", async () => {
+    const onResult = vi.fn();
+    render(<ReviewHarness onResult={onResult} />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     await screen.findByRole("dialog");
 
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_close" }));
 
-    expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.review_cancel_confirmation_message");
+    expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.review_later_confirmation_message");
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_cancel_confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later_confirm" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
-    expect(cancelDocumentReviewApi).toHaveBeenCalledWith("review-1");
+    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
+    expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" });
 });
 
 it("discards unsaved text edits without saving them", async () => {
@@ -352,14 +356,14 @@ it("blocks browser-history navigation until unsaved edits are confirmed or kept"
     render(<RouterProvider router={router} />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
-    expect(screen.getByRole("button", { name: "document_library.review_cancel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_later" })).toBeInTheDocument();
     fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
 
     await act(async () => {
         await router.navigate(-1);
     });
     expect(await screen.findByText("document_library.review_leave_title")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "document_library.review_cancel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "document_library.review_later" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_keep_reviewing" }));
     expect(editor).toHaveTextContent("new email phone");
     expect(router.state.location.pathname).toBe("/");

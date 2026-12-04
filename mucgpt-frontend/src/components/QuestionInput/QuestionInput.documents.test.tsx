@@ -142,13 +142,17 @@ describe("QuestionInput sensitive documents", () => {
             fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
             fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_confirm" }));
         } else {
-            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_cancel" }));
-            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_cancel_confirm" }));
+            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_later" }));
+            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_later_confirm" }));
         }
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         await waitFor(() => expect(Boolean(screen.queryByText("document_library.guardrails_badge"))).toBe(confirm));
         expect(confirmDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 1 : 0);
-        expect(cancelDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 0 : 1);
+        expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
+        if (!confirm) {
+            expect(screen.queryByText("Antrag.txt")).not.toBeInTheDocument();
+            expect(announce).toHaveBeenCalledWith("document_library.review_deferred_to_library", { polite: true });
+        }
     });
 
     it("does not attach a completed review to a different chat", async () => {

@@ -964,6 +964,63 @@ async def test_confirm_retry_does_not_delete_the_published_body(ingestion, monke
 
 
 @pytest.mark.asyncio
+async def test_edited_upload_can_retry_publication_after_original_draft_cleanup(
+    ingestion, monkeypatch
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    original_key = sessions.rows()[0].review_state["original_storage_key"]
+    edited = await review.save_text(
+        user(), pending.id, snapshot.revision, "Contact user@example.org for help."
+    )
+    decided = await review.submit_decisions(
+        user(),
+        pending.id,
+        edited.revision,
+        [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(edited.occurrences))
+        ],
+    )
+    real_publish_review = DocumentRepository.publish_review
+    failed = False
+
+    async def fail_first_publish(self, *args, **kwargs):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise RuntimeError("temporary publication failure")
+        return await real_publish_review(self, *args, **kwargs)
+
+    monkeypatch.setattr(DocumentRepository, "publish_review", fail_first_publish)
+
+    with pytest.raises(services.DocumentStorageError, match="could not be published"):
+        await review.confirm(user(), pending.id, decided.revision)
+
+    namespace = get_document_namespace(user().user_id)
+    assert store.get(namespace, original_key) is None
+    row = sessions.rows()[0]
+    assert row.status == "pending_review"
+    assert (
+        row.review_state["original_storage_key"]
+        == row.review_state["draft_storage_key"]
+    )
+    assert original_key in row.review_state["draft_cleanup_keys"]
+
+    published = await review.confirm(user(), pending.id, decided.revision)
+
+    body = store.get(namespace, published.storage_key)
+    assert sessions.rows()[0].status == "ready"
+    assert body is not None and body.value["content"] == decided.text
+
+
+@pytest.mark.asyncio
 async def test_failed_redaction_state_update_tracks_staged_draft(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT

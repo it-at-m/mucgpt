@@ -1218,6 +1218,7 @@ class DocumentReviewService:
                         raise DocumentReviewConflictError(
                             "The document changed. Review it again."
                         )
+                state = staged_state
                 await write_document_storage_text(
                     user_info.user_id, publish_key, snapshot.text
                 )
@@ -1231,6 +1232,29 @@ class DocumentReviewService:
                     [item.model_dump() for item in snapshot.occurrences],
                 )
             if state.get("mode") == "new":
+                original_key = state.get("original_storage_key")
+                if isinstance(original_key, str) and original_key not in {
+                    publish_key,
+                    draft_key,
+                }:
+                    # Keep retries loadable after the original text is removed.
+                    # The current draft becomes the baseline only after its prior
+                    # edited state has already been recorded in review metadata.
+                    staged_state = dict(state)
+                    staged_state["original_storage_key"] = draft_key
+                    staged_state["draft_cleanup_keys"] = list(
+                        dict.fromkeys(
+                            [*state.get("draft_cleanup_keys", []), original_key]
+                        )
+                    )
+                    async with self.session_factory.begin() as session:
+                        if not await DocumentRepository(session).update_review_state(
+                            user_info.user_id, document_id, staged_state
+                        ):
+                            raise DocumentReviewConflictError(
+                                "The document changed. Review it again."
+                            )
+                    state = staged_state
                 for storage_key in retired:
                     if storage_key in {publish_key, draft_key}:
                         continue

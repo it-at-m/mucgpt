@@ -1,20 +1,24 @@
 from __future__ import annotations
 
+import asyncio
 import re
-from collections.abc import Iterable
-from contextlib import AsyncExitStack
+from collections.abc import AsyncGenerator, Iterable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from deepagents import FilesystemPermission
 from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
-from deepagents.backends.utils import create_file_data
+from deepagents.backends.protocol import WriteResult
+from deepagents.backends.utils import create_file_data, update_file_data
 from fastapi import HTTPException
+from langgraph.store.base import GetOp, Item, PutOp
 from langgraph.store.memory import InMemoryStore
 from langgraph.store.postgres import AsyncPostgresStore
-from psycopg_pool import AsyncConnectionPool
+from psycopg import AsyncConnection
+from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from config.settings import Settings
 from core.document_backend import DocumentBackend
@@ -91,6 +95,21 @@ def is_document_storage_key(document_id: str | UUID, storage_key: str) -> bool:
     return True
 
 
+@asynccontextmanager
+async def store_operation(operation: str) -> AsyncGenerator[None]:
+    """Report document-store pool state when it cannot supply a connection.
+
+    ``PoolTimeout`` means the operation never reached PostgreSQL, so logging the
+    pool counters distinguishes saturation from an unreachable database without
+    inspecting session payloads.
+    """
+    try:
+        yield
+    except PoolTimeout:
+        FileStoreManager.log_pool_timeout(operation)
+        raise
+
+
 def create_document_backend(user_id: str) -> StoreBackend:
     """Writable ingestion backend, usable outside graph execution.
 
@@ -110,16 +129,18 @@ async def delete_document_body(user_id: str, document_id: str | UUID) -> None:
     instead uses the store's exact-key deletion, which also succeeds when absent.
     Ownership/lifecycle coordination belongs to the document service.
     """
-    await FileStoreManager.get_store().adelete(
-        get_document_namespace(user_id), get_document_storage_key(document_id)
-    )
+    async with store_operation("delete document body"):
+        await FileStoreManager.get_store().adelete(
+            get_document_namespace(user_id), get_document_storage_key(document_id)
+        )
 
 
 async def read_document_storage_text(user_id: str, storage_key: str) -> str:
     """Read one owner-scoped extracted-text object without exposing its key."""
-    item = await FileStoreManager.get_store().aget(
-        get_document_namespace(user_id), storage_key
-    )
+    async with store_operation("read document body"):
+        item = await FileStoreManager.get_store().aget(
+            get_document_namespace(user_id), storage_key
+        )
     if item is None or not isinstance(item.value, dict):
         raise ValueError("Document body is unavailable")
     content = item.value.get("content")
@@ -130,18 +151,105 @@ async def read_document_storage_text(user_id: str, storage_key: str) -> str:
 
 async def delete_document_storage_key(user_id: str, storage_key: str) -> None:
     """Delete an exact server-selected storage key after lifecycle publication."""
-    await FileStoreManager.get_store().adelete(
-        get_document_namespace(user_id), storage_key
-    )
+    async with store_operation("delete document key"):
+        await FileStoreManager.get_store().adelete(
+            get_document_namespace(user_id), storage_key
+        )
+
+
+async def delete_document_key(user_id: str, document_id: str, storage_key: str) -> None:
+    """Idempotently delete one known body or draft key of a document."""
+    if storage_key == get_document_storage_key(document_id):
+        await delete_document_body(user_id, document_id)
+    else:
+        await delete_document_storage_key(user_id, storage_key)
 
 
 async def write_document_storage_text(
     user_id: str, storage_key: str, text: str
 ) -> None:
     """Write extracted text to a server-selected published or draft key."""
-    result = await create_document_backend(user_id).awrite(storage_key, text)
-    if result.error:
-        raise ValueError("Document body could not be stored")
+    async with store_operation("write document body"):
+        result = await create_document_backend(user_id).awrite(storage_key, text)
+        if result.error:
+            raise ValueError("Document body could not be stored")
+
+
+class DocumentStoreWriteFencedError(RuntimeError):
+    """The catalog row no longer permits an ingestion body write."""
+
+
+async def document_store_write(
+    user_id: str, document_id: str, storage_key: str, text: str
+) -> WriteResult:
+    """Write an ingestion body atomically with its catalog lifecycle check.
+
+    The normal store is backed by a pool and batches writes in a background
+    task. That makes cancellation of its caller insufficient to prove a queued
+    write cannot land later. Lease one store connection, lock and validate the
+    catalog row on it, and bind StoreBackend's write to that same connection.
+    The body write and lifecycle check then commit or roll back together.
+    """
+    canonical_id = str(UUID(document_id))
+    if not is_document_storage_key(canonical_id, storage_key):
+        raise ValueError("Document storage key does not match its catalog row")
+
+    async with store_operation("write document body"):
+        async with FileStoreManager.get_pool().connection() as connection:
+            # The pool is configured with dict_row; its unparameterized type
+            # cannot express that row factory to the store's generic signature.
+            connection = cast("AsyncConnection[dict[str, Any]]", connection)
+            async with connection.transaction():
+                cursor = await connection.execute(
+                    "SELECT status FROM documents "
+                    "WHERE id = %s AND user_id = %s FOR UPDATE",
+                    (canonical_id, user_id),
+                )
+                row = await cursor.fetchone()
+                if row is None or row.get("status") != "processing":
+                    raise DocumentStoreWriteFencedError(
+                        "Document is no longer accepting an ingestion write"
+                    )
+
+                # AsyncPostgresStore constructed with a connection (not a pool)
+                # runs abatch on this exact connection. Do not use aput here:
+                # it queues work independently of this transaction.
+                transaction_store = AsyncPostgresStore(conn=connection)
+                backend = StoreBackend(
+                    store=transaction_store,
+                    namespace=lambda _runtime: get_document_namespace(user_id),
+                )
+                try:
+                    namespace = get_document_namespace(user_id)
+                    item = cast(
+                        "Item | None",
+                        (
+                            await transaction_store.abatch(
+                                [GetOp(namespace, storage_key)]
+                            )
+                        )[0],
+                    )
+                    file_data = (
+                        create_file_data(text)
+                        if item is None
+                        else update_file_data(
+                            backend._convert_store_item_to_file_data(item), text
+                        )
+                    )
+                    file_data["encoding"] = "utf-8"
+                    value = backend._convert_file_data_to_store_value(file_data)
+                    await transaction_store.abatch(
+                        [PutOp(namespace, storage_key, value)]
+                    )
+                    return WriteResult(path=storage_key)
+                finally:
+                    # Its constructor starts an idle batch worker even though
+                    # this path only uses direct abatch calls. Avoid retaining
+                    # one idle worker task per document upload.
+                    batch_task = transaction_store._task
+                    if batch_task is not None and not batch_task.done():
+                        batch_task.cancel()
+                        await asyncio.gather(batch_task, return_exceptions=True)
 
 
 async def get_documents_for_agent(
@@ -274,6 +382,7 @@ class FileStoreManager:
         pool = AsyncConnectionPool(
             conninfo="",
             max_size=20,
+            timeout=settings.db.pool_timeout,
             open=False,
             check=AsyncConnectionPool.check_connection,
             kwargs=_create_connection_args(settings),
@@ -288,7 +397,7 @@ class FileStoreManager:
 
         FileStoreManager._pool = pool
         FileStoreManager._file_store = store
-        logger.info("FileStoreManager initialized")
+        logger.info("FileStoreManager initialized (pool %s)", pool.get_stats())
 
     @staticmethod
     async def close() -> None:
@@ -302,8 +411,32 @@ class FileStoreManager:
             FileStoreManager._file_store = None
 
     @staticmethod
+    def log_pool_timeout(operation: str) -> None:
+        """Report document-store pool counters when an operation gets no connection."""
+        pool = FileStoreManager._pool
+        if pool is None:
+            logger.error("Document store pool unavailable during %s", operation)
+            return
+        try:
+            stats: dict[str, Any] = dict(pool.get_stats())
+        except Exception:  # diagnostics must never mask the pool timeout
+            stats = {"stats": "unavailable"}
+        logger.error(
+            "Document store pool could not supply a connection during %s: %s",
+            operation,
+            stats,
+        )
+
+    @staticmethod
     def get_store() -> AsyncPostgresStore:
         """Return the document store, raising until initialization has succeeded."""
         if FileStoreManager._file_store is None:
             raise RuntimeError("FileStoreManager not initialized")
         return FileStoreManager._file_store
+
+    @staticmethod
+    def get_pool() -> AsyncConnectionPool:
+        """Return the pool so a fenced write can share its connection/transaction."""
+        if FileStoreManager._pool is None:
+            raise RuntimeError("FileStoreManager not initialized")
+        return FileStoreManager._pool

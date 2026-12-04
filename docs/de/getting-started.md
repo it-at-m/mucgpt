@@ -43,6 +43,7 @@ Existiert bereits ein `postgres-data`-Volume aus einem älteren Setup, legt eine
 
 ```bash
 podman compose exec postgres psql -U admin -d postgres -c "CREATE DATABASE assistants;"
+podman compose up -d
 ```
 
 Alternativ können Sie das Volume für einen frischen Start entfernen — dabei werden alle darin gespeicherten Datenbanken dauerhaft gelöscht:

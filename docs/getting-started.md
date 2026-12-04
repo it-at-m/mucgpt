@@ -43,6 +43,7 @@ If a `postgres-data` volume already exists from an older setup, changing `POSTGR
 
 ```bash
 podman compose exec postgres psql -U admin -d postgres -c "CREATE DATABASE assistants;"
+podman compose up -d
 ```
 
 Alternatively, remove the volume for a fresh start — this permanently deletes all databases stored in it:

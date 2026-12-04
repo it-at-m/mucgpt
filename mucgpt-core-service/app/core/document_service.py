@@ -870,6 +870,7 @@ class DocumentReviewService:
             if report is None and previous_sensitive.get("coverage") in {
                 "complete",
                 "incomplete",
+                "failed",
             }:
                 raise DocumentScanError(
                     "Sensitive-content scanning is disabled; edited text cannot be checked safely."

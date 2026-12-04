@@ -871,8 +871,9 @@ async def test_manual_rereview_without_scanning_preserves_known_preview_mask(ing
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stored_preview", ["[REDACTED] transfer", None])
+@pytest.mark.parametrize("coverage", ["incomplete", "failed"])
 async def test_manual_rereview_without_scanning_does_not_rebuild_legacy_preview(
-    ingestion, stored_preview
+    ingestion, stored_preview, coverage
 ):
     service, sessions, _, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT
@@ -895,7 +896,7 @@ async def test_manual_rereview_without_scanning_does_not_rebuild_legacy_preview(
                 "legacy_findings": findings,
                 "occurrences": None,
                 "confirmed_at": None,
-                "coverage": "incomplete",
+                "coverage": coverage,
             }
         }
 
@@ -933,9 +934,7 @@ async def test_manual_rereview_without_scanning_does_not_rebuild_legacy_preview(
     assert "Sommer2024!" not in unchanged.preview
     assert "DE89 3704 0044 0532 0130 00" not in unchanged.preview
     assert unchanged.guardrails.sensitive_content.findings
-    assert (
-        sessions.rows()[0].guardrails["sensitive_content"]["coverage"] == "incomplete"
-    )
+    assert sessions.rows()[0].guardrails["sensitive_content"]["coverage"] == coverage
 
 
 @pytest.mark.asyncio

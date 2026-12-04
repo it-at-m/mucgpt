@@ -652,7 +652,7 @@ export function useDocumentReview(scope?: string) {
                                             <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
                                                     {t("document_library.review_later_confirmation_message")}
-                                                    {dirty && ` ${t("document_library.review_unsaved_warning")}`}
+                                                    {hasUnsavedWork && ` ${t("document_library.review_unsaved_warning")}`}
                                                 </MessageBarBody>
                                             </MessageBar>
                                         ) : discardConfirmationOpen ? (

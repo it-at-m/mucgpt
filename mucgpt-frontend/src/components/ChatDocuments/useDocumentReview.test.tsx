@@ -359,6 +359,12 @@ it("warns before leaving or refreshing while a conflicted draft is available to 
     const reapplyButton = await screen.findByRole("button", { name: "document_library.review_reapply_edits" });
     expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("newer email phone");
     expect(screen.queryByRole("button", { name: "document_library.review_save_edits" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    const deferralMessage = screen.getByTestId("document-review-status");
+    expect(deferralMessage).toHaveTextContent("document_library.review_later_confirmation_message");
+    expect(deferralMessage).toHaveTextContent("document_library.review_unsaved_warning");
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_keep_reviewing" }));
+
     const beforeUnload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(beforeUnload);
     expect(beforeUnload.defaultPrevented).toBe(true);

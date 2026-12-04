@@ -76,6 +76,8 @@ function builtHtmlPath(resolved, pathPart) {
     let relative = path.relative(docsRoot, resolved);
     if (relative.endsWith(".md")) {
         relative = `${relative.slice(0, -3)}.html`;
+    } else if (relative.endsWith(".html")) {
+        // Keep explicit HTML targets as-is.
     } else if (pathPart.endsWith("/") || relative === "") {
         relative = path.join(relative, "index.html");
     } else {

@@ -1,15 +1,27 @@
 """Real PostgreSQL HTTP coverage for durable document failure states."""
 
+import asyncio
+import io
 import os
-from unittest.mock import AsyncMock, MagicMock
+from time import monotonic
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import anyio
+import psycopg
 import pytest
-from sqlalchemy import update
+from fastapi import UploadFile
+from langgraph.store.base import PutOp
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+from sqlalchemy import text, update
+from starlette.datastructures import Headers
 from tests.integration.postgres_http_harness import postgres_http_harness
 
 import core.document_service as document_service
+from config.settings import DocumentConfig
+from core import virtual_file_system_helper
 from core.virtual_file_system_helper import (
     FileStoreManager,
     create_document_backend,
@@ -45,6 +57,94 @@ async def _body_exists(user_id: str, document_id: str) -> bool:
     )
 
 
+async def _wait_for_blocked_lifecycle_update() -> None:
+    """Wait until a lifecycle UPDATE is blocked on another session's row lock."""
+    deadline = asyncio.get_running_loop().time() + 5
+    statement = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() "
+        "AND wait_event_type = 'Lock' "
+        "AND query LIKE 'UPDATE documents%' "
+        "AND pid <> pg_backend_pid()"
+    )
+    while asyncio.get_running_loop().time() < deadline:
+        async with DocumentCatalogManager.get_session_factory()() as session:
+            blocked = (await session.execute(statement)).scalar_one()
+        if blocked:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the lifecycle update never blocked on the row lock")
+
+
+async def _defer_commit_with_sleep(harness, table: str, seconds: float) -> None:
+    """Make every commit that touches one table sleep in a deferred trigger."""
+    function = f"slow_{table}_commit"
+    async with await psycopg.AsyncConnection.connect(
+        make_conninfo(**harness.database.connection_args, dbname=harness.database.name),
+        autocommit=True,
+    ) as connection:
+        await connection.execute(
+            sql.SQL(
+                "CREATE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql AS "
+                "$$ BEGIN PERFORM pg_sleep({}); RETURN NULL; END $$"
+            ).format(sql.Identifier(function), sql.Literal(seconds))
+        )
+        await connection.execute(
+            sql.SQL(
+                "CREATE CONSTRAINT TRIGGER {} AFTER INSERT OR UPDATE ON {} "
+                "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {}()"
+            ).format(
+                sql.Identifier(function),
+                sql.Identifier(table),
+                sql.Identifier(function),
+            )
+        )
+
+
+async def _committing_session_pid() -> int | None:
+    """Return the backend pid currently inside COMMIT, if any."""
+    async with DocumentCatalogManager.get_session_factory()() as session:
+        return await session.scalar(
+            text(
+                "SELECT pid FROM pg_stat_activity "
+                "WHERE datname = current_database() "
+                "AND pid <> pg_backend_pid() "
+                "AND state = 'active' AND query LIKE 'COMMIT%' "
+                "LIMIT 1"
+            )
+        )
+
+
+async def _audit_and_delay_document_commits(harness, seconds: float) -> None:
+    """Record every documents change at commit time and slow that commit down."""
+    async with await psycopg.AsyncConnection.connect(
+        make_conninfo(**harness.database.connection_args, dbname=harness.database.name),
+        autocommit=True,
+    ) as connection:
+        await connection.execute(
+            "CREATE TABLE document_commit_audit ("
+            "id bigserial PRIMARY KEY, op text NOT NULL, "
+            "old_status text, new_status text)"
+        )
+        await connection.execute(
+            sql.SQL(
+                "CREATE FUNCTION audit_document_commit() RETURNS trigger "
+                "LANGUAGE plpgsql AS $$ BEGIN "
+                "INSERT INTO document_commit_audit(op, old_status, new_status) VALUES ("
+                "TG_OP, "
+                "CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.status END, "
+                "CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.status END); "
+                "PERFORM pg_sleep({}); RETURN NULL; END $$"
+            ).format(sql.Literal(seconds))
+        )
+        await connection.execute(
+            "CREATE CONSTRAINT TRIGGER audit_document_commit "
+            "AFTER INSERT OR UPDATE OR DELETE ON documents "
+            "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
+            "EXECUTE FUNCTION audit_document_commit()"
+        )
+
+
 async def _assert_lock_released(document_id: str) -> None:
     async with document_work_lock(
         DocumentCatalogManager.get_session_factory(), document_id
@@ -64,10 +164,8 @@ async def test_failed_upload_phases_leave_no_durable_document(
         elif failure == "store":
             monkeypatch.setattr(
                 document_service,
-                "create_document_backend",
-                lambda _: MagicMock(
-                    awrite=AsyncMock(side_effect=RuntimeError("write failed"))
-                ),
+                "document_store_write",
+                AsyncMock(side_effect=RuntimeError("write failed")),
             )
         else:
             monkeypatch.setattr(
@@ -103,11 +201,11 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
             "mark_pending_review",
             AsyncMock(return_value=False),
         )
-        original_delete_key = document_service.delete_document_storage_key
+        original_delete_key = virtual_file_system_helper.delete_document_storage_key
         original_remove = DocumentRepository.remove_after_cleanup
         if cleanup_failure == "body":
             monkeypatch.setattr(
-                document_service,
+                virtual_file_system_helper,
                 "delete_document_storage_key",
                 AsyncMock(side_effect=RuntimeError("body cleanup failed")),
             )
@@ -129,7 +227,9 @@ async def test_failed_ingestion_cleanup_retains_a_retryable_deleting_row(
         )
         await _assert_lock_released(document_id)
         monkeypatch.setattr(
-            document_service, "delete_document_storage_key", original_delete_key
+            virtual_file_system_helper,
+            "delete_document_storage_key",
+            original_delete_key,
         )
         monkeypatch.setattr(
             DocumentRepository,
@@ -265,7 +365,7 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
         uploaded = await harness.upload_confirmed_document()
         assert uploaded.status_code == 200
         document_id = str(UUID(uploaded.json()["id"]))
-        original_delete = document_service.delete_document_body
+        original_delete = virtual_file_system_helper.delete_document_body
 
         with anyio.CancelScope() as caller:
 
@@ -275,7 +375,7 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
                 await anyio.sleep(0)
 
             monkeypatch.setattr(
-                document_service, "delete_document_body", cancel_after_body
+                virtual_file_system_helper, "delete_document_body", cancel_after_body
             )
             await harness.client.delete(f"/v1/documents/{document_id}")
 
@@ -283,3 +383,374 @@ async def test_cancelled_deletion_finishes_cleanup_and_releases_its_lock(
         assert await _catalog_document(harness.owner.user_id, document_id) is None
         assert not await _body_exists(harness.owner.user_id, document_id)
         await _assert_lock_released(document_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.asyncio
+async def test_late_store_write_is_fenced_from_deletion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deletion waits for a pending upload's catalog-row transaction."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        settings = DocumentConfig(
+            ingestion_timeout=10,
+            cleanup_timeout=0.05,
+            deletion_timeout=10,
+        )
+        monkeypatch.setattr(
+            document_service,
+            "get_settings",
+            lambda: SimpleNamespace(documents=settings),
+        )
+
+        write_started = anyio.Event()
+        allow_write = anyio.Event()
+        original_abatch = virtual_file_system_helper.AsyncPostgresStore.abatch
+
+        async def paused_abatch(store, ops):
+            operations = list(ops)
+            if any(isinstance(operation, PutOp) for operation in operations):
+                write_started.set()
+                await allow_write.wait()
+            return await original_abatch(store, operations)
+
+        monkeypatch.setattr(
+            virtual_file_system_helper.AsyncPostgresStore, "abatch", paused_abatch
+        )
+        upload = UploadFile(
+            io.BytesIO(b"source"),
+            filename="late-write.txt",
+            headers=Headers({"content-type": "text/plain"}),
+        )
+        ingestion = document_service.DocumentIngestionService(settings=settings)
+
+        ingestion_task = asyncio.create_task(
+            ingestion.ingest_document(harness.owner, upload)
+        )
+        reclamation_task: asyncio.Task | None = None
+        cleanup_tasks: list[asyncio.Task] = []
+        try:
+            with anyio.fail_after(2):
+                await write_started.wait()
+            ingestion_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await ingestion_task
+            cleanup_tasks = [
+                task
+                for task in document_service._background_tasks
+                if task.get_name().startswith("document-late-write-cleanup")
+            ]
+            assert len(cleanup_tasks) == 1
+            cleanup_tasks[0].cancel()
+            await asyncio.gather(cleanup_tasks[0], return_exceptions=True)
+
+            async with DocumentCatalogManager.get_session_factory()() as session:
+                rows = await DocumentRepository(session).list_documents(
+                    harness.owner.user_id
+                )
+            assert len(rows) == 1
+            document_id = rows[0].id
+            assert rows[0].status == "processing"
+            assert not await _body_exists(harness.owner.user_id, document_id)
+
+            reclamation_task = asyncio.create_task(
+                document_service.DocumentLibraryService().delete_document(
+                    harness.owner, document_id
+                )
+            )
+            # Prove the reclaimer reached the catalog row before releasing the
+            # writer; a fixed sleep could pass without overlap.
+            await _wait_for_blocked_lifecycle_update()
+            assert not reclamation_task.done()
+            row = await _catalog_document(harness.owner.user_id, document_id)
+            assert row is not None and row.status == "processing"
+
+            allow_write.set()
+            await asyncio.wait_for(reclamation_task, timeout=5)
+            assert await _catalog_document(harness.owner.user_id, document_id) is None
+            assert not await _body_exists(harness.owner.user_id, document_id)
+        finally:
+            allow_write.set()
+            if not ingestion_task.done():
+                ingestion_task.cancel()
+                await asyncio.gather(ingestion_task, return_exceptions=True)
+            for cleanup_task in cleanup_tasks:
+                if not cleanup_task.done():
+                    cleanup_task.cancel()
+            if cleanup_tasks:
+                await asyncio.gather(*cleanup_tasks, return_exceptions=True)
+            if reclamation_task is not None and not reclamation_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(reclamation_task), timeout=5)
+                except TimeoutError:
+                    reclamation_task.cancel()
+                    await asyncio.gather(reclamation_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_stalled_fenced_write_ends_itself_at_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A writer paused between statements cancels itself and releases the row lock."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        document_id = str(UUID(int=2))
+        storage_key = get_document_storage_key(document_id)
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            await DocumentRepository(session).reserve_document(
+                harness.owner.user_id,
+                filename="stalled.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+
+        write_started = anyio.Event()
+        allow_write = anyio.Event()
+        original_abatch = virtual_file_system_helper.AsyncPostgresStore.abatch
+
+        async def paused_abatch(store, ops):
+            operations = list(ops)
+            if any(isinstance(operation, PutOp) for operation in operations):
+                write_started.set()
+                await allow_write.wait()
+            return await original_abatch(store, operations)
+
+        monkeypatch.setattr(
+            virtual_file_system_helper.AsyncPostgresStore, "abatch", paused_abatch
+        )
+        started = monotonic()
+        writer = asyncio.create_task(
+            virtual_file_system_helper.document_store_write(
+                harness.owner.user_id,
+                document_id,
+                storage_key,
+                "stalled body",
+                deadline=started + 1.0,
+            )
+        )
+        try:
+            with anyio.fail_after(5):
+                await write_started.wait()
+
+            # The task runs outside any caller scope, so only its own budget can
+            # end a stall between statements. Assert elapsed time, not just that
+            # it eventually finished: a one-second deadline with a little
+            # scheduling slack, not an effectively unbounded wait.
+            done, _ = await asyncio.wait({writer}, timeout=4)
+            assert done, "the writer outlived its own deadline"
+            assert monotonic() - started < 3.0
+            with pytest.raises(TimeoutError):
+                writer.result()
+
+            # The cancelled transaction released the row lock: another session
+            # can lock the row immediately, and the row and body are unchanged.
+            async with DocumentCatalogManager.get_session_factory().begin() as session:
+                status = await session.scalar(
+                    text(
+                        "SELECT status FROM documents WHERE id = :id FOR UPDATE NOWAIT"
+                    ),
+                    {"id": document_id},
+                )
+            assert status == "processing"
+            assert not await _body_exists(harness.owner.user_id, document_id)
+        finally:
+            allow_write.set()
+            if not writer.done():
+                writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_stalled_catalog_commit_compensates_and_releases_the_work_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A COMMIT the server finishes after the deadline still leaves no row behind."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        await _audit_and_delay_document_commits(harness, 0.3)
+        settings = DocumentConfig(
+            ingestion_timeout=0.05, cleanup_timeout=5, deletion_timeout=5
+        )
+        monkeypatch.setattr(
+            document_service,
+            "get_settings",
+            lambda: SimpleNamespace(documents=settings),
+        )
+        document_id = str(UUID(int=7))
+        monkeypatch.setattr(document_service, "uuid4", lambda: UUID(document_id))
+        service = document_service.DocumentIngestionService(settings=settings)
+        upload = UploadFile(
+            io.BytesIO(b"source"),
+            filename="commit-stall.txt",
+            headers=Headers({"content-type": "text/plain"}),
+        )
+
+        with pytest.raises(
+            document_service.DocumentOperationTimeoutError, match="ingestion"
+        ):
+            await service.ingest_document(harness.owner, upload)
+
+        # The audit is written at commit time, so it proves the reservation
+        # COMMIT was reached and that compensation then saw the committed
+        # processing row instead of timing out before it was published.
+        async with DocumentCatalogManager.get_session_factory()() as session:
+            audit = [
+                tuple(row)
+                for row in (
+                    await session.execute(
+                        text(
+                            "SELECT op, old_status, new_status "
+                            "FROM document_commit_audit ORDER BY id"
+                        )
+                    )
+                ).all()
+            ]
+            assert (
+                await DocumentRepository(session).list_documents(harness.owner.user_id)
+                == []
+            )
+        assert ("INSERT", None, "processing") in audit
+        assert ("UPDATE", "processing", "deleting") in audit
+        assert ("DELETE", "deleting", None) in audit
+
+        # The row, its stored body, the work lock and the slot are all clear.
+        assert await _catalog_document(harness.owner.user_id, document_id) is None
+        assert not await _body_exists(harness.owner.user_id, document_id)
+        await _assert_lock_released(document_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", ["cancel", "deadline"])
+async def test_writer_commit_stop_keeps_the_slot_and_recovers_the_pool(
+    monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    """Ending the fenced writer inside COMMIT leaves a consistent row and pool."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        await _defer_commit_with_sleep(harness, "store", 1.0)
+        document_id = str(UUID(int=8))
+        storage_key = get_document_storage_key(document_id)
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            await DocumentRepository(session).reserve_document(
+                harness.owner.user_id,
+                filename="cancelled-commit.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+
+        deadline = monotonic() + 0.2 if stop == "deadline" else None
+        writer = asyncio.create_task(
+            virtual_file_system_helper.document_store_write(
+                harness.owner.user_id,
+                document_id,
+                storage_key,
+                "cancelled body",
+                deadline=deadline,
+            )
+        )
+        pid: int | None = None
+        try:
+            with anyio.fail_after(5):
+                while pid is None:
+                    pid = await _committing_session_pid()
+                    if pid is None:
+                        await anyio.sleep(0.01)
+            if stop == "cancel":
+                writer.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await writer
+            else:
+                with anyio.fail_after(10):
+                    with pytest.raises(TimeoutError):
+                        await writer
+        finally:
+            if not writer.done():
+                writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+
+        # The cancelled connection must be discarded (session gone) or recovered
+        # (idle, not left inside a transaction) before the pools close. Each poll
+        # uses a fresh session so the statistics snapshot cannot go stale.
+        with anyio.fail_after(5):
+            while True:
+                async with DocumentCatalogManager.get_session_factory()() as session:
+                    state = await session.scalar(
+                        text("SELECT state FROM pg_stat_activity WHERE pid = :pid"),
+                        {"pid": pid},
+                    )
+                assert state not in (
+                    "idle in transaction",
+                    "idle in transaction (aborted)",
+                ), state
+                if state is None or state == "idle":
+                    break
+                await anyio.sleep(0.02)
+
+        # The catalogue row still holds its slot: whether the delayed COMMIT
+        # landed or rolled back, the fence never published the document, and the
+        # row lock is gone with the cancelled transaction.
+        row = await _catalog_document(harness.owner.user_id, document_id)
+        assert row is not None and row.status == "processing"
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            assert (
+                await session.scalar(
+                    text(
+                        "SELECT status FROM documents WHERE id = :id FOR UPDATE NOWAIT"
+                    ),
+                    {"id": document_id},
+                )
+                == "processing"
+            )
+
+        # The pool either recovered that connection or discarded it: a second
+        # fenced write must still work.
+        other_id = str(UUID(int=9))
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            await DocumentRepository(session).reserve_document(
+                harness.owner.user_id,
+                filename="after-cancel.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=other_id,
+            )
+        result = await virtual_file_system_helper.document_store_write(
+            harness.owner.user_id,
+            other_id,
+            get_document_storage_key(other_id),
+            "recovered body",
+        )
+        assert not result.error
+
+        # Deleting the stalled document removes any body the cancelled commit
+        # left behind and frees its slot, which is the order callers rely on.
+        await document_service.DocumentLibraryService().delete_document(
+            harness.owner, document_id
+        )
+        assert await _catalog_document(harness.owner.user_id, document_id) is None
+        assert not await _body_exists(harness.owner.user_id, document_id)
+
+
+@pytest.mark.asyncio
+async def test_fenced_store_write_rejects_a_row_already_marked_deleting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A writer arriving after deletion starts cannot recreate the document body."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        document_id = str(UUID(int=1))
+        storage_key = get_document_storage_key(document_id)
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            repository = DocumentRepository(session)
+            await repository.reserve_document(
+                harness.owner.user_id,
+                filename="deleted.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+            assert await repository.mark_deleting(harness.owner.user_id, document_id)
+
+        with pytest.raises(virtual_file_system_helper.DocumentStoreWriteFencedError):
+            await virtual_file_system_helper.document_store_write(
+                harness.owner.user_id, document_id, storage_key, "late body"
+            )
+
+        assert not await _body_exists(harness.owner.user_id, document_id)

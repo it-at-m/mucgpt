@@ -35,6 +35,7 @@ async def test_checkpoint_pool_checks_connections_before_checkout(monkeypatch):
     pool_constructor.assert_called_once_with(
         conninfo="",
         max_size=20,
+        timeout=settings.db.pool_timeout,
         open=False,
         check=persistence.AsyncConnectionPool.check_connection,
         kwargs=persistence._create_connection_args(settings),

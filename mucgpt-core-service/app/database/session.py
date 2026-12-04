@@ -33,5 +33,14 @@ def create_engine_and_session_factory(
         hide_parameters=True,
         pool_pre_ping=True,
         pool_recycle=3600,
+        pool_timeout=settings.db.pool_timeout,
+        connect_args={
+            "timeout": settings.db.connect_timeout,
+            "server_settings": {
+                "statement_timeout": str(
+                    max(1, round(settings.db.statement_timeout * 1000))
+                )
+            },
+        },
     )
     return engine, async_sessionmaker(engine, expire_on_commit=False)

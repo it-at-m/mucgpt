@@ -38,6 +38,17 @@ def _create_connection_args(settings: Settings) -> dict[str, Any]:
         "password": db.password.get_secret_value(),
         "autocommit": True,
         "prepare_threshold": 0,
+        # Bound one connect attempt so a pool worker cannot hang forever and
+        # silently shrink the pool while operations queue behind it.
+        "connect_timeout": max(1, round(db.connect_timeout)),
+        # Detect a peer that vanished instead of leaving a leased connection and
+        # its transaction blocked forever. A server-side statement timeout cannot
+        # fire when the connection itself is gone, so TCP keepalives are what end
+        # a stuck read (~2 minutes with these values) and let psycopg discard it.
+        "keepalives": 1,
+        "keepalives_idle": 60,
+        "keepalives_interval": 10,
+        "keepalives_count": 6,
         # Return rows as dicts so queries can read columns by name. The
         # AsyncPostgresSaver sets this on its own cursors regardless.
         "row_factory": dict_row,
@@ -120,6 +131,7 @@ class PersistanceHelpers:
         pool = AsyncConnectionPool[AsyncConnection[dict[str, Any]]](
             conninfo="",
             max_size=20,
+            timeout=settings.db.pool_timeout,
             open=False,
             check=AsyncConnectionPool[AsyncConnection[dict[str, Any]]].check_connection,
             kwargs=_create_connection_args(settings),

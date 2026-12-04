@@ -8,7 +8,7 @@ Grundlagen der Konfiguration: wo Einstellungen abgelegt werden, wie Secrets bere
 
 ## Secrets
 
-**Speichern Sie niemals echte Secrets (Passwörter, API-Keys, Tokens) in `config.yaml`.** Konfigurationsdateien werden typischerweise als ConfigMaps gemountet (die Werte gelangen so in etcd) oder laufen Gefahr, in Git eingecheckt zu werden. Stellen Sie Secrets stattdessen über **Umgebungsvariablen** bereit — sie überschreiben immer YAML-Werte (siehe [Konfigurationspriorität](#konfigurationspriorität)).
+**Speichern Sie niemals echte Secrets (Passwörter, API-Keys, Tokens) in `config.yaml`.** Konfigurationsdateien werden typischerweise als ConfigMaps gemountet (die Werte gelangen so in etcd) oder laufen Gefahr, in Git eingecheckt zu werden. Stellen Sie Secrets stattdessen über **Umgebungsvariablen** bereit — sie überschreiben immer YAML-Werte (siehe [Konfigurationspriorität](#konfigurationsprioritat)).
 
 ```bash
 # Core service
@@ -27,7 +27,7 @@ LANGFUSE_HOST=https://your-langfuse-host.example.com
 
 Injizieren Sie sie über Kubernetes Secrets, `environment:`-Einträge in docker-compose oder einen Secret Manager — nicht über die gemountete YAML-Datei.
 
-API-Keys für Modelle werden **pro Provider** im Abschnitt `providers` konfiguriert (siehe [Modellkonfiguration über YAML](./models.md#modellkonfiguration-über-yaml)) und können pro Provider über Umgebungsvariablen überschrieben werden: `MUCGPT_CORE_PROVIDERS__<PROVIDER>__API_KEY`. Das mittlere Segment muss den Provider-Key widerspiegeln (Groß-/Kleinschreibung wird nicht unterschieden): Provider `my_gateway` ergibt `MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY`. Bevorzugen Sie Provider-Keys ohne Bindestrich, damit der Variablenname ein gültiger Shell-Bezeichner ist. Ganze Abschnitte können auch ersetzt werden: `MUCGPT_CORE_PROVIDERS` (JSON-Objekt) und `MUCGPT_CORE_MODELS` (JSON-Array, siehe [unten](./models.md#modellkonfiguration-über-umgebungsvariablen)) — diese lassen sich ihrerseits als Secrets injizieren.
+API-Keys für Modelle werden **pro Provider** im Abschnitt `providers` konfiguriert (siehe [Modellkonfiguration über YAML](./models.md#modellkonfiguration-uber-yaml)) und können pro Provider über Umgebungsvariablen überschrieben werden: `MUCGPT_CORE_PROVIDERS__<PROVIDER>__API_KEY`. Das mittlere Segment muss den Provider-Key widerspiegeln (Groß-/Kleinschreibung wird nicht unterschieden): Provider `my_gateway` ergibt `MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY`. Bevorzugen Sie Provider-Keys ohne Bindestrich, damit der Variablenname ein gültiger Shell-Bezeichner ist. Ganze Abschnitte können auch ersetzt werden: `MUCGPT_CORE_PROVIDERS` (JSON-Objekt) und `MUCGPT_CORE_MODELS` (JSON-Array, siehe [unten](./models.md#modellkonfiguration-uber-umgebungsvariablen)) — diese lassen sich ihrerseits als Secrets injizieren.
 
 > **Warnung:** Die Umgebungsvariablen `MUCGPT_CORE_LANGFUSE__*` werden **nicht mehr gelesen** (still ignoriert) — ein häufiger Migrationsfehler. Langfuse wird ausschließlich über die Standard-SDK-Variablen `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` und `LANGFUSE_HOST` konfiguriert (ohne Angabe wird standardmäßig Langfuse Cloud verwendet). Das Tracing verhält sich fehlertolerant: Ohne Zugangsdaten protokolliert der Core-Dienst dies und läuft mit deaktiviertem Tracing.
 
@@ -107,3 +107,15 @@ MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY=sk-...  # → providers.my_gateway.ap
 ```
 
 > **Warnung:** Die Umgebungsvariablen `MUCGPT_CORE_LANGFUSE__*` werden nicht mehr gelesen (still ignoriert). Verwenden Sie stattdessen die Standard-Variablen `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` — siehe [Secrets](#secrets).
+
+## Aktualisierung von älteren Versionen
+
+Das Konfigurationsformat hat sich im Laufe der Zeit geändert. Diese Schritte gelten beim Aktualisieren einer bestehenden Installation:
+
+- **Stellen Sie Ihre `config.yaml`-Schlüssel auf Kleinschreibung um** (z. B. `models:`, `redis:`, `host:`, `password:`). Die meisten älteren YAML-Schlüssel in GROSSSCHREIBUNG werden ignoriert — ein `SSO:`-Abschnitt auf oberster Ebene sowie `ROLE`/`ADMIN_ROLE` unter `sso` **scheitern jedoch an der Startvalidierung** mit einer aussagekräftigen Fehlermeldung, weil stilles Ignorieren die SSO-Rollenprüfung deaktivieren würde. Andere Fehler führen ebenfalls zu einem lauten Startfehler (fehlende erforderliche Datenbankfelder, leere Modellliste).
+- **Verschieben Sie die Modell-Verbindungseinstellungen in einen `providers`-Abschnitt** und referenzieren Sie ihn von jedem Modell über `provider: <key>` (siehe [Modellkonfiguration](./models.md#modellkonfiguration-uber-yaml)). Inline `type`/`endpoint`/`api_key`/`api_version` an `models[]`-Einträgen werden beim Start mit einem Verweis auf das neue Schema abgelehnt.
+- **Ersetzen Sie die Umgebungsvariablen `MUCGPT_CORE_LANGFUSE__*` durch die Standardvariablen `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST`** — die alten Variablen mit Präfix werden stillschweigend ignoriert (siehe [Secrets](#secrets)).
+- **Ersetzen Sie `MUCGPT_ASSISTANT_DATABASE_URL` durch verschachtelte DB-Einstellungen** wie `MUCGPT_ASSISTANT_DB__HOST`, `__NAME`, `__USER` und `__PASSWORD`. Der Override über die vollständige URL wird nicht mehr unterstützt; fehlende verschachtelte Einstellungen scheitern beim Migrationsstart mit einer aussagekräftigen Fehlermeldung.
+- **Entfernen Sie `MIGRATION_SHOW_SQL` aus den Assistant-Migrations-Jobs.** Er wird nicht mehr unterstützt und ignoriert.
+
+Betreiber, die eine bestimmte Einstellung suchen: Die [Einstellungsübersicht](./feature-overview.md) listet alle Funktionsschalter und die zuständige Seite auf.

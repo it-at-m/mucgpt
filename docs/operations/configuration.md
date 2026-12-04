@@ -108,3 +108,15 @@ MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY=sk-...  # → providers.my_gateway.ap
 ```
 
 > **Warning:** `MUCGPT_CORE_LANGFUSE__*` environment variables are no longer read (silently ignored). Use the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` variables instead — see [Secrets](#secrets).
+
+## Upgrading from older versions
+
+The configuration format has changed over time. These steps apply when upgrading an existing installation:
+
+- **Lowercase the `config.yaml` keys** (e.g. `models:`, `redis:`, `host:`, `password:`). Most legacy uppercase keys are ignored — but a top-level `SSO:` section and `ROLE`/`ADMIN_ROLE` under `sso` **fail startup validation** with an actionable error, because silently ignoring them would disable the SSO role check. Other mistakes also fail loudly at startup (missing required database fields, empty models list).
+- **Move model connection settings into a `providers` section** and reference it from each model via `provider: <key>` (see [Models Configuration](./models.md#models-configuration-yaml)). Inline `type`/`endpoint`/`api_key`/`api_version` on `models[]` entries are rejected at startup with a pointer to the new scheme.
+- **Replace `MUCGPT_CORE_LANGFUSE__*` environment variables with the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST`** — the old prefixed variables are silently ignored (see [Secrets](#secrets)).
+- **Replace `MUCGPT_ASSISTANT_DATABASE_URL` with nested DB settings** such as `MUCGPT_ASSISTANT_DB__HOST`, `__NAME`, `__USER`, and `__PASSWORD`. The full-URL override is no longer supported; missing nested settings fail migration startup with an actionable error.
+- **Remove `MIGRATION_SHOW_SQL` from assistant migration jobs.** It is no longer supported and is ignored.
+
+Operators looking for a specific setting: [Settings overview](./feature-overview.md) lists every feature toggle and its owning page.

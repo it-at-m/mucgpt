@@ -1,0 +1,57 @@
+---
+title: Einstellungsübersicht
+---
+
+# Einstellungsübersicht
+
+Alles, was Betreiber ein-, ausschalten oder justieren können — und wo die Details stehen. Alle Einstellungen erfolgen in `core.config.yaml` oder `assistant.config.yaml`, alternativ über Umgebungsvariablen mit dem Präfix `MUCGPT_CORE_` / `MUCGPT_ASSISTANT_` (siehe [Konfigurationsgrundlagen](./configuration.md)).
+
+Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabstimmung ohne sichtbare Auswirkung ist bei der jeweiligen Funktion dokumentiert.
+
+## Modelle & Prompts
+
+| Einstellung                                              | Dienst | Standard                                            | Steuert                                                     | Details                                  |
+| -------------------------------------------------------- | ------ | --------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------- |
+| `providers`, `models`                                    | core   | erforderlich                                        | LLM-Endpunkte und die in der Oberfläche angebotenen Modelle | [Sprachmodelle](./models.md)             |
+| `models[].model_info` (Temperatur, Reasoning, Vision, …) | core   | modellabhängig                                      | Verhalten je Modell und Metadaten in der Modellauswahl      | [Sprachmodelle](./models.md)             |
+| `fallback_reasoning_effort`                              | core   | `low`                                               | Reasoning-Aufwand, wenn eine Anfrage keinen setzt           | [Sprachmodelle](./models.md)             |
+| `prompts`                                                | core   | eingecheckte Fallbacks; Langfuse falls konfiguriert | Systemanweisungen und Generierungs-Prompts                  | [Prompts](./prompts.md)                  |
+| `transcription_enabled`, `transcription_model`           | core   | `false` / nicht gesetzt                             | Diktat per Speech-to-Text im Browser                        | [Modelle im Browser](./transcription.md) |
+
+## Identität & Zugriff
+
+| Einstellung                          | Dienst          | Standard      | Steuert                                                  | Details                  |
+| ------------------------------------ | --------------- | ------------- | -------------------------------------------------------- | ------------------------ |
+| `sso.role`, `sso.admin_role`, Claims | core, assistant | nicht gesetzt | Wer MUCGPT nutzen darf und wer die Admin-API nutzen darf | [SSO & Rollen](./sso.md) |
+| `ldap.*`                             | assistant       | deaktiviert   | Abteilungsbaum für die Freigabe von Assistenten          | [LDAP](./ldap.md)        |
+
+## Konnektoren
+
+| Einstellung                            | Dienst | Standard                             | Steuert                                       | Details         |
+| -------------------------------------- | ------ | ------------------------------------ | --------------------------------------------- | --------------- |
+| `mcp.sources`, `mcp.cache_ttl`         | core   | keine Quellen / 12 h                 | externe MCP-Tool-Server und Tool-Cache        | [MCP](./mcp.md) |
+| `mcp.sources.*.run_limit`, `overrides` | core   | 10 Aufrufe pro Nutzeranfrage je Tool | Budgets für MCP-Toolaufrufe                   | [MCP](./mcp.md) |
+| `models[].deep_agent.*`                | core   | je Modell; `read_file`/`grep` 20     | integrierte Deep-Agents-Werkzeuge und Budgets | [MCP](./mcp.md) |
+
+## Dokumente, Canvas und Links
+
+| Einstellung                                           | Dienst | Standard                  | Steuert                                                        | Details                                      |
+| ----------------------------------------------------- | ------ | ------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| `parser_backend`, `xberg_url`, `xberg_timeout`        | core   | `none` (aus)              | Dokumentenparsing über den Xberg-Dienst                        | [Dokumente](./documents.md)                  |
+| `documents.guardrails.sensitive_content.*`            | core   | aktiviert                 | Warnung bei personenbezogenen Daten/Secrets                    | [Dokumente](./documents.md)                  |
+| `canvas_allowed_html_tags`                            | core   | `["u"]`                   | rohe HTML-Tags, die die Canvas rendern darf                    | [Canvas](./canvas-whitelist.md)              |
+| `canvas_content_max_chars`, `canvas_editor_max_chars` | core   | 262 144 / 524 288 Zeichen | wie viel Canvas-Inhalt gelesen, gespeichert und editierbar ist | [Canvas](./canvas-whitelist.md)              |
+| `allowed_link_domains`                                | core   | `[]`                      | vertrauenswürdige Domains für Links und Bilder                 | [Links & Bilder](./link-domain-allowlist.md) |
+
+## Governance
+
+| Einstellung                                                | Dienst    | Standard       | Steuert                                                 | Details                                            |
+| ---------------------------------------------------------- | --------- | -------------- | ------------------------------------------------------- | -------------------------------------------------- |
+| `classifications.*`                                        | core      | leer           | Stufen für Vertraulichkeit und personenbezogene Daten   | [Datenschutzstufen](./data-protection-policies.md) |
+| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU-AI-Act-Prüfung von Assistenten-Prompts               | [KI-Governance](../ai-governance.md)               |
+| `compliance_require_legal_review`                          | assistant | `true`         | hält Hochrisiko-Versionen für die rechtliche Prüfung an | [KI-Governance](../ai-governance.md)               |
+| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | Cache für Prüfergebnisse                                | [KI-Governance](../ai-governance.md)               |
+
+## Funktionen im Browser
+
+Einige Funktionen laufen vollständig im Browser der Nutzenden: Die Bereitstellung schaltet sie nur frei, keine Inhalte verlassen das Gerät. Das gilt derzeit für Speech-to-Text-Diktat — die Audiodaten werden lokal transkribiert, nur der erzeugte Text landet im Chat-Eingabefeld. Modellauswahl, Hardware-Anforderungen und der Schalter stehen unter [Modelle im Browser](./transcription.md).

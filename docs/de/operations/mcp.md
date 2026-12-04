@@ -4,9 +4,11 @@ title: MCP
 
 # MCP (optional)
 
-Neben statischen Werkzeugen ermöglicht MUCGPT die Konfiguration von MCP-Quellen, für die MCP-Tools abgerufen und aufgerufen werden können.
+Neben statischen Werkzeugen erlaubt MUCGPT die Konfiguration von MCP-Quellen, deren Werkzeuge abgerufen und aufgerufen werden können.
 
-Konfigurieren Sie MCP in der `core.config.yaml` im Abschnitt `mcp`:
+## Quellen
+
+Konfigurieren Sie MCP in `core.config.yaml` im Abschnitt `mcp`:
 
 ```yaml
 mcp:
@@ -17,21 +19,72 @@ mcp:
     cache_ttl: 43200 # seconds, default: 12h
 ```
 
-Oder über Umgebungsvariablen:
+Oder über eine Umgebungsvariable:
 
 ```bash
 export MUCGPT_CORE_MCP__SOURCES='{"<source_id>": {"url": "...", "transport": "sse"}}'
 export MUCGPT_CORE_MCP__CACHE_TTL=43200
 ```
 
-- `sources`: Map mit den Konfigurationen der MCP-Quellen.
+- `sources`: Map der MCP-Quellkonfigurationen.
     - `<source_id>`: Eindeutige ID einer MCP-Quelle.
         - `url`: URL des MCP-Endpunkts.
-        - `forward_token`: Gibt an, ob das für die Authentifizierung verwendete OAuth-2.0-JWT-Token an den MCP-Endpunkt weitergeleitet werden soll. Aktivieren Sie dies nur für HTTPS-Endpunkte oder vertrauenswürdige interne Netzwerke – über unverschlüsseltes HTTP kann jeder, der die Verbindung mitliest, das Token erfassen.
         - `transport`: Transportprotokoll (`"sse"` oder `"streamable_http"`), siehe <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
-- `cache_ttl`: Time-to-Live der zwischengespeicherten MCP-Tools in Sekunden (Standard: 12h).
+        - `group`: Gruppe, unter der die Werkzeuge der Quelle in der Oberfläche erscheinen (Standard: die Quell-ID). Nutzende wählen Werkzeuggruppen aus, nicht einzelne Werkzeuge.
+- `cache_ttl`: Time-to-Live der zwischengespeicherten MCP-Werkzeuge in Sekunden (Standard: 12h).
+- `force_reload`: Wenn `true`, wird der Werkzeug-Cache umgangen und die Werkzeuge beim nächsten Laden neu erkannt (Standard: `false`). Nützlich nach Änderungen an einem MCP-Server; ein Neustart ist dafür nicht nötig.
 
-## Budgets für Werkzeugaufrufe
+MCP-Werkzeuge werden pro Nutzer ermittelt und für die konfigurierte `cache_ttl` in Redis/Valkey zwischengespeichert; serverseitige Änderungen werden nach Ablauf des Caches oder nach einem erzwungenen Neuladen sichtbar.
+
+## Authentifizierung
+
+Zugangsdaten werden pro MCP-Quelle konfiguriert:
+
+```yaml
+mcp:
+    sources:
+        knowledge:
+            url: "https://mcp.example.org/mcp"
+            transport: "streamable_http"
+            forward_token: true
+            headers:
+                X-Client: "mucgpt"
+```
+
+- `forward_token`: Gibt an, ob das für die Authentifizierung verwendete OAuth-2.0-JWT-Token an den MCP-Endpunkt weitergeleitet werden soll. Aktivieren Sie dies nur für HTTPS-Endpunkte oder vertrauenswürdige interne Netzwerke — über unverschlüsseltes HTTP kann jeder, der die Verbindung mitliest, das Token erfassen.
+- `headers`: Statische Header, die bei jeder Anfrage an diese Quelle gesendet werden. Werte werden als Secrets behandelt; ein `authorization`-Eintrag wird ignoriert — verwenden Sie stattdessen `forward_token`.
+- `forward_auth_override`: Ersetzt das weitergeleitete Token durch einen festen Wert. Erfordert `forward_token: true` (Konfigurationen ohne diese Angabe scheitern an der Startvalidierung).
+
+MCP-Zugangsdaten sind als Secret-Typen modelliert, ausgehende Aufrufe materialisieren sie jedoch zur Laufzeit in HTTP-Headern. Der Mechanismus reduziert Lecks in Konfiguration und Logs; er garantiert keine Vertraulichkeit gegenüber Laufzeit-Einblicken (Prozessspeicher, Crash-Dumps, ausführliches HTTP-Logging, TLS-terminierende Proxys). Siehe [Umgang mit MCP-Zugangsdaten](../../development/workflow.md#mcp-credential-handling-security-note).
+
+## Freigabe und Datenklassifizierung
+
+MCP-Werkzeuge können vor der Ausführung eine ausdrückliche Entscheidung der Nutzenden verlangen:
+
+```yaml
+mcp:
+    sources:
+        knowledge:
+            url: "https://mcp.example.org/mcp"
+            transport: "streamable_http"
+            require_approval: true
+            data_classification: "internal" # public | internal | confidential
+```
+
+- `require_approval` (Standard: `false`): Jeder Aufruf eines Werkzeugs dieser Quelle wartet auf die Freigabe durch die Nutzenden. Die Bestätigung zeigt Werkzeugname, Argumente und die konfigurierte Datenklassifizierung.
+- `data_classification` (Standard: `public`): Sensitivitätskennzeichnung in dieser Bestätigung. Sie informiert die Nutzenden; sie blockiert die Ausführung nicht.
+
+Beide Werte und die UI-Gruppe lassen sich pro erkanntem Werkzeug über `overrides` überschreiben:
+
+```yaml
+overrides:
+    - name: "read_document"
+      group: "Dokumente"
+      require_approval: false
+      data_classification: "public"
+```
+
+## Budgets für Toolaufrufe
 
 MCP- und lokale Werkzeuge dürfen standardmäßig 10 Aufrufe pro Nutzeranfrage ausführen, einschließlich Fortsetzungen nach Freigaben. Setzen Sie `run_limit` bei einer MCP-Quelle, um diesen Standardwert pro Werkzeug zu ersetzen; Quell-Limits gelten auch für neu entdeckte oder umbenannte Werkzeuge. Ein optionaler `overrides`-Eintrag kann das Quell-Limit für einen exakt ermittelten Werkzeugnamen ersetzen. Explizites `null` bedeutet unbegrenzt:
 
@@ -62,3 +115,5 @@ deep_agent:
 ```
 
 Die aktivierten Werkzeuge `read_file` und `grep` erlauben standardmäßig jeweils 20 Aufrufe pro Nutzeranfrage. Teilweise Overrides behalten nicht angegebene Standardwerte bei; explizites `null` deaktiviert ein einzelnes Limit. Andere integrierte Werkzeuge sind unbegrenzt, sofern hier nichts konfiguriert ist.
+
+Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

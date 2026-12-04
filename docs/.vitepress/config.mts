@@ -58,27 +58,48 @@ export default withMermaid(
                             ]
                         },
                         {
-                            text: "Operations",
+                            text: "Getting started",
                             items: [
-                                { text: "Getting Started", link: "/getting-started" },
-                                { text: "Configuration", link: "/operations/configuration" },
-                                { text: "Models", link: "/operations/models" },
-                                { text: "Prompts", link: "/operations/prompts" },
-                                { text: "Documents", link: "/operations/documents" },
-                                { text: "Data protection policies", link: "/operations/data-protection-policies" },
-                                { text: "Transcription", link: "/operations/transcription" },
-                                { text: "Canvas HTML whitelist", link: "/operations/canvas-whitelist" },
-                                { text: "Link domain allowlist", link: "/operations/link-domain-allowlist" },
-                                { text: "LDAP", link: "/operations/ldap" },
-                                { text: "SSO", link: "/operations/sso" },
-                                { text: "MCP", link: "/operations/mcp" },
-                                { text: "Docker stack", link: "/operations/docker-stack" },
+                                { text: "Quick start", link: "/getting-started" },
+                                { text: "Configuration basics", link: "/operations/configuration" },
+                                { text: "Deployment", link: "/operations/docker-stack" },
                                 { text: "Troubleshooting", link: "/operations/troubleshooting" }
                             ]
                         },
                         {
+                            text: "Identity & access",
+                            items: [
+                                { text: "SSO & roles", link: "/operations/sso" },
+                                { text: "LDAP organization tree", link: "/operations/ldap" }
+                            ]
+                        },
+                        {
+                            text: "Models & prompts",
+                            items: [
+                                { text: "Language models", link: "/operations/models" },
+                                { text: "Prompts", link: "/operations/prompts" },
+                                { text: "On-device models", link: "/operations/transcription" }
+                            ]
+                        },
+                        {
+                            text: "Connectors",
+                            items: [{ text: "MCP & tool budgets", link: "/operations/mcp" }]
+                        },
+                        {
+                            text: "Feature configuration",
+                            items: [
+                                { text: "Settings overview", link: "/operations/feature-overview" },
+                                { text: "Documents", link: "/operations/documents" },
+                                { text: "Canvas", link: "/operations/canvas-whitelist" },
+                                { text: "Links & images", link: "/operations/link-domain-allowlist" }
+                            ]
+                        },
+                        {
                             text: "Governance",
-                            items: [{ text: "AI Governance & Compliance", link: "/ai-governance" }]
+                            items: [
+                                { text: "AI governance & compliance", link: "/ai-governance" },
+                                { text: "Data protection levels", link: "/operations/data-protection-policies" }
+                            ]
                         },
                         {
                             text: "Project",
@@ -151,27 +172,48 @@ export default withMermaid(
                             ]
                         },
                         {
-                            text: "Betrieb",
+                            text: "Erste Schritte",
                             items: [
-                                { text: "Erste Schritte", link: "/de/getting-started" },
-                                { text: "Konfiguration", link: "/de/operations/configuration" },
-                                { text: "Modelle", link: "/de/operations/models" },
-                                { text: "Prompts", link: "/de/operations/prompts" },
-                                { text: "Dokumente", link: "/de/operations/documents" },
-                                { text: "Datenschutzrichtlinien", link: "/de/operations/data-protection-policies" },
-                                { text: "Transkription", link: "/de/operations/transcription" },
-                                { text: "Canvas-HTML-Whitelist", link: "/de/operations/canvas-whitelist" },
-                                { text: "Link-Domain-Allowlist", link: "/de/operations/link-domain-allowlist" },
-                                { text: "LDAP", link: "/de/operations/ldap" },
-                                { text: "SSO", link: "/de/operations/sso" },
-                                { text: "MCP", link: "/de/operations/mcp" },
-                                { text: "Docker-Stack", link: "/de/operations/docker-stack" },
+                                { text: "Schnellstart", link: "/de/getting-started" },
+                                { text: "Konfigurationsgrundlagen", link: "/de/operations/configuration" },
+                                { text: "Bereitstellung", link: "/de/operations/docker-stack" },
                                 { text: "Fehlerbehebung", link: "/de/operations/troubleshooting" }
                             ]
                         },
                         {
+                            text: "Identität & Zugriff",
+                            items: [
+                                { text: "SSO & Rollen", link: "/de/operations/sso" },
+                                { text: "LDAP-Organisationsbaum", link: "/de/operations/ldap" }
+                            ]
+                        },
+                        {
+                            text: "Modelle & Prompts",
+                            items: [
+                                { text: "Sprachmodelle", link: "/de/operations/models" },
+                                { text: "Prompts", link: "/de/operations/prompts" },
+                                { text: "Modelle im Browser", link: "/de/operations/transcription" }
+                            ]
+                        },
+                        {
+                            text: "Konnektoren",
+                            items: [{ text: "MCP & Tool-Budgets", link: "/de/operations/mcp" }]
+                        },
+                        {
+                            text: "Features",
+                            items: [
+                                { text: "Einstellungsübersicht", link: "/de/operations/feature-overview" },
+                                { text: "Dokumente", link: "/de/operations/documents" },
+                                { text: "Canvas", link: "/de/operations/canvas-whitelist" },
+                                { text: "Links & Bilder", link: "/de/operations/link-domain-allowlist" }
+                            ]
+                        },
+                        {
                             text: "Governance",
-                            items: [{ text: "KI-Governance & Compliance", link: "/de/ai-governance" }]
+                            items: [
+                                { text: "KI-Governance & Compliance", link: "/de/ai-governance" },
+                                { text: "Datenschutzstufen", link: "/de/operations/data-protection-policies" }
+                            ]
                         },
                         {
                             text: "Projekt",

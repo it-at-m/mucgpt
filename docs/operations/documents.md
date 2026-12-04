@@ -50,6 +50,8 @@ documents:
 Documents uploaded before the scan existed, or while it was disabled, are not
 flagged.
 
+The confidentiality and personal-data levels shown for uploaded documents are configured separately under [Data protection levels](./data-protection-policies.md).
+
 ## Virtual filesystem for selected documents
 
 After a document is uploaded and parsed, its extracted text is stored in the
@@ -80,3 +82,5 @@ models:
 
 If these tools are omitted, documents can still be uploaded and their excerpts
 can appear in the prompt, but the model cannot access the virtual filesystem.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

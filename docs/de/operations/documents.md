@@ -49,6 +49,8 @@ documents:
 
 Dokumente, die hochgeladen wurden, bevor der Scan existierte oder während er deaktiviert war, werden nicht markiert.
 
+Die für hochgeladene Dokumente angezeigten Stufen für Vertraulichkeit und personenbezogene Daten werden separat unter [Datenschutzstufen](./data-protection-policies.md) konfiguriert.
+
 ## Virtuelles Dateisystem für ausgewählte Dokumente
 
 Nachdem ein Dokument hochgeladen und geparst wurde, wird sein extrahierter Text im
@@ -79,3 +81,5 @@ models:
 
 Werden diese Werkzeuge weggelassen, können Dokumente weiterhin hochgeladen werden und ihre Auszüge
 können im Prompt erscheinen, aber das Modell kann nicht auf das virtuelle Dateisystem zugreifen.
+
+Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

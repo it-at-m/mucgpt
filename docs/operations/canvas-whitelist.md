@@ -1,13 +1,33 @@
 ---
-title: Canvas HTML whitelist
+title: Canvas
 ---
 
-# Canvas HTML whitelist
+# Canvas
 
-The canvas supports GFM markdown plus a small allowlist of raw HTML tags that GFM cannot express (default: `<u>` for underline — users get a toolbar button, agents may write `<u>text</u>`):
+The canvas supports GFM markdown plus a small allowlist of raw HTML tags, and it is bounded by two content limits.
+
+## HTML whitelist
+
+GFM cannot express a few formatting needs, so the canvas allows a small allowlist of raw HTML tags (default: `<u>` for underline — users get a toolbar button, agents may write `<u>text</u>`):
 
 ```yaml
 canvas_allowed_html_tags: ["u"] # default; [] disables raw HTML entirely
 ```
 
 The list is exposed to the frontend via `/config`, embeds the allowed tags into the `canvas_write`/`canvas_edit` tool descriptions, and the frontend sanitizer escapes every other raw HTML tag to literal text. Tags may not carry attributes. Entries must be lowercase plain tag names — and must be part of the release's supported set (`SUPPORTED_CANVAS_HTML_TAGS` in `mucgpt-core-service/app/config/settings.py`, mirroring `CANVAS_SUPPORTED_HTML_TAGS` in `mucgpt-frontend/src/components/Canvas/canvasHtmlWhitelist.ts`): the config may only **restrict**, never extend — a tag the editor schema does not understand cannot be rendered, serialized, or exported, so referencing one fails core startup. Extending the whitelist requires a core+frontend release.
+
+## Content limits
+
+Two limits bound the canvas, measured in characters:
+
+```yaml
+canvas_content_max_chars: 262144 # default 256 × 1024 — persisted content and agent interaction
+canvas_editor_max_chars: 524288 # default 512 × 1024 — editor input limit
+```
+
+- `canvas_content_max_chars`: cap for content persisted with the conversation and for agent interaction. Agent writes are clipped here. Content typed in the editor may exceed it up to the editor limit — it is then readable and exportable but not saved.
+- `canvas_editor_max_chars`: editor input limit. Longer pastes are clipped to this value.
+
+The warning threshold is 95 % of the content limit: above it the editor warns and greys out the overflow, and the agent does not read the greyed part. Both values must be positive; configs are validated at startup.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

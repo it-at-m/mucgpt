@@ -23,3 +23,5 @@ Der optionale Abschnitt `prompts` ordnet die vom Core-Dienst verwendeten Prompt-
 ### Lokale Fallback-Prompts
 
 Jeder der obigen Prompts liegt zusätzlich als eingecheckter Markdown-Fallback in `mucgpt-core-service/app/agent/prompt_pool/` (mit den Unterordnern `defaults/`, `generation_prompts/` und `compliance_prompts/`). Alle Fallbacks sind auf Englisch verfasst. Ohne Langfuse-Konfiguration sind diese Dateien maßgeblich. Mit konfiguriertem Langfuse wird der lokale Inhalt als Fallback an Langfuse übergeben: Langfuse-Prompts gewinnen, solange sie verfügbar sind, und die eingecheckten Dateien halten den Dienst lauffähig, wenn sie es nicht sind. Bereitstellungen können jeden Prompt über die obige `prompts`-Zuordnung überschreiben; die eingecheckten Dateien dienen dann als Ausgangsbasis.
+
+Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

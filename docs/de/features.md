@@ -71,7 +71,7 @@ Diktieren Sie direkt in die Chat-Eingabe: Sobald Speech-to-Text aktiviert ist, e
 - **Die Sprache folgt der Oberflächensprache.** Deutsche Oberfläche → deutsche Transkription, mit automatischer Spracherkennung, wo das Modell sie unterstützt.
 - **Sprachaktivitätserkennung.** Die Aufnahme stoppt automatisch nach einer Pause; Segmente werden transkribiert, während Sie sprechen.
 
-Die Beispielbereitstellung wird mit **NVIDIA Parakeet Ultra** ausgeliefert — 25 Sprachen mit automatischer Erkennung (einschließlich Ukrainisch), Zeichensetzung und Groß-/Kleinschreibung, ausgeführt auf CPU/WASM. Die volle Modellpalette, aus der ein Administrator wählen kann (Whisper, Canary und die anderen Parakeet-Varianten), ist in der [Betriebsanleitung zur Transkription](operations/transcription.md#verfügbare-modelle) dokumentiert.
+Die Beispielbereitstellung wird mit **NVIDIA Parakeet Ultra** ausgeliefert — 25 Sprachen mit automatischer Erkennung (einschließlich Ukrainisch), Zeichensetzung und Groß-/Kleinschreibung, ausgeführt auf CPU/WASM. Die volle Modellpalette, aus der ein Administrator wählen kann (Whisper, Canary und die anderen Parakeet-Varianten), ist im [Leitfaden zu Modellen im Browser](operations/transcription.md#verfugbare-modelle) dokumentiert.
 
 Die Funktion muss pro Bereitstellung aktiviert werden; fehlt die Mikrofonschaltfläche, hat Ihr Administrator sie noch nicht aktiviert.
 

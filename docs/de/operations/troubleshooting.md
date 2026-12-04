@@ -4,4 +4,44 @@ title: Fehlerbehebung
 
 # Fehlerbehebung
 
-- **Chat-Anfragen schlagen mit `Prompt configuration missing` fehl:** Prompts werden aus Langfuse geladen, wenn sie konfiguriert sind; andernfalls verwendet der Core-Dienst die im Repository enthaltenen Fallback-Dateien in `mucgpt-core-service/app/agent/prompt_pool/` (siehe [Prompt-Konfiguration](./prompts.md#prompt-konfiguration)). Ein fehlender Prompt bedeutet, dass die Datei entfernt oder umbenannt wurde: Stellen Sie sie wieder her oder konfigurieren Sie einen Langfuse-Prompt für diesen Namen und erstellen Sie dann das Core-Service-Image neu.
+Prüfen Sie zuerst die Dienst-Logs; jeder Eintrag verlinkt auf die Seite mit der zuständigen Konfiguration.
+
+## Start und Konfiguration
+
+- **Der Core-Service scheitert an der Einstellungsvalidierung** — meist ein alter YAML-Schlüssel in GROSSSCHREIBUNG, ein fehlendes erforderliches Datenbankfeld, eine leere `models`-Liste oder Inline-Werte `type`/`endpoint`/`api_key` an einem Modelleintrag. Siehe [Aktualisierung von älteren Versionen](./configuration.md#aktualisierung-von-alteren-versionen).
+- **Assistant-Migrationen scheitern** — `MUCGPT_ASSISTANT_DATABASE_URL` wird nicht mehr unterstützt; setzen Sie stattdessen die verschachtelten Einstellungen `MUCGPT_ASSISTANT_DB__HOST`, `__NAME`, `__USER` und `__PASSWORD` (siehe [Konfigurationsgrundlagen](./configuration.md)).
+- **Der Core scheitert beim Start an einer Canvas- oder Link-Einstellung** — `canvas_allowed_html_tags` darf die unterstützte Tag-Menge der Version nur einschränken, und `allowed_link_domains` lehnt Wildcard-Formen ab, die unbeabsichtigte Hosts erreichen. Siehe [Canvas](./canvas-whitelist.md) und [Links & Bilder](./link-domain-allowlist.md).
+
+## Chat und Modellantworten
+
+- **`Prompt configuration missing`** — Prompts werden bei entsprechender Konfiguration aus Langfuse geladen; andernfalls nutzt der Core-Service die eingecheckten Fallback-Dateien unter `mucgpt-core-service/app/agent/prompt_pool/` (siehe [Prompt-Konfiguration](./prompts.md#prompt-konfiguration)). Eine fehlende Datei wurde entfernt oder umbenannt: Stellen Sie sie wieder her oder konfigurieren Sie einen Langfuse-Prompt mit diesem Namen und bauen Sie das Core-Service-Image neu.
+- **Eine Antwort bricht mitten im Stream ab** — der Modell-Provider oder das Gateway hat die Generierung möglicherweise wegen einer Inhaltsrichtlinie beendet (`content_filter` / `content_policy_violation`). Analysieren Sie den Trace mit `app/scripts/analyze_langfuse_trace.py` (siehe [Analyze a Langfuse trace](../../development/workflow.md#analyze-a-langfuse-trace)); die Anwendung meldet den Fehler, aber die Provider-Richtlinie selbst kann MUCGPT nicht aufheben.
+
+## Authentifizierung und Zugriff
+
+- **`401` bei jeder Anfrage** — das Gateway hat kein gültiges Access-Token weitergegeben, oder das Token ist nicht lesbar. Prüfen Sie die Gateway-Konfiguration und ob der Client den `Authorization`-Header sendet.
+- **`403` mit "kein Zugang"** — das Token ist gültig, enthält aber keine der konfigurierten Rollen. Prüfen Sie `sso.role` / `sso.admin_role` in beiden Diensten und ob der Identity Provider sie ausgibt (siehe [SSO & Rollen](./sso.md)).
+- **Admin-Funktionen fehlen** — `sso.admin_role` ist nicht gesetzt oder fehlt im Token; Admin-Endpunkte erfordern sie (`403 Administrator role required`).
+- **Leerer Abteilungsbaum in der Assistant-Oberfläche** — prüfen Sie `search_base`, `search_filter` und `required_attributes` gegen Ihr Verzeichnis-Schema, die Ignorierregeln (`ignored_ou_*`) und die TLS-Einstellungen (`use_ssl`, `verify_ssl`, `ca_cert_file`). Siehe [LDAP](./ldap.md).
+
+## Datenbank und Migrationen
+
+- **Laufzeit-Datenbankfehler nach einem Upgrade** — der Core-Service erstellt oder aktualisiert sein Schema nicht beim Start. Stoppen Sie Writer, führen Sie den passenden `mucgpt-core-migrations`-Job vollständig aus und rollen Sie erst dann das Core-Image aus. Ein Image vor seinem Migrationsjob oder ein veraltetes Migrationsimage verursacht Laufzeitfehler. Siehe [Reihenfolge der Datenbankmigrationen](./docker-stack.md#reihenfolge-der-datenbankmigrationen) und das [Rollout-Verfahren für die Konversationspersistenz](../../development/conversation-persistence.md#schema-migration-and-rollout).
+- **Überlappende Migrationsjobs scheitern nach 30 Sekunden** — Jobs serialisieren sich über einen PostgreSQL-Advisory-Lock. Setzen Sie `MIGRATION_LOCK_TIMEOUT=0`, um auf den aktiven Job zu warten, statt zu scheitern.
+
+## MCP und Werkzeuge
+
+- **Neue oder umbenannte MCP-Werkzeuge erscheinen nicht** — Werkzeuge werden für `mcp.cache_ttl` zwischengespeichert (Standard: 12 h). Warten Sie auf den Ablauf oder setzen Sie `mcp.force_reload: true` für das nächste Laden. Siehe [MCP](./mcp.md#quellen).
+- **Ein Werkzeug gibt einen Budget-Fehler zurück** — das Budget pro Nutzeranfrage ist erschöpft. Erhöhen Sie `run_limit` der Quelle oder des Werkzeugs über `overrides` (siehe [Budgets für Toolaufrufe](./mcp.md#budgets-fur-toolaufrufe)).
+- **Ein Werkzeugaufruf verlangt unerwartet eine Freigabe** — `require_approval` ist an der Quelle oder in einem Werkzeug-Override aktiv; die Bestätigung zeigt die konfigurierte `data_classification` (siehe [Freigabe und Datenklassifizierung](./mcp.md#freigabe-und-datenklassifizierung)).
+
+## Dokumente, Canvas und Links
+
+- **Upload liefert HTTP 409 `guardrail_confirmation_required`** — die Prüfung auf sensible Inhalte hat die Datei markiert. Bestätigen Sie zum Speichern oder konfigurieren Sie die Prüfung unter `documents.guardrails.sensitive_content` (siehe [Dokumente](./documents.md#warnungen-zu-personenbezogenen-daten-und-secrets-in-dokumenten)).
+- **Upload liefert HTTP 503** — die Prüfung ist fehlgeschlagen; versuchen Sie es erneut. Dauerhafte Fehler deuten meist auf eine Fehlkonfiguration des Core-Service oder eine unlesbare Datei hin.
+- **Der Agent kann angehängte Dokumente nicht lesen** — der Parser muss aktiviert sein (`parser_backend: "xberg"`, `xberg_url`), und das Modell benötigt die Dateisystem-Werkzeuge (`read_file`, `grep`, …) unter `deep_agent.enabled_builtin_tools` (siehe [Dokumente](./documents.md#virtuelles-dateisystem-fur-ausgewahlte-dokumente)).
+
+## Transkription im Browser
+
+- **Keine Mikrofon-Schaltfläche** — `transcription_enabled` ist false.
+- **Das Mikrofon ist ausgegraut** — es ist kein `transcription_model` gesetzt, die ID ist der Frontend-Registry unbekannt, oder das Modell muss noch heruntergeladen werden (das Panel bietet den Download an). Ein reines WebGPU-Modell bleibt zudem auf Hardware ohne WebGPU ausgegraut. Siehe [Modelle im Browser](./transcription.md).

@@ -35,3 +35,5 @@ Langfuse as a fallback: Langfuse prompts win when they are available, and the
 committed files keep the service working when they are not. Deployments can
 override any prompt through the `prompts` mapping above; the committed files
 then serve as the base to start from.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

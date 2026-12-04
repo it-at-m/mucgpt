@@ -1,0 +1,57 @@
+---
+title: Settings overview
+---
+
+# Settings overview
+
+Everything an operator can switch on, off or tune, and where the details live. All settings are made in `core.config.yaml` or `assistant.config.yaml` — or via environment variables with the `MUCGPT_CORE_` / `MUCGPT_ASSISTANT_` prefix (see [Configuration basics](./configuration.md)).
+
+The tables list the operator-facing settings only. Internal tuning that has no user-visible effect lives with the feature it belongs to.
+
+## Models & prompts
+
+| Setting                                                   | Service | Default                                       | What it controls                               | Details                                |
+| --------------------------------------------------------- | ------- | --------------------------------------------- | ---------------------------------------------- | -------------------------------------- |
+| `providers`, `models`                                     | core    | required                                      | LLM endpoints and the models offered in the UI | [Language models](./models.md)         |
+| `models[].model_info` (temperature, reasoning, vision, …) | core    | model-dependent                               | per-model behaviour and model picker metadata  | [Language models](./models.md)         |
+| `fallback_reasoning_effort`                               | core    | `low`                                         | reasoning effort when a request sets none      | [Language models](./models.md)         |
+| `prompts`                                                 | core    | committed fallbacks; Langfuse when configured | system instructions and generation prompts     | [Prompts](./prompts.md)                |
+| `transcription_enabled`, `transcription_model`            | core    | `false` / unset                               | on-device speech-to-text dictation             | [On-device models](./transcription.md) |
+
+## Identity & access
+
+| Setting                              | Service         | Default  | What it controls                                   | Details                 |
+| ------------------------------------ | --------------- | -------- | -------------------------------------------------- | ----------------------- |
+| `sso.role`, `sso.admin_role`, claims | core, assistant | unset    | who may use MUCGPT and who may use the admin API   | [SSO & roles](./sso.md) |
+| `ldap.*`                             | assistant       | disabled | department tree used to scope assistant publishing | [LDAP](./ldap.md)       |
+
+## Connectors
+
+| Setting                                | Service | Default                          | What it controls                             | Details         |
+| -------------------------------------- | ------- | -------------------------------- | -------------------------------------------- | --------------- |
+| `mcp.sources`, `mcp.cache_ttl`         | core    | no sources / 12 h                | external MCP tool servers and tool cache     | [MCP](./mcp.md) |
+| `mcp.sources.*.run_limit`, `overrides` | core    | 10 calls per user turn, per tool | MCP tool call budgets                        | [MCP](./mcp.md) |
+| `models[].deep_agent.*`                | core    | per model; `read_file`/`grep` 20 | Deep Agents built-in tools and their budgets | [MCP](./mcp.md) |
+
+## Documents, canvas and links
+
+| Setting                                               | Service | Default                 | What it controls                                  | Details                                      |
+| ----------------------------------------------------- | ------- | ----------------------- | ------------------------------------------------- | -------------------------------------------- |
+| `parser_backend`, `xberg_url`, `xberg_timeout`        | core    | `none` (off)            | document parsing via the Xberg service            | [Documents](./documents.md)                  |
+| `documents.guardrails.sensitive_content.*`            | core    | enabled                 | personal-data/secret warning on upload            | [Documents](./documents.md)                  |
+| `canvas_allowed_html_tags`                            | core    | `["u"]`                 | raw HTML tags the canvas may render               | [Canvas](./canvas-whitelist.md)              |
+| `canvas_content_max_chars`, `canvas_editor_max_chars` | core    | 262 144 / 524 288 chars | how much canvas content is read, stored, editable | [Canvas](./canvas-whitelist.md)              |
+| `allowed_link_domains`                                | core    | `[]`                    | trusted domains for links and images              | [Links & images](./link-domain-allowlist.md) |
+
+## Governance
+
+| Setting                                                    | Service   | Default        | What it controls                          | Details                                                 |
+| ---------------------------------------------------------- | --------- | -------------- | ----------------------------------------- | ------------------------------------------------------- |
+| `classifications.*`                                        | core      | empty          | confidentiality and personal-data levels  | [Data protection levels](./data-protection-policies.md) |
+| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU AI Act screening of assistant prompts  | [AI governance](../ai-governance.md)                    |
+| `compliance_require_legal_review`                          | assistant | `true`         | holds high-risk versions for legal review | [AI governance](../ai-governance.md)                    |
+| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | cache for screening results               | [AI governance](../ai-governance.md)                    |
+
+## On-device features
+
+Some features run entirely in the user's browser: the deployment only switches them on, and no content leaves the device. Today that is speech-to-text dictation — audio is transcribed locally, and only the resulting text is placed in the chat input. See [On-device models](./transcription.md) for the model line-up, hardware requirements and the enable flag.

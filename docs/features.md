@@ -78,7 +78,7 @@ Dictate directly into the chat input: a microphone button appears next to the in
 - **Language follows the interface language.** German interface → German transcription, with automatic language detection where the model supports it.
 - **Voice activity detection.** Recording stops automatically after a pause; segments are transcribed live while you speak.
 
-The example configuration uses **NVIDIA Parakeet Ultra** — 25 languages with automatic detection (incl. Ukrainian), punctuation and capitalization, running on CPU/WASM. Deployments select one model; see the [transcription operations guide](operations/transcription.md#available-models) for the full model line-up.
+The example configuration uses **NVIDIA Parakeet Ultra** — 25 languages with automatic detection (incl. Ukrainian), punctuation and capitalization, running on CPU/WASM. Deployments select one model; see the [on-device models guide](operations/transcription.md#available-models) for the full model line-up.
 
 The feature must be enabled per deployment; if the microphone button is missing, your administrator has not activated it yet.
 

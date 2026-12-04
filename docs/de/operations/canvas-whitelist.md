@@ -1,13 +1,33 @@
 ---
-title: Canvas HTML-Whitelist
+title: Canvas
 ---
 
-# Canvas HTML-Whitelist
+# Canvas
 
-Das Canvas unterstützt GFM-Markdown plus eine kleine Allowlist roher HTML-Tags, die GFM nicht ausdrücken kann (Standard: `<u>` für Unterstreichung — Nutzer erhalten eine Symbolleistenschaltfläche, Agenten können `<u>text</u>` schreiben):
+Die Canvas unterstützt GFM-Markdown plus eine kleine Whitelist roher HTML-Tags und ist durch zwei Inhaltsgrenzen begrenzt.
+
+## HTML-Whitelist
+
+GFM kann einige Formatierungsbedürfnisse nicht ausdrücken, daher erlaubt die Canvas eine kleine Whitelist roher HTML-Tags (Standard: `<u>` für Unterstreichung — Nutzende erhalten eine Toolbar-Schaltfläche, Agenten dürfen `<u>text</u>` schreiben):
 
 ```yaml
 canvas_allowed_html_tags: ["u"] # default; [] disables raw HTML entirely
 ```
 
-Die Liste wird dem Frontend über `/config` bereitgestellt, in die `canvas_write`/`canvas_edit`-Werkzeugbeschreibungen eingebettet, und der Frontend-Sanitizer ersetzt jedes andere rohe HTML-Tag durch literalen Text. Tags dürfen keine Attribute tragen. Einträge müssen kleingeschriebene, einfache Tag-Namen sein — und müssen Teil des im Release unterstützten Sets sein (`SUPPORTED_CANVAS_HTML_TAGS` in `mucgpt-core-service/app/config/settings.py`, gespiegelt in `CANVAS_SUPPORTED_HTML_TAGS` in `mucgpt-frontend/src/components/Canvas/canvasHtmlWhitelist.ts`): Die Konfiguration darf nur **einschränken**, niemals erweitern — ein Tag, das das Editor-Schema nicht versteht, kann nicht gerendert, serialisiert oder exportiert werden; ein Verweis darauf lässt den Start des Core-Services fehlschlagen. Die Erweiterung der Whitelist erfordert ein Core- und Frontend-Release.
+Die Liste wird dem Frontend über `/config` bereitgestellt, in die Beschreibungen der Werkzeuge `canvas_write`/`canvas_edit` eingebettet, und der Frontend-Sanitizer maskiert jedes andere rohe HTML-Tag zu wörtlichem Text. Tags dürfen keine Attribute tragen. Einträge müssen kleingeschriebene, reine Tag-Namen sein — und Teil der unterstützten Menge der jeweiligen Version (`SUPPORTED_CANVAS_HTML_TAGS` in `mucgpt-core-service/app/config/settings.py`, gespiegelt in `CANVAS_SUPPORTED_HTML_TAGS` in `mucgpt-frontend/src/components/Canvas/canvasHtmlWhitelist.ts`): Die Konfiguration darf die Menge nur **einschränken**, nie erweitern — ein Tag, den das Editor-Schema nicht kennt, kann nicht gerendert, serialisiert oder exportiert werden, daher scheitert der Core-Start bei einem solchen Eintrag. Das Erweitern der Whitelist erfordert ein Core- plus Frontend-Release.
+
+## Inhaltsgrenzen
+
+Zwei Grenzen begrenzen die Canvas, gemessen in Zeichen:
+
+```yaml
+canvas_content_max_chars: 262144 # default 256 × 1024 — persisted content and agent interaction
+canvas_editor_max_chars: 524288 # default 512 × 1024 — editor input limit
+```
+
+- `canvas_content_max_chars`: Obergrenze für Inhalte, die mit der Konversation gespeichert werden, und für die Interaktion mit dem Agenten. Agenten-Schreibvorgänge werden hier gekürzt. Manuell eingegebene Inhalte dürfen bis zur Editor-Grenze darüber hinausgehen — sie sind dann lesbar und exportierbar, werden aber nicht gespeichert.
+- `canvas_editor_max_chars`: Eingabegrenze des Editors. Längere Einfügevorgänge werden auf diesen Wert gekürzt.
+
+Die Warnschwelle liegt bei 95 % der Inhaltsgrenze: Darüber warnt der Editor und graut den Überlauf aus; der Agent liest den ausgegrauten Teil nicht. Beide Werte müssen positiv sein und werden beim Start validiert.
+
+Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

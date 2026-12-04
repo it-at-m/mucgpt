@@ -10,6 +10,7 @@ test("link destinations include titled inline and reference-style links", () => 
         '[guide]: guide.md#reference "Reference title"',
         "![image](image.png)",
         "`[inline code](ignored.md)`",
+        "``[double-backtick code](ignored-double.md)``",
         "```md",
         "[fenced code](ignored-too.md)",
         "```"

@@ -161,6 +161,7 @@ export function useDocumentReview(scope?: string) {
     const [editBlocked, setEditBlocked] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
+    const [documentBusy, setDocumentBusy] = useState(false);
     const [revisionConflict, setRevisionConflict] = useState(false);
     const [conflictedDraft, setConflictedDraft] = useState<string>();
     const [cancelConfirmationOpen, setCancelConfirmationOpen] = useState(false);
@@ -259,6 +260,7 @@ export function useDocumentReview(scope?: string) {
                         setDecisions({});
                         setSubmittedRevision(undefined);
                         setError(false);
+                        setDocumentBusy(false);
                     }
                     if (index === 0) setBusy(false);
                     void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
@@ -273,6 +275,7 @@ export function useDocumentReview(scope?: string) {
                 setDecisions({});
                 setSubmittedRevision(undefined);
                 setError(false);
+                setDocumentBusy(false);
                 setRevisionConflict(false);
                 setConflictedDraft(undefined);
             }
@@ -291,6 +294,7 @@ export function useDocumentReview(scope?: string) {
         setSubmittedRevision(undefined);
         setError(false);
         setBusy(false);
+        setDocumentBusy(false);
         setRevisionConflict(false);
         setConflictedDraft(undefined);
     }, []);
@@ -350,6 +354,7 @@ export function useDocumentReview(scope?: string) {
             setDecisions({});
             setSubmittedRevision(undefined);
             setError(false);
+            setDocumentBusy(false);
             setRevisionConflict(false);
         } catch {
             if (queue.current[0]?.resolve === task.resolve) setError(true);
@@ -363,6 +368,7 @@ export function useDocumentReview(scope?: string) {
         const task = active;
         setBusy(true);
         setError(false);
+        setDocumentBusy(false);
         setRevisionConflict(false);
         try {
             const snapshot = await saveDocumentReviewTextApi(task.snapshot.id, task.snapshot.revision, textDraft);
@@ -370,10 +376,13 @@ export function useDocumentReview(scope?: string) {
             setActive({ ...task, snapshot });
             setDecisions({});
             setSubmittedRevision(undefined);
+            setDocumentBusy(false);
         } catch (error) {
             if (queue.current[0]?.resolve === task.resolve) {
                 setError(true);
-                setRevisionConflict(error instanceof ApiError && error.status === 409);
+                const isBusy = error instanceof ApiError && error.status === 409 && error.message.startsWith("Document is busy.");
+                setDocumentBusy(isBusy);
+                setRevisionConflict(error instanceof ApiError && error.status === 409 && error.message.startsWith("The document changed"));
             }
         } finally {
             if (queue.current[0]?.resolve === task.resolve) setBusy(false);
@@ -650,6 +659,10 @@ export function useDocumentReview(scope?: string) {
                                             <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_unsaved_warning")}</MessageBarBody>
                                             </MessageBar>
+                                        ) : documentBusy && dirty ? (
+                                            <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
+                                                <MessageBarBody>{t("document_library.review_busy_notice")}</MessageBarBody>
+                                            </MessageBar>
                                         ) : revisionConflict ? (
                                             <MessageBar intent="warning" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>{t("document_library.review_revision_conflict_notice")}</MessageBarBody>
@@ -799,6 +812,9 @@ export function useDocumentReview(scope?: string) {
                                                         setTextDraft(active.snapshot.text);
                                                         setEditorVersion(value => value + 1);
                                                         setEditBlocked(false);
+                                                        setError(false);
+                                                        setDocumentBusy(false);
+                                                        setRevisionConflict(false);
                                                         setDiscardConfirmationOpen(false);
                                                     }}
                                                 >

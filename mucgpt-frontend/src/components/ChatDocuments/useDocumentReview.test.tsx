@@ -229,6 +229,35 @@ it("keeps the draft when rescanning fails and prevents release or accidental rel
     expect(screen.getByRole("button", { name: "document_library.review_save_edits" })).toBeEnabled();
 });
 
+it("keeps busy-document errors retryable instead of treating them as revision conflicts", async () => {
+    const savedSnapshot = {
+        ...snapshot,
+        text: "new email phone",
+        occurrences: [],
+        findings: [],
+        revision: "revision-2",
+        edited: true
+    };
+    vi.mocked(saveDocumentReviewTextApi)
+        .mockRejectedValueOnce(new ApiError("Document is busy. Retry review.", 409))
+        .mockResolvedValueOnce(savedSnapshot);
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+
+    expect(await screen.findByText("document_library.review_busy_notice")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("new email phone");
+    expect(screen.queryByRole("button", { name: "document_library.review_reload" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_save_edits" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_save_edits" }));
+
+    await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
+});
+
 it("loads a conflicting revision without misapplying findings or resubmitting the local draft", async () => {
     const currentSnapshot = {
         ...snapshot,

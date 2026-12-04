@@ -247,10 +247,19 @@ it("keeps every finished upload when list reloads resolve out of order", async (
     expect(screen.getAllByText("B.txt").length).toBeGreaterThan(0);
 });
 
-it("discards a flagged upload when review is cancelled", async () => {
+it("keeps a flagged upload pending when review is deferred", async () => {
     const user = userEvent.setup();
     const filename = "Flagged.txt";
-    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(listDocumentsApi).mockResolvedValueOnce([]).mockResolvedValue([
+        entry({
+            id: filename,
+            filename,
+            status: "pending_review",
+            text_length: null,
+            preview: null,
+            preview_kind: null
+        })
+    ]);
     vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
     vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
     renderPage();
@@ -267,11 +276,13 @@ it("discards a flagged upload when review is cancelled", async () => {
     await user.keyboard("{Escape}");
     expect(reviewDialog).toBeInTheDocument();
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later", hidden: true }));
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
-    expect(cancelDocumentReviewApi).toHaveBeenCalledWith("Flagged.txt");
+    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "document_library.resume_review" })).toBeInTheDocument();
     expect(screen.queryByText("Phone 555-1234")).not.toBeInTheDocument();
 });
 
@@ -555,7 +566,7 @@ it("uses a fresh signal on retry and ignores a late cancellation failure", async
     log.mockRestore();
 });
 
-it("queues pending document reviews and advances when one is cancelled", async () => {
+it("queues pending document reviews and advances when one is deferred", async () => {
     const user = userEvent.setup();
     vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(uploadDocumentApi).mockImplementation(async file => ({ id: file.name, filename: file.name, status: "pending_review" }));
@@ -568,18 +579,17 @@ it("queues pending document reviews and advances when one is cancelled", async (
 
     const firstDialog = await screen.findByRole("dialog");
     expect(startDocumentReviewApi).toHaveBeenCalledWith("A.txt");
-    await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
-    await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
+    await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_later", hidden: true }));
+    await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_later_confirm", hidden: true }));
 
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("B.txt"));
     const secondDialog = screen.getAllByRole("dialog", { hidden: true }).at(-1)!;
     expect(screen.getByRole("button", { name: "document_library.upload", hidden: true })).not.toHaveFocus();
 
-    await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_cancel", hidden: true }));
-    await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_cancel_confirm", hidden: true }));
+    await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_later", hidden: true }));
+    await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_later_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(cancelDocumentReviewApi).toHaveBeenNthCalledWith(1, "A.txt");
-    expect(cancelDocumentReviewApi).toHaveBeenNthCalledWith(2, "B.txt");
+    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
 });
 
 it("keeps focus on the upload row's remove button after an ordinary failure", async () => {

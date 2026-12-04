@@ -33,7 +33,13 @@ import {
     submitDocumentReviewDecisionsApi
 } from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
-import type { DocumentMetadata, DocumentReviewDecision, DocumentReviewSnapshot, SensitiveContentOccurrence } from "../../api/models";
+import type {
+    DocumentMetadata,
+    DocumentReviewDecision,
+    DocumentReviewSnapshot,
+    PendingDocumentReviewReference,
+    SensitiveContentOccurrence
+} from "../../api/models";
 import { Button } from "../../ui/Button";
 import styles from "./DocumentReviewDialog.module.css";
 import { ReviewNavigationGuard } from "./ReviewNavigationGuard";
@@ -41,7 +47,7 @@ import { ReviewTextEditor, type ReviewTextChange, type ReviewTextEditorHandle } 
 
 type ReviewTask = {
     snapshot: DocumentReviewSnapshot;
-    resolve: (document: DocumentMetadata | null) => void;
+    resolve: (document: DocumentMetadata | PendingDocumentReviewReference | null) => void;
     signal?: AbortSignal;
     abortHandler?: () => void;
 };
@@ -239,7 +245,7 @@ export function useDocumentReview(scope?: string) {
         };
     }, [scope]);
 
-    const reviewDocument = useCallback(async (documentId: string, signal?: AbortSignal): Promise<DocumentMetadata | null> => {
+    const reviewDocument = useCallback(async (documentId: string, signal?: AbortSignal): Promise<DocumentMetadata | PendingDocumentReviewReference | null> => {
         const generation = scopeGeneration.current;
         const snapshot = await startDocumentReviewApi(documentId);
         return new Promise(resolve => {
@@ -286,7 +292,7 @@ export function useDocumentReview(scope?: string) {
         });
     }, []);
 
-    const finish = useCallback((document: DocumentMetadata | null) => {
+    const finish = useCallback((document: DocumentMetadata | PendingDocumentReviewReference | null) => {
         const current = queue.current.shift();
         if (current?.signal && current.abortHandler) current.signal.removeEventListener("abort", current.abortHandler);
         current?.resolve(document);
@@ -407,19 +413,9 @@ export function useDocumentReview(scope?: string) {
         setRevisionConflict(false);
     };
 
-    const cancel = async () => {
+    const deferReview = () => {
         if (!active) return;
-        const task = active;
-        setBusy(true);
-        setError(false);
-        try {
-            await cancelDocumentReviewApi(task.snapshot.id);
-            if (queue.current[0]?.resolve === task.resolve) finish(null);
-        } catch {
-            if (queue.current[0]?.resolve === task.resolve) setError(true);
-        } finally {
-            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
-        }
+        finish({ id: active.snapshot.id, filename: active.snapshot.filename, status: "pending_review" });
     };
 
     const allDecisionsMade = Boolean(active) && active!.snapshot.occurrences.every((_, index) => decisions[index] !== undefined);
@@ -655,7 +651,7 @@ export function useDocumentReview(scope?: string) {
                                         ) : cancelConfirmationOpen ? (
                                             <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
-                                                    {t("document_library.review_cancel_confirmation_message")}
+                                                    {t("document_library.review_later_confirmation_message")}
                                                     {dirty && ` ${t("document_library.review_unsaved_warning")}`}
                                                 </MessageBarBody>
                                             </MessageBar>
@@ -739,7 +735,7 @@ export function useDocumentReview(scope?: string) {
                                                 disabled={busy}
                                                 onClick={() => setCancelConfirmationOpen(true)}
                                             >
-                                                {t("document_library.review_cancel")}
+                                                {t("document_library.review_later")}
                                             </Button>
                                         )}
                                         {blocker?.state === "blocked" ? (
@@ -783,15 +779,14 @@ export function useDocumentReview(scope?: string) {
                                                 <Button
                                                     size="small"
                                                     appearance="secondary"
-                                                    tone="danger"
-                                                    icon={<Dismiss20Regular />}
+                                                    icon={<ArrowSync20Regular />}
                                                     disabled={busy}
                                                     onClick={() => {
                                                         setCancelConfirmationOpen(false);
-                                                        void cancel();
+                                                        deferReview();
                                                     }}
                                                 >
-                                                    {t("document_library.review_cancel_confirm")}
+                                                    {t("document_library.review_later_confirm")}
                                                 </Button>
                                             </>
                                         ) : discardConfirmationOpen ? (

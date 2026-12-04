@@ -1,8 +1,8 @@
 ---
-title: Models
+title: Language models
 ---
 
-# Models
+# Language models
 
 Connection settings (type, endpoint, credentials) live in a `providers` section; each model entry references a provider via `provider: <key>`.
 
@@ -94,3 +94,5 @@ MUCGPT_CORE_MODELS='[
 - `creativity_{low,medium,high}_temperature`: Map abstract creativity levels to specific `temperature` values (0.0 - 1.0 or higher depending on model). Defaults are low=0.0, medium=0.5, high=1.0.
 
 Replace the placeholder values with your actual model configuration.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

@@ -12,6 +12,13 @@ See the [AI governance and compliance checks guide](../ai-governance.md) for the
 end-to-end screening flow, version lifecycle, review queue, and operational
 responsibilities.
 
+::: info Prompt management is independent of tracing
+Loading prompts from Langfuse and sending execution traces to Langfuse are
+separate, optional features that share only their credentials. A deployment can
+use either, both, or neither. Tracing is documented in
+[Tracing & observability](./observability.md).
+:::
+
 ## Prompt Configuration
 
 The optional `prompts` section maps prompt names used by the core service to prompts stored in [langfuse](https://langfuse.com/docs/prompt-management/overview). Each prompt is configured under its Langfuse folder (`prompts.folders`) with the label to use; folder and prompt names must match Langfuse exactly. See `mucgpt-core-service/config.yaml.example` for the complete YAML structure.
@@ -35,3 +42,5 @@ Langfuse as a fallback: Langfuse prompts win when they are available, and the
 committed files keep the service working when they are not. Deployments can
 override any prompt through the `prompts` mapping above; the committed files
 then serve as the base to start from.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

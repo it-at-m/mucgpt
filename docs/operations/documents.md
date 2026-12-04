@@ -74,6 +74,10 @@ connection:
   healthy database needs to hand out a connection.
 - `db.connect_timeout` (default 10) bounds one connect attempt so a pool worker
   cannot hang forever and silently shrink the pool.
+- `db.statement_timeout` (default 60) bounds one statement on the catalog and
+  conversation engine, including `COMMIT`. SQLAlchemy waits for a transaction
+  exit even after the request is cancelled, so this server-side limit is what
+  ends a stalled commit.
 
 When an operation cannot obtain a connection from the document store pool within
 `pool_timeout`, the core service logs an error with the operation name and the

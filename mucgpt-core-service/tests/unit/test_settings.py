@@ -152,6 +152,7 @@ class TestSettings:
         defaults = DBConfig()
         assert defaults.pool_timeout == 30.0
         assert defaults.connect_timeout == 10.0
+        assert defaults.statement_timeout == 60.0
         sized = DBConfig(pool_timeout=5, connect_timeout=2.5)
         assert (sized.pool_timeout, sized.connect_timeout) == (5.0, 2.5)
 

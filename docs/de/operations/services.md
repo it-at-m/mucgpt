@@ -53,7 +53,7 @@ redis:
 | LDAP/Active-Directory-Abteilungsbaum              | assistant | `ldap.cache_ttl`               | 14 Tage  |
 | Ergebnisse der Compliance-Prüfung von Assistenten | core      | `compliance_cache_ttl_seconds` | 30 min   |
 
-Jeder Eintrag läuft eigenständig ab; die Caches können jederzeit geleert werden und werden bei der nächsten Anfrage neu aufgebaut. Redis bleibt erforderlich — die Dienste initialisieren die Verbindung beim Start.
+Die meisten Cache-Einträge können bei Bedarf neu aufgebaut werden; ein vollständiges Leeren von Redis ist jedoch nicht immer folgenlos. Für die Compliance-Verifizierung schreibt der Core-Service Prüfergebnisse in Redis, und der Assistant-Service liest sie aus, bevor er ein verifiziertes Ergebnis akzeptiert. Beide Dienste müssen dieselbe Redis-/Valkey-Instanz und dieselbe logische Datenbank verwenden (die Clients nutzen Redis-Datenbank 0). Lassen Sie `compliance_cache_enabled` im Core-Service aktiviert, wenn `compliance_require_verification` im Assistant-Service aktiviert ist. Läuft ein Ergebnis ab, wird es verdrängt oder gelöscht, kann der Assistant-Service einen neuen oder geänderten Prompt beim Speichern ablehnen; führen Sie die Compliance-Prüfung vor dem Speichern erneut aus. Redis bleibt erforderlich — die Dienste initialisieren die Verbindung beim Start.
 
 ## Betriebshinweise
 

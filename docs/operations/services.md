@@ -53,7 +53,7 @@ redis:
 | LDAP/Active Directory department tree     | assistant | `ldap.cache_ttl`               | 14 days |
 | Assistant compliance verification results | core      | `compliance_cache_ttl_seconds` | 30 min  |
 
-Every entry expires on its own; the caches can be emptied at any time and rebuild on the next request. Redis is still required — the services initialize the connection at startup.
+Most cache entries can be repopulated on demand, but a full Redis flush is not always transparent. For compliance verification, the core service writes screening results to Redis and the assistant service reads them back before accepting a verified result. Configure both services to use the same Redis/Valkey instance and logical database (the clients use Redis database 0), and keep core `compliance_cache_enabled` on when assistant `compliance_require_verification` is enabled. If a result expires, is evicted, or is flushed, the assistant service can reject a new or changed prompt at save time; run the compliance check again before saving. Redis is still required — the services initialize the connection at startup.
 
 ## Operational notes
 

@@ -1,6 +1,8 @@
 import asyncio
+from time import monotonic
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID
 
 import pytest
 
@@ -60,6 +62,41 @@ async def test_failed_initialization_cleans_up_and_can_retry(
         vfs.FileStoreManager.get_store()
     await vfs.FileStoreManager.close()
     assert pool.close.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fenced_write_rejects_an_expired_deadline_before_checkout(monkeypatch):
+    pool = MagicMock(timeout=30.0)
+    monkeypatch.setattr(vfs.FileStoreManager, "_pool", pool)
+    document_id = str(UUID(int=1))
+    with pytest.raises(TimeoutError, match="expired"):
+        await vfs.document_store_write(
+            "user",
+            document_id,
+            vfs.get_document_storage_key(document_id),
+            "text",
+            deadline=monotonic() - 1,
+        )
+    # An operation that is already out of time must not queue for a connection.
+    pool.connection.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_fenced_write_caps_pool_checkout_at_the_remaining_budget(monkeypatch):
+    pool = MagicMock(timeout=30.0)
+    pool.connection.side_effect = RuntimeError("checkout reached")
+    monkeypatch.setattr(vfs.FileStoreManager, "_pool", pool)
+    document_id = str(UUID(int=1))
+    with pytest.raises(RuntimeError, match="checkout reached"):
+        await vfs.document_store_write(
+            "user",
+            document_id,
+            vfs.get_document_storage_key(document_id),
+            "text",
+            deadline=monotonic() + 5,
+        )
+    checkout_timeout = pool.connection.call_args.kwargs["timeout"]
+    assert 0 < checkout_timeout <= 5
 
 
 @pytest.mark.asyncio

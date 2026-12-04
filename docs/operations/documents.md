@@ -42,23 +42,28 @@ one deadline per operation:
   default is 300 seconds; size it from observed upload times with headroom.
 - `deletion_timeout` covers ownership checks, lock acquisition, catalog updates,
   and removal of all document storage keys. The default is 90 seconds.
-- `cleanup_timeout` bounds compensation after a failed or timed-out upload. It
-  starts only after the ingestion deadline, so it is additional to
-  `ingestion_timeout` rather than part of it. The default is 60 seconds.
+- `cleanup_timeout` bounds compensation after any failure once the upload is
+  reserved, including an expired ingestion deadline, a parser or store error,
+  and caller cancellation. It is additional to `ingestion_timeout` rather than
+  part of it, so it can also extend the response. The default is 60 seconds.
 - `parser_response_max_bytes` caps the response body read from Xberg. The
   `xberg_timeout` setting is an HTTP inactivity timeout. `ingestion_timeout`
-  bounds each upload stage; only a parser decode thread that cannot be
-  interrupted, or a database that stalls while finalizing, can extend the
-  response beyond it.
+  bounds each upload stage, but the response can still take longer: a parser
+  decode thread that cannot be interrupted, a database that stalls while
+  finalizing, and the separate compensation budget can each extend it.
 
 An ingestion body write and its catalog-state check share one PostgreSQL
-transaction. The writer derives its server-side statement limit from the smaller
-of `ingestion_timeout` and its remaining budget, so a stalled statement is ended
-by the server and releases the catalog row lock; a writer that stalls between
-statements keeps the row until reconciliation. Deletion serializes with that
-write: they cannot remove the row while a body write that
-already passed the check is still in flight, and a later write is rejected once
-the row stops being `processing`. After a timeout,
+transaction. Its pool checkout is capped at the remaining time, and after
+leasing its connection the writer bounds the write by the smaller of
+`ingestion_timeout` and its remaining budget: the write task cancels itself at
+that point, so a stall between statements cannot outlive it, and each statement
+also carries a server-side limit. Cancelling rolls the transaction
+back and releases the catalog row lock. A commit that the server stalls while
+finalizing is covered by neither bound, and a writer that cannot be cancelled
+keeps its row until reconciliation. Deletion serializes with that write: they
+cannot remove the row while a body write that already passed the check is still
+in flight, and a later write is rejected once the row stops being `processing`.
+After a timeout,
 the hidden row may remain `processing` or `deleting`; either state retains its
 quota slot until cleanup succeeds.
 

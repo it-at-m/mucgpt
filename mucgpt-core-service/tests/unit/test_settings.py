@@ -148,6 +148,13 @@ class TestSettings:
         assert defaults.cleanup_timeout == 60.0
         assert DocumentConfig(cleanup_timeout=0.25).cleanup_timeout == 0.25
 
+    def test_db_statement_timeout_must_fit_postgres(self):
+        # PostgreSQL stores the value in a signed 32-bit millisecond field.
+        assert DBConfig(statement_timeout=0.25)
+        assert DBConfig(statement_timeout=2_147_483.647)
+        with pytest.raises(ValidationError, match="statement_timeout"):
+            DBConfig(statement_timeout=2_147_484)
+
     def test_db_pool_timeouts_bound_each_process_pool(self):
         defaults = DBConfig()
         assert defaults.pool_timeout == 30.0

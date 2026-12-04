@@ -9,7 +9,7 @@ from sqlalchemy import Table, create_engine, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from config.settings import get_settings
+from config.settings import Settings, get_settings
 from core.auth_models import AuthenticationResult
 from core.document_service import (
     DocumentService,
@@ -18,6 +18,7 @@ from core.document_service import (
 )
 from core.virtual_file_system_helper import get_document_path
 from database import document_catalog
+from database import session as document_session
 from database.database_models import Base, Document
 from database.document_repo import DocumentQuotaExceededError, DocumentRepository
 from database.session import create_engine_and_session_factory
@@ -106,6 +107,21 @@ async def test_catalog_engine_hides_bound_parameters():
         assert engine.sync_engine.hide_parameters
     finally:
         await engine.dispose()
+
+
+def test_catalog_engine_preserves_subsecond_statement_timeouts(monkeypatch):
+    # PostgreSQL reads the value as milliseconds, so a configured 0.25 s must
+    # not be rounded up to the one-second floor.
+    captured: dict = {}
+    monkeypatch.setattr(
+        document_session,
+        "create_async_engine",
+        lambda url, **kwargs: captured.update(kwargs) or MagicMock(),
+    )
+    settings = Settings()
+    settings.db.statement_timeout = 0.25
+    create_engine_and_session_factory(settings)
+    assert captured["connect_args"]["server_settings"]["statement_timeout"] == "250"
 
 
 @pytest.mark.asyncio

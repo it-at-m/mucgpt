@@ -38,7 +38,7 @@ def create_engine_and_session_factory(
             "timeout": settings.db.connect_timeout,
             "server_settings": {
                 "statement_timeout": str(
-                    max(1000, round(settings.db.statement_timeout * 1000))
+                    max(1, round(settings.db.statement_timeout * 1000))
                 )
             },
         },

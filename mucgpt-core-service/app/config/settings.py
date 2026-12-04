@@ -580,6 +580,14 @@ class DBConfig(BaseModel):
     # finalization: deferred work at COMMIT runs outside the statement limit.
     statement_timeout: PositiveSeconds = 60.0
 
+    @field_validator("statement_timeout")
+    @classmethod
+    def check_statement_timeout_fits_postgres(cls, value: float) -> float:
+        """Reject a value PostgreSQL would refuse when the engine connects."""
+        if round(value * 1000) > 2_147_483_647:
+            raise ValueError("db.statement_timeout must not exceed 2147483.647 seconds")
+        return value
+
 
 class SensitiveContentGuardrailConfig(BaseModel):
     """Detect personal data and secrets in extracted document text."""

@@ -9,7 +9,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
-from anyio import CancelScope
+from anyio import CancelScope, fail_after
 from deepagents import FilesystemPermission
 from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
 from deepagents.backends.protocol import WriteResult
@@ -197,17 +197,28 @@ async def document_store_write(
     The body write and lifecycle check then commit or roll back together.
 
     ``deadline`` is the caller's absolute monotonic deadline, or ``None`` when
-    the operation is unbounded. After the connection is leased, the transaction
-    derives its server-side statement limit from the smaller of
-    ``ingestion_timeout`` and the time left, so a wedged statement cannot keep
-    the connection and the catalog row lock past the caller's deadline.
+    the operation is unbounded. The checkout wait is capped at the time left, so
+    a saturated pool cannot queue past the operation. After the connection is
+    leased, the write is bounded by the smaller of ``ingestion_timeout`` and the
+    time left: the task runs outside the caller's cancel scope and cancels
+    itself at that point, so a stall between statements cannot outlive it
+    either. Each statement also gets a server-side limit, so a wedged statement
+    is ended by the server. A commit the server stalls while finalizing remains
+    outside both bounds.
     """
     canonical_id = str(UUID(document_id))
     if not is_document_storage_key(canonical_id, storage_key):
         raise ValueError("Document storage key does not match its catalog row")
 
+    pool = FileStoreManager.get_pool()
+    checkout_timeout = None
+    if deadline is not None:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Document write deadline expired before checkout")
+        checkout_timeout = min(pool.timeout, remaining)
     async with store_operation("write document body"):
-        async with FileStoreManager.get_pool().connection() as connection:
+        async with pool.connection(timeout=checkout_timeout) as connection:
             # The pool is configured with dict_row; its unparameterized type
             # cannot express that row factory to the store's generic signature.
             connection = cast("AsyncConnection[dict[str, Any]]", connection)
@@ -217,63 +228,69 @@ async def document_store_write(
             if deadline is not None:
                 budget = min(budget, max(0.0, deadline - monotonic()))
             limit_ms = max(1, round(budget * 1000))
-            async with connection.transaction():
-                # Server-side bound: a wedged statement must not keep this
-                # connection and the catalog row lock past the caller's deadline.
-                await connection.execute(
-                    "SELECT set_config('statement_timeout', %s, true)",
-                    (str(limit_ms),),
-                )
-                cursor = await connection.execute(
-                    "SELECT status FROM documents "
-                    "WHERE id = %s AND user_id = %s FOR UPDATE",
-                    (canonical_id, user_id),
-                )
-                row = await cursor.fetchone()
-                if row is None or row.get("status") != "processing":
-                    raise DocumentStoreWriteFencedError(
-                        "Document is no longer accepting an ingestion write"
+            # Bound the whole write, not only its statements: the task runs
+            # outside the caller's cancel scope, so only its own deadline ends a
+            # stall between statements. Cancelling rolls the transaction back and
+            # releases the catalog row lock.
+            with fail_after(budget):
+                async with connection.transaction():
+                    # Server-side bound on each statement: a wedged statement is
+                    # ended after at most this budget instead of holding the
+                    # connection and the catalog row lock indefinitely.
+                    await connection.execute(
+                        "SELECT set_config('statement_timeout', %s, true)",
+                        (str(limit_ms),),
                     )
-
-                # AsyncPostgresStore constructed with a connection (not a pool)
-                # runs abatch on this exact connection. Do not use aput here:
-                # it queues work independently of this transaction.
-                transaction_store = AsyncPostgresStore(conn=connection)
-                backend = StoreBackend(
-                    store=transaction_store,
-                    namespace=lambda _runtime: get_document_namespace(user_id),
-                )
-                try:
-                    namespace = get_document_namespace(user_id)
-                    item = cast(
-                        "Item | None",
-                        (
-                            await transaction_store.abatch(
-                                [GetOp(namespace, storage_key)]
-                            )
-                        )[0],
+                    cursor = await connection.execute(
+                        "SELECT status FROM documents "
+                        "WHERE id = %s AND user_id = %s FOR UPDATE",
+                        (canonical_id, user_id),
                     )
-                    file_data = (
-                        create_file_data(text)
-                        if item is None
-                        else update_file_data(
-                            backend._convert_store_item_to_file_data(item), text
+                    row = await cursor.fetchone()
+                    if row is None or row.get("status") != "processing":
+                        raise DocumentStoreWriteFencedError(
+                            "Document is no longer accepting an ingestion write"
                         )
+
+                    # AsyncPostgresStore constructed with a connection (not a pool)
+                    # runs abatch on this exact connection. Do not use aput here:
+                    # it queues work independently of this transaction.
+                    transaction_store = AsyncPostgresStore(conn=connection)
+                    backend = StoreBackend(
+                        store=transaction_store,
+                        namespace=lambda _runtime: get_document_namespace(user_id),
                     )
-                    file_data["encoding"] = "utf-8"
-                    value = backend._convert_file_data_to_store_value(file_data)
-                    await transaction_store.abatch(
-                        [PutOp(namespace, storage_key, value)]
-                    )
-                    return WriteResult(path=storage_key)
-                finally:
-                    # Its constructor starts an idle batch worker even though
-                    # this path only uses direct abatch calls. Avoid retaining
-                    # one idle worker task per document upload.
-                    batch_task = transaction_store._task
-                    if batch_task is not None and not batch_task.done():
-                        batch_task.cancel()
-                        await asyncio.gather(batch_task, return_exceptions=True)
+                    try:
+                        namespace = get_document_namespace(user_id)
+                        item = cast(
+                            "Item | None",
+                            (
+                                await transaction_store.abatch(
+                                    [GetOp(namespace, storage_key)]
+                                )
+                            )[0],
+                        )
+                        file_data = (
+                            create_file_data(text)
+                            if item is None
+                            else update_file_data(
+                                backend._convert_store_item_to_file_data(item), text
+                            )
+                        )
+                        file_data["encoding"] = "utf-8"
+                        value = backend._convert_file_data_to_store_value(file_data)
+                        await transaction_store.abatch(
+                            [PutOp(namespace, storage_key, value)]
+                        )
+                        return WriteResult(path=storage_key)
+                    finally:
+                        # Its constructor starts an idle batch worker even though
+                        # this path only uses direct abatch calls. Avoid retaining
+                        # one idle worker task per document upload.
+                        batch_task = transaction_store._task
+                        if batch_task is not None and not batch_task.done():
+                            batch_task.cancel()
+                            await asyncio.gather(batch_task, return_exceptions=True)
 
 
 async def get_documents_for_agent(

@@ -8,11 +8,16 @@ from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 
 import anyio
+import asyncpg
 import httpx
 import pytest
 from fastapi import UploadFile
 from langgraph.store.memory import InMemoryStore
+from psycopg.errors import QueryCanceled
+from psycopg_pool import PoolTimeout
 from sqlalchemy import Table, create_engine, select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
@@ -419,13 +424,18 @@ async def test_parser_errors_and_cancellation_compensate(ingestion, error_type):
 async def test_parser_deadline_compensates_and_releases_the_work_lock(ingestion):
     service, sessions, _, parser = ingestion
     service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=1)
+    parse_started = MagicMock()
 
     async def parse(_):
+        parse_started()
         await anyio.sleep_forever()
 
     parser.parse.side_effect = parse
     with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
         await service.ingest_document(user(), upload())
+    # An earlier reservation timeout would also compensate; prove the deadline
+    # expired during parsing, which is the case this test is named for.
+    parse_started.assert_called_once()
     assert sessions.rows() == []
     assert sessions.locked_ids == set()
 
@@ -480,6 +490,40 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
     allow_write.set()
     for _ in range(20):
         await anyio.sleep(0)
+        if not sessions.rows():
+            break
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
+
+
+@pytest.mark.asyncio
+async def test_late_cleanup_compensates_when_the_writer_times_out(
+    ingestion, monkeypatch
+):
+    service, sessions, store, _ = ingestion
+    service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=0.1)
+    allow_write = asyncio.Event()
+    write_started = asyncio.Event()
+
+    async def timed_out_write(*_args, **_kwargs):
+        write_started.set()
+        await allow_write.wait()
+        raise TimeoutError("write deadline expired")
+
+    monkeypatch.setattr(
+        services, "document_store_write", AsyncMock(side_effect=timed_out_write)
+    )
+    with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
+        await service.ingest_document(user(), upload())
+    with anyio.fail_after(1):
+        await write_started.wait()
+    assert sessions.rows()[0].status == "processing"
+
+    # The writer's own deadline ends the write after the inline cleanup budget.
+    # The background cleanup must compensate instead of retaining the slot.
+    allow_write.set()
+    for _ in range(40):
+        await anyio.sleep(0.05)
         if not sessions.rows():
             break
     assert sessions.rows() == []
@@ -656,6 +700,56 @@ async def test_document_deadline_reports_the_nested_lock_timeout(monkeypatch):
     assert args[1] == "work-lock query"
     assert args[2] >= 0
     assert args[3] == 10
+
+
+@pytest.mark.asyncio
+async def test_document_deadline_maps_the_database_statement_timeout():
+    # The catalog engine is asyncpg, so its statement limit arrives wrapped by
+    # SQLAlchemy around QueryCanceledError (SQLSTATE 57014).
+    expired = DBAPIError(
+        "SELECT 1", {}, asyncpg.exceptions.QueryCanceledError("canceling statement")
+    )
+    with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
+        async with services.document_deadline(300, "ingestion"):
+            raise expired
+
+
+@pytest.mark.asyncio
+async def test_document_deadline_maps_the_fenced_write_statement_timeout():
+    # The fenced body write runs on psycopg, where the server's limit is
+    # reported without a SQLAlchemy wrapper.
+    with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
+        async with services.document_deadline(300, "ingestion"):
+            raise QueryCanceled("canceling statement due to statement timeout")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "expired",
+    [
+        SATimeoutError("QueuePool limit reached"),
+        PoolTimeout("couldn't get a connection after 30.00 sec"),
+    ],
+    ids=["sqlalchemy-pool", "store-pool"],
+)
+async def test_document_deadline_maps_pool_timeouts(expired):
+    # Neither pool's checkout timeout is a builtin TimeoutError, so both need
+    # explicit handling to keep the documented 503/504 responses.
+    with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
+        async with services.document_deadline(300, "ingestion"):
+            raise expired
+
+
+@pytest.mark.asyncio
+async def test_document_deadline_preserves_other_database_errors():
+    # A constraint violation is a real failure, not expiry: do not relabel it.
+    failure = DBAPIError(
+        "SELECT 1", {}, asyncpg.exceptions.UniqueViolationError("duplicate key")
+    )
+    with pytest.raises(DBAPIError) as caught:
+        async with services.document_deadline(300, "ingestion"):
+            raise failure
+    assert caught.value is failure
 
 
 @pytest.mark.asyncio

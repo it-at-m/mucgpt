@@ -16,6 +16,10 @@ from anyio import (
     to_thread,
 )
 from fastapi import UploadFile
+from psycopg.errors import QueryCanceled
+from psycopg_pool import PoolTimeout
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import (
@@ -91,9 +95,24 @@ class DocumentOperationTimeoutError(RuntimeError):
     """A bounded document operation did not complete in time."""
 
 
+# PostgreSQL cancels a statement that exceeds statement_timeout with SQLSTATE
+# 57014 (query_canceled); both asyncpg and psycopg expose it as ``sqlstate``.
+_DB_STATEMENT_TIMEOUT_SQLSTATE = "57014"
+
+
+def _is_database_statement_timeout(exc: DBAPIError) -> bool:
+    """Return whether a database error is PostgreSQL's statement timeout."""
+    return getattr(exc.orig, "sqlstate", None) == _DB_STATEMENT_TIMEOUT_SQLSTATE
+
+
 @asynccontextmanager
 async def document_deadline(timeout: float, operation: str) -> AsyncGenerator[None]:
-    """Bound a whole document operation and report expiry as a public error."""
+    """Bound a whole document operation and report expiry as a public error.
+
+    Database timeouts are normalized too: the catalog engine's statement limit
+    and a pool that cannot supply a connection are expiry, not an internal
+    error, so the routers return their documented 503/504 responses.
+    """
     started = monotonic()
     try:
         with fail_after(timeout):
@@ -107,6 +126,29 @@ async def document_deadline(timeout: float, operation: str) -> AsyncGenerator[No
             getattr(exc, "timeout", timeout),
         )
         raise DocumentOperationTimeoutError(f"Document {phase} timed out.") from exc
+    except (SATimeoutError, PoolTimeout) as exc:
+        logger.warning(
+            "Document %s could not acquire a database connection in time", operation
+        )
+        raise DocumentOperationTimeoutError(f"Document {operation} timed out.") from exc
+    except QueryCanceled as exc:
+        # The fenced body write runs on psycopg, where the server's statement
+        # limit surfaces as this error rather than a SQLAlchemy wrapper.
+        logger.warning(
+            "Document %s hit the database statement timeout after %.2fs",
+            operation,
+            monotonic() - started,
+        )
+        raise DocumentOperationTimeoutError(f"Document {operation} timed out.") from exc
+    except DBAPIError as exc:
+        if not _is_database_statement_timeout(exc):
+            raise
+        logger.warning(
+            "Document %s hit the database statement timeout after %.2fs",
+            operation,
+            monotonic() - started,
+        )
+        raise DocumentOperationTimeoutError(f"Document {operation} timed out.") from exc
 
 
 @contextmanager
@@ -843,14 +885,21 @@ class DocumentIngestionService:
                 with fail_after(self.settings.cleanup_timeout):
                     await asyncio.shield(write_task)
             except TimeoutError:
+                if not write_task.done():
+                    logger.warning(
+                        "Late document write for %s did not settle within %.2fs; "
+                        "leaving the row to reconciliation",
+                        document_id,
+                        self.settings.cleanup_timeout,
+                    )
+                    write_task.add_done_callback(_consume_task_result)
+                    return
+                # The writer settled with an error of its own, including its
+                # deadline: its transaction rolled back and released the row
+                # lock, so compensate now instead of retaining the slot.
                 logger.warning(
-                    "Late document write for %s did not settle within %.2fs; "
-                    "leaving the row to reconciliation",
-                    document_id,
-                    self.settings.cleanup_timeout,
+                    "Late document write failed for %s; compensating", document_id
                 )
-                write_task.add_done_callback(_consume_task_result)
-                return
             except asyncio.CancelledError:
                 # Cancellation is not a settled write: the write transaction may
                 # still commit after this task stops. Its processing row and

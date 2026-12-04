@@ -301,7 +301,6 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
         "$ref"
     ] == ("#/components/schemas/PendingDocumentReviewReference")
     assert set(operation["responses"]) == {
-        "201",
         "202",
         "400",
         "409",
@@ -313,6 +312,8 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
         "503",
         "504",
     }
+    assert "private review draft" in operation["description"]
+    assert "ready metadata" not in operation["description"]
     properties = schema["components"]["schemas"]["DocumentMetadata"]["properties"]
     assert "preview" in properties and "path" in properties
     assert not {"content", "user_id", "storage_key", "namespace"} & properties.keys()

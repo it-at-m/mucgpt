@@ -101,13 +101,14 @@ async def delete_document(
 
 @router.post(
     "",
-    status_code=201,
+    status_code=202,
     response_model=DocumentMetadata | PendingDocumentReviewReference,
     summary="Upload a document to the authenticated user's library",
     description=(
-        "Extracts and stores document text, returning ready metadata and a bounded "
-        "initial excerpt. Original files are not retained. All processing, ready, "
-        "and deleting documents count toward the ten-document limit."
+        "Extracts and stores document text in a private review draft. Uploads remain "
+        "unavailable to chats until the owner reviews and confirms the exact text. "
+        "Original files are not retained. Processing, pending-review, ready, and "
+        "deleting documents count toward the ten-document limit."
     ),
     responses={
         400: {"description": "Invalid upload or parser rejected the document"},

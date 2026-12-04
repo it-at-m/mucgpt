@@ -25,9 +25,9 @@ canvas_content_max_chars: 262144 # default 256 × 1024 — persisted content and
 canvas_editor_max_chars: 524288 # default 512 × 1024 — editor input limit
 ```
 
-- `canvas_content_max_chars`: cap for content persisted with the conversation and for agent interaction. Agent writes are clipped here. Content typed in the editor may exceed it up to the editor limit — it is then readable and exportable but not saved.
+- `canvas_content_max_chars`: cap for content persisted with the conversation and for agent interaction. `canvas_write` and `canvas_edit` reject changes that would exceed it; they do not clip the agent's output. Manually entered content may temporarily exceed it up to the editor limit. While over the cap, the current document remains visible and exportable in the editor but is not saved, and the agent's canvas tools refuse to operate on the truncated request.
 - `canvas_editor_max_chars`: editor input limit. Longer pastes are clipped to this value.
 
-The warning threshold is 95 % of the content limit: above it the editor warns and greys out the overflow, and the agent does not read the greyed part. Both values must be positive; configs are validated at startup.
+The warning threshold is 95 % of the content limit: above it the editor warns and greys out the overflow. A full `canvas_read` returns at most the first 95 % of the content limit, but a targeted `canvas_read` around the cursor can read a window of up to 1,500 characters on either side, including text in the greyed region, as long as the document stays within the content limit. Once the document exceeds that limit, the agent's canvas tools refuse to operate on the partial request. Both values must be positive; configs are validated at startup.
 
 See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

@@ -25,9 +25,9 @@ canvas_content_max_chars: 262144 # default 256 × 1024 — persisted content and
 canvas_editor_max_chars: 524288 # default 512 × 1024 — editor input limit
 ```
 
-- `canvas_content_max_chars`: Obergrenze für Inhalte, die mit der Konversation gespeichert werden, und für die Interaktion mit dem Agenten. Agenten-Schreibvorgänge werden hier gekürzt. Manuell eingegebene Inhalte dürfen bis zur Editor-Grenze darüber hinausgehen — sie sind dann lesbar und exportierbar, werden aber nicht gespeichert.
+- `canvas_content_max_chars`: Obergrenze für Inhalte, die mit der Konversation gespeichert werden, und für die Interaktion mit dem Agenten. `canvas_write` und `canvas_edit` lehnen Änderungen ab, durch die diese Grenze überschritten würde; die Agentenausgabe wird nicht gekürzt. Im Editor eingegebene Inhalte dürfen vorübergehend bis zur Editor-Grenze darüber hinausgehen. Solange die Inhaltsgrenze überschritten ist, bleibt das aktuelle Dokument im Editor sichtbar und exportierbar, wird aber nicht gespeichert; die Canvas-Werkzeuge des Agenten verweigern die Arbeit mit der gekürzten Anfrage.
 - `canvas_editor_max_chars`: Eingabegrenze des Editors. Längere Einfügevorgänge werden auf diesen Wert gekürzt.
 
-Die Warnschwelle liegt bei 95 % der Inhaltsgrenze: Darüber warnt der Editor und graut den Überlauf aus; der Agent liest den ausgegrauten Teil nicht. Beide Werte müssen positiv sein und werden beim Start validiert.
+Die Warnschwelle liegt bei 95 % der Inhaltsgrenze: Darüber warnt der Editor und graut den Überlauf aus. Ein vollständiges `canvas_read` liefert höchstens die ersten 95 % der Inhaltsgrenze. Ein gezieltes `canvas_read` um den Cursor kann jedoch ein Fenster von bis zu 1.500 Zeichen auf beiden Seiten lesen — auch im ausgegrauten Bereich, solange das Dokument innerhalb der Inhaltsgrenze bleibt. Wird diese Grenze überschritten, verweigern die Canvas-Werkzeuge des Agenten die Arbeit mit der unvollständigen Anfrage. Beide Werte müssen positiv sein und werden beim Start validiert.
 
 Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

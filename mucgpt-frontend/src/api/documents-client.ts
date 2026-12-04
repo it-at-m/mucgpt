@@ -1,4 +1,4 @@
-import { ApiError, deleteConfig, getConfig, handleApiRequest, handleRedirect, postConfig, postFormDataConfig } from "./fetch-utils";
+import { ApiError, deleteConfig, getConfig, handleApiRequest, handleRedirect, postConfig, postFormDataConfig, putConfig } from "./fetch-utils";
 import type { DocumentLibraryEntry, DocumentMetadata, DocumentReviewDecision, DocumentReviewSnapshot, PendingDocumentReviewReference } from "./models";
 
 const DOCUMENTS_URL = "/api/backend/v1/documents";
@@ -48,6 +48,11 @@ export async function submitDocumentReviewDecisionsApi(
 ): Promise<DocumentReviewSnapshot> {
     const response = await fetch(`${DOCUMENTS_URL}/${encodeURIComponent(documentId)}/review/decisions`, postConfig({ revision, decisions }));
     return handleApiRequest(() => Promise.resolve(response), "Failed to save document review");
+}
+
+export async function saveDocumentReviewTextApi(documentId: string, revision: string, text: string): Promise<DocumentReviewSnapshot> {
+    const response = await fetch(`${DOCUMENTS_URL}/${encodeURIComponent(documentId)}/review/text`, putConfig({ revision, text }));
+    return handleApiRequest(() => Promise.resolve(response), "Failed to save edited document text");
 }
 
 export async function confirmDocumentReviewApi(documentId: string, revision: string): Promise<DocumentMetadata> {

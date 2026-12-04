@@ -181,9 +181,11 @@ async def test_flagged_upload_is_redacted_and_published_only_after_review(
         stored = await store.aget(namespace, row.storage_key)
         assert stored is not None
         assert stored.value["content"] == "Contact: [REDACTED]"
-        assert (
-            await store.aget(namespace, get_document_storage_key(document_id)) is None
+        published_body = await store.aget(
+            namespace, get_document_storage_key(document_id)
         )
+        assert published_body is not None
+        assert published_body.value["content"] == "Contact: [REDACTED]"
 
         # Publication makes the redacted body available through the normal chat path.
         document_path = get_document_path(document_id)
@@ -374,8 +376,8 @@ async def test_cancelling_manual_review_restores_ready_document(monkeypatch) -> 
     async with postgres_http_harness(monkeypatch) as harness:
         original_text = "Ordinary document text"
         harness.parser.text = original_text
-        upload = await harness.upload_document("ordinary.txt", b"source")
-        assert upload.status_code == 201
+        upload = await harness.upload_confirmed_document("ordinary.txt", b"source")
+        assert upload.status_code == 200
         document_id = str(UUID(upload.json()["id"]))
         before = await _catalog_document(harness.owner.user_id, document_id)
         assert before is not None and before.status == "ready"

@@ -32,7 +32,12 @@ import { useFilePicker } from "../../components/ChatDocuments/useFilePicker";
 import { useDocumentReview } from "../../components/ChatDocuments/useDocumentReview";
 import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import { useConfigContext } from "../../context/ConfigContext";
-import { getStoredParsedDocuments, removeStoredParsedDocument, type StoredParsedDocument } from "../../service/parsedDocumentStorage";
+import {
+    getStoredParsedDocuments,
+    removeStoredParsedDocument,
+    setStoredParsedDocumentPendingReviewId,
+    type StoredParsedDocument
+} from "../../service/parsedDocumentStorage";
 import { Button } from "../../ui/Button";
 import { toIntlLocale } from "../../utils/locale";
 import { LegacyDocumentRow, LibraryDocumentRow, UploadRow, type PendingUpload } from "./DocumentRows";
@@ -199,10 +204,15 @@ const DocumentsContent = () => {
             // Only the extracted text was kept in the browser, so it is stored as a text file.
             const filename = document.name.toLowerCase().endsWith(".txt") ? document.name : `${document.name}.txt`;
             try {
-                const uploaded = await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }));
-                const published = isPendingDocumentReviewReference(uploaded) ? await reviewDocument(uploaded.id) : uploaded;
-                if (!published) return;
-                removeStoredParsedDocument(document.id);
+                const uploaded = document.pendingReviewDocumentId
+                    ? { id: document.pendingReviewDocumentId, filename, status: "pending_review" as const }
+                    : await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }));
+                const isPending = isPendingDocumentReviewReference(uploaded);
+                if (isPending && !document.pendingReviewDocumentId && !setStoredParsedDocumentPendingReviewId(document.id, uploaded.id)) {
+                    throw new Error("Could not persist the pending document migration state");
+                }
+                const result = isPending ? await reviewDocument(uploaded.id) : uploaded;
+                if (result && !isPendingDocumentReviewReference(result)) removeStoredParsedDocument(document.id);
                 setLegacyDocuments(getStoredParsedDocuments());
             } catch (error) {
                 console.error("Failed to move the browser document to the library:", error);

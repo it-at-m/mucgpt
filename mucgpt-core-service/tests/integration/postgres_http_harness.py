@@ -157,6 +157,43 @@ class PostgresHttpHarness:
             files={"file": (filename, content, "text/plain")},
         )
 
+    async def confirm_document_upload(self, upload: httpx.Response) -> httpx.Response:
+        """Confirm every finding to publish an upload for unrelated lifecycle tests."""
+        if upload.status_code != 202:
+            return upload
+        document_id = upload.json()["id"]
+        review = await self.client.post(f"/v1/documents/{document_id}/review")
+        if review.status_code != 200:
+            return review
+        snapshot = review.json()
+        revision = snapshot["revision"]
+        if snapshot["occurrences"]:
+            decisions = await self.client.post(
+                f"/v1/documents/{document_id}/review/decisions",
+                json={
+                    "revision": revision,
+                    "decisions": [
+                        {"occurrence_index": index, "decision": "accept"}
+                        for index in range(len(snapshot["occurrences"]))
+                    ],
+                },
+            )
+            if decisions.status_code != 200:
+                return decisions
+            revision = decisions.json()["revision"]
+        return await self.client.post(
+            f"/v1/documents/{document_id}/review/confirm",
+            json={"revision": revision},
+        )
+
+    async def upload_confirmed_document(
+        self, filename: str = "example.txt", content: bytes = b"source"
+    ) -> httpx.Response:
+        """Upload and owner-confirm extracted text for tests that need a ready file."""
+        return await self.confirm_document_upload(
+            await self.upload_document(filename, content)
+        )
+
     async def chat_events(self, body: dict[str, Any]) -> list[dict[str, Any]]:
         """Run a chat request and decode its complete AG-UI SSE event sequence."""
         async with self.client.stream(

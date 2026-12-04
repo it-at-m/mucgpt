@@ -24,7 +24,6 @@ from core.virtual_file_system_helper import (
     create_backend,
     create_document_backend,
     get_document_namespace,
-    get_document_storage_key,
 )
 from database.database_models import Base, Document
 from database.document_repo import DocumentQuotaExceededError, DocumentRepository
@@ -73,6 +72,23 @@ class CatalogSessions:
 
 def user(user_id="demo-user-5"):
     return AuthenticationResult(user_id=user_id, token="test", department="shared")
+
+
+async def confirm_pending(sessions, settings, pending, owner=None):
+    owner = owner or user()
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), settings
+    )
+    snapshot = await review.start_or_resume(owner, pending.id)
+    if snapshot.occurrences:
+        decisions = [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(snapshot.occurrences))
+        ]
+        snapshot = await review.submit_decisions(
+            owner, pending.id, snapshot.revision, decisions
+        )
+    return await review.confirm(owner, pending.id, snapshot.revision)
 
 
 def test_initial_excerpt_redacts_findings_shifted_inside_preview():
@@ -165,18 +181,26 @@ async def test_complete_text_ready_metadata_and_authenticated_namespace(ingestio
         return text
 
     parser.parse.side_effect = parse
-    metadata = await service.ingest_document(user(), file)
+    pending = await service.ingest_document(user(), file)
+    assert isinstance(pending, services.PendingDocumentReviewReference)
     row = sessions.rows()[0]
     assert sessions.locked_ids == set()
-    assert row.status == "ready"
+    assert row.status == "pending_review"
     assert row.user_id == "demo-user-5"
+    metadata = await confirm_pending(sessions, service.settings, pending)
+    row = sessions.rows()[0]
+    assert row.status == "ready"
     assert metadata.original_size == len(b"original binary")
     assert metadata.text_length == len(text)
     assert metadata.preview_kind == "initial_excerpt"
     assert text.startswith(metadata.preview)
     assert not hasattr(metadata, "content") and not hasattr(metadata, "user_id")
     assert not file.file.closed
-    result = await create_backend(user().user_id, [metadata.id]).aread(metadata.path)
+    result = await create_backend(
+        user().user_id,
+        [metadata.id],
+        selected_document_snapshots={metadata.id: text},
+    ).aread(metadata.path)
     assert result.error is None
     assert result.file_data is not None
     # StoreBackend retains exact bytes but its line-window reads join lines with LF.
@@ -201,11 +225,11 @@ async def test_complete_text_ready_metadata_and_authenticated_namespace(ingestio
 async def test_safe_namespace_encoding_does_not_change_catalog_owner(ingestion):
     service, sessions, store, _ = ingestion
     owner = user("user/with*characters")
-    metadata = await service.ingest_document(owner, upload())
+    pending = await service.ingest_document(owner, upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    metadata = await confirm_pending(sessions, service.settings, pending, owner)
     assert sessions.rows()[0].user_id == owner.user_id
-    assert store.get(
-        get_document_namespace(owner.user_id), get_document_storage_key(metadata.id)
-    )
+    assert store.get(get_document_namespace(owner.user_id), metadata.storage_key)
 
 
 @pytest.mark.asyncio
@@ -239,7 +263,8 @@ async def test_disabled_parser_and_exact_upload_byte_boundary(ingestion, monkeyp
     assert sessions.phases == 0
     monkeypatch.setattr(services, "get_parser", lambda: parser)
     service.settings = DocumentConfig(max_upload_bytes=16)
-    metadata = await service.ingest_document(user(), upload(body=b"a" * 16))
+    pending = await service.ingest_document(user(), upload(body=b"a" * 16))
+    metadata = await confirm_pending(sessions, service.settings, pending)
     assert metadata.original_size == 16
 
 
@@ -273,8 +298,11 @@ async def test_invalid_extraction_releases_capacity(ingestion, text, error):
 async def test_format_support_is_delegated_to_parser(ingestion, mime):
     service, sessions, _, parser = ingestion
     file = upload(mime=mime, filename="source.data")
-    metadata = await service.ingest_document(user(), file)
+    pending = await service.ingest_document(user(), file)
     parser.parse.assert_awaited_once_with(file)
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    assert sessions.rows()[0].status == "pending_review"
+    metadata = await confirm_pending(sessions, service.settings, pending)
     assert sessions.rows()[0].status == "ready"
     assert metadata.mime_type == (mime or "application/octet-stream")
 
@@ -337,17 +365,23 @@ async def test_empty_xberg_response_releases_reservation(
 
 @pytest.mark.asyncio
 async def test_exact_extracted_byte_boundary(ingestion):
-    service, _, _, parser = ingestion
+    service, sessions, _, parser = ingestion
     service.settings = DocumentConfig(max_text_bytes=16)
     parser.parse.return_value = "é" * 8
-    metadata = await service.ingest_document(user(), upload())
+    pending = await service.ingest_document(user(), upload())
+    metadata = await confirm_pending(sessions, service.settings, pending)
     assert metadata.text_length == 8
 
 
 @pytest.mark.asyncio
 async def test_eleventh_upload_does_not_parse_or_evict(ingestion):
     service, sessions, _, parser = ingestion
-    ids = [(await service.ingest_document(user(), upload())).id for _ in range(10)]
+    pending_uploads = [
+        await service.ingest_document(user(), upload()) for _ in range(10)
+    ]
+    ids = [item.id for item in pending_uploads]
+    for pending in pending_uploads:
+        await confirm_pending(sessions, service.settings, pending)
     with pytest.raises(DocumentQuotaExceededError):
         await service.ingest_document(user(), upload())
     assert parser.parse.await_count == 10
@@ -407,6 +441,7 @@ async def test_storage_and_finalization_failures_compensate(
         assert sessions.active == 0
         assert sessions.rows()[0].status == "processing"
         assert sessions.rows()[0].id in sessions.locked_ids
+        assert sessions.rows()[0].review_state["draft_storage_key"] == path
         if failure == "before_write":
             raise RuntimeError("write failed")
         result = await real_backend.awrite(path, text)
@@ -423,12 +458,14 @@ async def test_storage_and_finalization_failures_compensate(
     )
     if failure == "ready_false":
         monkeypatch.setattr(
-            DocumentRepository, "mark_ready", AsyncMock(return_value=False)
+            DocumentRepository, "mark_pending_review", AsyncMock(return_value=False)
         )
     if "commit" in failure:
-        sessions.fail_commit = 1 if failure.startswith("reservation") else 2
+        sessions.fail_commit = 1 if failure.startswith("reservation") else 3
         sessions.ambiguous_commit = "ambiguous" in failure
-    with pytest.raises((RuntimeError, asyncio.CancelledError)):
+    with pytest.raises(
+        (RuntimeError, asyncio.CancelledError, services.DocumentStorageError)
+    ):
         await service.ingest_document(user(), upload())
     assert sessions.rows() == []
     assert store.search(get_document_namespace(user().user_id)) == []
@@ -482,18 +519,23 @@ async def test_failed_body_cleanup_retains_tracking_and_slot_then_retry_frees_it
     ingestion, monkeypatch
 ):
     service, sessions, store, _ = ingestion
-    monkeypatch.setattr(DocumentRepository, "mark_ready", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        DocumentRepository, "mark_pending_review", AsyncMock(return_value=False)
+    )
     real_delete = InMemoryStore.adelete
     monkeypatch.setattr(
         InMemoryStore,
         "adelete",
         AsyncMock(side_effect=RuntimeError("delete unavailable")),
     )
-    with pytest.raises(services.DocumentStorageError, match="marked ready"):
+    with pytest.raises(
+        services.DocumentStorageError, match="review could not be started"
+    ):
         await service.ingest_document(user(), upload())
     row = sessions.rows()[0]
     assert row.status == "deleting" and row.slot == 0
-    assert store.get(get_document_namespace(user().user_id), row.storage_key)
+    draft_key = row.retired_storage_keys[0]
+    assert store.get(get_document_namespace(user().user_id), draft_key)
     async with sessions.begin() as session:
         assert (
             await DocumentRepository(session).get_ready_documents(
@@ -510,12 +552,10 @@ async def test_failed_body_cleanup_retains_tracking_and_slot_then_retry_frees_it
         assert replacement.slot == 1
         replacement_id = replacement.id
     monkeypatch.setattr(InMemoryStore, "adelete", real_delete)
-    await service._compensate(user().user_id, row.id, True)
-    await service._compensate(
-        user().user_id, row.id, True
-    )  # Idempotent when already absent.
+    await service._compensate(user().user_id, row.id, {draft_key})
+    await service._compensate(user().user_id, row.id, {draft_key})
     assert [item.id for item in sessions.rows()] == [replacement_id]
-    assert store.get(get_document_namespace(user().user_id), row.storage_key) is None
+    assert store.get(get_document_namespace(user().user_id), draft_key) is None
 
 
 @pytest.mark.asyncio
@@ -524,7 +564,7 @@ async def test_failed_pending_upload_cleanup_tracks_review_draft_for_library_ret
 ):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT
-    sessions.fail_commit = 2
+    sessions.fail_commit = 3
     real_delete = InMemoryStore.adelete
     monkeypatch.setattr(
         InMemoryStore,
@@ -551,23 +591,27 @@ async def test_failed_pending_upload_cleanup_tracks_review_draft_for_library_ret
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "phase, status, body_present", [(3, "processing", True), (4, "deleting", False)]
+    "phase, status, body_present", [(4, "processing", True), (5, "deleting", False)]
 )
 async def test_catalog_cleanup_failure_keeps_a_recoverable_row(
     ingestion, monkeypatch, phase, status, body_present
 ):
     service, sessions, store, _ = ingestion
-    monkeypatch.setattr(DocumentRepository, "mark_ready", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        DocumentRepository, "mark_pending_review", AsyncMock(return_value=False)
+    )
     sessions.fail_commit = phase
-    with pytest.raises(services.DocumentStorageError, match="marked ready"):
+    with pytest.raises(
+        services.DocumentStorageError, match="review could not be started"
+    ):
         await service.ingest_document(user(), upload())
     row = sessions.rows()[0]
     assert row.status == status and row.slot == 0
-    assert (
-        bool(store.get(get_document_namespace(user().user_id), row.storage_key))
-        == body_present
-    )
-    await service._compensate(user().user_id, row.id, True)
+    assert bool(store.search(get_document_namespace(user().user_id))) == body_present
+    written_keys = {
+        item.key for item in store.search(get_document_namespace(user().user_id))
+    }
+    await service._compensate(user().user_id, row.id, written_keys)
     assert sessions.rows() == []
     assert store.search(get_document_namespace(user().user_id)) == []
 
@@ -629,6 +673,10 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
     assert "[REDACTED]" in updated.text
     assert updated.redacted
     assert not updated.occurrences
+    assert updated.original_text == updated.text
+    resumed_after_redaction = await review.start_or_resume(user(), pending.id)
+    assert resumed_after_redaction.original_text == updated.original_text
+    assert resumed_after_redaction.text == updated.text
     metadata = await review.confirm(user(), pending.id, updated.revision)
     assert metadata.guardrails.sensitive_content.confirmed_at
     row = sessions.rows()[0]
@@ -652,6 +700,93 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
         == metadata.guardrails.sensitive_content.findings
     )
     assert (await resolve(sessions, [metadata.id])).document_ids == (metadata.id,)
+
+
+@pytest.mark.asyncio
+async def test_edit_then_redact_then_cancel_cleans_every_new_upload_draft(ingestion):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    namespace = get_document_namespace(user().user_id)
+    original_key = sessions.rows()[0].review_state["original_storage_key"]
+
+    edited = await review.save_text(
+        user(), pending.id, snapshot.revision, "Please contact user@example.org."
+    )
+    decisions = [
+        {"occurrence_index": index, "decision": "redact"}
+        for index in range(len(edited.occurrences))
+    ]
+    redacted = await review.submit_decisions(
+        user(), pending.id, edited.revision, decisions
+    )
+
+    row = sessions.rows()[0]
+    assert (
+        row.review_state["original_storage_key"]
+        == row.review_state["draft_storage_key"]
+    )
+    assert store.get(namespace, original_key) is None
+    assert "user@example.org" not in redacted.text
+
+    await review.cancel(user(), pending.id)
+
+    assert sessions.rows() == []
+    assert store.search(namespace) == []
+
+
+@pytest.mark.asyncio
+async def test_redacted_upload_stays_pending_until_superseded_drafts_are_removed(
+    ingestion, monkeypatch
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    namespace = get_document_namespace(user().user_id)
+    original_key = sessions.rows()[0].review_state["original_storage_key"]
+    real_delete = InMemoryStore.adelete
+    monkeypatch.setattr(
+        InMemoryStore,
+        "adelete",
+        AsyncMock(side_effect=RuntimeError("temporary storage failure")),
+    )
+    redacted = await review.submit_decisions(
+        user(),
+        pending.id,
+        snapshot.revision,
+        [
+            {"occurrence_index": index, "decision": "redact"}
+            for index in range(len(snapshot.occurrences))
+        ],
+    )
+    assert store.get(namespace, original_key) is not None
+
+    with pytest.raises(services.DocumentStorageError, match="could not be removed"):
+        await review.confirm(user(), pending.id, redacted.revision)
+
+    row = sessions.rows()[0]
+    assert row.status == "pending_review"
+    assert row.review_state is not None
+    assert store.get(namespace, original_key) is not None
+
+    monkeypatch.setattr(InMemoryStore, "adelete", real_delete)
+    published = await review.confirm(user(), pending.id, redacted.revision)
+
+    assert sessions.rows()[0].status == "ready"
+    assert store.get(namespace, original_key) is None
+    published_body = store.get(namespace, published.storage_key)
+    assert published_body is not None
+    assert published_body.value["content"] == redacted.text
 
 
 @pytest.mark.asyncio
@@ -690,6 +825,208 @@ async def test_accepted_sensitive_value_is_excluded_from_document_previews(inges
 
 
 @pytest.mark.asyncio
+async def test_manual_rereview_without_scanning_preserves_known_preview_mask(ingestion):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    accepted = await review.submit_decisions(
+        user(),
+        pending.id,
+        snapshot.revision,
+        [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(snapshot.occurrences))
+        ],
+    )
+    published = await review.confirm(user(), pending.id, accepted.revision)
+    prior_scan = published.guardrails.sensitive_content
+    assert prior_scan.occurrences
+    assert "user@example.org" not in published.preview
+
+    service.settings.guardrails.sensitive_content.enabled = False
+    rereview = await review.start_or_resume(user(), pending.id)
+    assert rereview.occurrences == ()
+    unchanged = await review.confirm(user(), pending.id, rereview.revision)
+
+    assert unchanged.preview == published.preview
+    assert unchanged.guardrails.sensitive_content.occurrences == prior_scan.occurrences
+    assert (
+        unchanged.guardrails.sensitive_content.confirmed_at == prior_scan.confirmed_at
+    )
+
+    changed_review = await review.start_or_resume(user(), pending.id)
+    with pytest.raises(services.DocumentScanError):
+        await review.save_text(
+            user(),
+            pending.id,
+            changed_review.revision,
+            changed_review.text.replace("assistance", "help"),
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_preview", ["[REDACTED] transfer", None])
+@pytest.mark.parametrize("coverage", ["incomplete", "failed"])
+async def test_manual_rereview_without_scanning_does_not_rebuild_legacy_preview(
+    ingestion, stored_preview, coverage
+):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = SENSITIVE_TEXT
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    published = await confirm_pending(sessions, service.settings, pending)
+    findings = [
+        finding.model_dump()
+        for finding in published.guardrails.sensitive_content.findings or ()
+    ]
+    assert findings
+
+    async with sessions.begin() as session:
+        row = await DocumentRepository(session).get_document(user().user_id, pending.id)
+        assert row is not None
+        row.preview = "[REDACTED] transfer"
+        row.preview_kind = "initial_excerpt"
+        row.guardrails = {
+            "sensitive_content": {
+                "legacy_findings": findings,
+                "occurrences": None,
+                "confirmed_at": None,
+                "coverage": coverage,
+            }
+        }
+
+    service.settings.guardrails.sensitive_content.enabled = False
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    with pytest.raises(services.DocumentScanError, match="cannot be checked safely"):
+        await review.save_text(
+            user(), pending.id, snapshot.revision, f"{snapshot.text} edited"
+        )
+
+    if stored_preview is None:
+        async with sessions.begin() as session:
+            row = await DocumentRepository(session).get_document(
+                user().user_id, pending.id
+            )
+            assert row is not None and row.review_state is not None
+            state = dict(row.review_state)
+            previous = dict(state["previous"])
+            previous["preview"] = None
+            state["previous"] = previous
+            row.review_state = state
+            row.preview = None
+            row.preview_kind = None
+        with pytest.raises(services.DocumentScanError, match="preview"):
+            await review.confirm(user(), pending.id, snapshot.revision)
+        assert sessions.rows()[0].status == "pending_review"
+        return
+
+    unchanged = await review.confirm(user(), pending.id, snapshot.revision)
+
+    assert unchanged.preview == stored_preview
+    assert "Sommer2024!" not in unchanged.preview
+    assert "DE89 3704 0044 0532 0130 00" not in unchanged.preview
+    assert unchanged.guardrails.sensitive_content.findings
+    assert sessions.rows()[0].guardrails["sensitive_content"]["coverage"] == coverage
+
+
+@pytest.mark.asyncio
+async def test_manual_review_without_prior_scan_can_still_edit_text(ingestion):
+    service, sessions, _, parser = ingestion
+    service.settings.guardrails.sensitive_content.enabled = False
+    parser.parse.return_value = "Plain extracted text."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    published = await confirm_pending(sessions, service.settings, pending)
+    snapshot = await review.start_or_resume(user(), published.id)
+
+    edited = await review.save_text(
+        user(), published.id, snapshot.revision, "Updated plain extracted text."
+    )
+    result = await review.confirm(user(), published.id, edited.revision)
+
+    assert result.preview.startswith("Updated plain extracted text.")
+    assert result.guardrails.sensitive_content.occurrences is None
+
+
+@pytest.mark.asyncio
+async def test_committed_review_edit_survives_cleanup_bookkeeping_failure_and_retries(
+    ingestion,
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Plain extracted text."
+    service.settings.guardrails.sensitive_content.enabled = True
+    pending = await service.ingest_document(user(), upload())
+    ready = await confirm_pending(sessions, service.settings, pending)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), ready.id)
+    namespace = get_document_namespace(user().user_id)
+    first_edit = await review.save_text(
+        user(), ready.id, snapshot.revision, "First edited text."
+    )
+    retired_draft = sessions.rows()[0].review_state["draft_storage_key"]
+    sessions.fail_commit = sessions.phases + 3
+
+    edited = await review.save_text(
+        user(), ready.id, first_edit.revision, "Updated extracted text."
+    )
+
+    row = sessions.rows()[0]
+    assert row.review_state["revision"] == edited.revision
+    assert retired_draft in row.review_state["draft_cleanup_keys"]
+    assert store.get(namespace, retired_draft) is None
+
+    retried = await review.save_text(
+        user(), ready.id, edited.revision, "Updated extracted text again."
+    )
+
+    row = sessions.rows()[0]
+    assert retried.text == "Updated extracted text again."
+    assert retired_draft not in row.review_state["draft_cleanup_keys"]
+    assert store.get(namespace, retired_draft) is None
+
+
+@pytest.mark.asyncio
+async def test_review_edit_still_reports_failure_before_state_commit(ingestion):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Plain extracted text."
+    service.settings.guardrails.sensitive_content.enabled = True
+    pending = await service.ingest_document(user(), upload())
+    ready = await confirm_pending(sessions, service.settings, pending)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), ready.id)
+    original_key = sessions.rows()[0].review_state["draft_storage_key"]
+    sessions.fail_commit = sessions.phases + 2
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await review.save_text(
+            user(), ready.id, snapshot.revision, "Updated extracted text."
+        )
+
+    row = sessions.rows()[0]
+    assert row.review_state["revision"] == snapshot.revision
+    assert row.review_state["draft_storage_key"] == original_key
+    assert (
+        store.get(get_document_namespace(user().user_id), original_key).value["content"]
+        == snapshot.text
+    )
+
+
+@pytest.mark.asyncio
 async def test_publication_database_failure_does_not_log_sensitive_values(
     ingestion, monkeypatch
 ):
@@ -721,6 +1058,101 @@ async def test_publication_database_failure_does_not_log_sensitive_values(
         await review.confirm(user(), pending.id, decided.revision)
 
     assert sensitive_value not in str(safe_log.call_args)
+
+
+@pytest.mark.asyncio
+async def test_confirm_retry_does_not_delete_the_published_body(ingestion, monkeypatch):
+    service, sessions, store, parser = ingestion
+    text = "A clean document."
+    parser.parse.return_value = text
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    real_publish_review = DocumentRepository.publish_review
+    failed = False
+
+    async def fail_first_publish(self, *args, **kwargs):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise RuntimeError("temporary publication failure")
+        return await real_publish_review(self, *args, **kwargs)
+
+    monkeypatch.setattr(DocumentRepository, "publish_review", fail_first_publish)
+
+    with pytest.raises(services.DocumentStorageError, match="could not be published"):
+        await review.confirm(user(), pending.id, snapshot.revision)
+
+    row = sessions.rows()[0]
+    publish_key = row.review_state["draft_cleanup_keys"][0]
+    assert store.get(get_document_namespace(user().user_id), publish_key) is not None
+
+    published = await review.confirm(user(), pending.id, snapshot.revision)
+
+    body = store.get(get_document_namespace(user().user_id), published.storage_key)
+    assert published.storage_key == publish_key
+    assert body is not None and body.value["content"] == text
+    assert published.storage_key not in sessions.rows()[0].retired_storage_keys
+
+
+@pytest.mark.asyncio
+async def test_edited_upload_can_retry_publication_after_original_draft_cleanup(
+    ingestion, monkeypatch
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    original_key = sessions.rows()[0].review_state["original_storage_key"]
+    edited = await review.save_text(
+        user(), pending.id, snapshot.revision, "Contact user@example.org for help."
+    )
+    decided = await review.submit_decisions(
+        user(),
+        pending.id,
+        edited.revision,
+        [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(edited.occurrences))
+        ],
+    )
+    real_publish_review = DocumentRepository.publish_review
+    failed = False
+
+    async def fail_first_publish(self, *args, **kwargs):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise RuntimeError("temporary publication failure")
+        return await real_publish_review(self, *args, **kwargs)
+
+    monkeypatch.setattr(DocumentRepository, "publish_review", fail_first_publish)
+
+    with pytest.raises(services.DocumentStorageError, match="could not be published"):
+        await review.confirm(user(), pending.id, decided.revision)
+
+    namespace = get_document_namespace(user().user_id)
+    assert store.get(namespace, original_key) is None
+    row = sessions.rows()[0]
+    assert row.status == "pending_review"
+    assert (
+        row.review_state["original_storage_key"]
+        == row.review_state["draft_storage_key"]
+    )
+    assert original_key in row.review_state["draft_cleanup_keys"]
+
+    published = await review.confirm(user(), pending.id, decided.revision)
+
+    body = store.get(namespace, published.storage_key)
+    assert sessions.rows()[0].status == "ready"
+    assert body is not None and body.value["content"] == decided.text
 
 
 @pytest.mark.asyncio
@@ -826,6 +1258,117 @@ async def test_review_is_owner_only_and_rejects_stale_revisions(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_clean_upload_text_edits_rescan_preserve_original_and_require_fresh_review(
+    ingestion,
+):
+    service, sessions, store, parser = ingestion
+    original = "🙂 extracted\r\nsecond line"
+    parser.parse.return_value = original
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    assert snapshot.original_text == original
+    assert snapshot.text == original
+    assert snapshot.occurrences == ()
+
+    edited_text = "🙂 corrected new@example.org\r\nsecond line"
+    updated = await review.save_text(user(), pending.id, snapshot.revision, edited_text)
+    assert updated.original_text == original
+    assert updated.text == edited_text
+    assert updated.edited is True
+    assert updated.edited_by == user().user_id
+    assert updated.edited_at is not None
+    assert updated.revision != snapshot.revision
+    assert len(updated.occurrences) == 1
+    assert updated.occurrences[0].start == edited_text.index("new@example.org")
+
+    namespace = get_document_namespace(user().user_id)
+    row = sessions.rows()[0]
+    assert row.status == "pending_review"
+    assert (
+        store.get(namespace, row.review_state["original_storage_key"]).value["content"]
+        == original
+    )
+    assert (
+        store.get(namespace, row.review_state["draft_storage_key"]).value["content"]
+        == edited_text
+    )
+    with pytest.raises(services.DocumentReviewConflictError):
+        await review.save_text(user(), pending.id, snapshot.revision, "stale text")
+    with pytest.raises(services.DocumentReviewConflictError):
+        await review.confirm(user(), pending.id, snapshot.revision)
+    with pytest.raises(services.InvalidDocumentReviewDecisionsError):
+        await review.confirm(user(), pending.id, updated.revision)
+
+    decided = await review.submit_decisions(
+        user(),
+        pending.id,
+        updated.revision,
+        [{"occurrence_index": 0, "decision": "accept"}],
+    )
+    published = await review.confirm(user(), pending.id, decided.revision)
+    stored = store.get(namespace, published.storage_key)
+    assert stored is not None and stored.value["content"] == edited_text
+    assert published.guardrails.sensitive_content.edited is True
+    assert published.guardrails.sensitive_content.edited_by == user().user_id
+    assert published.guardrails.sensitive_content.edited_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text,error",
+    [
+        ("", services.EmptyDocumentExtractionError),
+        ("invalid\x00text", services.InvalidDocumentTextError),
+        ("é" * 9, services.DocumentSizeExceededError),
+    ],
+)
+async def test_text_edit_enforces_extracted_text_constraints(ingestion, text, error):
+    service, sessions, _, parser = ingestion
+    service.settings = DocumentConfig(max_text_bytes=16)
+    parser.parse.return_value = "safe"
+    pending = await service.ingest_document(user(), upload())
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+
+    with pytest.raises(error):
+        await review.save_text(user(), pending.id, snapshot.revision, text)
+
+    assert (await review.get_review(user(), pending.id)).revision == snapshot.revision
+
+
+@pytest.mark.asyncio
+async def test_text_edit_scan_failure_leaves_the_previous_revision_unchanged(
+    ingestion, monkeypatch
+):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = "safe extracted text"
+    pending = await service.ingest_document(user(), upload())
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+
+    def fail_scan(*_args, **_kwargs):
+        raise RuntimeError("private scanner failure")
+
+    monkeypatch.setattr(services, "scan_text", fail_scan)
+    with pytest.raises(services.DocumentScanError):
+        await review.save_text(
+            user(), pending.id, snapshot.revision, "safe edited text"
+        )
+
+    unchanged = await review.get_review(user(), pending.id)
+    assert unchanged.text == snapshot.text
+    assert unchanged.revision == snapshot.revision
+
+
+@pytest.mark.asyncio
 async def test_review_hides_lock_state_from_non_owners(ingestion):
     service, sessions, _, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT
@@ -847,8 +1390,8 @@ async def test_cancelling_manual_review_restores_previous_ready_document(ingesti
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"
     service.settings.guardrails.sensitive_content.enabled = True
-    ready = await service.ingest_document(user(), upload())
-    assert isinstance(ready, services.SelectedDocument)
+    pending = await service.ingest_document(user(), upload())
+    ready = await confirm_pending(sessions, service.settings, pending)
     original_body = store.get(
         get_document_namespace(user().user_id), ready.storage_key
     ).value["content"]
@@ -882,8 +1425,8 @@ async def test_failed_manual_review_cancel_retains_draft_for_library_cleanup(
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"
     service.settings.guardrails.sensitive_content.enabled = True
-    ready = await service.ingest_document(user(), upload())
-    assert isinstance(ready, services.SelectedDocument)
+    pending = await service.ingest_document(user(), upload())
+    ready = await confirm_pending(sessions, service.settings, pending)
     review = services.DocumentReviewService(
         cast("async_sessionmaker[AsyncSession]", sessions), service.settings
     )
@@ -919,8 +1462,8 @@ async def test_failed_manual_review_transition_tracks_written_draft(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"
     service.settings.guardrails.sensitive_content.enabled = True
-    ready = await service.ingest_document(user(), upload())
-    assert isinstance(ready, services.SelectedDocument)
+    pending = await service.ingest_document(user(), upload())
+    ready = await confirm_pending(sessions, service.settings, pending)
     sessions.fail_commit = sessions.phases + 2
     review = services.DocumentReviewService(
         cast("async_sessionmaker[AsyncSession]", sessions), service.settings
@@ -964,11 +1507,14 @@ async def test_disabled_scan_stores_no_findings(ingestion):
         ),
     )
 
-    metadata = await service.ingest_document(user(), upload())
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    metadata = await confirm_pending(sessions, service.settings, pending)
 
     assert isinstance(metadata, services.SelectedDocument)
     assert metadata.guardrails.sensitive_content == services.NOT_SCANNED
-    assert sessions.rows()[0].guardrails is None
+    assert sessions.rows()[0].guardrails["sensitive_content"]["coverage"] == "disabled"
+    assert sessions.rows()[0].guardrails["sensitive_content"]["occurrences"] is None
     assert (await resolve(sessions, [metadata.id])).document_ids == (metadata.id,)
 
 

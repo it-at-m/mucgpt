@@ -142,13 +142,26 @@ db:
   user: "admin"
   # Provide via environment variable MUCGPT_CORE_DB__PASSWORD instead of storing it here.
   # password: "admin"
+  # Seconds to wait for a pooled connection and to establish one. See
+  # docs/operations/documents.md#postgresql-pool-diagnostics.
+  pool_timeout: 30.0
+  connect_timeout: 10.0
 
 # Document-library ingestion bounds (MUCGPT_CORE_DOCUMENTS__MAX_UPLOAD_BYTES, etc.).
 # Accepted extracted text is retained verbatim; original binaries are not stored.
 documents:
   max_upload_bytes: 104857600
   max_text_bytes: 5242880
+  parser_response_max_bytes: 10485760
   preview_max_chars: 1000
+  # Deadlines in seconds for a whole upload/deletion. cleanup_timeout bounds the
+  # cleanup after a failed upload and comes on top of ingestion_timeout.
+  # See docs/operations/documents.md#document-operation-deadlines for sizing guidance.
+  # xberg_timeout remains the HTTP inactivity timeout; parsing is bounded by
+  # ingestion_timeout.
+  ingestion_timeout: 300.0
+  deletion_timeout: 90.0
+  cleanup_timeout: 60.0
   guardrails:
     # Detect personal data and secrets in extracted text. Flagged documents show
     # a warning and must be confirmed once before their text is stored. Findings

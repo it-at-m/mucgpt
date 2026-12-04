@@ -23,7 +23,59 @@ Where:
 
 - `parser_backend`: Defines the parser used (`none` to disable, or `xberg`).
 - `xberg_url`: Points to your Xberg parsing service.
-- `xberg_timeout`: Execution timeout in seconds.
+- `xberg_timeout`: HTTP inactivity timeout in seconds for one parser request.
+- `parse_timeout`: Total wall-clock limit in seconds for one `/v1/parse`
+  request (default 180). Document-library uploads are bounded by
+  `documents.ingestion_timeout` instead. A parser response larger than
+  `documents.parser_response_max_bytes` is reported as an upstream `502`.
+
+## Document operation deadlines
+
+The `documents` settings bound document-library ingestion and deletion with
+one deadline per operation:
+
+- `ingestion_timeout` covers the whole upload: size validation, lock acquisition,
+  catalog reservation, parsing and scanning, storage, and publication. The
+  default is 300 seconds; size it from observed upload times with headroom.
+- `deletion_timeout` covers ownership checks, lock acquisition, catalog updates,
+  and removal of all document storage keys. The default is 90 seconds.
+- `cleanup_timeout` bounds compensation after a failed or timed-out upload. It
+  is additional to `ingestion_timeout`, so a timed-out upload can take up to
+  `ingestion_timeout + cleanup_timeout` to return an error. The default is 60
+  seconds.
+- `parser_response_max_bytes` caps the response body read from Xberg. The
+  `xberg_timeout` setting is an HTTP inactivity timeout; the whole upload is
+  bounded by `ingestion_timeout`.
+
+An ingestion body write and its catalog-state check share one PostgreSQL
+transaction. Deletion serializes with that write: they cannot remove
+the row while a body write that already passed the check is still in flight, and
+a later write is rejected once the row stops being `processing`. After a timeout,
+the hidden row may remain `processing` or `deleting`; either state retains its
+quota slot until cleanup succeeds.
+
+Keep `ingestion_timeout + cleanup_timeout` below the timeout of any proxy or
+ingress in front of core, so the client connection does not expire before the
+service finishes bounded cleanup. The dedicated PostgreSQL advisory-lock
+connection and query each have a fixed 10-second timeout.
+
+## PostgreSQL pool diagnostics
+
+Two settings bound how long a document operation waits for its PostgreSQL
+connection:
+
+- `db.pool_timeout` (default 30) is how long an operation waits for a pooled
+  connection before it fails. Lower it to fail faster, but not below the time a
+  healthy database needs to hand out a connection.
+- `db.connect_timeout` (default 10) bounds one connect attempt so a pool worker
+  cannot hang forever and silently shrink the pool.
+
+When an operation cannot obtain a connection from the document store pool within
+`pool_timeout`, the core service logs an error with the operation name and the
+live pool counters (`pool_size`, `pool_available`, `requests_waiting`,
+`requests_errors`, …). That distinguishes a saturated pool from an unreachable
+database without inspecting document contents. The counters appear only on the
+failure path; use `pg_stat_activity` for a live view.
 
 ## Personal data and secret warnings for documents
 

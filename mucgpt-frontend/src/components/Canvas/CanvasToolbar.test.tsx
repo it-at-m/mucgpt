@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ComponentProps } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Editor } from "@tiptap/core";
@@ -8,9 +9,13 @@ import type { CanvasController } from "../../hooks/useCanvasController";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { canvasExtensions } from "./canvasExtensions";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const { showSuccess } = vi.hoisted(() => ({ showSuccess: vi.fn() }));
+
+vi.mock("react-i18next", () => ({
+    useTranslation: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key) })
+}));
 vi.mock("../GlobalToastHandler/GlobalToastContext", () => ({
-    useGlobalToastContext: () => ({ showError: vi.fn(), showSuccess: vi.fn() })
+    useGlobalToastContext: () => ({ showError: vi.fn(), showSuccess })
 }));
 vi.mock("../EdelweissSpinner", () => ({ EdelweissSpinner: () => <span /> }));
 vi.mock("../../api/core-client", () => ({ exportCanvasApi: vi.fn() }));
@@ -92,6 +97,67 @@ describe("CanvasToolbar heading buttons", () => {
                 expect(editor.getHTML()).not.toMatch(/<h[3-6]/);
                 expect(editor.getHTML()).toContain(`<p>${markdown.replace(/^#+ /, "")}</p>`);
             });
+        } finally {
+            editor.destroy();
+        }
+    });
+});
+
+describe("CanvasToolbar export filename", () => {
+    afterEach(() => {
+        cleanup();
+        showSuccess.mockClear();
+        vi.restoreAllMocks();
+    });
+
+    /** Captures the download attribute of the anchor the toolbar clicks. */
+    const captureDownload = () => {
+        let download: string | undefined;
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+            download = this.download;
+        });
+        vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock");
+        vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+        return () => download;
+    };
+
+    const exportMarkdown = async (props?: Partial<ComponentProps<typeof CanvasToolbar>>) => {
+        cleanup();
+        const editor = editorFor("Inhalt");
+        try {
+            render(<CanvasToolbar editor={editor} controller={controllerStub} onOpenVersions={vi.fn()} disabled={false} {...props} />);
+            const readDownload = captureDownload();
+            await userEvent.setup().click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
+            await userEvent.setup().click(await screen.findByRole("menuitem", { name: "canvas.toolbar.export_md" }));
+            return readDownload();
+        } finally {
+            editor.destroy();
+        }
+    };
+
+    it("uses the sanitized chat title as file name", async () => {
+        expect(await exportMarkdown({ chatTitle: "Beantragung: Zuschüsse?" })).toBe("Beantragung_ Zuschüsse_.md");
+    });
+
+    it("falls back to Canvas without a chat title and for the unnamed placeholder", async () => {
+        expect(await exportMarkdown()).toBe("Canvas.md");
+        expect(await exportMarkdown({ chatTitle: "components.history.unnamed_chat" })).toBe("Canvas.md");
+    });
+
+    it("joins the prefix with the chat title", async () => {
+        expect(await exportMarkdown({ chatTitle: "Zuschüsse", titlePrefix: "Antragsassistent" })).toBe("Antragsassistent - Zuschüsse.md");
+        expect(await exportMarkdown({ titlePrefix: "Antragsassistent" })).toBe("Antragsassistent - Canvas.md");
+    });
+
+    it("names backend exports with the same base name and target extension", async () => {
+        const editor = editorFor("Inhalt");
+        try {
+            render(<CanvasToolbar editor={editor} controller={controllerStub} onOpenVersions={vi.fn()} disabled={false} chatTitle="Kita Gebühren" />);
+            const readDownload = captureDownload();
+            await userEvent.setup().click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
+            await userEvent.setup().click(await screen.findByRole("menuitem", { name: "canvas.toolbar.export_pdf" }));
+            await waitFor(() => expect(readDownload()).toBe("Kita Gebühren.pdf"));
+            expect(showSuccess).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Kita Gebühren.pdf"}');
         } finally {
             editor.destroy();
         }

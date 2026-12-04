@@ -980,6 +980,7 @@ const Chat = () => {
         <CanvasSplitView
             controller={canvas}
             conversationId={active_chat}
+            chatTitle={activeChatName}
             onInsertIntoChat={insertCanvasSelectionIntoChat}
             onAgentRevise={insertCanvasReviseRequest}
         >

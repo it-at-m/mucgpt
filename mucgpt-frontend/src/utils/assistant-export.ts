@@ -1,4 +1,5 @@
 import { Assistant, AssistantVersionResponse } from "../api/models";
+import { sanitizeFilename } from "./filename";
 
 export interface AssistantExportData {
     title: string;
@@ -14,16 +15,7 @@ export interface AssistantExportData {
     is_visible: boolean;
 }
 
-export const sanitizeAssistantFilename = (name: string): string => {
-    // Import accepts only a single extension, so dots in the base name would make
-    // an otherwise valid export impossible to import again.
-    const sanitized = name.replace(/[./\\:*?"<>|]/g, "_");
-    const cleaned = sanitized.trim();
-    if (!cleaned || /^_+$/.test(cleaned) || !/[a-zA-Z0-9]/.test(cleaned)) {
-        return "assistant";
-    }
-    return cleaned;
-};
+export const sanitizeAssistantFilename = (name: string): string => sanitizeFilename(name, "assistant");
 
 export const mapAssistantToExportData = (assistant: Assistant): AssistantExportData => ({
     title: assistant.title,

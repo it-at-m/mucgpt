@@ -267,7 +267,7 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Export fehlgeschlagen",
-                            export_started: "Export erstellt – die Datei wurde in deine Downloads gespeichert.",
+                            export_started: "Export erstellt – '{{filename}}' wurde in deine Downloads gespeichert.",
                             export_failed_message: "Der Export nach {{target}} ist fehlgeschlagen. Bitte versuche es erneut.",
                             close: "Canvas schließen"
                         },
@@ -1300,7 +1300,7 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Export failed",
-                            export_started: "Export created – the file was saved to your downloads.",
+                            export_started: "Export created – '{{filename}}' was saved to your downloads.",
                             export_failed_message: "Exporting to {{target}} failed. Please try again.",
                             close: "Close canvas"
                         },
@@ -2362,7 +2362,7 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Export is feigschlogn",
-                            export_started: "Export erstellt – d'Datei is in deine Downloads gspeichert worn.",
+                            export_started: "Export erstellt – '{{filename}}' is in deine Downloads gspeichert worn.",
                             export_failed_message: "Da Export noch {{target}} is feigschlogn. Bitte versuach's no amoi.",
                             close: "Canvas schließn"
                         },
@@ -3302,7 +3302,7 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Échec de l'export",
-                            export_started: "Export créé – le fichier a été enregistré dans vos téléchargements.",
+                            export_started: "Export créé – '{{filename}}' a été enregistré dans vos téléchargements.",
                             export_failed_message: "L'export vers {{target}} a échoué. Veuillez réessayer.",
                             close: "Fermer le canvas"
                         },
@@ -4305,7 +4305,7 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Помилка експорту",
-                            export_started: "Експорт створено – файл збережено у ваших завантаженнях.",
+                            export_started: "Експорт створено – '{{filename}}' збережено у ваших завантаженнях.",
                             export_failed_message: "Не вдалося експортувати в {{target}}. Спробуйте ще раз.",
                             close: "Закрити canvas"
                         },

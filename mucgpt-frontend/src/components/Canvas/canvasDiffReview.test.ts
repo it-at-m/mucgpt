@@ -48,4 +48,63 @@ describe("canvas diff review accessibility", () => {
         expect(container.querySelector('[data-canvas-review-label="added"]')?.textContent).toBe("Added text: ");
         expect(container.querySelector('[aria-label^="Removed text:"]')?.getAttribute("aria-label")).toBe("Removed text: old. Keep old text");
     });
+
+    it("exposes locked rejection controls as disabled", () => {
+        const schema = getSchema(canvasExtensions());
+        const doc = schema.nodeFromJSON({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "new" }] }] });
+        const change: CanvasChange = {
+            id: "change-locked",
+            level: "inline",
+            kind: "replace",
+            from: 1,
+            to: 4,
+            oldSliceJson: null,
+            oldText: "old",
+            newText: "new"
+        };
+        const decorations = buildReviewDecorations(doc, [change], labels, schema, [], true);
+        const plugin = new Plugin({ props: { decorations: () => decorations } });
+        const container = document.createElement("div");
+        document.body.append(container);
+        view = new EditorView(container, { state: EditorState.create({ doc, plugins: [plugin] }) });
+
+        expect(container.querySelector<HTMLButtonElement>('[data-canvas-review-action="reject"]')?.disabled).toBe(true);
+        expect(container.querySelector<HTMLButtonElement>('button[data-canvas-review-action="accept"]')?.disabled).toBe(false);
+    });
+
+    it("wraps a block screen-reader label in a list item", () => {
+        const schema = getSchema(canvasExtensions());
+        const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+        const doc = schema.nodeFromJSON({
+            type: "doc",
+            content: [
+                {
+                    type: "bulletList",
+                    content: [
+                        { type: "listItem", content: [paragraph("A")] },
+                        { type: "listItem", content: [paragraph("B")] }
+                    ]
+                }
+            ]
+        });
+        const change: CanvasChange = {
+            id: "change-list",
+            level: "block",
+            kind: "replace",
+            from: 6,
+            to: 11,
+            oldSliceJson: null,
+            oldText: "old",
+            newText: "new"
+        };
+        const decorations = buildReviewDecorations(doc, [change], labels, schema, []);
+        const plugin = new Plugin({ props: { decorations: () => decorations } });
+        const container = document.createElement("div");
+        document.body.append(container);
+        view = new EditorView(container, { state: EditorState.create({ doc, plugins: [plugin] }) });
+
+        const label = container.querySelector('[data-canvas-review-label="added"]');
+        expect(label?.parentElement?.tagName).toBe("LI");
+        expect(label?.parentElement?.parentElement?.tagName).toBe("UL");
+    });
 });

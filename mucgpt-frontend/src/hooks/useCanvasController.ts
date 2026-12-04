@@ -18,6 +18,7 @@ import { canvasExtensions } from "../components/Canvas/canvasExtensions";
 import { flattenPastedLinks, imagePasteMarkdown } from "../components/Canvas/canvasLinkNeutralization";
 import { interceptLinkClicks, prepareCanvasMarkdown, withPolicyLinkMarks } from "../components/Canvas/canvasLinkPolicy";
 import { effectiveAllowedTags, sanitizeCanvasMarkdown } from "../utils/canvasHtmlWhitelist";
+import { exceedsCanvasEditorLimit } from "../components/Canvas/canvasTextLimit";
 import { computeCanvasChanges, rejectAllOrder, type CanvasChange } from "../components/Canvas/canvasDiff";
 import {
     buildReviewDecorations,
@@ -151,7 +152,7 @@ const pushAutoDeduped = (ring: CanvasRevision[], schema: Schema | undefined, rev
             // A restore checkpoint carrying identical content keeps its "before
             // the restore" claim despite the deduplication — against the result
             // of the last agent turn as well as against a backup.
-            if (revision.source === "restore_before" && (newest.source === "agent_result" || newest.source === "autosave")) {
+            if (revision.source === "restore_before" && (newest.source === "agent_result" || newest.source === "autosave" || newest.source === "restore")) {
                 return [...ring.slice(0, -1), { ...newest, source: "restore_before" }];
             }
             return ring;
@@ -418,6 +419,9 @@ export function useCanvasController(conversationId: string | undefined, serverCo
 
     const [isOpen, setIsOpenState] = useState(false);
     const [isLocked, setIsLocked] = useState(false);
+    const isLockedRef = useRef(false);
+    const editorLimitRef = useRef(limits.editorLimitChars);
+    editorLimitRef.current = limits.editorLimitChars;
     const [revisions, setRevisions] = useState<CanvasRevisions>(emptyRevisions);
 
     const nextRevisionRef = useRef(1);
@@ -465,6 +469,8 @@ export function useCanvasController(conversationId: string | undefined, serverCo
     // new instance.
     const baselineJsonRef = useRef<Record<string, unknown> | null>(null);
     const processingReviewRef = useRef(false);
+    const rejectingChangeRef = useRef<string | null>(null);
+    const suppressReviewMappingRef = useRef(false);
     const reviewLabelsRef = useRef<CanvasReviewLabels>({
         addedText: "",
         removedText: "",
@@ -637,6 +643,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
 
         lastStreamRevisionRef.current = -1;
         nextRevisionRef.current = 1;
+        isLockedRef.current = false;
         setIsLocked(false);
         setIsOpen(false);
         setRevisions(emptyRevisions());
@@ -753,6 +760,27 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         [getMarkdown, conversationId]
     );
 
+    const setReviewDecorations = useCallback((decorations: DecorationSet) => {
+        const current = editorRef.current;
+        if (!current || current.isDestroyed) return;
+        current.view.dispatch(current.state.tr.setMeta(CANVAS_REVIEW_META, decorations).setMeta(NO_HISTORY_META, false));
+    }, []);
+
+    const setLocked = useCallback(
+        (locked: boolean) => {
+            isLockedRef.current = locked;
+            setIsLocked(locked);
+            const current = editorRef.current;
+            const session = reviewRef.current;
+            if (current && !current.isDestroyed && session) {
+                setReviewDecorations(
+                    buildReviewDecorations(current.state.doc, session.changes, reviewLabelsRef.current, current.schema, allowedDomainsRef.current, locked)
+                );
+            }
+        },
+        [setReviewDecorations]
+    );
+
     // Called on RUN_STARTED: the server numbers canvas_revision per run,
     // so the monotonicity guard must reset per run, not per conversation.
     // Locking is unconditional: even a closed canvas is sent with the request
@@ -760,15 +788,9 @@ export function useCanvasController(conversationId: string | undefined, serverCo
     // view — which must then already be protected from user edits.
     const beginRun = useCallback(() => {
         lastStreamRevisionRef.current = -1;
-        setIsLocked(true);
-    }, []);
-    const unlock = useCallback(() => setIsLocked(false), []);
-
-    const setReviewDecorations = useCallback((decorations: DecorationSet) => {
-        const current = editorRef.current;
-        if (!current || current.isDestroyed) return;
-        current.view.dispatch(current.state.tr.setMeta(CANVAS_REVIEW_META, decorations).setMeta(NO_HISTORY_META, false));
-    }, []);
+        setLocked(true);
+    }, [setLocked]);
+    const unlock = useCallback(() => setLocked(false), [setLocked]);
 
     /** Marks every pending change as accepted: only the view markup is removed. */
     const clearReview = useCallback(() => {
@@ -787,7 +809,9 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             }
             reviewRef.current = { changes };
             setPendingChangeCount(changes.length);
-            setReviewDecorations(buildReviewDecorations(current.state.doc, changes, reviewLabelsRef.current, current.schema, allowedDomainsRef.current));
+            setReviewDecorations(
+                buildReviewDecorations(current.state.doc, changes, reviewLabelsRef.current, current.schema, allowedDomainsRef.current, isLockedRef.current)
+            );
             return changes.length;
         },
         [clearReview, setReviewDecorations]
@@ -802,7 +826,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         const onTransaction = ({ transaction, appendedTransactions }: { transaction: Transaction; appendedTransactions?: Transaction[] }) => {
             const session = reviewRef.current;
             const applied = [transaction, ...(appendedTransactions ?? [])];
-            if (!session || !applied.some(appliedTr => appliedTr.docChanged)) return;
+            if (suppressReviewMappingRef.current || !session || !applied.some(appliedTr => appliedTr.docChanged)) return;
             const touched = new Set<string>();
             for (const appliedTr of applied) {
                 if (!appliedTr.docChanged) continue;
@@ -829,7 +853,17 @@ export function useCanvasController(conversationId: string | undefined, serverCo
                     for (const change of session.changes) {
                         if (touched.has(change.id)) continue;
                         if (change.from === change.to) {
-                            const pos = map.map(change.from);
+                            let association = 1;
+                            const rejectingId = rejectingChangeRef.current;
+                            const rejectingIndex = rejectingId ? session.changes.findIndex(entry => entry.id === rejectingId) : -1;
+                            const changeIndex = session.changes.indexOf(change);
+                            const rejected = rejectingIndex >= 0 ? session.changes[rejectingIndex] : undefined;
+                            if (rejected && change.id !== rejectingId && change.from === rejected.from && change.to === rejected.to) {
+                                // Keep pending deletions in their original order
+                                // when restoring one inserts at their shared anchor.
+                                association = changeIndex < rejectingIndex ? -1 : 1;
+                            }
+                            const pos = map.map(change.from, association);
                             change.from = pos;
                             change.to = pos;
                         } else {
@@ -866,50 +900,77 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         [setReviewDecorations]
     );
 
-    const rejectChange = useCallback((changeId: string) => {
-        const session = reviewRef.current;
-        const current = editorRef.current;
-        if (!session || !current || current.isDestroyed) return;
-        const change = session.changes.find(entry => entry.id === changeId);
-        if (!change) return;
+    const rejectChange = useCallback(
+        (changeId: string) => {
+            const session = reviewRef.current;
+            const current = editorRef.current;
+            if (isLockedRef.current || !session || !current || current.isDestroyed) return;
+            const change = session.changes.find(entry => entry.id === changeId);
+            if (!change) return;
 
-        const decorations = filterReviewDecorations(current.state, spec => spec.changeId !== changeId);
-        const tr = current.state.tr;
-        try {
-            if (change.oldSliceJson) tr.replace(change.from, change.to, Slice.fromJSON(current.schema, change.oldSliceJson));
-            else tr.delete(change.from, change.to);
-        } catch (error) {
-            console.error("Restoring the canvas content of a rejected change failed:", error);
-            return;
-        }
+            const decorations = filterReviewDecorations(current.state, spec => spec.changeId !== changeId);
+            const tr = current.state.tr;
+            try {
+                if (change.oldSliceJson) tr.replace(change.from, change.to, Slice.fromJSON(current.schema, change.oldSliceJson));
+                else tr.delete(change.from, change.to);
+            } catch (error) {
+                console.error("Restoring the canvas content of a rejected change failed:", error);
+                return;
+            }
+            const expectedDoc = tr.doc;
+            if (exceedsCanvasEditorLimit(expectedDoc, editorLimitRef.current)) {
+                console.error("Rejecting the change was blocked by the canvas text limit; the change stays pending for another attempt.");
+                window.dispatchEvent(new CustomEvent(CANVAS_REJECT_BLOCKED_EVENT));
+                return;
+            }
 
-        const stateBefore = current.state;
-        processingReviewRef.current = true;
-        try {
-            // Undo is deliberately allowed here: Ctrl+Z brings the new text back
-            // (without markup), i.e. it falls back to the approval default.
-            current.view.dispatch(tr.setMeta(CANVAS_REVIEW_META, decorations));
-        } finally {
-            processingReviewRef.current = false;
-        }
-        if (current.state === stateBefore) {
-            // The editor filtered the replacement without throwing (e.g. the
-            // size limit): keep the change pending and its controls working.
-            console.error("Rejecting the change was blocked; the change stays pending for another attempt.");
-            window.dispatchEvent(new CustomEvent(CANVAS_REJECT_BLOCKED_EVENT));
-            return;
-        }
-        const remaining = session.changes.filter(entry => entry.id !== changeId);
-        reviewRef.current = remaining.length > 0 ? { changes: remaining } : null;
-        setPendingChangeCount(remaining.length);
-    }, []);
+            const stateBefore = current.state;
+            processingReviewRef.current = true;
+            rejectingChangeRef.current = changeId;
+            try {
+                // Undo is deliberately allowed here: Ctrl+Z brings the new text back
+                // (without markup), i.e. it falls back to the approval default.
+                current.view.dispatch(tr.setMeta(CANVAS_REVIEW_META, decorations));
+            } finally {
+                processingReviewRef.current = false;
+                rejectingChangeRef.current = null;
+            }
+            if (current.state === stateBefore || !current.state.doc.eq(expectedDoc)) {
+                // A filter or appended transaction may reject or clip the restore;
+                // keep the review and its controls intact in either case.
+                const remainingSession = reviewRef.current;
+                if (remainingSession) {
+                    setReviewDecorations(
+                        buildReviewDecorations(
+                            current.state.doc,
+                            remainingSession.changes,
+                            reviewLabelsRef.current,
+                            current.schema,
+                            allowedDomainsRef.current,
+                            isLockedRef.current
+                        )
+                    );
+                }
+                console.error("Rejecting the change was blocked; the change stays pending for another attempt.");
+                window.dispatchEvent(new CustomEvent(CANVAS_REJECT_BLOCKED_EVENT));
+                return;
+            }
+            const remaining = session.changes.filter(entry => entry.id !== changeId);
+            reviewRef.current = remaining.length > 0 ? { changes: remaining } : null;
+            setPendingChangeCount(remaining.length);
+            setReviewDecorations(
+                buildReviewDecorations(current.state.doc, remaining, reviewLabelsRef.current, current.schema, allowedDomainsRef.current, isLockedRef.current)
+            );
+        },
+        [setReviewDecorations]
+    );
 
     const acceptAllChanges = useCallback(() => clearReview(), [clearReview]);
 
     const rejectAllChanges = useCallback(() => {
         const session = reviewRef.current;
         const current = editorRef.current;
-        if (!session || !current || current.isDestroyed) return;
+        if (isLockedRef.current || !session || !current || current.isDestroyed) return;
         const tr = current.state.tr;
         try {
             // Reverse document order, with the documented tie-breaking for
@@ -923,6 +984,12 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             console.error("Restoring the canvas content of the rejected changes failed:", error);
             return;
         }
+        const expectedDoc = tr.doc;
+        if (exceedsCanvasEditorLimit(expectedDoc, editorLimitRef.current)) {
+            console.error("Rejecting the changes was blocked by the canvas text limit; the review stays pending for another attempt.");
+            window.dispatchEvent(new CustomEvent(CANVAS_REJECT_BLOCKED_EVENT));
+            return;
+        }
         const stateBeforeRejectAll = current.state;
         processingReviewRef.current = true;
         try {
@@ -930,16 +997,26 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         } finally {
             processingReviewRef.current = false;
         }
-        if (current.state === stateBeforeRejectAll) {
-            // The editor filtered the whole replacement (e.g. the size limit):
-            // keep every change pending and the controls working.
+        if (current.state === stateBeforeRejectAll || !current.state.doc.eq(expectedDoc)) {
+            // A filter or appended transaction may reject or clip the restore;
+            // keep the review and its controls intact in either case.
+            setReviewDecorations(
+                buildReviewDecorations(
+                    current.state.doc,
+                    session.changes,
+                    reviewLabelsRef.current,
+                    current.schema,
+                    allowedDomainsRef.current,
+                    isLockedRef.current
+                )
+            );
             console.error("Rejecting the changes was blocked; the review stays pending for another attempt.");
             window.dispatchEvent(new CustomEvent(CANVAS_REJECT_BLOCKED_EVENT));
             return;
         }
         reviewRef.current = null;
         setPendingChangeCount(0);
-    }, []);
+    }, [setReviewDecorations]);
 
     // Click/keyboard activation on the review markup: the colored text itself and
     // the small per-change controls both carry data attributes, so one delegated
@@ -961,6 +1038,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         const reviewElement = (target: EventTarget | null): HTMLElement | null =>
             (target as HTMLElement | null)?.closest?.("[data-canvas-review-change]") ?? null;
         const onClick = (event: MouseEvent) => {
+            if (event.target instanceof Element && event.target.closest("a")) return;
             const element = reviewElement(event.target);
             if (element) activate(element, event);
         };
@@ -1026,7 +1104,14 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         if (reviewRef.current && reviewRef.current.changes.length > 0) {
             setPendingChangeCount(reviewRef.current.changes.length);
             setReviewDecorations(
-                buildReviewDecorations(editor.state.doc, reviewRef.current.changes, reviewLabelsRef.current, schema, allowedDomainsRef.current)
+                buildReviewDecorations(
+                    editor.state.doc,
+                    reviewRef.current.changes,
+                    reviewLabelsRef.current,
+                    schema,
+                    allowedDomainsRef.current,
+                    isLockedRef.current
+                )
             );
         } else {
             setPendingChangeCount(0);
@@ -1261,14 +1346,52 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             // setContent silently replaces the document with an empty one on
             // invalid content, which would destroy the live canvas.
             const docJson = withPolicyLinkMarks(found.doc_json, allowedDomainsRef.current);
+            let restoredDoc: PMNode;
             try {
-                current.schema.nodeFromJSON(docJson).check();
+                restoredDoc = current.schema.nodeFromJSON(docJson);
+                restoredDoc.check();
             } catch (error) {
                 console.error("Canvas revision is not a valid document:", error);
                 return;
             }
             const preRestore = current.state.doc;
-            if (current.schema.nodeFromJSON(docJson).eq(preRestore)) return;
+            if (restoredDoc.eq(preRestore)) return;
+            if (exceedsCanvasEditorLimit(restoredDoc, editorLimitRef.current)) {
+                console.error("Canvas revision exceeds the editor text limit and was not restored.");
+                return;
+            }
+            // Keep a failed/filtered restore from mapping or discarding the
+            // currently pending review. The exact target is verified below.
+            suppressReviewMappingRef.current = true;
+            try {
+                current.commands.setContent(docJson as Content);
+            } finally {
+                suppressReviewMappingRef.current = false;
+            }
+            if (!current.state.doc.eq(restoredDoc)) {
+                if (!current.state.doc.eq(preRestore)) {
+                    suppressReviewMappingRef.current = true;
+                    try {
+                        current.commands.setContent(preRestore.toJSON() as Content);
+                    } finally {
+                        suppressReviewMappingRef.current = false;
+                    }
+                }
+                if (reviewRef.current) {
+                    setReviewDecorations(
+                        buildReviewDecorations(
+                            current.state.doc,
+                            reviewRef.current.changes,
+                            reviewLabelsRef.current,
+                            current.schema,
+                            allowedDomainsRef.current,
+                            isLockedRef.current
+                        )
+                    );
+                }
+                console.error("Canvas revision was filtered by the editor and was not restored.");
+                return;
+            }
             // Restoring is another reviewed change series: pending changes are
             // settled first (approval default), then the restored text is diffed
             // against the document it replaced so it can still be rejected.
@@ -1279,11 +1402,10 @@ export function useCanvasController(conversationId: string | undefined, serverCo
             // review is accepted (or settled by the next agent write), it is the
             // only way back to the state the document had before the restore.
             snapshot("restore_before", preRestore);
-            current.commands.setContent(docJson as Content);
             snapshot("restore");
             startReview(preRestore, current);
         },
-        [clearReview, snapshot, startReview]
+        [clearReview, setReviewDecorations, snapshot, startReview]
     );
 
     return useMemo(

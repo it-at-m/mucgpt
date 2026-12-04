@@ -4,6 +4,7 @@ import { act } from "react";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Editor } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 import * as prosemirrorModel from "prosemirror-model";
 
 import { canvasExtensions } from "../components/Canvas/canvasExtensions";
@@ -17,6 +18,12 @@ import type { CanvasRevisions } from "../service/canvasStorage";
 
 const loadCanvasStateMock = vi.hoisted(() => vi.fn<(id: string) => Promise<string | null>>());
 const loadCanvasRevisionsMock = vi.hoisted(() => vi.fn<(id: string) => Promise<CanvasRevisions | null>>());
+const canvasLimitsMock = vi.hoisted(() => ({ editorLimitChars: 512 * 1024, contentLimitChars: 256 * 1024, warnChars: Math.floor((256 * 1024 * 95) / 100) }));
+
+vi.mock("../components/Canvas/canvasLimits", () => ({
+    useCanvasLimits: () => canvasLimitsMock,
+    fallbackCanvasLimits: () => ({ ...canvasLimitsMock })
+}));
 
 vi.mock("../service/canvasStorage", async importOriginal => {
     const original = await importOriginal<typeof import("../service/canvasStorage")>();
@@ -94,6 +101,9 @@ afterEach(async () => {
         await new Promise(resolve => setTimeout(resolve, 5));
     }
     localStorage.removeItem("canvas-draft");
+    canvasLimitsMock.editorLimitChars = 512 * 1024;
+    canvasLimitsMock.contentLimitChars = 256 * 1024;
+    canvasLimitsMock.warnChars = Math.floor((256 * 1024 * 95) / 100);
 });
 
 const posOf = (editor: Editor, needle: string) => {
@@ -1066,6 +1076,7 @@ describe("agent change review", () => {
             harness.current.beginAgentCanvasWrite();
             harness.current.applyStreamEvent({ state: "UPDATE", content: after, metadata: { canvas_revision: 1 } });
             harness.current.finishAgentCanvasWrite();
+            harness.current.unlock();
         });
     };
 
@@ -1227,6 +1238,107 @@ describe("agent change review", () => {
         });
         expect(harness.current.pendingChangeCount).toBe(0);
         expect(harness.current.getMarkdown()).toBe("Der Hund läuft schnell.");
+    });
+
+    it("disables and guards individual rejection while a run is locked", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Alt", "Neu");
+
+        act(() => harness.current.beginRun());
+        const reject = reviewElement(harness, "reject") as HTMLButtonElement;
+        expect(reject.disabled).toBe(true);
+        const changeId = reject.getAttribute("data-canvas-review-change")!;
+        act(() => harness.current.rejectChange(changeId));
+        expect(harness.current.getMarkdown()).toBe("Neu");
+        expect(harness.current.pendingChangeCount).toBe(1);
+
+        act(() => harness.current.unlock());
+        const unlockedReject = reviewElement(harness, "reject") as HTMLButtonElement;
+        expect(unlockedReject.disabled).toBe(false);
+        act(() => unlockedReject.click());
+        expect(harness.current.getMarkdown()).toBe("Alt");
+        expect(harness.current.pendingChangeCount).toBe(0);
+    });
+
+    it("exposes a locked block rejection widget as disabled", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "A\n\nB", "New");
+        act(() => harness.current.beginRun());
+        const reject = harness.current.editor!.view.dom.querySelector<HTMLElement>('[role="button"][data-canvas-review-action="reject"]');
+        expect(reject).not.toBeNull();
+
+        expect(reject?.getAttribute("aria-disabled")).toBe("true");
+        expect(reject?.getAttribute("tabindex")).toBe("-1");
+        const changeId = reject!.getAttribute("data-canvas-review-change")!;
+        act(() => harness.current.rejectChange(changeId));
+        expect(harness.current.pendingChangeCount).toBe(1);
+        expect(harness.current.getMarkdown()).toBe("New");
+    });
+
+    it("does not accept a block change when its link is clicked", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Old [link](https://example.com)", "# New [link](https://example.com)");
+        expect(harness.current.pendingChangeCount).toBe(1);
+
+        const markedBlock = harness.current.editor!.view.dom.querySelector('[data-canvas-review-action="accept"]');
+        const link = markedBlock?.querySelector("a");
+        expect(link).not.toBeNull();
+        act(() => link!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+
+        expect(harness.current.pendingChangeCount).toBe(1);
+        expect(harness.current.getMarkdown()).toContain("New");
+    });
+
+    it("preserves document order when tied deletions are rejected individually", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "A\n\nB\n\nC\n\nD", "B\n\nD");
+        expect(harness.current.pendingChangeCount).toBe(2);
+
+        const editor = harness.current.editor!;
+        act(() => editor.view.dispatch(editor.state.tr.delete(0, 3)));
+        expect(harness.current.getMarkdown()).toBe("D");
+
+        const rejectC = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('[role="button"][data-canvas-review-action="reject"]')).find(element =>
+            element.textContent?.includes("C")
+        );
+        expect(rejectC).toBeDefined();
+        act(() => rejectC!.click());
+        const rejectA = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('[role="button"][data-canvas-review-action="reject"]')).find(element =>
+            element.textContent?.includes("A")
+        );
+        expect(rejectA).toBeDefined();
+        act(() => rejectA!.click());
+
+        expect(harness.current.getMarkdown()).toBe("A\n\nC\n\nD");
+        expect(harness.current.pendingChangeCount).toBe(0);
+    });
+
+    it("keeps a text-limit-blocked rejection pending and retryable", () => {
+        canvasLimitsMock.editorLimitChars = 15;
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Start new extra", "Start new");
+        const editor = harness.current.editor!;
+        act(() => editor.commands.insertContentAt(editor.state.doc.content.size - 1, "123456"));
+        expect(harness.current.getMarkdown()).toBe("Start new123456");
+
+        const blocked = vi.fn();
+        window.addEventListener("mucgpt-canvas-reject-blocked", blocked);
+        act(() => reviewElement(harness, "reject")!.click());
+        expect(blocked).toHaveBeenCalledOnce();
+        expect(harness.current.pendingChangeCount).toBe(1);
+        expect(harness.current.getMarkdown()).toBe("Start new123456");
+
+        act(() => editor.commands.deleteRange({ from: posOf(editor, "123456"), to: posOf(editor, "123456") + 6 }));
+        act(() => reviewElement(harness, "reject")!.click());
+        window.removeEventListener("mucgpt-canvas-reject-blocked", blocked);
+
+        expect(harness.current.pendingChangeCount).toBe(0);
+        expect(harness.current.getMarkdown()).toBe("Start new extra");
     });
 
     it("auto-accepts only the edited phrase hunk and rejects another independently", () => {
@@ -1561,6 +1673,9 @@ describe("agent change review", () => {
         harness.render(undefined);
         runCanvasTurn(harness, "- A\n- B", "- A\n- Neuer Punkt\n- B");
         expect(harness.current.pendingChangeCount).toBe(1);
+        const addedLabel = harness.current.editor!.view.dom.querySelector('[data-canvas-review-label="added"]');
+        expect(addedLabel?.parentElement?.tagName).toBe("LI");
+        expect(addedLabel?.parentElement?.parentElement?.tagName).toBe("UL");
 
         act(() => {
             reviewElement(harness, "accept")!.click();
@@ -1696,5 +1811,54 @@ describe("agent change review", () => {
             harness.current.acceptAllChanges();
         });
         expect(harness.current.getMarkdown()).toBe("Version B");
+    });
+
+    it("retags an identical restore checkpoint before a consecutive restore", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        act(() => {
+            harness.current.setMarkdown("Version A");
+            harness.current.snapshot("manual");
+            harness.current.setMarkdown("Version B");
+            harness.current.snapshot("manual");
+            harness.current.setMarkdown("Version C");
+            harness.current.snapshot("manual");
+            harness.current.setMarkdown("Version B");
+        });
+        const revisionA = harness.current.revisions.manual.find(entry => JSON.stringify(entry.doc_json).includes("Version A"))!.revision;
+        const revisionC = harness.current.revisions.manual.find(entry => JSON.stringify(entry.doc_json).includes("Version C"))!.revision;
+
+        act(() => harness.current.restore(revisionA));
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["restore_before", "restore"]);
+        act(() => harness.current.restore(revisionC));
+
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(["restore_before", "restore_before", "restore"]);
+        expect(JSON.stringify(harness.current.revisions.auto[1].doc_json)).toContain("Version A");
+        expect(harness.current.getMarkdown()).toBe("Version C");
+    });
+
+    it("keeps the active review and revision history when the editor filters a restore", () => {
+        const harness = renderController();
+        harness.render(undefined);
+        runCanvasTurn(harness, "Alt", "Neu");
+        const editor = harness.current.editor!;
+        editor.registerPlugin(
+            new Plugin({
+                filterTransaction: tr => !tr.docChanged || !tr.doc.textContent.includes("Blocked revision")
+            })
+        );
+        harness.current.revisions.manual.push({
+            revision: 99,
+            doc_json: editor.schema.node("doc", null, [editor.schema.node("paragraph", null, [editor.schema.text("Blocked revision")])]).toJSON(),
+            timestamp: Date.now(),
+            source: "manual"
+        });
+        const revisionsBefore = harness.current.revisions.auto.map(entry => entry.source);
+
+        act(() => harness.current.restore(99));
+
+        expect(harness.current.getMarkdown()).toBe("Neu");
+        expect(harness.current.pendingChangeCount).toBe(1);
+        expect(harness.current.revisions.auto.map(entry => entry.source)).toEqual(revisionsBefore);
     });
 });

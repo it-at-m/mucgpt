@@ -30,6 +30,9 @@ export interface CanvasTextLimitOptions {
 
 export const textLength = (doc: PMNode): number => doc.textBetween(0, doc.content.size, "\n", "\n").length;
 
+/** Matches the editor plugin's transaction-limit rule for a candidate document. */
+export const exceedsCanvasEditorLimit = (doc: PMNode, limit: number): boolean => doc.content.size > limit && textLength(doc) > limit;
+
 /** PM position of the n-th text character, or the document end. */
 export const textPosForCharIndex = (doc: PMNode, charIndex: number): number => {
     let acc = 0;
@@ -91,16 +94,14 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                 // regular transaction, so undo restores the pre-clip state.
                 filterTransaction: (tr: Transaction, state: EditorState) => {
                     if (!tr.docChanged) return true;
-                    if (tr.doc.content.size <= exportLimitChars) return true;
-                    if (textBetween(tr.doc).length <= exportLimitChars) return true;
+                    if (!exceedsCanvasEditorLimit(tr.doc, exportLimitChars)) return true;
                     // end insertion: the pre-limit text is a prefix of the new
                     // text; appendTransaction clips it to fit
                     return textBetween(tr.doc).startsWith(textBetween(state.doc));
                 },
                 appendTransaction: (transactions, _oldState, newState) => {
                     if (!transactions.some(tr => tr.docChanged)) return null;
-                    if (newState.doc.content.size <= exportLimitChars) return null;
-                    if (textBetween(newState.doc).length <= exportLimitChars) return null;
+                    if (!exceedsCanvasEditorLimit(newState.doc, exportLimitChars)) return null;
 
                     // textLength counts block separators while the clip position
                     // walks text characters; clip repeatedly so the kept prefix

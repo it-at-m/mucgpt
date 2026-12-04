@@ -163,6 +163,19 @@ describe("computeCanvasChanges", () => {
         expect(JSON.stringify(changes[0].oldFragmentJson)).toContain("bold");
     });
 
+    it("uses a block decision when an unchanged word has an uncovered formatting change", () => {
+        const editor = editorFor();
+        const paragraph = computeCanvasChanges(docFrom(editor, "**Title** one two three cat"), docFrom(editor, "Title one two three dog"));
+        expect(paragraph).toHaveLength(1);
+        expect(paragraph[0].level).toBe("block");
+        expect(JSON.stringify(paragraph[0].oldFragmentJson)).toContain("bold");
+
+        const listItem = computeCanvasChanges(docFrom(editor, "- **Title** one two three cat"), docFrom(editor, "- Title one two three dog"));
+        expect(listItem).toHaveLength(1);
+        expect(listItem[0].level).toBe("block");
+        expect(JSON.stringify(listItem[0].oldFragmentJson)).toContain("bold");
+    });
+
     it("ignores whitespace-only edits", () => {
         const editor = editorFor();
         expect(computeCanvasChanges(docFrom(editor, "Der Hund bellt."), docFrom(editor, "Der Hund  bellt."))).toHaveLength(0);
@@ -359,6 +372,26 @@ describe("describeCanvasDiff", () => {
         expect(items[0].newFragmentJson).toEqual([imageParagraph]);
     });
 
+    it("keeps whitespace-only blocks as preview context beside other changes", () => {
+        const editor = editorFor();
+        const schema = editor.schema;
+        const paragraph = (text: string) => schema.node("paragraph", null, schema.text(text));
+        const paragraphs = describeCanvasDiff(
+            schema.node("doc", null, [paragraph("A B"), paragraph("Old")]),
+            schema.node("doc", null, [paragraph("A  B"), paragraph("New")])
+        );
+        expect(paragraphs.map(item => item.kind)).toEqual(["equal", "replace"]);
+        expect(paragraphs[0].newLines).toEqual(["A  B"]);
+
+        const list = (first: string, second: string) =>
+            schema.node("doc", null, [
+                schema.node("bulletList", null, [schema.node("listItem", null, [paragraph(first)]), schema.node("listItem", null, [paragraph(second)])])
+            ]);
+        const listItems = describeCanvasDiff(list("A B", "Old"), list("A  B", "New"));
+        expect(listItems.map(item => item.kind)).toEqual(["equal", "replace"]);
+        expect(listItems[0].newLines).toEqual(["• A  B"]);
+    });
+
     it("keeps merge/split runs as one grouped item", () => {
         const editor = editorFor();
         const items = describeCanvasDiff(docFrom(editor, "A\n\nB"), docFrom(editor, "A\n\nX\n\nY"));
@@ -429,8 +462,8 @@ describe("rejectAllOrder", () => {
     it("keeps document order among deletions sharing an anchor", () => {
         // Emission order is document order; reverse-stable sorting restores the
         // last block first so both insertions end up in the original order.
-        const first = change({ from: 0, to: 0, oldSliceJson: {} });
-        const second = change({ from: 0, to: 0, oldSliceJson: {} });
-        expect(rejectAllOrder([first, second])).toEqual([second, first]);
+        const first = change({ id: "first", from: 0, to: 0, oldSliceJson: {} });
+        const second = change({ id: "second", from: 0, to: 0, oldSliceJson: {} });
+        expect(rejectAllOrder([first, second]).map(entry => entry.id)).toEqual(["second", "first"]);
     });
 });

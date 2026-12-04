@@ -99,13 +99,21 @@ const tooltip = (labels: CanvasReviewLabels, change: CanvasChange, action: "acce
     return change.kind === "insert" ? withExcerpt(labels.removeNew, newSummary) : withExcerpt(labels.keepOld, oldSummary);
 };
 
-const controlButton = (className: string, glyph: string, change: CanvasChange, action: "accept" | "reject", label: string): HTMLButtonElement => {
+const controlButton = (
+    className: string,
+    glyph: string,
+    change: CanvasChange,
+    action: "accept" | "reject",
+    label: string,
+    disabled = false
+): HTMLButtonElement => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = className;
     button.textContent = glyph;
     button.setAttribute("aria-label", label);
     button.title = label;
+    button.disabled = disabled;
     for (const [name, value] of Object.entries(changeAttrs(change, action))) button.setAttribute(name, value);
     return button;
 };
@@ -118,28 +126,31 @@ const listWrapper = (child: HTMLElement): HTMLLIElement => {
     return item;
 };
 
-const controlsWidget = (change: CanvasChange, labels: CanvasReviewLabels, block: boolean, list: boolean) => () => {
+const controlsWidget = (change: CanvasChange, labels: CanvasReviewLabels, block: boolean, list: boolean, locked: boolean) => () => {
     const container = document.createElement("span");
     container.className = block ? `${styles.controls} ${styles.controlsBlock}` : styles.controls;
     container.setAttribute("contenteditable", "false");
     container.append(
         controlButton(styles.acceptControl, "✓", change, "accept", tooltip(labels, change, "accept")),
-        controlButton(styles.rejectControl, "✕", change, "reject", tooltip(labels, change, "reject"))
+        controlButton(styles.rejectControl, "✕", change, "reject", tooltip(labels, change, "reject"), locked)
     );
     return list ? listWrapper(container) : container;
 };
 
 /** Strikethrough button holding the removed text; clicking/activating it rejects the change. */
 const deletionWidget =
-    (change: CanvasChange, labels: CanvasReviewLabels, block: boolean, list: boolean, schema: Schema, allowedDomains: readonly string[]) => () => {
+    (change: CanvasChange, labels: CanvasReviewLabels, block: boolean, list: boolean, schema: Schema, allowedDomains: readonly string[], locked: boolean) =>
+    () => {
         // Block-level removals may contain block content (lists, tables), which a
         // <button> must not contain — a focusable role="button" div is used instead.
         const root = document.createElement(block ? "div" : "button");
         if (block) {
             root.setAttribute("role", "button");
-            root.setAttribute("tabindex", "0");
+            root.setAttribute("tabindex", locked ? "-1" : "0");
+            if (locked) root.setAttribute("aria-disabled", "true");
         } else {
             (root as HTMLButtonElement).type = "button";
+            (root as HTMLButtonElement).disabled = locked;
         }
         root.className = block ? styles.deletionBlock : styles.deletion;
         if (!appendDiffFragment(root, schema, change.oldFragmentJson, change.oldFragmentTag, allowedDomains, change.oldFragmentStart)) {
@@ -159,7 +170,13 @@ const inListContext = (doc: PMNode, position: number): boolean => {
     return name === "bulletList" || name === "orderedList";
 };
 
-const inlineDecorations = (change: CanvasChange, labels: CanvasReviewLabels, schema: Schema, allowedDomains: readonly string[]): Decoration[] => {
+const inlineDecorations = (
+    change: CanvasChange,
+    labels: CanvasReviewLabels,
+    schema: Schema,
+    allowedDomains: readonly string[],
+    locked: boolean
+): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
         decorations.push(
@@ -181,18 +198,20 @@ const inlineDecorations = (change: CanvasChange, labels: CanvasReviewLabels, sch
     // Order matches the accept/reject controls: new text, removed text, buttons.
     if (change.oldText.trim()) {
         decorations.push(
-            Decoration.widget(change.to, deletionWidget(change, labels, false, false, schema, allowedDomains), {
-                side: -1,
-                key: `${change.id}-old`,
+            Decoration.widget(change.to, deletionWidget(change, labels, false, false, schema, allowedDomains, locked), {
+                // The mapped pure-deletion range uses the positive association;
+                // keep its struck text and controls on that same side of inserts.
+                side: 1,
+                key: `${change.id}-old-${locked}`,
                 stopEvent: () => true,
                 ...changeSpec(change)
             })
         );
     }
     decorations.push(
-        Decoration.widget(change.to, controlsWidget(change, labels, false, false), {
+        Decoration.widget(change.to, controlsWidget(change, labels, false, false, locked), {
             side: 1,
-            key: `${change.id}-controls`,
+            key: `${change.id}-controls-${locked}`,
             stopEvent: () => true,
             ...changeSpec(change)
         })
@@ -226,16 +245,24 @@ const blockDecorations = (
     labels: CanvasReviewLabels,
     list: boolean,
     schema: Schema,
-    allowedDomains: readonly string[]
+    allowedDomains: readonly string[],
+    locked: boolean
 ): Decoration[] => {
     const decorations: Decoration[] = [];
     if (change.kind !== "delete") {
         decorations.push(
-            Decoration.widget(change.from, screenReaderLabel(labels.addedText, "added"), {
-                side: -1,
-                key: `${change.id}-added-label`,
-                ...changeSpec(change)
-            })
+            Decoration.widget(
+                change.from,
+                () => {
+                    const label = screenReaderLabel(labels.addedText, "added")();
+                    return list ? listWrapper(label) : label;
+                },
+                {
+                    side: -1,
+                    key: `${change.id}-added-label`,
+                    ...changeSpec(change)
+                }
+            )
         );
         // Identical markup for every covered paragraph (the whole-document
         // fallback can cover thousands of them): compute the label once.
@@ -257,18 +284,18 @@ const blockDecorations = (
     const removedFragment = Array.isArray(change.oldFragmentJson) && change.oldFragmentJson.length > 0;
     if (change.oldText.trim() || removedFragment) {
         decorations.push(
-            Decoration.widget(change.to, deletionWidget(change, labels, true, list, schema, allowedDomains), {
-                side: -2,
-                key: `${change.id}-old`,
+            Decoration.widget(change.to, deletionWidget(change, labels, true, list, schema, allowedDomains, locked), {
+                side: 1,
+                key: `${change.id}-old-${locked}`,
                 stopEvent: () => true,
                 ...changeSpec(change)
             })
         );
     }
     decorations.push(
-        Decoration.widget(change.to, controlsWidget(change, labels, true, list), {
-            side: -1,
-            key: `${change.id}-controls`,
+        Decoration.widget(change.to, controlsWidget(change, labels, true, list, locked), {
+            side: 1,
+            key: `${change.id}-controls-${locked}`,
             stopEvent: () => true,
             ...changeSpec(change)
         })
@@ -286,15 +313,16 @@ export function buildReviewDecorations(
     changes: CanvasChange[],
     labels: CanvasReviewLabels,
     schema: Schema,
-    allowedDomains: readonly string[]
+    allowedDomains: readonly string[],
+    locked = false
 ): DecorationSet {
     const decorations: Decoration[] = [];
     for (const change of changes) {
         const list = inListContext(doc, change.to);
         decorations.push(
             ...(change.level === "inline"
-                ? inlineDecorations(change, labels, schema, allowedDomains)
-                : blockDecorations(doc, change, labels, list, schema, allowedDomains))
+                ? inlineDecorations(change, labels, schema, allowedDomains, locked)
+                : blockDecorations(doc, change, labels, list, schema, allowedDomains, locked))
         );
     }
     return DecorationSet.create(doc, decorations);

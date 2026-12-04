@@ -59,7 +59,7 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
             }
         ];
     }
-    if (item.newContextText !== undefined) {
+    if (item.newContextText) {
         // Inline changes render in one pass (review parity): the current text
         // with struck removed words injected and added words marked inserted.
         const deletions = item.deletions ?? [];
@@ -87,7 +87,7 @@ const diffEntries = (item: CanvasDiffPreviewItem): DiffEntry[] => {
     }
     return [
         // Added text first (matches the accept/reject control order), then the removed text.
-        ...(item.newLines.length > 0 || item.newFragmentJson
+        ...(item.newLines.length > 0 || (item.newFragmentJson && item.newContextText !== "")
             ? [
                   {
                       kind: "insert" as const,

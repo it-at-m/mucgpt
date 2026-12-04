@@ -196,6 +196,46 @@ export const diffWords = (oldText: string, newText: string): CanvasDiffSegment[]
     return segments;
 };
 
+const textMarkSignatures = (doc: PMNode, from: number, to: number): string[] => {
+    const signatures: string[] = [];
+    doc.nodesBetween(from, to, node => {
+        if (!node.isText) return;
+        const signature = JSON.stringify(node.marks.map(mark => mark.toJSON()));
+        for (let index = 0; index < (node.text?.length ?? 0); index++) signatures.push(signature);
+    });
+    return signatures;
+};
+
+/** True when equal text carries formatting that an inline word hunk cannot restore. */
+const hasUncoveredFormatting = (baseline: PMNode, oldStart: number, target: PMNode, newStart: number, segments: CanvasDiffSegment[]): boolean => {
+    const oldMarks = textMarkSignatures(
+        baseline,
+        oldStart,
+        oldStart + segments.filter(segment => segment.kind !== "insert").reduce((size, segment) => size + segment.text.length, 0)
+    );
+    const newMarks = textMarkSignatures(
+        target,
+        newStart,
+        newStart + segments.filter(segment => segment.kind !== "delete").reduce((size, segment) => size + segment.text.length, 0)
+    );
+    let oldOffset = 0;
+    let newOffset = 0;
+    for (const segment of segments) {
+        if (segment.kind === "equal") {
+            for (let offset = 0; offset < segment.text.length; offset++) {
+                if (oldMarks[oldOffset + offset] !== newMarks[newOffset + offset]) return true;
+            }
+            oldOffset += segment.text.length;
+            newOffset += segment.text.length;
+        } else if (segment.kind === "delete") {
+            oldOffset += segment.text.length;
+        } else {
+            newOffset += segment.text.length;
+        }
+    }
+    return false;
+};
+
 /** Number of non-whitespace tokens, used to measure unchanged gaps between hunks. */
 const countWords = (text: string): number => tokenize(text).filter(token => /\S/.test(token)).length;
 
@@ -409,6 +449,7 @@ const inlineChanges = (
 ): CanvasChange[] | null => {
     const segments = diffWords(oldText, newText);
     if (!segments) return null;
+    if (hasUncoveredFormatting(baseline, oldTextStart, target, newTextStart, segments)) return null;
 
     const hunks = hunksFromSegments(oldText, newText, segments);
     // An empty result means nothing visible is left to review (all hunks were
@@ -653,6 +694,10 @@ const diffListPair = (sink: DiffSink, baseline: PMNode, target: PMNode, oldList:
                     : null;
             if (inline && inline.length > 0) {
                 inline.forEach(change => emitChange(sink, change));
+            } else if (inline && inline.length === 0) {
+                // Whitespace-only edits are auto-approved but still provide
+                // useful context alongside other changes in the version diff.
+                emitEqual(sink, newItem);
             } else if (inline && oldParagraph && newParagraph && oldParagraph.textContent === newParagraph.textContent && !oldParagraph.eq(newParagraph)) {
                 // A formatting-only edit produces no word hunks but the marks
                 // changed: one block decision keeps it reviewable and versioned.
@@ -746,6 +791,8 @@ export function diffCanvas(baseline: PMNode, target: PMNode): { changes: CanvasC
                     : null;
             if (inline && inline.length > 0) {
                 inline.forEach(change => emitChange(sink, change));
+            } else if (inline && inline.length === 0) {
+                emitEqual(sink, newPiece);
             } else if (inline && oldTextblock && newTextblock && oldTextblock.textContent === newTextblock.textContent && !oldTextblock.eq(newTextblock)) {
                 // A formatting-only edit produces no word hunks but the marks
                 // changed: one block decision keeps it reviewable and versioned.

@@ -62,10 +62,16 @@
     border-radius: var(--borderRadiusMedium);
 }
 
-.deletion:hover,
-.deletionBlock:hover {
+.deletion:not(:disabled):hover,
+.deletionBlock:not([aria-disabled="true"]):hover {
     outline: 1px solid var(--colorNeutralStrokeAccessible);
     outline-offset: 1px;
+}
+
+.deletion:disabled,
+.deletionBlock[aria-disabled="true"],
+.rejectControl:disabled {
+    cursor: default;
 }
 
 .controls {

@@ -264,6 +264,30 @@ describe("CanvasVersionsDrawer", () => {
         expect(visibleDiffText(redEntry)).toContain("Entfallener Punkt");
     });
 
+    it("renders removed text when the target is an empty list item", () => {
+        const schema = getSchema(canvasExtensions());
+        const paragraph = (text: string) => ({ type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) });
+        const currentDoc = schema.nodeFromJSON({
+            type: "doc",
+            content: [{ type: "bulletList", content: [{ type: "listItem", content: [paragraph("Entfallener Punkt")] }] }]
+        });
+        const revisionDocJson = {
+            type: "doc",
+            content: [{ type: "bulletList", content: [{ type: "listItem", content: [paragraph("")] }] }]
+        };
+
+        renderDrawerWith({
+            revisions: { auto: [{ revision: 1, doc_json: revisionDocJson, timestamp: 1, source: "agent" }], manual: [] },
+            restore: () => {},
+            editor: { state: { doc: currentDoc, schema } }
+        } as unknown as CanvasControllerInstance);
+
+        const redEntry = document.querySelector('[data-canvas-diff-kind="delete"]');
+        expect(redEntry?.querySelector("ul li")).not.toBeNull();
+        expect(visibleDiffText(redEntry)).toContain("Entfallener Punkt");
+        expect(document.querySelector('[data-canvas-diff-kind="insert"]')).toBeNull();
+    });
+
     it("only marks the changed block and keeps unchanged blocks plain", () => {
         const schema = getSchema(canvasExtensions());
         const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });

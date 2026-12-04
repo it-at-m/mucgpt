@@ -253,9 +253,7 @@ it("keeps busy-document errors retryable instead of treating them as revision co
         revision: "revision-2",
         edited: true
     };
-    vi.mocked(saveDocumentReviewTextApi)
-        .mockRejectedValueOnce(new ApiError("Document is busy. Retry review.", 409))
-        .mockResolvedValueOnce(savedSnapshot);
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("Document is busy. Retry review.", 409)).mockResolvedValueOnce(savedSnapshot);
     render(<ReviewHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });

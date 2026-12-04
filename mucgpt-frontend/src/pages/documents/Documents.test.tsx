@@ -250,16 +250,18 @@ it("keeps every finished upload when list reloads resolve out of order", async (
 it("keeps a flagged upload pending when review is deferred", async () => {
     const user = userEvent.setup();
     const filename = "Flagged.txt";
-    vi.mocked(listDocumentsApi).mockResolvedValueOnce([]).mockResolvedValue([
-        entry({
-            id: filename,
-            filename,
-            status: "pending_review",
-            text_length: null,
-            preview: null,
-            preview_kind: null
-        })
-    ]);
+    vi.mocked(listDocumentsApi)
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([
+            entry({
+                id: filename,
+                filename,
+                status: "pending_review",
+                text_length: null,
+                preview: null,
+                preview_kind: null
+            })
+        ]);
     vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
     vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
     renderPage();

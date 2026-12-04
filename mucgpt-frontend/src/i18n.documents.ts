@@ -96,7 +96,8 @@ export const documentLibraryTranslations = {
         review_redacted_findings_notice: "Der Text wurde erneut geprüft. Bitte prüfe die noch markierten Stellen.",
         review_confirm: "Dokument für Chats freigeben",
         review_later: "Später prüfen",
-        review_later_confirmation_message: "Das Dokument bleibt mit ausstehender Prüfung in deiner Dokumentbibliothek und kann noch nicht in Chats verwendet werden.",
+        review_later_confirmation_message:
+            "Das Dokument bleibt mit ausstehender Prüfung in deiner Dokumentbibliothek und kann noch nicht in Chats verwendet werden.",
         review_keep_reviewing: "Weiter prüfen",
         review_later_confirm: "Später prüfen",
         review_reload: "Aktuellen Text laden",
@@ -515,7 +516,8 @@ export const documentLibraryTranslations = {
         review_redacted_findings_notice: "Texte masqué et vérifié · examinez les éléments restants.",
         review_confirm: "Publier",
         review_later: "Vérifier plus tard",
-        review_later_confirmation_message: "Le document restera en attente de vérification dans votre bibliothèque et ne pourra pas encore être utilisé dans les chats.",
+        review_later_confirmation_message:
+            "Le document restera en attente de vérification dans votre bibliothèque et ne pourra pas encore être utilisé dans les chats.",
         review_keep_reviewing: "Continuer la vérification",
         review_later_confirm: "Vérifier plus tard",
         review_reload: "Recharger la version actuelle",

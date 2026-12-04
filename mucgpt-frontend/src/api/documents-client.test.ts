@@ -7,6 +7,7 @@ import {
     deleteDocumentApi,
     getDocumentReviewApi,
     listDocumentsApi,
+    saveDocumentReviewTextApi,
     startDocumentReviewApi,
     submitDocumentReviewDecisionsApi,
     uploadDocumentApi
@@ -134,7 +135,19 @@ it("passes quota conflicts through without prompting", async () => {
 });
 
 it("uses owner review endpoints and sends revision-bound decisions", async () => {
-    const snapshot = { id: "doc-1", filename: "x.txt", text: "safe", occurrences: [], findings: [], revision: "r1", redacted: false };
+    const snapshot = {
+        id: "doc-1",
+        filename: "x.txt",
+        original_text: "safe",
+        text: "safe",
+        occurrences: [],
+        findings: [],
+        revision: "r1",
+        redacted: false,
+        edited: false,
+        edited_by: null,
+        edited_at: null
+    };
     fetchMock.mockResolvedValueOnce(Response.json(snapshot));
     await expect(startDocumentReviewApi("doc-1")).resolves.toEqual(snapshot);
     fetchMock.mockResolvedValueOnce(Response.json(snapshot));
@@ -142,6 +155,13 @@ it("uses owner review endpoints and sends revision-bound decisions", async () =>
     fetchMock.mockResolvedValueOnce(Response.json(snapshot));
     await expect(submitDocumentReviewDecisionsApi("doc-1", "r1", [])).resolves.toEqual(snapshot);
     expect(fetchMock.mock.calls[2][1]?.body).toBe(JSON.stringify({ revision: "r1", decisions: [] }));
+    fetchMock.mockResolvedValueOnce(Response.json(snapshot));
+    await saveDocumentReviewTextApi("doc-1", "r1", "edited\ntext");
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/backend/v1/documents/doc-1/review/text");
+    expect(fetchMock.mock.calls[3][1]).toMatchObject({
+        method: "PUT",
+        body: JSON.stringify({ revision: "r1", text: "edited\ntext" })
+    });
     fetchMock.mockResolvedValueOnce(Response.json({ id: "doc-1" }));
     await confirmDocumentReviewApi("doc-1", "r1");
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));

@@ -34,7 +34,25 @@ credit cards, dates of birth, email addresses, phone numbers) and secrets
 assignments). Detection uses patterns plus checksums; it does not detect names
 or addresses. The scan report stores categories and counts. Matched values stay in the document itself.
 
-A flagged upload returns HTTP 409 with code `guardrail_confirmation_required` and `guardrail: "sensitive_content"`, then releases the quota reservation. The warning lists the categories. Selecting **Save document** resubmits the file with its confirmation fingerprint. The service scans again before storing the text and recording the confirmation time. The library and attached document retain a badge, and the owner can reuse the document in another chat without confirming again. Cancelling leaves the file unsaved. A scanner failure returns HTTP 503 and can be retried. Apply core database migrations before rolling out the service and frontend.
+Every upload enters an owner-only review before it can be attached to a chat,
+including documents with no findings. The owner can inspect the parsed text and
+correct extraction or OCR errors in a plain-text editor; the original uploaded
+binary is never changed or retained. The review shows the initial parsed text
+separately from the current review text. Saving an edit requires the current
+revision, validates the same UTF-8 and size limits as extraction, and reruns the
+enabled document guardrails. A stale save is rejected, previous finding offsets
+and decisions are discarded, and the new scan must be reviewed before
+confirmation. The service records whether text was edited and the editor and
+timestamp in review metadata.
+
+For each current sensitive-content finding, the owner can keep it or redact it
+from the extracted text. Redaction also reruns the scan and requires fresh
+confirmation. Only the reviewed and confirmed text becomes attachable. Cancelling
+a new upload deletes the pending document; cancelling a review of an existing
+document restores its previously published version. A scanner failure returns
+HTTP 503 and leaves the current revision unavailable for publication. Text edits
+do not alter the source file. Apply core database migrations before rolling out
+the service and frontend.
 
 Configure the document-local guardrail under `documents.guardrails.sensitive_content`:
 

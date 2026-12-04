@@ -102,6 +102,9 @@ export type SensitiveContentGuardrail = {
     occurrences: SensitiveContentOccurrence[] | null;
     confirmed_at: string | null;
     redacted?: boolean;
+    edited?: boolean;
+    edited_by?: string | null;
+    edited_at?: string | null;
 };
 
 export type DocumentGuardrails = {
@@ -137,11 +140,15 @@ export type PendingDocumentReviewReference = {
 export type DocumentReviewSnapshot = {
     id: string;
     filename: string;
+    original_text: string;
     text: string;
     occurrences: SensitiveContentOccurrence[];
     findings: SensitiveContentFinding[];
     revision: string;
     redacted: boolean;
+    edited: boolean;
+    edited_by: string | null;
+    edited_at: string | null;
 };
 
 export type DocumentReviewDecision = {

@@ -34,9 +34,11 @@ async def test_harness_uses_real_migrated_postgres_managers(monkeypatch) -> None
 @pytest.mark.asyncio
 async def test_harness_routes_parser_and_user_switching(monkeypatch) -> None:
     async with postgres_http_harness(monkeypatch) as harness:
-        uploaded = await harness.upload_document("council-note.txt", b"source text")
+        uploaded = await harness.upload_confirmed_document(
+            "council-note.txt", b"source text"
+        )
 
-        assert uploaded.status_code == 201
+        assert uploaded.status_code == 200
         assert harness.parser.filenames == ["council-note.txt"]
         assert (await harness.client.get("/v1/documents")).status_code == 200
         assert len((await harness.client.get("/v1/documents")).json()) == 1

@@ -87,9 +87,13 @@ and `created_at`.
 - The quota is a unique `(user_id, slot)` index with `0 <= slot < 10`.
   `reserve_document` tries the slots in order; there is no count-then-insert, so
   concurrent uploads on several instances can't exceed the limit.
-- `status` is `processing` → `ready` → `deleting`. Rows in every status occupy a
-  slot. A slot is freed only after the body has been deleted from the store.
+- `status` is `processing` → `pending_review` → `ready` → `deleting`. Rows in every
+  status occupy a slot. A slot is freed only after the body has been deleted from
+  the store.
 - Only `ready` rows can be attached to chats.
+- Every upload, including a clean scan, remains pending until its owner confirms
+  the review. The extracted text is stored under a private immutable draft key;
+  neither the source binary nor pending text is exposed to the agent.
 
 ### Upload (`POST /v1/documents`)
 
@@ -102,9 +106,15 @@ and `created_at`.
 3. Reserve a slot (`processing`).
 4. Parse with the configured parser (Xberg). Reject empty text, NUL characters, and
    text above `documents.max_text_bytes`.
-5. Store the text verbatim at `/<uuid>.txt` and keep the first
-   `documents.preview_max_chars` characters as the excerpt.
-6. Mark the row `ready` and return its metadata.
+5. Scan the extracted text and store it verbatim under a private review key. Return
+   `202 pending_review`; pending text is exposed only through owner-only review
+   endpoints.
+6. The owner may save corrected plain text against the current revision. The
+   service enforces extracted-text encoding and size limits, reruns enabled
+   guardrails, and replaces prior occurrences and decisions for that revision.
+7. After findings are resolved and the owner confirms the exact revision, publish
+   it as `ready`, generate a bounded excerpt, and record review/edit metadata.
+   Only then can the document be selected for chat.
 
 On failure or cancellation after reservation, ingestion attempts to mark the row
 `deleting`, delete the body if a write was attempted, and remove the row. If
@@ -115,7 +125,7 @@ automatic retry. Users can identify the leftover entry in the document library a
 remove it with `DELETE /v1/documents/{id}` once the document operation lock is
 available.
 
-Status codes: 400 invalid upload or parser rejection, 409 limit reached,
+Status codes: 202 review required, 400 invalid upload or parser rejection, 409 limit reached,
 413 too large, 415 unsupported format, 422 no usable or invalid text,
 502/504 parser errors, 503 no parser configured.
 

@@ -32,6 +32,7 @@ vi.mock("../../api/documents-client", () => ({
     uploadDocumentApi: vi.fn(),
     isPendingDocumentReviewReference: (result: { status?: string }) => result.status === "pending_review",
     startDocumentReviewApi: vi.fn(),
+    saveDocumentReviewTextApi: vi.fn(),
     submitDocumentReviewDecisionsApi: vi.fn(),
     confirmDocumentReviewApi: vi.fn(),
     cancelDocumentReviewApi: vi.fn()
@@ -109,6 +110,7 @@ const flaggedUpload = (): DocumentMetadata =>
 const reviewSnapshot = () => ({
     id: "flagged",
     filename: "Antrag.txt",
+    original_text: "Call 555-1234",
     text: "Call 555-1234",
     occurrences: [
         {
@@ -122,7 +124,10 @@ const reviewSnapshot = () => ({
     ],
     findings: [{ category: "phone" as const, kind: "pii" as const, confidence: "likely" as const, count: 1 }],
     revision: "r1-test",
-    redacted: false
+    redacted: false,
+    edited: false,
+    edited_by: null,
+    edited_at: null
 });
 
 describe("QuestionInput sensitive documents", () => {
@@ -131,19 +136,23 @@ describe("QuestionInput sensitive documents", () => {
         vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
         render(<Harness />);
         dropFiles([new File(["text"], "Antrag.txt")]);
-        await screen.findByRole("dialog");
+        const dialog = await screen.findByRole("dialog");
         if (confirm) {
-            fireEvent.click(screen.getByRole("radio", { name: "document_library.review_accept" }));
-            fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
-            fireEvent.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
+            fireEvent.click(within(dialog).getByRole("radio", { name: "document_library.review_accept" }));
+            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
+            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_confirm" }));
         } else {
-            fireEvent.click(screen.getByRole("button", { name: "document_library.review_cancel" }));
-            fireEvent.click(await screen.findByRole("button", { name: "document_library.review_cancel_confirm" }));
+            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_later" }));
+            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_later_confirm" }));
         }
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         await waitFor(() => expect(Boolean(screen.queryByText("document_library.guardrails_badge"))).toBe(confirm));
         expect(confirmDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 1 : 0);
-        expect(cancelDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 0 : 1);
+        expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
+        if (!confirm) {
+            expect(screen.queryByText("Antrag.txt")).not.toBeInTheDocument();
+            expect(announce).toHaveBeenCalledWith("document_library.review_deferred_to_library", { polite: true });
+        }
     });
 
     it("does not attach a completed review to a different chat", async () => {

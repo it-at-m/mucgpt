@@ -73,6 +73,11 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                         return;
                     }
                     if (controller.signal.aborted || uploadGeneration !== conversationGenerationRef.current) return;
+                    if (isPendingDocumentReviewReference(document)) {
+                        setDocuments(current => current.filter(entry => entry.id !== pending.id));
+                        announce(t("document_library.review_deferred_to_library", { name: pending.name }), { polite: true });
+                        return;
+                    }
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? toChatDocument(document) : entry)));
                     announce(t("document_library.announce_ready", { name: pending.name }), { polite: true });
                 } catch (error) {

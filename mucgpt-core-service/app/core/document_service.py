@@ -127,6 +127,9 @@ class SensitiveContentGuardrail:
     legacy_findings: tuple[SensitiveContentFinding, ...] | None = None
     confirmed_at: datetime | None = None
     redacted: bool = False
+    edited: bool = False
+    edited_by: str | None = None
+    edited_at: datetime | None = None
 
     @property
     def findings(self) -> tuple[SensitiveContentFinding, ...] | None:
@@ -169,6 +172,9 @@ def _sensitive_content_guardrail(
         ),
         confirmed_at=data.get("confirmed_at"),
         redacted=bool(data.get("redacted", False)),
+        edited=bool(data.get("edited", False)),
+        edited_by=data.get("edited_by"),
+        edited_at=data.get("edited_at"),
     )
 
 
@@ -193,6 +199,30 @@ def scan_document_text(
         )
     except Exception:
         raise DocumentScanError("Document scan failed. Retry upload.") from None
+
+
+def validate_document_text(text: str, settings: DocumentConfig) -> None:
+    """Enforce the same nonempty, NUL-free UTF-8 byte limits on every revision."""
+    if not isinstance(text, str):
+        raise InvalidDocumentTextError("Document extraction must return text")
+    if not text.strip():
+        raise EmptyDocumentExtractionError(
+            "Document extraction returned no usable text"
+        )
+    if "\x00" in text:
+        raise InvalidDocumentTextError(
+            "Document extraction must not contain NUL characters"
+        )
+    if len(text) > settings.max_text_bytes:
+        raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise InvalidDocumentTextError(
+            "Document extraction must be valid UTF-8 text"
+        ) from None
+    if size > settings.max_text_bytes:
+        raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
 
 
 def confirmation_fingerprint(
@@ -233,11 +263,15 @@ class PendingDocumentReviewReference:
 class DocumentReviewSnapshot:
     id: str
     filename: str
+    original_text: str
     text: str
     occurrences: tuple[SensitiveContentOccurrence, ...]
     findings: tuple[SensitiveContentFinding, ...]
     revision: str
     redacted: bool
+    edited: bool
+    edited_by: str | None = None
+    edited_at: datetime | None = None
 
 
 def document_review_revision(
@@ -410,9 +444,12 @@ class DocumentLibraryService:
                         *(document.retired_storage_keys or []),
                     }
                     if document.review_state:
-                        candidate_keys.add(
-                            document.review_state.get("draft_storage_key", "")
-                        )
+                        draft_key = document.review_state.get("draft_storage_key")
+                        if isinstance(draft_key, str):
+                            candidate_keys.add(draft_key)
+                        original_key = document.review_state.get("original_storage_key")
+                        if isinstance(original_key, str):
+                            candidate_keys.add(original_key)
                         candidate_keys.update(
                             document.review_state.get("draft_cleanup_keys", [])
                         )
@@ -438,6 +475,9 @@ class DocumentLibraryService:
                         draft_key = document.review_state.get("draft_storage_key")
                         if isinstance(draft_key, str):
                             storage_keys.add(draft_key)
+                        original_key = document.review_state.get("original_storage_key")
+                        if isinstance(original_key, str):
+                            storage_keys.add(original_key)
                         storage_keys.update(
                             key
                             for key in document.review_state.get(
@@ -527,16 +567,12 @@ class DocumentIngestionService:
                             document_id=reserved_id,
                         )
                         document_id = document.id
-                        created_at = document.created_at
 
                 if document_id is None:
                     raise DocumentStorageError("Document reservation was not published")
 
                 text = await parser.parse(file)
                 self._validate_text(text)
-                preview = await to_thread.run_sync(
-                    create_initial_excerpt, text, self.settings
-                )
                 report = await to_thread.run_sync(
                     scan_document_text,
                     text,
@@ -552,99 +588,56 @@ class DocumentIngestionService:
                     if report is None
                     else [finding.model_dump() for finding in report.findings]
                 )
-                if occurrences:
-                    draft_key = get_document_review_storage_key(document_id)
-                    revision = document_review_revision(
-                        user_info.user_id, document_id, text, occurrences
-                    )
-                    review_state = {
-                        "mode": "new",
-                        "draft_storage_key": draft_key,
-                        "draft_cleanup_keys": [],
-                        "revision": revision,
-                        "occurrences": occurrences,
-                        "findings": findings,
-                        "redacted": False,
-                        "decisions_revision": None,
-                        "previous": None,
-                    }
-                    written_keys.add(draft_key)
-                    result = await create_document_backend(user_info.user_id).awrite(
-                        draft_key, text
-                    )
-                    if result.error:
-                        raise DocumentStorageError("Document body could not be stored")
-                    with CancelScope(shield=True):
-                        async with self.session_factory.begin() as session:
-                            if not await DocumentRepository(
-                                session
-                            ).mark_pending_review(
-                                user_info.user_id,
-                                document_id,
-                                review_state=review_state,
-                            ):
-                                raise DocumentStorageError(
-                                    "Document review could not be started"
-                                )
-                    return PendingDocumentReviewReference(
-                        id=document_id, filename=filename
-                    )
-
-                published_key = get_document_storage_key(document_id)
-                written_keys.add(published_key)
+                # All uploads start in review, including clean text, so owners can
+                # correct extraction errors before the body becomes attachable.
+                draft_key = get_document_review_storage_key(document_id)
+                revision = document_review_revision(
+                    user_info.user_id, document_id, text, occurrences or []
+                )
+                review_state = {
+                    "mode": "new",
+                    "draft_storage_key": draft_key,
+                    "original_storage_key": draft_key,
+                    "draft_cleanup_keys": [],
+                    "revision": revision,
+                    "occurrences": occurrences or [],
+                    "findings": findings,
+                    "scan_enabled": report is not None,
+                    "redacted": False,
+                    "edited": False,
+                    "edited_by": None,
+                    "edited_at": None,
+                    "edit_history": [],
+                    "decisions_revision": revision if not occurrences else None,
+                    "previous": None,
+                }
+                with CancelScope(shield=True):
+                    async with self.session_factory.begin() as session:
+                        if not await DocumentRepository(
+                            session
+                        ).record_processing_review_draft_key(
+                            user_info.user_id, document_id, draft_key
+                        ):
+                            raise DocumentStorageError(
+                                "Document review could not be started"
+                            )
+                written_keys.add(draft_key)
                 result = await create_document_backend(user_info.user_id).awrite(
-                    published_key, text
+                    draft_key, text
                 )
                 if result.error:
                     raise DocumentStorageError("Document body could not be stored")
-
-                # Construct metadata before publication: no fallible work after commit.
-                metadata = SelectedDocument(
-                    id=document_id,
-                    filename=filename,
-                    mime_type=mime_type,
-                    original_size=original_size,
-                    text_length=len(text),
-                    preview=preview,
-                    preview_kind="initial_excerpt",
-                    path=get_document_path(document_id),
-                    created_at=created_at,
-                    storage_key=published_key,
-                    guardrails=DocumentGuardrails(
-                        sensitive_content=SensitiveContentGuardrail(
-                            occurrences=None
-                            if occurrences is None
-                            else tuple(
-                                SensitiveContentOccurrence.model_validate(item)
-                                for item in occurrences
-                            ),
-                            confirmed_at=None,
-                        )
-                    ),
-                )
                 with CancelScope(shield=True):
                     async with self.session_factory.begin() as session:
-                        if not await DocumentRepository(session).mark_ready(
+                        if not await DocumentRepository(session).mark_pending_review(
                             user_info.user_id,
                             document_id,
-                            text_length=len(text),
-                            preview=preview,
-                            guardrails=None
-                            if occurrences is None
-                            else {
-                                "sensitive_content": {
-                                    "occurrences": occurrences,
-                                    "confirmed_at": None,
-                                    "coverage": "complete",
-                                    "redacted": False,
-                                    "review_history": [],
-                                }
-                            },
+                            review_state=review_state,
                         ):
                             raise DocumentStorageError(
-                                "Document could not be marked ready"
+                                "Document review could not be started"
                             )
-                return metadata
+                return PendingDocumentReviewReference(id=document_id, filename=filename)
             except BaseException:
                 if document_id is not None:
                     with CancelScope(shield=True):
@@ -682,26 +675,7 @@ class DocumentIngestionService:
         return size
 
     def _validate_text(self, text: str) -> None:
-        if not isinstance(text, str):
-            raise InvalidDocumentTextError("Document extraction must return text")
-        if not text.strip():
-            raise EmptyDocumentExtractionError(
-                "Document extraction returned no usable text"
-            )
-        if "\x00" in text:
-            raise InvalidDocumentTextError(
-                "Document extraction must not contain NUL characters"
-            )
-        if len(text) > self.settings.max_text_bytes:
-            raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
-        try:
-            size = len(text.encode("utf-8"))
-        except UnicodeEncodeError:
-            raise InvalidDocumentTextError(
-                "Document extraction must be valid UTF-8 text"
-            ) from None
-        if size > self.settings.max_text_bytes:
-            raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
+        validate_document_text(text, self.settings)
 
     async def _compensate(
         self, user_id: str, document_id: str, written_keys: set[str] | bool
@@ -777,9 +751,11 @@ class DocumentReviewService:
                 text,
                 self.settings.guardrails.sensitive_content,
             )
-            if report is None:
-                raise DocumentScanError("Document review scanning is not enabled.")
-            occurrences = [item.model_dump() for item in report.occurrences]
+            occurrences = (
+                []
+                if report is None
+                else [item.model_dump() for item in report.occurrences]
+            )
             revision = document_review_revision(
                 user_info.user_id, document_id, text, occurrences
             )
@@ -788,11 +764,19 @@ class DocumentReviewService:
             state = {
                 "mode": "manual",
                 "draft_storage_key": draft_key,
+                "original_storage_key": draft_key,
                 "draft_cleanup_keys": [],
                 "revision": revision,
                 "occurrences": occurrences,
-                "findings": [item.model_dump() for item in report.findings],
+                "findings": []
+                if report is None
+                else [item.model_dump() for item in report.findings],
+                "scan_enabled": report is not None,
                 "redacted": bool(existing_guardrail.get("redacted", False)),
+                "edited": False,
+                "edited_by": None,
+                "edited_at": None,
+                "edit_history": [],
                 "decisions_revision": revision if not occurrences else None,
                 "previous": {
                     "storage_key": row.storage_key,
@@ -827,7 +811,7 @@ class DocumentReviewService:
                 # Keep the immutable draft across an ambiguous commit: if the
                 # transaction landed, review_state points at this exact object.
                 raise
-            return self._snapshot(row.id, row.filename, text, state)
+            return self._snapshot(row.id, row.filename, text, state, original_text=text)
 
     async def get_review(
         self, user_info: AuthenticationResult, document_id: str
@@ -846,6 +830,131 @@ class DocumentReviewService:
             if row.status != "pending_review" or not row.review_state:
                 raise DocumentReviewUnavailableError("Document has no pending review.")
             return await self._load_snapshot(user_info.user_id, row)
+
+    async def save_text(
+        self,
+        user_info: AuthenticationResult,
+        document_id: str,
+        revision: str,
+        updated_text: str,
+    ) -> DocumentReviewSnapshot:
+        """Save an exact plain-text revision, rescan it, and invalidate decisions."""
+        document_id = str(UUID(document_id))
+        await self._get_owned_row(user_info.user_id, document_id)
+        async with document_work_lock(self.session_factory, document_id) as acquired:
+            if not acquired:
+                raise DocumentProcessingError("Document is busy. Retry review.")
+            row = await self._get_pending_row(user_info.user_id, document_id)
+            snapshot = await self._load_snapshot(user_info.user_id, row)
+            if snapshot.revision != revision:
+                raise DocumentReviewConflictError(
+                    "The document changed. Review the updated text."
+                )
+            validate_document_text(updated_text, self.settings)
+            if updated_text == snapshot.text:
+                return snapshot
+
+            state = dict(row.review_state or {})
+            report = await to_thread.run_sync(
+                scan_document_text,
+                updated_text,
+                self.settings.guardrails.sensitive_content,
+            )
+            previous_sensitive = (
+                ((state.get("previous") or {}).get("guardrails") or {}).get(
+                    "sensitive_content", {}
+                )
+                if state.get("mode") == "manual"
+                else {}
+            )
+            if report is None and previous_sensitive.get("coverage") in {
+                "complete",
+                "incomplete",
+                "failed",
+            }:
+                raise DocumentScanError(
+                    "Sensitive-content scanning is disabled; edited text cannot be checked safely."
+                )
+            occurrences = (
+                []
+                if report is None
+                else [item.model_dump() for item in report.occurrences]
+            )
+            findings = (
+                []
+                if report is None
+                else [item.model_dump() for item in report.findings]
+            )
+            previous_key = state.get("draft_storage_key")
+            original_key = state.get("original_storage_key", previous_key)
+            if not isinstance(previous_key, str) or not isinstance(original_key, str):
+                raise DocumentStorageError("Review draft is unavailable")
+            state["original_storage_key"] = original_key
+            draft_key = get_document_review_storage_key(document_id)
+            next_revision = document_review_revision(
+                user_info.user_id, document_id, updated_text, occurrences
+            )
+            now = datetime.now(UTC)
+            edited = updated_text != snapshot.original_text
+            edit_history = list(state.get("edit_history", []))
+            edit_history.append(
+                {
+                    "edited_by": user_info.user_id,
+                    "edited_at": now.isoformat(),
+                    "edited": edited,
+                }
+            )
+            cleanup_keys = list(state.get("draft_cleanup_keys", []))
+            if previous_key != original_key and previous_key not in cleanup_keys:
+                cleanup_keys.append(previous_key)
+
+            # Track a not-yet-published immutable object before writing it. If a
+            # commit result is ambiguous, cleanup/deletion can still find it.
+            staged_state = dict(state)
+            staged_state["draft_cleanup_keys"] = list(
+                dict.fromkeys([*cleanup_keys, draft_key])
+            )
+            async with self.session_factory.begin() as session:
+                if not await DocumentRepository(session).update_review_state(
+                    user_info.user_id, document_id, staged_state
+                ):
+                    raise DocumentReviewConflictError(
+                        "The document changed. Review it again."
+                    )
+
+            await write_document_storage_text(
+                user_info.user_id, draft_key, updated_text
+            )
+            state.update(
+                {
+                    "draft_storage_key": draft_key,
+                    "draft_cleanup_keys": cleanup_keys,
+                    "revision": next_revision,
+                    "occurrences": occurrences,
+                    "findings": findings,
+                    "scan_enabled": report is not None,
+                    "decisions_revision": next_revision if not occurrences else None,
+                    "edited": edited,
+                    "edited_by": user_info.user_id,
+                    "edited_at": now.isoformat(),
+                    "edit_history": edit_history,
+                }
+            )
+            async with self.session_factory.begin() as session:
+                if not await DocumentRepository(session).update_review_state(
+                    user_info.user_id, document_id, state
+                ):
+                    raise DocumentReviewConflictError(
+                        "The document changed. Review it again."
+                    )
+            await self._cleanup_draft_keys(user_info.user_id, document_id, state)
+            return self._snapshot(
+                row.id,
+                row.filename,
+                updated_text,
+                state,
+                original_text=snapshot.original_text,
+            )
 
     async def submit_decisions(
         self,
@@ -896,18 +1005,47 @@ class DocumentReviewService:
                 occurrences = [item.model_dump() for item in report.occurrences]
                 previous_draft_key = draft_key
                 draft_key = get_document_review_storage_key(document_id)
+                original_key = state.get("original_storage_key", previous_draft_key)
+                state["original_storage_key"] = original_key
                 state["draft_storage_key"] = draft_key
+                discard_previous_draft = previous_draft_key != original_key or (
+                    state.get("mode") == "new"
+                )
                 state["draft_cleanup_keys"] = list(
                     dict.fromkeys(
-                        [*state.get("draft_cleanup_keys", []), previous_draft_key]
+                        [
+                            *state.get("draft_cleanup_keys", []),
+                            *([previous_draft_key] if discard_previous_draft else []),
+                        ]
                     )
                 )
+                if state.get("mode") == "new":
+                    # A redaction supersedes the unreviewed upload. Do not keep
+                    # the original sensitive draft as the review baseline.
+                    if original_key != draft_key:
+                        state["draft_cleanup_keys"] = list(
+                            dict.fromkeys([*state["draft_cleanup_keys"], original_key])
+                        )
+                    state["original_storage_key"] = draft_key
                 state["occurrences"] = occurrences
                 state["findings"] = [item.model_dump() for item in report.findings]
                 state["revision"] = document_review_revision(
                     user_info.user_id, document_id, updated_text, occurrences
                 )
                 state["redacted"] = True
+                edited_at = datetime.now(UTC).isoformat()
+                state["edited"] = updated_text != text.original_text
+                state["edited_by"] = user_info.user_id
+                state["edited_at"] = edited_at
+                state["edit_history"] = [
+                    *state.get("edit_history", []),
+                    {
+                        "edited_by": user_info.user_id,
+                        "edited_at": edited_at,
+                        "edited": updated_text != text.original_text,
+                        "change": "redaction",
+                    },
+                ]
                 state["decisions_revision"] = (
                     state["revision"] if not occurrences else None
                 )
@@ -945,7 +1083,17 @@ class DocumentReviewService:
                 raise
             if redacted_indices:
                 await self._cleanup_draft_keys(user_info.user_id, document_id, state)
-            return self._snapshot(row.id, row.filename, text_value, state)
+            return self._snapshot(
+                row.id,
+                row.filename,
+                text_value,
+                state,
+                original_text=(
+                    text_value
+                    if redacted_indices and state.get("mode") == "new"
+                    else text.original_text
+                ),
+            )
 
     async def confirm(
         self,
@@ -983,52 +1131,168 @@ class DocumentReviewService:
             draft_key = state.get("draft_storage_key")
             if not isinstance(draft_key, str):
                 raise DocumentStorageError("Review draft is unavailable")
+            publish_key = (
+                get_document_storage_key(document_id)
+                if state.get("mode") == "new"
+                else draft_key
+            )
             previous = state.get("previous") or {}
-            retired = list(row.retired_storage_keys or [])
+            retired = [
+                key for key in row.retired_storage_keys or [] if key != publish_key
+            ]
             retired.extend(
-                key for key in state.get("draft_cleanup_keys", []) if key not in retired
+                key
+                for key in state.get("draft_cleanup_keys", [])
+                if key != publish_key and key not in retired
             )
             old_key = previous.get("storage_key")
             if (
                 isinstance(old_key, str)
-                and old_key != draft_key
+                and old_key != publish_key
                 and old_key not in retired
             ):
                 retired.append(old_key)
+            original_key = state.get("original_storage_key")
+            if (
+                isinstance(original_key, str)
+                and original_key != publish_key
+                and original_key not in retired
+            ):
+                retired.append(original_key)
+            if draft_key != publish_key and draft_key not in retired:
+                retired.append(draft_key)
             now = datetime.now(UTC)
             old_guardrails = previous.get("guardrails") or row.guardrails or {}
             old_sensitive = old_guardrails.get("sensitive_content", {})
+            scan_enabled = bool(state.get("scan_enabled", True))
+            previous_preview = previous.get("preview")
+            preserve_prior_scan = (
+                state.get("mode") == "manual"
+                and not scan_enabled
+                and snapshot.text == snapshot.original_text
+                and isinstance(previous_preview, str)
+                and bool(previous_preview)
+            )
+            if (
+                state.get("mode") == "manual"
+                and not scan_enabled
+                and snapshot.text == snapshot.original_text
+                and not preserve_prior_scan
+            ):
+                raise DocumentScanError(
+                    "Sensitive-content scanning is disabled; a safe preview is unavailable."
+                )
             history = list(old_sensitive.get("review_history", []))
             history.append(
                 {
                     "reviewed_at": now.isoformat(),
                     "redacted": bool(state.get("redacted", False)),
-                    "occurrence_count": len(snapshot.occurrences),
+                    "occurrence_count": len(old_sensitive.get("occurrences") or [])
+                    if preserve_prior_scan
+                    else len(snapshot.occurrences),
+                    "edited": bool(state.get("edited", False)),
+                    "edited_by": state.get("edited_by"),
+                    "edited_at": state.get("edited_at"),
                 }
             )
             guardrails = {
                 "sensitive_content": {
-                    "occurrences": [item.model_dump() for item in snapshot.occurrences],
-                    "confirmed_at": now.isoformat(),
+                    **(
+                        old_sensitive
+                        if preserve_prior_scan
+                        else {
+                            "occurrences": [
+                                item.model_dump() for item in snapshot.occurrences
+                            ]
+                            if scan_enabled
+                            else None,
+                            "confirmed_at": now.isoformat() if scan_enabled else None,
+                            "coverage": "complete" if scan_enabled else "disabled",
+                        }
+                    ),
                     "review_revision": revision,
-                    "coverage": "complete",
                     "redacted": bool(state.get("redacted", False)),
+                    "edited": bool(state.get("edited", False)),
+                    "edited_by": state.get("edited_by"),
+                    "edited_at": state.get("edited_at"),
                     "review_history": history,
                 }
             }
-            preview = await to_thread.run_sync(
-                create_initial_excerpt,
-                snapshot.text,
-                self.settings,
-                [item.model_dump() for item in snapshot.occurrences],
-            )
+            if publish_key != draft_key:
+                # Track a canonical body before writing it. If storage succeeds
+                # but publication fails ambiguously, retry or cancellation can
+                # still find and clean up the uncommitted object.
+                staged_state = dict(state)
+                staged_state["draft_cleanup_keys"] = list(
+                    dict.fromkeys([*state.get("draft_cleanup_keys", []), publish_key])
+                )
+                async with self.session_factory.begin() as session:
+                    if not await DocumentRepository(session).update_review_state(
+                        user_info.user_id, document_id, staged_state
+                    ):
+                        raise DocumentReviewConflictError(
+                            "The document changed. Review it again."
+                        )
+                state = staged_state
+                await write_document_storage_text(
+                    user_info.user_id, publish_key, snapshot.text
+                )
+            if preserve_prior_scan and isinstance(previous.get("preview"), str):
+                preview = previous["preview"]
+            else:
+                preview = await to_thread.run_sync(
+                    create_initial_excerpt,
+                    snapshot.text,
+                    self.settings,
+                    [item.model_dump() for item in snapshot.occurrences],
+                )
+            if state.get("mode") == "new":
+                original_key = state.get("original_storage_key")
+                if isinstance(original_key, str) and original_key not in {
+                    publish_key,
+                    draft_key,
+                }:
+                    # Keep retries loadable after the original text is removed.
+                    # The current draft becomes the baseline only after its prior
+                    # edited state has already been recorded in review metadata.
+                    staged_state = dict(state)
+                    staged_state["original_storage_key"] = draft_key
+                    staged_state["draft_cleanup_keys"] = list(
+                        dict.fromkeys(
+                            [*state.get("draft_cleanup_keys", []), original_key]
+                        )
+                    )
+                    async with self.session_factory.begin() as session:
+                        if not await DocumentRepository(session).update_review_state(
+                            user_info.user_id, document_id, staged_state
+                        ):
+                            raise DocumentReviewConflictError(
+                                "The document changed. Review it again."
+                            )
+                    state = staged_state
+                for storage_key in retired:
+                    if storage_key in {publish_key, draft_key}:
+                        continue
+                    try:
+                        await _delete_document_key(
+                            user_info.user_id, document_id, storage_key
+                        )
+                    except Exception as exc:
+                        logger.error(
+                            "Superseded upload draft cleanup failed for %s (%s)",
+                            document_id,
+                            type(exc).__name__,
+                        )
+                        raise DocumentStorageError(
+                            "Superseded document text could not be removed."
+                        ) from None
             try:
                 async with self.session_factory.begin() as session:
                     repository = DocumentRepository(session)
                     if not await repository.publish_review(
                         user_info.user_id,
                         document_id,
-                        storage_key=draft_key,
+                        storage_key=publish_key,
                         text_length=len(snapshot.text),
                         preview=preview,
                         guardrails=guardrails,
@@ -1047,7 +1311,7 @@ class DocumentReviewService:
                 )
                 raise DocumentStorageError("Document could not be published.") from None
             for storage_key in retired:
-                if storage_key == draft_key:
+                if storage_key == publish_key:
                     continue
                 try:
                     await _delete_document_key(
@@ -1062,7 +1326,17 @@ class DocumentReviewService:
                     logger.exception(
                         "Retired document body cleanup failed for %s", document_id
                     )
-            await self._cleanup_draft_keys(user_info.user_id, document_id, state)
+            cleanup_state = {
+                **state,
+                "draft_cleanup_keys": [
+                    key
+                    for key in state.get("draft_cleanup_keys", [])
+                    if key != publish_key
+                ],
+            }
+            await self._cleanup_draft_keys(
+                user_info.user_id, document_id, cleanup_state
+            )
             return SelectedDocument(
                 id=document_id,
                 filename=row.filename,
@@ -1078,7 +1352,7 @@ class DocumentReviewService:
                         guardrails["sensitive_content"]
                     )
                 ),
-                storage_key=draft_key,
+                storage_key=publish_key,
             )
 
     async def cancel(self, user_info: AuthenticationResult, document_id: str) -> None:
@@ -1100,6 +1374,9 @@ class DocumentReviewService:
                 for key in [draft_key, *state.get("draft_cleanup_keys", [])]:
                     if key not in retired:
                         retired.append(key)
+                original_key = state.get("original_storage_key")
+                if isinstance(original_key, str) and original_key not in retired:
+                    retired.append(original_key)
                 async with self.session_factory.begin() as session:
                     restored = await DocumentRepository(session).restore_review(
                         user_info.user_id,
@@ -1128,7 +1405,11 @@ class DocumentReviewService:
                     user_info.user_id, document_id
                 )
             await _delete_document_key(user_info.user_id, document_id, draft_key)
-            for cleanup_key in state.get("draft_cleanup_keys", []):
+            original_key = state.get("original_storage_key")
+            cleanup_keys = list(state.get("draft_cleanup_keys", []))
+            if isinstance(original_key, str) and original_key != draft_key:
+                cleanup_keys.append(original_key)
+            for cleanup_key in dict.fromkeys(cleanup_keys):
                 await _delete_document_key(user_info.user_id, document_id, cleanup_key)
             await _delete_document_key(user_info.user_id, document_id, row.storage_key)
             async with self.session_factory.begin() as session:
@@ -1176,17 +1457,30 @@ class DocumentReviewService:
                 )
                 continue
             remaining = [key for key in keys if key != storage_key]
-            state["draft_cleanup_keys"] = remaining
-            async with self.session_factory.begin() as session:
-                row = await DocumentRepository(session).get_document(
-                    user_id, document_id
+            try:
+                async with self.session_factory.begin() as session:
+                    repository = DocumentRepository(session)
+                    row = await repository.get_document(user_id, document_id)
+                    if row is not None and row.status == "pending_review":
+                        next_state = dict(row.review_state or {})
+                        next_state["draft_cleanup_keys"] = remaining
+                        if not await repository.update_review_state(
+                            user_id, document_id, next_state
+                        ):
+                            raise DocumentReviewConflictError(
+                                "Review cleanup bookkeeping could not be updated."
+                            )
+            except Exception:
+                # The body is already deleted, but the catalog still tracks its
+                # key. A later review operation can safely retry this idempotent
+                # delete and bookkeeping update without failing the committed edit.
+                logger.exception(
+                    "Retired review draft cleanup bookkeeping failed for %s",
+                    document_id,
                 )
-                if row is not None and row.status == "pending_review":
-                    next_state = dict(row.review_state or {})
-                    next_state["draft_cleanup_keys"] = remaining
-                    await DocumentRepository(session).update_review_state(
-                        user_id, document_id, next_state
-                    )
+                continue
+            keys = remaining
+            state["draft_cleanup_keys"] = remaining
 
     async def _load_snapshot(
         self, user_id: str, row: Document
@@ -1206,15 +1500,39 @@ class DocumentReviewService:
             raise DocumentReviewConflictError(
                 "The document changed. Reload the review."
             )
-        return self._snapshot(row.id, row.filename, text, state)
+        original_key = state.get("original_storage_key")
+        if original_key is None:
+            # Review states created before editable text used the draft as their
+            # baseline. Keep them resumable after this feature is deployed.
+            original_text = text
+        elif not isinstance(original_key, str) or not is_document_storage_key(
+            row.id, original_key
+        ):
+            raise DocumentStorageError("Original review text is unavailable")
+        else:
+            try:
+                original_text = await read_document_storage_text(user_id, original_key)
+            except ValueError as exc:
+                raise DocumentStorageError(
+                    "Original review text is unavailable"
+                ) from exc
+        return self._snapshot(
+            row.id, row.filename, text, state, original_text=original_text
+        )
 
     @staticmethod
     def _snapshot(
-        document_id: str, filename: str, text: str, state: dict[str, Any]
+        document_id: str,
+        filename: str,
+        text: str,
+        state: dict[str, Any],
+        *,
+        original_text: str,
     ) -> DocumentReviewSnapshot:
         return DocumentReviewSnapshot(
             id=document_id,
             filename=filename,
+            original_text=original_text,
             text=text,
             occurrences=tuple(
                 SensitiveContentOccurrence.model_validate(item)
@@ -1226,6 +1544,13 @@ class DocumentReviewService:
             ),
             revision=state["revision"],
             redacted=bool(state.get("redacted", False)),
+            edited=bool(state.get("edited", False)),
+            edited_by=state.get("edited_by"),
+            edited_at=(
+                datetime.fromisoformat(state["edited_at"])
+                if isinstance(state.get("edited_at"), str)
+                else state.get("edited_at")
+            ),
         )
 
 

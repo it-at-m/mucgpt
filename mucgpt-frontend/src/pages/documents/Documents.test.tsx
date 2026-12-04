@@ -326,6 +326,7 @@ it("publishes a pending upload only after its owner confirms review", async () =
     await user.click(await within(reviewDialog).findByRole("button", { name: "document_library.review_confirm" }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
+    expect(confirmDocumentReviewApi).toHaveBeenCalledWith(filename, "r2-test");
 });
 
 it("shows finding progress and navigates between findings", async () => {

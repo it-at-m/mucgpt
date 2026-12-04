@@ -297,9 +297,9 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
     schema = api_app.openapi()
     operation = schema["paths"]["/v1/documents"]["post"]
     assert "multipart/form-data" in operation["requestBody"]["content"]
-    assert operation["responses"]["202"]["content"]["application/json"]["schema"][
-        "$ref"
-    ] == ("#/components/schemas/PendingDocumentReviewReference")
+    assert operation["responses"]["202"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/PendingDocumentReviewReference"
+    }
     assert set(operation["responses"]) == {
         "202",
         "400",

@@ -102,7 +102,7 @@ async def delete_document(
 @router.post(
     "",
     status_code=202,
-    response_model=DocumentMetadata | PendingDocumentReviewReference,
+    response_model=PendingDocumentReviewReference,
     summary="Upload a document to the authenticated user's library",
     description=(
         "Extracts and stores document text in a private review draft. Uploads remain "
@@ -129,18 +129,16 @@ async def delete_document(
 async def upload_document(
     file: Annotated[UploadFile, File(description="Document to extract and store")],
     user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
-    response: Response,
-) -> DocumentMetadata | PendingDocumentReviewReference:
+) -> PendingDocumentReviewReference:
     # FastAPI owns the multipart upload's lifetime. Ingestion bounds actual file
     # reads before parsing; these limits do not bound HTTP multipart spooling.
     try:
         result = await DocumentIngestionService().ingest_document(user_info, file)
-        if isinstance(result, PendingDocumentReviewServiceResult):
-            response.status_code = 202
-            return PendingDocumentReviewReference.model_validate(
-                result, from_attributes=True
-            )
-        return DocumentMetadata.model_validate(result, from_attributes=True)
+        if not isinstance(result, PendingDocumentReviewServiceResult):
+            raise DocumentProcessingError("Upload did not enter pending review")
+        return PendingDocumentReviewReference.model_validate(
+            result, from_attributes=True
+        )
     except DocumentReviewUnavailableError as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except DocumentScanError as exc:

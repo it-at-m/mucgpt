@@ -61,6 +61,15 @@ it("preserves unchanged mixed line endings when applying editor steps", () => {
     expect(applyReviewTextChanges("a\r\nb\nc", [{ from: 2, to: 2, insert: "x\ny" }])).toBe("a\r\nx\r\nyb\nc");
 });
 
+it("restores the saved mixed line endings when an edit is undone", () => {
+    const original = "first\r\nsecond\nthird";
+    const edited = applyReviewTextChanges(original, [{ from: 6, to: 13, insert: "changed\n" }], original);
+    expect(edited).toBe("first\r\nchanged\r\nthird");
+
+    const restored = applyReviewTextChanges(edited, [{ from: 6, to: 14, insert: "second\n" }], original);
+    expect(restored).toBe(original);
+});
+
 it("keeps adjacent lone CR and LF breaks distinct through later edits", () => {
     let text = applyReviewTextChanges("a\rb\nc", [{ from: 2, to: 3, insert: "" }]);
     expect(text.replace(/\r\n?/g, "\n")).toBe("a\n\nc");
@@ -494,13 +503,18 @@ it("keeps the active editor read-only while an aborted queued review is removed"
     const controller = new AbortController();
     const savedSnapshot = { ...snapshot, text: "updated email phone", revision: "revision-2" };
     let finishSave!: (value: DocumentReviewSnapshot) => void;
+    let finishCancel!: () => void;
     vi.mocked(startDocumentReviewApi).mockResolvedValue({ ...snapshot, id: "document-a", text: "email phone" });
     vi.mocked(saveDocumentReviewTextApi).mockReturnValue(
         new Promise(resolve => {
             finishSave = resolve;
         })
     );
-    vi.mocked(cancelDocumentReviewApi).mockResolvedValue();
+    vi.mocked(cancelDocumentReviewApi).mockReturnValue(
+        new Promise(resolve => {
+            finishCancel = resolve;
+        })
+    );
     render(<QueuedReviewHarness scope="first" queuedSignal={controller.signal} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Open A" }));
@@ -512,6 +526,8 @@ it("keeps the active editor read-only while an aborted queued review is removed"
     fireEvent.click(screen.getByRole("button", { name: "Open B" }));
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledTimes(2));
     controller.abort();
+    await waitFor(() => expect(cancelDocumentReviewApi).toHaveBeenCalledWith("document-b"));
+    await act(async () => finishCancel());
     expect(editor).toHaveAttribute("aria-readonly", "true");
 
     await act(async () => finishSave(savedSnapshot));

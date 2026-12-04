@@ -73,8 +73,14 @@ function rawTextOffset(text: string, offset: number) {
     }
 }
 
+const normalizeReviewLineEndings = (text: string) => text.replace(/\r\n?/g, "\n");
+
 /** Apply editor steps without rescanning and rebuilding the entire document. */
-export function applyReviewTextChanges(text: string, changes: ReviewTextChange[]) {
+export function applyReviewTextChanges(
+    text: string,
+    changes: ReviewTextChange[],
+    originalText?: string
+) {
     for (const change of changes) {
         const start = rawTextOffset(text, change.from);
         const end = rawTextOffset(text, change.to);
@@ -103,7 +109,9 @@ export function applyReviewTextChanges(text: string, changes: ReviewTextChange[]
         }
         text = `${before}${inserted}${after}`;
     }
-    return text;
+    return originalText !== undefined && normalizeReviewLineEndings(text) === normalizeReviewLineEndings(originalText)
+        ? originalText
+        : text;
 }
 
 export function shouldUseReviewEditorSeed(
@@ -545,7 +553,9 @@ export function useDocumentReview(scope?: string) {
                                                 if (!dirty) activateFindingGroup(indices);
                                             }}
                                             onChange={changes => {
-                                                setTextDraft(current => applyReviewTextChanges(current, changes));
+                                                setTextDraft(current =>
+                                                    applyReviewTextChanges(current, changes, active.snapshot.text)
+                                                );
                                                 setSubmittedRevision(undefined);
                                                 setEditBlocked(false);
                                                 setFindingAnnouncement("");

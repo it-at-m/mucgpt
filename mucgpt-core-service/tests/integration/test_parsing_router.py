@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import anyio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -46,6 +47,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",
                 files={
@@ -75,6 +77,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
             test_client.post(
                 "/v1/parse",
                 files={
@@ -93,6 +96,7 @@ class TestParsingRouter:
         """With an invalid token, the endpoint should reject the request with 401."""
         with patch("api.routers.parsing_router.settings") as mock_settings:
             mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
             response = unauthenticated_client.post(
                 "/v1/parse",
                 files={"file": ("test.txt", b"hello", "text/plain")},
@@ -112,6 +116,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
             # raise_server_exceptions=False makes the test client return a 500
             # response instead of re-raising the exception in the test process.
             with TestClient(api_app, raise_server_exceptions=False) as error_client:
@@ -133,6 +138,31 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
+            response = test_client.post(
+                "/v1/parse",
+                files={"file": ("slow.pdf", b"pdf bytes", "application/pdf")},
+                headers=headers,
+            )
+
+        assert response.status_code == 504
+        assert "timed out" in response.json()["detail"].lower()
+
+    def test_parse_wall_clock_deadline_returns_504(self, test_client: TestClient):
+        """A parser that never finishes (e.g. a trickling response) hits the deadline."""
+
+        async def hang(_file):
+            await anyio.sleep_forever()
+
+        mock_parser = AsyncMock()
+        mock_parser.parse = AsyncMock(side_effect=hang)
+
+        with (
+            patch("api.routers.parsing_router.settings") as mock_settings,
+            patch("api.routers.parsing_router._parser", mock_parser),
+        ):
+            mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 0.01
             response = test_client.post(
                 "/v1/parse",
                 files={"file": ("slow.pdf", b"pdf bytes", "application/pdf")},
@@ -154,6 +184,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",
                 files={"file": ("unreachable.pdf", b"pdf bytes", "application/pdf")},
@@ -183,9 +214,34 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",
                 files={"file": ("bad.pdf", b"pdf bytes", "application/pdf")},
+                headers=headers,
+            )
+
+        assert response.status_code == 502
+        assert "error" in response.json()["detail"].lower()
+
+    def test_parse_oversized_response_returns_502(self, test_client: TestClient):
+        """An unusable parser response is an upstream error, not a server failure."""
+        from parsing.base import ParserResponseError
+
+        mock_parser = AsyncMock()
+        mock_parser.parse = AsyncMock(
+            side_effect=ParserResponseError("Xberg response exceeds the byte limit")
+        )
+
+        with (
+            patch("api.routers.parsing_router.settings") as mock_settings,
+            patch("api.routers.parsing_router._parser", mock_parser),
+        ):
+            mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.parse_timeout = 180
+            response = test_client.post(
+                "/v1/parse",
+                files={"file": ("huge.pdf", b"pdf bytes", "application/pdf")},
                 headers=headers,
             )
 

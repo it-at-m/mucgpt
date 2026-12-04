@@ -81,6 +81,9 @@ class DocumentRecoveryService:
             else DocumentCatalogManager.get_session_factory()
         )
         self.settings = settings if settings is not None else get_settings().documents
+        # Keep one cursor per runner instance so each sweep resumes after its
+        # previous batch instead of retrying the same oldest failures forever.
+        self._recovery_cursor: tuple[datetime, str] | None = None
 
     async def reconcile_once(
         self, *, now: datetime | None = None
@@ -91,10 +94,19 @@ class DocumentRecoveryService:
         )
         async with self.session_factory() as session:
             stale = await DocumentRepository(session).list_stale_lifecycle_rows(
-                cutoff, self.settings.recovery_batch_size
+                cutoff,
+                self.settings.recovery_batch_size,
+                after=self._recovery_cursor,
             )
+        if not stale:
+            # Reaching the end starts a new cycle on the next interval. Failed
+            # and busy rows were not changed, so they remain eligible for retry.
+            self._recovery_cursor = None
         recovered = busy = failed = 0
-        for document_id, user_id in stale:
+        for document_id, user_id, created_at in stale:
+            # Advance before attempting recovery: even a persistent failure or
+            # held lock must not monopolize the next bounded batch.
+            self._recovery_cursor = (created_at, document_id)
             try:
                 outcome = await self._recover_one(user_id, document_id)
             except Exception:

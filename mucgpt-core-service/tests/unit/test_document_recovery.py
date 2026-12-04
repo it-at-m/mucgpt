@@ -59,17 +59,19 @@ def add_row(
     engine,
     *,
     status: str,
+    document_id: str | None = None,
+    slot: int = 0,
     created_at: datetime | None = None,
     retired: tuple[str, ...] = (),
     review_state: dict | None = None,
 ) -> str:
-    document_id = str(uuid4())
+    document_id = document_id or str(uuid4())
     with Session(engine) as session:
         session.add(
             Document(
                 id=document_id,
                 user_id=OWNER,
-                slot=0,
+                slot=slot,
                 filename="document.txt",
                 mime_type="text/plain",
                 original_size=1,
@@ -230,6 +232,82 @@ async def test_failed_body_delete_keeps_the_row(recovery, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_failed_old_row_does_not_starve_later_rows_and_is_retried(
+    recovery, monkeypatch
+):
+    service, sessions, _store, engine = recovery
+    service.settings = service.settings.model_copy(update={"recovery_batch_size": 1})
+    same_created_at = datetime.now(UTC) - timedelta(hours=1)
+    failed_id = "00000000-0000-0000-0000-000000000001"
+    later_id = "00000000-0000-0000-0000-000000000002"
+    add_row(
+        engine,
+        status="deleting",
+        document_id=failed_id,
+        slot=0,
+        created_at=same_created_at,
+    )
+    add_row(
+        engine,
+        status="deleting",
+        document_id=later_id,
+        slot=1,
+        created_at=same_created_at,
+    )
+    attempts: dict[str, int] = {}
+
+    async def delete_body(_user_id: str, document_id: str, _storage_key: str) -> None:
+        attempts[document_id] = attempts.get(document_id, 0) + 1
+        if document_id == failed_id and attempts[document_id] == 1:
+            raise RuntimeError("temporary store outage")
+
+    monkeypatch.setattr(recovery_module, "delete_document_key", delete_body)
+
+    first = await service.reconcile_once()
+    second = await service.reconcile_once()
+    end_of_cycle = await service.reconcile_once()
+    retry = await service.reconcile_once()
+
+    assert (first.scanned, first.failed, first.recovered) == (1, 1, 0)
+    assert (second.scanned, second.failed, second.recovered) == (1, 0, 1)
+    assert end_of_cycle.scanned == 0
+    assert (retry.scanned, retry.failed, retry.recovered) == (1, 0, 1)
+    assert attempts == {failed_id: 2, later_id: 1}
+    assert sessions.rows() == []
+
+
+@pytest.mark.asyncio
+async def test_busy_old_row_does_not_starve_later_rows(recovery):
+    service, sessions, _store, engine = recovery
+    service.settings = service.settings.model_copy(update={"recovery_batch_size": 1})
+    same_created_at = datetime.now(UTC) - timedelta(hours=1)
+    busy_id = "00000000-0000-0000-0000-000000000001"
+    later_id = "00000000-0000-0000-0000-000000000002"
+    add_row(
+        engine,
+        status="processing",
+        document_id=busy_id,
+        slot=0,
+        created_at=same_created_at,
+    )
+    add_row(
+        engine,
+        status="deleting",
+        document_id=later_id,
+        slot=1,
+        created_at=same_created_at,
+    )
+    sessions.locked_ids.add(busy_id)
+
+    busy = await service.reconcile_once()
+    later = await service.reconcile_once()
+
+    assert (busy.scanned, busy.busy, busy.recovered) == (1, 1, 0)
+    assert (later.scanned, later.busy, later.recovered) == (1, 0, 1)
+    assert [row.id for row in sessions.rows()] == [busy_id]
+
+
+@pytest.mark.asyncio
 async def test_runner_respects_the_feature_flag_and_stops_cleanly(monkeypatch):
     from types import SimpleNamespace
 
@@ -242,9 +320,7 @@ async def test_runner_respects_the_feature_flag_and_stops_cleanly(monkeypatch):
         nonlocal calls
         calls += 1
 
-    monkeypatch.setattr(
-        DocumentRecoveryService, "reconcile_once", reconcile
-    )
+    monkeypatch.setattr(DocumentRecoveryService, "reconcile_once", reconcile)
     monkeypatch.setattr(
         recovery_module.DocumentCatalogManager,
         "get_session_factory",

@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -297,22 +297,39 @@ class DocumentRepository:
         return result.scalar_one_or_none() is not None
 
     async def list_stale_lifecycle_rows(
-        self, cutoff: datetime, limit: int
-    ) -> list[tuple[str, str]]:
+        self,
+        cutoff: datetime,
+        limit: int,
+        *,
+        after: tuple[datetime, str] | None = None,
+    ) -> list[tuple[str, str, datetime]]:
         """Return (document_id, user_id) of unfinished rows older than the cutoff.
 
         Recovery re-reads and locks every row, so this only nominates candidates.
+        The optional keyset cursor lets a recovery runner move past rows that
+        failed or were busy without changing their lifecycle state or age.
         """
-        result = await self.session.execute(
-            select(Document.id, Document.user_id)
-            .where(
-                Document.status.in_(("processing", "deleting")),
-                Document.created_at <= cutoff,
-            )
-            .order_by(Document.created_at)
-            .limit(limit)
+        query = select(Document.id, Document.user_id, Document.created_at).where(
+            Document.status.in_(("processing", "deleting")),
+            Document.created_at <= cutoff,
         )
-        return [(row[0], row[1]) for row in result.all()]
+        if after is not None:
+            cursor_created_at, cursor_id = after
+            # ID is the tie-breaker so rows sharing a timestamp still make
+            # deterministic progress across bounded batches.
+            query = query.where(
+                or_(
+                    Document.created_at > cursor_created_at,
+                    and_(
+                        Document.created_at == cursor_created_at,
+                        Document.id > cursor_id,
+                    ),
+                )
+            )
+        result = await self.session.execute(
+            query.order_by(Document.created_at, Document.id).limit(limit)
+        )
+        return [(row[0], row[1], row[2]) for row in result.all()]
 
     async def mark_deleting(
         self,

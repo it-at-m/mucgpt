@@ -26,9 +26,27 @@ function walk(dir, { skipGerman = false } = {}) {
     });
 }
 
-/** Strips code fences, then returns [{ level, text, line }] for each heading. */
-function headings(markdown) {
-    const withoutCode = markdown.replace(/```[\s\S]*?```/g, match => match.replace(/[^\n]/g, " "));
+/** Ignores fenced code blocks, then returns [{ level, text, line }] for each heading. */
+export function headings(markdown) {
+    let fence = null;
+    const withoutCode = (markdown.match(/[^\n]*\n|[^\n]+$/g) ?? [])
+        .map(line => {
+            const content = line.replace(/\r?\n$/, "");
+            if (fence) {
+                const closing = content.match(/^ {0,3}(`+|~+)[ \t]*$/);
+                if (closing && closing[1][0] === fence[0] && closing[1].length >= fence.length) fence = null;
+                return line.replace(/[^\r\n]/g, " ");
+            }
+
+            const opening = content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (opening && !(opening[1][0] === "`" && opening[2].includes("`"))) {
+                fence = opening[1];
+                return line.replace(/[^\r\n]/g, " ");
+            }
+            return line;
+        })
+        .join("");
+
     return withoutCode
         .split("\n")
         .map((text, index) => {
@@ -94,4 +112,4 @@ function main() {
     console.log(`Locale parity OK (${germanFiles.length} German pages checked).`);
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

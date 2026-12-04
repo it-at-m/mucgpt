@@ -75,10 +75,12 @@ The script is a developer tool, so its full reference lives in the [development 
 
 Both services expose a health route that returns `OK` with status `200`. They are meant for readiness and liveness probes; there are no metrics endpoints.
 
-| Service           | Directly on the service | Through the gateway         |
-| ----------------- | ----------------------- | --------------------------- |
-| Core service      | `GET /api/health`       | `GET /api/backend/health`   |
-| Assistant service | `GET /api/health`       | `GET /api/assistant/health` |
+| Service           | Directly on the service | Through the gateway       |
+| ----------------- | ----------------------- | ------------------------- |
+| Core service      | `GET /api/health`       | `GET /api/backend/health` |
+| Assistant service | `GET /api/health`       | not routed                |
+
+The gateway rewrites `/api/backend/**` to the core service's `/api/...` paths, so its health route is reachable through it. It forwards `/api/assistant/**` unchanged, and the assistant service serves its health check only at `/api/health`, so probe that one directly on the service (the Compose healthcheck does the same).
 
 Neither route checks downstream dependencies (database, cache, model provider); it only confirms that the process is up and serving requests.
 

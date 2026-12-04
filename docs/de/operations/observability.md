@@ -75,10 +75,12 @@ Das Skript ist ein Entwicklerwerkzeug; die vollständige Referenz steht im [Entw
 
 Beide Dienste stellen eine Health-Route bereit, die `OK` mit Status `200` zurückgibt. Sie ist für Readiness- und Liveness-Probes gedacht; Metrik-Endpunkte gibt es nicht.
 
-| Dienst           | Direkt am Dienst  | Über das Gateway            |
-| ---------------- | ----------------- | --------------------------- |
-| Core-Service     | `GET /api/health` | `GET /api/backend/health`   |
-| Assistant-Dienst | `GET /api/health` | `GET /api/assistant/health` |
+| Dienst           | Direkt am Dienst  | Über das Gateway          |
+| ---------------- | ----------------- | ------------------------- |
+| Core-Service     | `GET /api/health` | `GET /api/backend/health` |
+| Assistant-Dienst | `GET /api/health` | nicht geroutet            |
+
+Das Gateway schreibt `/api/backend/**` auf die `/api/...`-Pfade des Core-Service um, dessen Health-Route ist darüber also erreichbar. `/api/assistant/**` wird unverändert weitergeleitet, und der Assistant-Dienst stellt seine Health-Prüfung nur unter `/api/health` bereit — prüfen Sie diese direkt am Dienst (der Compose-Healthcheck macht dasselbe).
 
 Keine der beiden Routen prüft nachgelagerte Abhängigkeiten (Datenbank, Cache, Modell-Provider); sie bestätigt nur, dass der Prozess läuft und Anfragen beantwortet.
 

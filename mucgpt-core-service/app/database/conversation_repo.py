@@ -17,24 +17,35 @@ class ConversationRepository:
         self.session = session
 
     async def verify_user_in_conversation(
-        self, user_id: str, conversation_id: str, assistant_id: str | None = None
+        self,
+        user_id: str,
+        conversation_id: str,
+        assistant_id: str | None = None,
+        *,
+        refresh_activity: bool = True,
     ) -> bool:
-        """Claim a fresh ID or refresh a live owned row; reject foreign/retired IDs."""
+        """Claim a fresh ID or authorize a live owner; reject foreign/retired IDs.
+
+        ``refresh_activity`` is disabled during chat preparation so failures
+        before a completed run do not reorder the user's conversation history.
+        """
         statement = insert(Chat).values(
             conversation_id=conversation_id,
             user_id=user_id,
             assistant_id=assistant_id,
         )
+        updates = {
+            # Preserve the original association. Fill a missing one for
+            # legacy conversations or rows created by title generation.
+            "assistant_id": func.coalesce(
+                Chat.assistant_id, statement.excluded.assistant_id
+            ),
+        }
+        if refresh_activity:
+            updates["updated_at"] = func.now()
         statement = statement.on_conflict_do_update(
             index_elements=[Chat.conversation_id],
-            set_={
-                "updated_at": func.now(),
-                # Preserve the original association. Fill a missing one for
-                # legacy conversations or rows created by title generation.
-                "assistant_id": func.coalesce(
-                    Chat.assistant_id, statement.excluded.assistant_id
-                ),
-            },
+            set_=updates,
             where=(Chat.user_id == statement.excluded.user_id)
             & Chat.deleted_at.is_(None),
         )
@@ -52,6 +63,22 @@ class ConversationRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def touch_conversation_activity(
+        self, user_id: str, conversation_id: str
+    ) -> bool:
+        """Refresh activity only for a live conversation owned by the caller."""
+        result = await self.session.execute(
+            update(Chat)
+            .values(updated_at=func.now())
+            .where(
+                Chat.conversation_id == conversation_id,
+                Chat.user_id == user_id,
+                Chat.deleted_at.is_(None),
+            )
+            .returning(Chat.conversation_id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def get_conversations_for_user(self, user_id: str) -> list[dict[str, Any]]:
         """List live metadata for one owner, ordered by descending activity time."""
         result = await self.session.execute(
@@ -65,6 +92,7 @@ class ConversationRepository:
                 Chat.document_names,
                 Chat.approved_images,
                 Chat.rejected_images,
+                Chat.favorite,
             )
             .where(Chat.user_id == user_id, Chat.deleted_at.is_(None))
             .order_by(Chat.updated_at.desc())
@@ -109,6 +137,22 @@ class ConversationRepository:
         result = await self.session.execute(
             update(Chat)
             .values(approved_images=approved_images, rejected_images=rejected_images)
+            .where(
+                Chat.conversation_id == conversation_id,
+                Chat.user_id == user_id,
+                Chat.deleted_at.is_(None),
+            )
+            .returning(Chat.conversation_id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def set_favorite(
+        self, user_id: str, conversation_id: str, favorite: bool
+    ) -> bool:
+        """Set a live owned conversation's favorite without refreshing activity."""
+        result = await self.session.execute(
+            update(Chat)
+            .values(favorite=favorite)
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,

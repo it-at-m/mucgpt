@@ -1,7 +1,17 @@
 from fastapi import APIRouter, Depends
 
-from api.api_models import ConfigResponse, ModelsDTO
-from config.settings import ParserBackendType, get_settings
+from api.api_models import (
+    ClassificationLevelDTO,
+    ClassificationSchemeDTO,
+    ClassificationsDTO,
+    ConfigResponse,
+    ModelsDTO,
+)
+from config.settings import (
+    ClassificationLevelConfig,
+    ParserBackendType,
+    get_settings,
+)
 from config.transcription_models import KNOWN_TRANSCRIPTION_MODEL_IDS
 from core.auth import authenticate_user
 from core.logtools import getLogger
@@ -21,6 +31,27 @@ def _warn_transcription_once(key: str, message: str) -> None:
         return
     _warned_transcription.add(key)
     logger.warning(message)
+
+
+def _classification_scheme_dto(
+    levels: list[ClassificationLevelConfig],
+) -> ClassificationSchemeDTO:
+    """Orders configured levels by rank for deterministic client rendering."""
+    return ClassificationSchemeDTO(
+        levels=[
+            ClassificationLevelDTO(
+                id=level.id,
+                value=level.value,
+                title=level.title,
+                description=level.description,
+                info_url=level.info_url,
+                icon=level.icon,
+                color=level.color,
+                supported=level.supported,
+            )
+            for level in sorted(levels, key=lambda item: item.value)
+        ]
+    )
 
 
 @router.get(
@@ -92,6 +123,14 @@ async def get_config(user_info=Depends(authenticate_user)) -> ConfigResponse:
         ),
         transcription_model=settings.transcription_model,
         ai_act_compliance_check_enabled=settings.ai_act_compliance_check_enabled,
+        classifications=ClassificationsDTO(
+            confidentiality=_classification_scheme_dto(
+                settings.classifications.confidentiality.levels
+            ),
+            personal_data=_classification_scheme_dto(
+                settings.classifications.personal_data.levels
+            ),
+        ),
         footer_link_url=settings.footer_link_url,
         footer_label=settings.footer_label,
         faq_url=settings.faq_url,

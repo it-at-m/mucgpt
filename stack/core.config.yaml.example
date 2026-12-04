@@ -57,6 +57,52 @@ canvas_allowed_html_tags: ["u"]
 # hosted on these hosts server-side (https only). Empty list (code default):
 # every link stays sanitized.
 allowed_link_domains: ["*.muenchen.de"]
+# Central classification catalogs (confidentiality and personal data). Empty
+# by default; levels are referenced by `id`, `value` is the comparable rank and
+# must be unique per dimension and never reused. A configured dimension needs
+# at least one level with supported: true. Values are shown verbatim (not
+# translated); colors are semantic roles: neutral | info | success | warning |
+# danger | brand. Override via MUCGPT_CORE_CLASSIFICATIONS (JSON object): keys
+# merge with this section, {} keeps all levels, and a dimension key replaces
+# only that dimension's levels list. To clear both dimensions, use
+# {"confidentiality": {"levels": []}, "personal_data": {"levels": []}}.
+classifications:
+  confidentiality:
+    levels:
+      - id: "public"
+        value: 0
+        title: "Public"
+        description: "Data that is approved for publication."
+        info_url: "https://intranet.example.org/data-classification#public"
+        icon: "globe"
+        color: "neutral"
+        supported: true
+      - id: "internal"
+        value: 1
+        title: "Internal"
+        description: "Data for internal use only."
+        info_url: "https://intranet.example.org/data-classification#internal"
+        icon: "shield"
+        color: "info"
+        supported: true
+  personal_data:
+    levels:
+      - id: "none"
+        value: 0
+        title: "No personal data"
+        description: "Content that does not relate to a natural person."
+        info_url: "https://intranet.example.org/privacy#none"
+        icon: "person"
+        color: "neutral"
+        supported: true
+      - id: "personal"
+        value: 1
+        title: "Personal data"
+        description: "Content that relates to a natural person."
+        info_url: "https://intranet.example.org/privacy#personal-data"
+        icon: "person"
+        color: "warning"
+        supported: true
 app_version: "2.0"
 frontend_version: "0.0.2"
 assistant_version: "0.0.3"

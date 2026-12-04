@@ -18,23 +18,25 @@ import {
  */
 
 /**
- * Replace every image representation in HTML with its "alt (url)" text at
- * the same position, using the policy URL (blocked destinations keep their
- * raw form, like in the chat policy). Handles the editor's non-fetching
- * span serialization and stray img elements. Used for paste flattening and
- * for the versions-drawer preview, which must fetch nothing.
+ * Replace every image representation in a DOM tree with its "alt (url)" text
+ * at the same position, using the policy URL (blocked destinations keep their
+ * raw form, like in the chat policy). Handles the editor's non-fetching span
+ * serialization and stray img elements.
+ *
+ * Contract: any canvas node that renders invisible outside the live editor
+ * (its renderHTML serializes to contentless markup, like the image node's
+ * non-fetching span) must be converted here, so every non-editor surface
+ * (paste flattening, versions-drawer preview and diff view, review widgets)
+ * shows the same visible text.
  */
-export const flattenImagesToText = (html: string, allowedDomains: readonly string[]): string => {
-    if (!/data-canvas-image-src/i.test(html) && !/<img[\s>]/i.test(html)) return html;
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    doc.querySelectorAll<HTMLElement>("span[data-canvas-image-src], img").forEach(image => {
+export const flattenImagesIn = (root: ParentNode, allowedDomains: readonly string[]): void => {
+    root.querySelectorAll<HTMLElement>("span[data-canvas-image-src], img").forEach(image => {
         const src = image.getAttribute("data-canvas-image-src") ?? image.getAttribute("src") ?? "";
         const alt = image.getAttribute("data-canvas-image-alt") ?? image.getAttribute("alt") ?? "";
         const text = describeLinkText(alt, classifyImageUrl(src, allowedDomains).url);
-        if (text) image.replaceWith(doc.createTextNode(text));
+        if (text) image.replaceWith(image.ownerDocument!.createTextNode(text));
         else image.remove();
     });
-    return doc.body.innerHTML;
 };
 
 /**

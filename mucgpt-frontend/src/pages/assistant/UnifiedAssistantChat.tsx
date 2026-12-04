@@ -261,15 +261,18 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         let runHadCanvasActivity = false;
         return {
             getCanvasState: () => canvasRef.current.toCanvasState(),
+            settleCanvasReview: () => canvasRef.current.acceptAllChanges(),
             streamContentLimit: canvasLimits.editorLimitChars,
             onStreamEvent: event => {
                 const c = canvasRef.current;
-                if (!runHadCanvasActivity && event.state === "STARTED") {
+                // STARTED carries no canvas content: settling the pending review
+                // here would discard the user's open decisions when a run drops
+                // without writing. The baseline and the settlement happen with
+                // the first content event; reviews were already settled when the
+                // message was submitted.
+                if (!runHadCanvasActivity && (event.state === "UPDATE" || event.state === "APPEND")) {
                     runHadCanvasActivity = true;
-                    // Pre-edit snapshot exactly when the agent starts writing (the
-                    // editor still holds the pre-edit content); runs without canvas
-                    // activity stay out of the revision rings entirely.
-                    if (c.getMarkdown().trim()) c.snapshot("agent");
+                    c.beginAgentCanvasWrite();
                     // The canvas is always editable: an agent change while the
                     // panel is closed opens the view so the user follows along.
                     if (!c.isOpen) c.setIsOpen(true);
@@ -281,12 +284,12 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 runHadCanvasActivity = false;
                 // The guard reset and lock must run for every run: even a closed
                 // canvas is sent with the request (its content rides along), so
-                // the agent may write — the first canvas event auto-opens the view.
+                // the agent may write — the first content event auto-opens the view.
                 c.beginRun();
             },
             onRunFinished: () => {
                 const c = canvasRef.current;
-                if (runHadCanvasActivity && c.isOpen && c.getMarkdown().trim()) c.snapshot("agent");
+                if (runHadCanvasActivity) c.finishAgentCanvasWrite();
                 runHadCanvasActivity = false;
                 c.unlock();
             },

@@ -1,4 +1,4 @@
-import { listConversationsApi, getConversationMessagesApi, type ConversationMessage } from "../api/conversations-client";
+import { getConversationMessagesApi, listConversationsApi, putConversationFavoriteApi, type ConversationMessage } from "../api/conversations-client";
 import { ApiError } from "../api/fetch-utils";
 import type { Assistant, ChatResponse } from "../api/models";
 import { ASSISTANT_STORE, CHAT_STORE, CREATIVITY_LOW } from "../constants";
@@ -10,6 +10,9 @@ interface ChatOptions {
     system: string;
     creativity: string;
 }
+
+const FAVORITE_MIGRATION_KEY = "mucgpt:server-favorites-migrated:v1";
+const FAVORITE_IMPORT_KEY_PREFIX = "mucgpt:server-favorite-imported:v1:";
 
 // Cache metadata without downloading every transcript. Existing browser-only
 // chats, settings and favourites remain available.
@@ -40,6 +43,66 @@ async function syncHistory(): Promise<void> {
     const localChats = new Map((chats ?? []).map(chat => [chat.id, chat]));
     const localAssistantChats = new Map((assistantChats ?? []).map(chat => [chat.id, chat]));
     const serverIds = new Set(conversations.map(conversation => conversation.conversation_id));
+    const legacyFavoriteIds = new Set<string>();
+
+    // Favorites used to live only in IndexedDB. Import true values once per
+    // browser before making server metadata authoritative; false values are not
+    // pushed because they may just be the old schema's default.
+    let migrateFavorites = true;
+    try {
+        migrateFavorites = localStorage.getItem(FAVORITE_MIGRATION_KEY) !== "done";
+    } catch {
+        // Restricted storage means migration may repeat, but must not break history.
+    }
+    if (migrateFavorites) {
+        let migrationComplete = true;
+        for (const conversation of conversations) {
+            const localAssistantChat = (assistantChats ?? []).find(chat => {
+                if (!chat.id?.startsWith(AssistantStorageService.CHAT_ID) || !chat.id.endsWith("_" + conversation.conversation_id)) {
+                    return false;
+                }
+                return (
+                    !conversation.assistant_id ||
+                    chat.id === AssistantStorageService.GENERATE_BOT_CHAT_ID(conversation.assistant_id, conversation.conversation_id)
+                );
+            });
+            const localChat = conversation.assistant_id
+                ? (localAssistantChats.get(AssistantStorageService.GENERATE_BOT_CHAT_ID(conversation.assistant_id, conversation.conversation_id)) ??
+                  localAssistantChat)
+                : (localChats.get(conversation.conversation_id) ?? localAssistantChat);
+            if (!localChat?.favorite) continue;
+
+            const importedKey = FAVORITE_IMPORT_KEY_PREFIX + encodeURIComponent(conversation.conversation_id);
+            try {
+                // Once imported, server metadata is authoritative on later syncs;
+                // replaying `true` could undo an un-favorite from another device.
+                if (localStorage.getItem(importedKey) === "done") continue;
+            } catch {
+                // Without storage, retain the best-effort migration behavior.
+            }
+
+            legacyFavoriteIds.add(conversation.conversation_id);
+            try {
+                await putConversationFavoriteApi(conversation.conversation_id, true);
+                try {
+                    localStorage.setItem(importedKey, "done");
+                } catch {
+                    // Do not claim completion if a later sync cannot recognize it.
+                    migrationComplete = false;
+                }
+            } catch (error) {
+                migrationComplete = false;
+                console.error("Failed to migrate a local conversation favorite", error);
+            }
+        }
+        if (migrationComplete) {
+            try {
+                localStorage.setItem(FAVORITE_MIGRATION_KEY, "done");
+            } catch {
+                // Without a marker, per-conversation records still prevent replay.
+            }
+        }
+    }
 
     // Remove only entries known to have been synchronized before. Local-only
     // history is retained when a chat has been deleted from another device.
@@ -78,7 +141,7 @@ async function syncHistory(): Promise<void> {
             ...(conversation.document_ids !== undefined ? { documentIds: conversation.document_ids } : {}),
             ...(conversation.document_names !== undefined ? { documentNames: conversation.document_names } : {}),
             name: conversation.title,
-            favorite: existing?.favorite ?? false,
+            favorite: conversation.favorite === true || legacyFavoriteIds.has(conversation.conversation_id),
             messages: existing?.messages ?? [],
             config: existing?.config ?? (isAssistant ? {} : { system: "", creativity: CREATIVITY_LOW }),
             _last_edited: Math.max(existing?._last_edited ?? 0, Date.parse(conversation.updated_at))

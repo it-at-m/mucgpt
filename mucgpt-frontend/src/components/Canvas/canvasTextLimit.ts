@@ -30,6 +30,9 @@ export interface CanvasTextLimitOptions {
 
 export const textLength = (doc: PMNode): number => doc.textBetween(0, doc.content.size, "\n", "\n").length;
 
+/** Matches the editor plugin's transaction-limit rule for a candidate document. */
+export const exceedsCanvasEditorLimit = (doc: PMNode, limit: number): boolean => doc.content.size > limit && textLength(doc) > limit;
+
 /** PM position of the n-th text character, or the document end. */
 export const textPosForCharIndex = (doc: PMNode, charIndex: number): number => {
     let acc = 0;
@@ -91,16 +94,28 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                 // regular transaction, so undo restores the pre-clip state.
                 filterTransaction: (tr: Transaction, state: EditorState) => {
                     if (!tr.docChanged) return true;
-                    if (tr.doc.content.size <= exportLimitChars) return true;
-                    if (textBetween(tr.doc).length <= exportLimitChars) return true;
+                    if (!exceedsCanvasEditorLimit(tr.doc, exportLimitChars)) return true;
                     // end insertion: the pre-limit text is a prefix of the new
                     // text; appendTransaction clips it to fit
                     return textBetween(tr.doc).startsWith(textBetween(state.doc));
                 },
-                appendTransaction: (transactions, _oldState, newState) => {
+                appendTransaction: (transactions, oldState, newState) => {
                     if (!transactions.some(tr => tr.docChanged)) return null;
-                    if (newState.doc.content.size <= exportLimitChars) return null;
-                    if (textBetween(newState.doc).length <= exportLimitChars) return null;
+                    if (!exceedsCanvasEditorLimit(newState.doc, exportLimitChars)) return null;
+
+                    // Preserve the original document for a true end append.
+                    // Appends inside the final textblock start before its
+                    // closing token; appends after a structural block start at
+                    // the document content end. Map that boundary through all
+                    // transactions so clipping cannot eat pre-existing text.
+                    const originalFits = textLength(oldState.doc) <= exportLimitChars;
+                    let appendBoundary = oldState.doc.lastChild?.isTextblock ? oldState.doc.content.size - 1 : oldState.doc.content.size;
+                    if (originalFits) {
+                        for (const transaction of transactions) appendBoundary = transaction.mapping.map(appendBoundary, -1);
+                    } else {
+                        appendBoundary = 0;
+                    }
+                    appendBoundary = Math.min(appendBoundary, newState.doc.content.size);
 
                     // textLength counts block separators while the clip position
                     // walks text characters; clip repeatedly so the kept prefix
@@ -109,8 +124,9 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                     // overshoot — separators alone can keep the count above it.
                     let doc = newState.doc;
                     let target = exportLimitChars;
+                    let cut = 0;
                     while (target > 0 && textBetween(doc).length > exportLimitChars) {
-                        const cut = textPosForCharIndex(doc, target);
+                        cut = Math.max(textPosForCharIndex(doc, target), appendBoundary);
                         if (cut === 0 || cut >= doc.content.size) break;
                         const next = doc.cut(0, cut);
                         if (next.content.size >= doc.content.size) break;
@@ -118,7 +134,10 @@ export const canvasTextLimit = Extension.create<CanvasTextLimitOptions>({
                         target = 2 * exportLimitChars - textBetween(doc).length;
                     }
                     if (doc === newState.doc) return null;
-                    const clipped = newState.tr.replaceWith(0, newState.doc.content.size, doc);
+                    // Delete the excess tail only: a full-document replacement
+                    // would invalidate positions of unrelated content (e.g.
+                    // pending review ranges) while a tail deletion keeps them.
+                    const clipped = newState.tr.delete(cut, newState.doc.content.size);
                     if (transactions.some(tr => tr.getMeta("paste") !== undefined)) {
                         window.dispatchEvent(new CustomEvent(CANVAS_PASTE_CLIPPED_EVENT));
                     }

@@ -8,7 +8,9 @@ import { clearCanvasDraft, saveCanvasDraft } from "./canvasDraft";
 import { saveCanvasContent } from "../../service/canvasStorage";
 import { useCanvasLimits } from "./canvasLimits";
 import { CANVAS_PASTE_CLIPPED_EVENT } from "./canvasTextLimit";
+import { CANVAS_REJECT_BLOCKED_EVENT } from "../../hooks/useCanvasController";
 import { CanvasEditor } from "./CanvasEditor";
+import { CanvasReviewBanner } from "./CanvasReviewBanner";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { CanvasVersionsDrawer } from "./CanvasVersionsDrawer";
 import styles from "./CanvasPanel.module.css";
@@ -45,6 +47,7 @@ export const CanvasPanel = ({ controller, conversationId, serverConversationId, 
     const [overLimit, setOverLimit] = useState(false);
     const [overPersistLimit, setOverPersistLimit] = useState(false);
     const [clipNotice, setClipNotice] = useState(false);
+    const [rejectNotice, setRejectNotice] = useState(false);
     // Ref keeps effects conversation-scoped: they must not re-run (and re-load stale
     // content over live edits) just because the controller object identity changes.
     const controllerRef = useRef(controller);
@@ -278,10 +281,27 @@ export const CanvasPanel = ({ controller, conversationId, serverConversationId, 
         };
     }, []);
 
+    // Fired when a rejection was filtered (size limit): the review stays
+    // pending and this notice tells the user why nothing changed.
+    useEffect(() => {
+        const timer = { id: undefined as ReturnType<typeof setTimeout> | undefined };
+        const onRejectBlocked = () => {
+            setRejectNotice(true);
+            clearTimeout(timer.id);
+            timer.id = setTimeout(() => setRejectNotice(false), PASTE_CLIP_NOTICE_MS);
+        };
+        window.addEventListener(CANVAS_REJECT_BLOCKED_EVENT, onRejectBlocked);
+        return () => {
+            clearTimeout(timer.id);
+            window.removeEventListener(CANVAS_REJECT_BLOCKED_EVENT, onRejectBlocked);
+        };
+    }, []);
+
     return (
         <section className={styles.panel} aria-label={t("canvas.panel_title")}>
             <CanvasToolbar editor={controller.editor} controller={controller} onOpenVersions={() => setIsVersionsOpen(true)} disabled={isLocked} />
             {clipNotice && <MessageBar intent="warning">{t("canvas.limit_paste_clipped", { limit: limits.editorLimitChars.toLocaleString() })}</MessageBar>}
+            {rejectNotice && <MessageBar intent="warning">{t("canvas.limit_reject_blocked")}</MessageBar>}
             {!clipNotice && overLimit && <MessageBar intent="warning">{t("canvas.limit_warning")}</MessageBar>}
             {overPersistLimit && <MessageBar intent="warning">{t("canvas.limit_persist_notice")}</MessageBar>}
             {controller.isLocked && (
@@ -289,6 +309,7 @@ export const CanvasPanel = ({ controller, conversationId, serverConversationId, 
                     <span className={styles.shimmer}>{t("canvas.status_writing")}</span>
                 </div>
             )}
+            {!readOnly && <CanvasReviewBanner controller={controller} />}
             {isEmpty && (
                 <div className={styles.emptyState}>
                     <p className={styles.emptyTitle}>{t("canvas.empty_state")}</p>

@@ -470,7 +470,8 @@ async def test_late_store_write_is_deleted_only_after_it_settles(
     with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
         await service.ingest_document(user(), upload())
 
-    await write_started.wait()
+    with anyio.fail_after(1):
+        await write_started.wait()
     row = sessions.rows()[0]
     assert row.status == "processing"
     assert store.get(get_document_namespace(user().user_id), row.storage_key) is None
@@ -540,7 +541,8 @@ async def test_cancelled_late_write_cleanup_keeps_the_row_for_recovery(
 
     with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
         await service.ingest_document(user(), upload())
-    await write_started.wait()
+    with anyio.fail_after(1):
+        await write_started.wait()
 
     cleanup_tasks = [
         task
@@ -553,17 +555,54 @@ async def test_cancelled_late_write_cleanup_keeps_the_row_for_recovery(
         await cleanup_tasks[0]
 
     # Cancellation is not a settled write: the queued write may still land, so the
-    # slot must stay occupied until recovery can delete the final body.
-    allow_write.set()
-    for _ in range(50):
-        await anyio.sleep(0)
-        if store.search(get_document_namespace(user().user_id)):
-            break
-    rows = sessions.rows()
-    assert [row.status for row in rows] == ["processing"]
-    assert store.get(
-        get_document_namespace(user().user_id), rows[0].review_state["draft_storage_key"]
+    # slot must stay occupied until reconciliation can delete the final body.
+    try:
+        allow_write.set()
+        for _ in range(50):
+            await anyio.sleep(0)
+            if store.search(get_document_namespace(user().user_id)):
+                break
+        rows = sessions.rows()
+        assert [row.status for row in rows] == ["processing"]
+        assert store.get(
+            get_document_namespace(user().user_id),
+            rows[0].review_state["draft_storage_key"],
+        )
+    finally:
+        allow_write.set()
+
+
+@pytest.mark.asyncio
+async def test_unsettled_late_write_does_not_retain_cleanup_forever(
+    ingestion, monkeypatch
+):
+    service, sessions, _, _ = ingestion
+    service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=0.05)
+    allow_write = asyncio.Event()
+
+    async def stuck_write(*_):
+        await allow_write.wait()
+
+    monkeypatch.setattr(
+        services, "document_store_write", AsyncMock(side_effect=stuck_write)
     )
+    with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
+        await service.ingest_document(user(), upload())
+
+    cleanup_tasks = [
+        task
+        for task in services._background_tasks
+        if task.get_name().startswith("document-late-write-cleanup")
+    ]
+    assert len(cleanup_tasks) == 1
+    try:
+        with anyio.fail_after(2):
+            await asyncio.gather(*cleanup_tasks, return_exceptions=True)
+        # The bounded wait gives up; the row and its slot stay for reconciliation.
+        assert [row.status for row in sessions.rows()] == ["processing"]
+    finally:
+        allow_write.set()
+        await asyncio.sleep(0)
 
 
 @pytest.mark.asyncio

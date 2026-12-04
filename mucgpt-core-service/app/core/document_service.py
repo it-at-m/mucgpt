@@ -53,6 +53,12 @@ logger = getLogger()
 _background_tasks: set[asyncio.Task[None]] = set()
 
 
+def _consume_task_result(task: asyncio.Task[Any]) -> None:
+    """Mark a retained task's result as observed so asyncio does not warn."""
+    if not task.cancelled():
+        task.exception()
+
+
 class InvalidDocumentUploadError(ValueError):
     """The filename or upload body is invalid."""
 
@@ -605,10 +611,14 @@ class DocumentIngestionService:
 
                 text = await parser.parse(file)
                 self._validate_text(text)
+                # The guardrail scan only produces values used after this await, so
+                # abandoning the worker on cancellation keeps the deadline hard. The
+                # scan is bounded by max_text_bytes, so the thread ends soon.
                 report = await to_thread.run_sync(
                     scan_document_text,
                     text,
                     self.settings.guardrails.sensitive_content,
+                    abandon_on_cancel=True,
                 )
                 occurrences = (
                     None
@@ -701,6 +711,8 @@ class DocumentIngestionService:
         pending = (
             write_task if write_task is not None and not write_task.done() else None
         )
+        started = monotonic()
+        phase = "store-write settlement"
         with CancelScope(shield=True):
             try:
                 with fail_after(self.settings.cleanup_timeout):
@@ -719,19 +731,25 @@ class DocumentIngestionService:
                                 "Late document write failed for %s", document_id
                             )
                         pending = None
+                    phase = "compensation"
                     await self._compensate(user_id, document_id, written_keys)
             except TimeoutError:
-                # The write outlived the cleanup budget; keep the row for
-                # later reconciliation.
+                # The phase that expired decides what state the row is in: an
+                # unsettled write leaves it processing, compensation leaves it
+                # deleting only after mark_deleting committed. Keep either row.
                 logger.warning(
-                    "Document store write did not settle within %.2fs for %s; "
-                    "retaining the row for reconciliation",
-                    self.settings.cleanup_timeout,
+                    "Document %s cleanup timed out in %s after %.2fs "
+                    "(limit %.2fs); retaining the row for reconciliation",
                     document_id,
+                    phase,
+                    monotonic() - started,
+                    self.settings.cleanup_timeout,
                 )
             except Exception:
                 logger.exception(
-                    "Document ingestion cleanup failed for %s", document_id
+                    "Document ingestion cleanup failed for %s in %s",
+                    document_id,
+                    phase,
                 )
         if pending is not None:
             self._schedule_late_write_cleanup(
@@ -804,8 +822,22 @@ class DocumentIngestionService:
         """Delete queued writes only after they can no longer recreate a body."""
 
         async def cleanup() -> None:
+            started = monotonic()
             try:
-                await asyncio.shield(write_task)
+                # A store write that never settles must not retain this task, its
+                # keys, or the row's slot: the catalog-row fence rejects the write
+                # once the row is gone, and reconciliation reclaims the row.
+                with fail_after(self.settings.cleanup_timeout):
+                    await asyncio.shield(write_task)
+            except TimeoutError:
+                logger.warning(
+                    "Late document write for %s did not settle within %.2fs; "
+                    "leaving the row to reconciliation",
+                    document_id,
+                    self.settings.cleanup_timeout,
+                )
+                write_task.add_done_callback(_consume_task_result)
+                return
             except asyncio.CancelledError:
                 # Cancellation is not a settled write: the write transaction may
                 # still commit after this task stops. Its processing row and
@@ -827,6 +859,14 @@ class DocumentIngestionService:
                     fail_after(self.settings.cleanup_timeout),
                 ):
                     await self._compensate(user_id, document_id, written_keys)
+            except TimeoutError:
+                logger.warning(
+                    "Late document write cleanup for %s timed out after %.2fs "
+                    "(limit %.2fs); retaining the row for reconciliation",
+                    document_id,
+                    monotonic() - started,
+                    self.settings.cleanup_timeout,
+                )
             except Exception:
                 # Retain the deleting row for retry rather than free capacity while
                 # a body may remain.

@@ -1,7 +1,8 @@
 import json
+from time import monotonic
 
 import httpx
-from anyio import to_thread
+from anyio import current_effective_deadline, to_thread
 from fastapi import UploadFile
 
 from config.settings import get_settings
@@ -48,6 +49,16 @@ class XbergBackend(ParserBackend):
                 headers={"Accept-Encoding": "identity"},
             ) as response:
                 response.raise_for_status()
+                # Requesting identity encoding is not enough: httpx decodes any
+                # response encoding before yielding a chunk, which would allocate
+                # past the cap. Refuse an encoded body instead.
+                encoding = (
+                    response.headers.get("content-encoding", "identity").strip().lower()
+                )
+                if encoding not in ("", "identity"):
+                    raise ParserResponseError(
+                        f"Xberg returned unsupported content encoding '{encoding}'"
+                    )
                 response_body = bytearray()
                 async for chunk in response.aiter_bytes():
                     if len(response_body) + len(chunk) > max_response_bytes:
@@ -59,7 +70,12 @@ class XbergBackend(ParserBackend):
         # Off the event loop, but not abandoned on cancellation: the response cap
         # bounds this work, and abandoned threads would pile up after timeouts.
         payload = await to_thread.run_sync(json.loads, response_body)
-        return await to_thread.run_sync(_extract_text, payload)
+        text = await to_thread.run_sync(_extract_text, payload)
+        # A decode thread cannot be interrupted, so a result that only arrives
+        # after the caller's deadline must fail instead of reporting success.
+        if monotonic() >= current_effective_deadline():
+            raise TimeoutError
+        return text
 
 
 def _extract_text(payload: object) -> str:

@@ -34,6 +34,10 @@ features:
       title: Erweiterbare Werkzeuge
       details: Eingebaute und erweiterbare Werkzeuge, von der Zusammenfassung bis zu MCP-Integrationen mit Ihren internen Diensten.
       link: /de/features#erweiterbare-werkzeuge
+    - icon: 🔐
+      title: Privacy by Design
+      details: Stufen für Vertraulichkeit und personenbezogene Daten beschreiben Inhalte einheitlich in Chats, Dokumenten, Assistenten und angebundenen Diensten.
+      link: /de/privacy-by-design
     - icon: 🛡️
       title: Governance
       details: Assistenten-Prompts werden vor der Veröffentlichung gegen Hochrisiko-Anwendungsfälle des EU AI Act geprüft.

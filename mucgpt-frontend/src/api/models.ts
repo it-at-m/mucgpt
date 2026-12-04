@@ -181,6 +181,38 @@ export type ChatTitleResponse = {
     title: string;
 };
 
+export type ClassificationColor = "neutral" | "info" | "success" | "warning" | "danger" | "brand";
+
+/** One configured classification level (confidentiality or personal data). */
+export interface ClassificationLevel {
+    /** Stable identifier referenced by stored classifications and configuration. */
+    id: string;
+    /** Comparable rank; higher means more sensitive. */
+    value: number;
+    /** Human-readable level name. Configured text is shown verbatim (not translated). */
+    title: string;
+    description?: string | null;
+    /** Link to guidance about this level. */
+    info_url?: string | null;
+    /** Fluent icon slug; unknown slugs fall back to a default icon. */
+    icon?: string | null;
+    color?: ClassificationColor;
+    /** False retires a level: existing classifications stay readable, new assignments are excluded. */
+    supported: boolean;
+}
+
+export interface ClassificationScheme {
+    /** Levels ordered by value; empty when the dimension is not configured. */
+    levels: ClassificationLevel[];
+}
+
+export interface Classifications {
+    confidentiality: ClassificationScheme;
+    personal_data: ClassificationScheme;
+}
+
+export type ClassificationDimension = keyof Classifications;
+
 export interface ApplicationConfig {
     models: Model[];
     alternative_logo: boolean;
@@ -195,6 +227,8 @@ export interface ApplicationConfig {
     /** The single transcription model used by every user; null (not configured) or unknown ids disable the feature. */
     transcription_model: string | null;
     ai_act_compliance_check_enabled: boolean;
+    /** Deployment-defined classification catalogs; missing or empty when unconfigured. */
+    classifications?: Classifications;
     /** Maximum persisted canvas content length (characters). */
     canvas_content_max_chars: number;
     /** Maximum canvas editor input length (characters). */

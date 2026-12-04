@@ -58,7 +58,8 @@ async def _wait_for_blocked_lifecycle_update() -> None:
     deadline = asyncio.get_running_loop().time() + 5
     statement = text(
         "SELECT count(*) FROM pg_stat_activity "
-        "WHERE wait_event_type = 'Lock' "
+        "WHERE datname = current_database() "
+        "AND wait_event_type = 'Lock' "
         "AND query LIKE 'UPDATE documents%' "
         "AND pid <> pg_backend_pid()"
     )

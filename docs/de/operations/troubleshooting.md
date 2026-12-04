@@ -43,5 +43,5 @@ Prüfen Sie zuerst die Dienst-Logs; jeder Eintrag verlinkt auf die Seite mit der
 
 ## Transkription im Browser
 
-- **Keine Mikrofon-Schaltfläche** — `transcription_enabled` ist false.
-- **Das Mikrofon ist ausgegraut** — es ist kein `transcription_model` gesetzt, die ID ist der Frontend-Registry unbekannt, oder das Modell muss noch heruntergeladen werden (das Panel bietet den Download an). Ein reines WebGPU-Modell bleibt zudem auf Hardware ohne WebGPU ausgegraut. Siehe [Modelle im Browser](./transcription.md).
+- **Keine Mikrofon-Schaltfläche** — der Server meldet `transcription_enabled` als false, wenn die Transkription deaktiviert ist, `transcription_model` fehlt oder dessen ID der Frontend-Registry unbekannt ist.
+- **Das Mikrofon ist ausgegraut** — das Modell wartet auf den Download (das Panel bietet ihn an) oder ist ein reines WebGPU-Modell auf Hardware ohne WebGPU. Siehe [Modelle im Browser](./transcription.md).

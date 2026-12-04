@@ -43,5 +43,5 @@ Check the service logs first; every entry below links to the page that owns the 
 
 ## On-device transcription
 
-- **No microphone button** — `transcription_enabled` is false.
-- **Microphone is greyed out** — no `transcription_model` is set, the id is unknown to the frontend registry, or the model still has to be downloaded (the panel offers the download). A WebGPU-only model also stays greyed out on hardware without WebGPU. See [On-device models](./transcription.md).
+- **No microphone button** — the server reports `transcription_enabled` as false when transcription is disabled, `transcription_model` is missing, or its id is unknown to the frontend registry.
+- **Microphone is greyed out** — the model is awaiting download (the panel offers the download), or it is a WebGPU-only model on hardware without WebGPU. See [On-device models](./transcription.md).

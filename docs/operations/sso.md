@@ -8,7 +8,7 @@ The OpenID Connect-compatible API gateway is the required security boundary: it 
 
 ## Roles and permissions
 
-Roles are read from the access token (`resource_access.mucgpt.roles`, plus `ROLE_`-prefixed entries in `authorities`):
+Roles are read from the access token (`resource_access.mucgpt.roles` and all entries in `authorities`; `ROLE_` is stripped from prefixed entries, while all other entries are retained unchanged):
 
 | Setting                       | What it does                                                                                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

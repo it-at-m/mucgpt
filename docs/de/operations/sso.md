@@ -8,7 +8,7 @@ Das API-Gateway ist die erforderliche Sicherheitsgrenze: Es übernimmt die OpenI
 
 ## Rollen und Berechtigungen
 
-Rollen werden aus dem Access-Token gelesen (`resource_access.mucgpt.roles`, zusätzlich `ROLE_`-präfixierte Einträge in `authorities`):
+Rollen werden aus dem Access-Token gelesen (`resource_access.mucgpt.roles` sowie alle Einträge aus `authorities`; bei `ROLE_`-präfixierten Einträgen wird das Präfix entfernt, alle anderen Einträge bleiben unverändert):
 
 | Einstellung                   | Wirkung                                                                                                                                                                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

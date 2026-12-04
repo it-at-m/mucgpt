@@ -25,12 +25,12 @@ Where:
 - `xberg_url`: Points to your Xberg parsing service.
 - `xberg_timeout`: HTTP inactivity timeout in seconds for one parser request.
 - `parse_timeout`: Deadline in seconds for one `/v1/parse` request (default
-  180); a parser result that arrives later is rejected. Document-library uploads
+  180); a result that arrives later is rejected. Document-library uploads
   are bounded by `documents.ingestion_timeout` instead. Response decoding runs in
-  a worker thread that cannot be interrupted, so the response itself can be
-  slightly late even though a late result is never accepted. A parser response
-  larger than `documents.parser_response_max_bytes` is reported as an upstream
-  `502`.
+  a worker thread that cannot be interrupted, so the request can return after its
+  deadline even though a late result is never accepted; the response cap bounds
+  the work, not the elapsed time. A parser response larger than
+  `documents.parser_response_max_bytes` is reported as an upstream `502`.
 
 ## Document operation deadlines
 
@@ -43,26 +43,33 @@ one deadline per operation:
 - `deletion_timeout` covers ownership checks, lock acquisition, catalog updates,
   and removal of all document storage keys. The default is 90 seconds.
 - `cleanup_timeout` bounds compensation after a failed or timed-out upload. It
-  is additional to `ingestion_timeout`, so a timed-out upload can take up to
-  `ingestion_timeout + cleanup_timeout` to return an error. The default is 60
-  seconds.
+  starts only after the ingestion deadline, so it is additional to
+  `ingestion_timeout` rather than part of it. The default is 60 seconds.
 - `parser_response_max_bytes` caps the response body read from Xberg. The
-  `xberg_timeout` setting is an HTTP inactivity timeout; the whole upload is
-  bounded by `ingestion_timeout`.
+  `xberg_timeout` setting is an HTTP inactivity timeout. `ingestion_timeout`
+  bounds each upload stage; only a parser decode thread that cannot be
+  interrupted, or a database that stalls while finalizing, can extend the
+  response beyond it.
 
 An ingestion body write and its catalog-state check share one PostgreSQL
-transaction. Deletion serializes with that write: they cannot remove
-the row while a body write that already passed the check is still in flight, and
-a later write is rejected once the row stops being `processing`. After a timeout,
+transaction. The writer derives its server-side statement limit from the smaller
+of `ingestion_timeout` and its remaining budget, so a stalled statement is ended
+by the server and releases the catalog row lock; a writer that stalls between
+statements keeps the row until reconciliation. Deletion serializes with that
+write: they cannot remove the row while a body write that
+already passed the check is still in flight, and a later write is rejected once
+the row stops being `processing`. After a timeout,
 the hidden row may remain `processing` or `deleting`; either state retains its
 quota slot until cleanup succeeds.
 
-Keep `ingestion_timeout + cleanup_timeout` below the timeout of any proxy or
-ingress in front of core, so the client connection does not expire before the
-service finishes bounded cleanup. The deadlines reject late results; a decode
-worker or a store connection that cannot be interrupted can still finish slightly
-after its deadline. The dedicated PostgreSQL advisory-lock
-connection and query each have a fixed 10-second timeout.
+Keep proxy and ingress timeouts comfortably above `ingestion_timeout +
+cleanup_timeout` so the client connection usually survives bounded cleanup.
+Headroom only lowers the risk: a non-interruptible parse or a dead database
+connection can delay the response past any configured bound, and the service
+cannot guarantee that a proxy keeps the connection open. The deadlines reject
+late results and bound server-side work; they are not a promise of a maximum
+response time. The dedicated PostgreSQL advisory-lock connection and query each
+have a fixed 10-second timeout.
 
 ## PostgreSQL pool diagnostics
 
@@ -74,10 +81,19 @@ connection:
   healthy database needs to hand out a connection.
 - `db.connect_timeout` (default 10) bounds one connect attempt so a pool worker
   cannot hang forever and silently shrink the pool.
-- `db.statement_timeout` (default 60) bounds one statement on the catalog and
-  conversation engine, including `COMMIT`. SQLAlchemy waits for a transaction
-  exit even after the request is cancelled, so this server-side limit is what
-  ends a stalled commit.
+- `db.statement_timeout` (default 60) bounds one catalog or conversation
+  statement, so a lock wait or slow query cannot hold the pool forever. It does
+  not cover transaction finalization: deferred constraints run at `COMMIT`
+  outside the statement limit, and SQLAlchemy waits for the transaction-exit
+  task even after the request is cancelled. A server that stalls while
+  finalizing therefore delays the response past its deadline; only keepalives
+  help when the peer itself has gone away.
+
+The document store and conversation pools enable TCP keepalives
+(`keepalives_idle` 60 s, `keepalives_interval` 10 s, `keepalives_count` 6), so a
+connection whose peer vanished fails after about two minutes instead of holding
+a pooled connection and its transaction indefinitely. A server-side statement
+timeout cannot fire when the connection itself is gone.
 
 When an operation cannot obtain a connection from the document store pool within
 `pool_timeout`, the core service logs an error with the operation name and the

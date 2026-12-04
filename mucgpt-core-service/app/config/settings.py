@@ -575,9 +575,9 @@ class DBConfig(BaseModel):
     pool_timeout: PositiveSeconds = 30.0
     # Bounds one TCP/TLS connect attempt so a pool worker cannot hang forever.
     connect_timeout: PositiveSeconds = 10.0
-    # Bounds one statement on the catalog/conversation engine, including COMMIT.
-    # SQLAlchemy waits for a transaction-exit task even after caller cancellation,
-    # so only a server-side limit can end a stalled commit.
+    # Bounds one statement on the catalog/conversation engine, so a lock wait or
+    # slow query cannot hold a pooled connection. It does not cover transaction
+    # finalization: deferred work at COMMIT runs outside the statement limit.
     statement_timeout: PositiveSeconds = 60.0
 
 

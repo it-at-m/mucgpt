@@ -131,7 +131,7 @@ db:
   # docs/operations/documents.md#postgresql-pool-diagnostics.
   pool_timeout: 30.0
   connect_timeout: 10.0
-  # Bounds one statement on the catalog/conversation engine, including COMMIT.
+  # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
   statement_timeout: 60.0
 
 # Document-library ingestion bounds (MUCGPT_CORE_DOCUMENTS__MAX_UPLOAD_BYTES, etc.).
@@ -142,10 +142,10 @@ documents:
   parser_response_max_bytes: 10485760
   preview_max_chars: 1000
   # Deadlines in seconds for a whole upload/deletion. cleanup_timeout bounds the
-  # cleanup after a failed upload and comes on top of ingestion_timeout.
+  # cleanup after a failed upload and is additional to ingestion_timeout.
   # See docs/operations/documents.md#document-operation-deadlines for sizing guidance.
-  # xberg_timeout remains the HTTP inactivity timeout; parsing is bounded by
-  # ingestion_timeout.
+  # xberg_timeout remains the HTTP inactivity timeout; the ingestion deadline
+  # rejects late parse results but cannot interrupt a running decode worker.
   ingestion_timeout: 300.0
   deletion_timeout: 90.0
   cleanup_timeout: 60.0
@@ -173,7 +173,8 @@ xberg_url: "http://xberg-full:8000"
 xberg_timeout: 120.0
 # Deadline for one /v1/parse request; a result that arrives later is rejected
 # (the document upload path uses documents.ingestion_timeout instead). A decode
-# worker cannot be interrupted, so the response can be slightly late.
+# worker cannot be interrupted, so the response may arrive after the deadline;
+# the byte cap bounds the work, not the elapsed time.
 parse_timeout: 180.0
 
 # Langfuse is configured via the standard environment variables

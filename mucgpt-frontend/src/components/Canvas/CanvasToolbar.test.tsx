@@ -10,7 +10,7 @@ import { canvasExtensions } from "./canvasExtensions";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../GlobalToastHandler/GlobalToastContext", () => ({
-    useGlobalToastContext: () => ({ showError: vi.fn(), showSuccess: vi.fn() })
+    useGlobalToastContext: () => ({ showError: vi.fn(), showSuccess: vi.fn(), showWarning: vi.fn() })
 }));
 vi.mock("../EdelweissSpinner", () => ({ EdelweissSpinner: () => <span /> }));
 vi.mock("../../api/core-client", () => ({ exportCanvasApi: vi.fn() }));

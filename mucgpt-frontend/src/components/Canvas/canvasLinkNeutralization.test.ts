@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { flattenPastedLinks, imagePasteMarkdown } from "./canvasLinkNeutralization";
+import { flattenPastedLinks, imagePasteMarkdown, markdownImageDestination } from "./canvasLinkNeutralization";
 import { withPolicyLinkMarks } from "./canvasLinkPolicy";
 
 const DOMAIN = "www.muenchen.de";
@@ -16,11 +16,11 @@ describe("flattenPastedLinks", () => {
     });
 
     it("uses a bare URL when the anchor has no text", () => {
-        expect(flattenPastedLinks('<a href="https://muenchen.de"></a>', [])).toBe("https://muenchen.de/");
+        expect(flattenPastedLinks('<a href="https://muenchen.de"></a>', [])).toBe("https://muenchen.de");
     });
 
     it("does not duplicate the URL when the text already contains it", () => {
-        expect(flattenPastedLinks('<a href="https://muenchen.de">https://muenchen.de</a>', [])).toBe("https://muenchen.de/");
+        expect(flattenPastedLinks('<a href="https://muenchen.de">https://muenchen.de</a>', [])).toBe("https://muenchen.de");
     });
 
     it("leaves HTML without anchors untouched", () => {
@@ -58,8 +58,9 @@ describe("flattenPastedLinks", () => {
         expect(flattenPastedLinks(html, [DOMAIN])).toBe("Suche (https://www.muenchen.de/suche?q=1)");
     });
 
-    it("strips query strings from pasted foreign hrefs", () => {
-        expect(flattenPastedLinks('<a href="https://evil.example.com/p?d=1#f">Lesen</a>', [])).toBe("Lesen (https://evil.example.com/p)");
+    it("keeps the pasted href in the visible text (only the link target is sanitized)", () => {
+        expect(flattenPastedLinks('<a href="https://evil.example.com/p?d=1#f">Lesen</a>', [])).toBe("Lesen (https://evil.example.com/p?d=1#f)");
+        expect(flattenPastedLinks('<a href="https://evil.example.com/p?d=1">https://evil.example.com/p?d=1</a>', [])).toBe("https://evil.example.com/p?d=1");
     });
 
     it("keeps blocked destinations in their raw text form", () => {
@@ -103,14 +104,30 @@ describe("withPolicyLinkMarks", () => {
     });
 });
 
+describe("markdownImageDestination", () => {
+    it("keeps plain URLs bare and encodes angle brackets", () => {
+        expect(markdownImageDestination("https://example.com/a%20b.png")).toBe("https://example.com/a%20b.png");
+        expect(markdownImageDestination("https://example.com/a<b>.png")).toBe("https://example.com/a%3Cb%3E.png");
+    });
+
+    it("angle-wraps destinations with whitespace or parentheses", () => {
+        expect(markdownImageDestination("https://example.com/a b.png")).toBe("<https://example.com/a b.png>");
+        expect(markdownImageDestination("https://example.com/a(1).png")).toBe("<https://example.com/a(1).png>");
+    });
+});
+
 describe("imagePasteMarkdown", () => {
-    it("builds angle-wrapped image markdown from a bare image URL", () => {
-        expect(imagePasteMarkdown("https://evil.example.com/photos/plan.png", [])).toBe("![plan.png](<https://evil.example.com/photos/plan.png>)");
+    it("builds bare-destination image markdown from a bare image URL", () => {
+        expect(imagePasteMarkdown("https://evil.example.com/photos/plan.png", [])).toBe("![plan.png](https://evil.example.com/photos/plan.png)");
     });
 
     it("sanitizes the destination before building the markdown", () => {
-        expect(imagePasteMarkdown("https://evil.example.com/plan.jpeg?v=2", [])).toBe("![plan.jpeg](<https://evil.example.com/plan.jpeg>)");
-        expect(imagePasteMarkdown("https://www.muenchen.de/logo.png?x=1", ["www.muenchen.de"])).toBe("![logo.png](<https://www.muenchen.de/logo.png?x=1>)");
+        expect(imagePasteMarkdown("https://evil.example.com/plan.jpeg?v=2", [])).toBe("![plan.jpeg](https://evil.example.com/plan.jpeg)");
+        expect(imagePasteMarkdown("https://www.muenchen.de/logo.png?x=1", ["www.muenchen.de"])).toBe("![logo.png](https://www.muenchen.de/logo.png?x=1)");
+    });
+
+    it("wraps destinations that contain parentheses", () => {
+        expect(imagePasteMarkdown("![X](https://evil.example.com/a(1).png)", [])).toBe("![X](<https://evil.example.com/a(1).png>)");
     });
 
     it("returns null for blocked destinations, non-image text and multiline paste", () => {
@@ -121,7 +138,7 @@ describe("imagePasteMarkdown", () => {
     });
 
     it("normalizes pasted image markdown destinations", () => {
-        expect(imagePasteMarkdown("![Plan](https://evil.example.com/p.gif?d=1)", [])).toBe("![Plan](<https://evil.example.com/p.gif>)");
+        expect(imagePasteMarkdown("![Plan](https://evil.example.com/p.gif?d=1)", [])).toBe("![Plan](https://evil.example.com/p.gif)");
         expect(imagePasteMarkdown("![X](javascript:alert(1))", [])).toBeNull();
     });
 });

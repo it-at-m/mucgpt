@@ -20,6 +20,8 @@ i18n
                     external_link: {
                         title: "Externe Verbindung öffnen?",
                         description: "Diese Verlinkung führt zu einer Website außerhalb der zugelassenen Domänen.",
+                        stripped_params: "Hinweis: Die Parameter der Verlinkung wurden aus Sicherheitsgründen entfernt.",
+                        stripped_params_detail: "(Alles nach „?“ sowie der Anker hinter „#“.)",
                         open: "Öffnen",
                         cancel: "Abbrechen",
                         allow_session: "Für diese URL nicht mehr fragen (diese Sitzung)"
@@ -269,6 +271,9 @@ i18n
                             export_failed: "Export fehlgeschlagen",
                             export_started: "Export erstellt – die Datei wurde in deine Downloads gespeichert.",
                             export_failed_message: "Der Export nach {{target}} ist fehlgeschlagen. Bitte versuche es erneut.",
+                            export_images_failed_title: "Einige Bilder fehlen im Export",
+                            export_images_failed_message:
+                                "Diese Bilder konnten nicht heruntergeladen werden, deshalb erscheinen sie im Export nur als Link: {{urls}}",
                             close: "Canvas schließen"
                         },
                         fragment: {
@@ -1055,6 +1060,8 @@ i18n
                     external_link: {
                         title: "Open external connection?",
                         description: "This link leads to a website outside the allowed domains.",
+                        stripped_params: "Note: The parameters of the link have been removed for security reasons.",
+                        stripped_params_detail: "(Everything after “?” and the anchor after “#”.)",
                         open: "Open",
                         cancel: "Cancel",
                         allow_session: "Don't ask again for this URL (this session)"
@@ -1302,6 +1309,8 @@ i18n
                             export_failed: "Export failed",
                             export_started: "Export created – the file was saved to your downloads.",
                             export_failed_message: "Exporting to {{target}} failed. Please try again.",
+                            export_images_failed_title: "Some images are missing in the export",
+                            export_images_failed_message: "These images could not be downloaded, so they appear in the export as links only: {{urls}}",
                             close: "Close canvas"
                         },
                         fragment: {
@@ -2073,6 +2082,8 @@ i18n
                     external_link: {
                         title: "Externe Verbindung affanga?",
                         description: "Der Link führt auf a Seitn außerhalb von de erlaubten Domänen.",
+                        stripped_params: "Hinweis: Die Parameter von dera Verlinkung san aus Sicherheitsgründn entfernt worn.",
+                        stripped_params_detail: "(Oiss noch „?“ und da Anker hinta „#“.)",
                         open: "Affanga",
                         cancel: "Obbrecha",
                         allow_session: "Für die URL nimmer nagfrong (dere Sitzung)"
@@ -2364,6 +2375,9 @@ i18n
                             export_failed: "Export is feigschlogn",
                             export_started: "Export erstellt – d'Datei is in deine Downloads gspeichert worn.",
                             export_failed_message: "Da Export noch {{target}} is feigschlogn. Bitte versuach's no amoi.",
+                            export_images_failed_title: "Einige Bilder fejn im Export",
+                            export_images_failed_message:
+                                "Dene Bilder konnt'n ned automatisch obalada worn, deshalb wern's im Export nua ois Link ozoagt: {{urls}}",
                             close: "Canvas schließn"
                         },
                         fragment: {
@@ -3072,6 +3086,8 @@ i18n
                     external_link: {
                         title: "Ouvrir le lien externe ?",
                         description: "Ce lien mène à un site en dehors des domaines autorisés.",
+                        stripped_params: "Remarque: les paramètres du lien ont été supprimés pour des raisons de sécurité.",
+                        stripped_params_detail: "(Tout ce qui suit « ? » ainsi que l'ancre après « # ».)",
                         open: "Ouvrir",
                         cancel: "Annuler",
                         allow_session: "Ne plus demander pour cette URL (cette session)"
@@ -3304,6 +3320,9 @@ i18n
                             export_failed: "Échec de l'export",
                             export_started: "Export créé – le fichier a été enregistré dans vos téléchargements.",
                             export_failed_message: "L'export vers {{target}} a échoué. Veuillez réessayer.",
+                            export_images_failed_title: "Certaines images manquent dans l'export",
+                            export_images_failed_message:
+                                "Ces images n'ont pas pu être téléchargées, elles apparaissent donc dans l'export uniquement sous forme de lien : {{urls}}",
                             close: "Fermer le canvas"
                         },
                         fragment: {
@@ -4074,6 +4093,8 @@ i18n
                     external_link: {
                         title: "Відкрити зовнішнє посилання?",
                         description: "Це посилання веде на сайт поза дозволеними доменами.",
+                        stripped_params: "Примітка: параметри посилання було вилучено з міркувань безпеки.",
+                        stripped_params_detail: "(Усе після «?», а також якір після «#».)",
                         open: "Відкрити",
                         cancel: "Скасувати",
                         allow_session: "Більше не питати для цього URL (у цій сесії)"
@@ -4307,6 +4328,9 @@ i18n
                             export_failed: "Помилка експорту",
                             export_started: "Експорт створено – файл збережено у ваших завантаженнях.",
                             export_failed_message: "Не вдалося експортувати в {{target}}. Спробуйте ще раз.",
+                            export_images_failed_title: "Деякі зображення відсутні в експорті",
+                            export_images_failed_message:
+                                "Ці зображення не вдалося завантажити, тому в експорті вони відображаються лише як посилання: {{urls}}",
                             close: "Закрити canvas"
                         },
                         fragment: {

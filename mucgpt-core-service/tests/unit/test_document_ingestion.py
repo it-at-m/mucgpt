@@ -741,6 +741,55 @@ async def test_edit_then_redact_then_cancel_cleans_every_new_upload_draft(ingest
 
 
 @pytest.mark.asyncio
+async def test_redacted_upload_stays_pending_until_superseded_drafts_are_removed(
+    ingestion, monkeypatch
+):
+    service, sessions, store, parser = ingestion
+    parser.parse.return_value = "Contact user@example.org for assistance."
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    namespace = get_document_namespace(user().user_id)
+    original_key = sessions.rows()[0].review_state["original_storage_key"]
+    real_delete = InMemoryStore.adelete
+    monkeypatch.setattr(
+        InMemoryStore,
+        "adelete",
+        AsyncMock(side_effect=RuntimeError("temporary storage failure")),
+    )
+    redacted = await review.submit_decisions(
+        user(),
+        pending.id,
+        snapshot.revision,
+        [
+            {"occurrence_index": index, "decision": "redact"}
+            for index in range(len(snapshot.occurrences))
+        ],
+    )
+    assert store.get(namespace, original_key) is not None
+
+    with pytest.raises(services.DocumentStorageError, match="could not be removed"):
+        await review.confirm(user(), pending.id, redacted.revision)
+
+    row = sessions.rows()[0]
+    assert row.status == "pending_review"
+    assert row.review_state is not None
+    assert store.get(namespace, original_key) is not None
+
+    monkeypatch.setattr(InMemoryStore, "adelete", real_delete)
+    published = await review.confirm(user(), pending.id, redacted.revision)
+
+    assert sessions.rows()[0].status == "ready"
+    assert store.get(namespace, original_key) is None
+    published_body = store.get(namespace, published.storage_key)
+    assert published_body is not None
+    assert published_body.value["content"] == redacted.text
+
+
+@pytest.mark.asyncio
 async def test_accepted_sensitive_value_is_excluded_from_document_previews(ingestion):
     service, sessions, store, parser = ingestion
     text = "Contact user@example.org for assistance."

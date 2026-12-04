@@ -1230,6 +1230,23 @@ class DocumentReviewService:
                     self.settings,
                     [item.model_dump() for item in snapshot.occurrences],
                 )
+            if state.get("mode") == "new":
+                for storage_key in retired:
+                    if storage_key in {publish_key, draft_key}:
+                        continue
+                    try:
+                        await _delete_document_key(
+                            user_info.user_id, document_id, storage_key
+                        )
+                    except Exception as exc:
+                        logger.error(
+                            "Superseded upload draft cleanup failed for %s (%s)",
+                            document_id,
+                            type(exc).__name__,
+                        )
+                        raise DocumentStorageError(
+                            "Superseded document text could not be removed."
+                        ) from None
             try:
                 async with self.session_factory.begin() as session:
                     repository = DocumentRepository(session)

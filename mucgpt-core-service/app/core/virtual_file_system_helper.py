@@ -20,7 +20,7 @@ from langgraph.store.postgres import AsyncPostgresStore
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
-from config.settings import Settings
+from config.settings import Settings, get_settings
 from core.document_backend import DocumentBackend
 from core.logtools import getLogger
 from core.persistance_helpers import _create_connection_args
@@ -200,6 +200,15 @@ async def document_store_write(
             # cannot express that row factory to the store's generic signature.
             connection = cast("AsyncConnection[dict[str, Any]]", connection)
             async with connection.transaction():
+                # Server-side bound as well: a wedged statement must not keep this
+                # connection and the catalog row lock indefinitely.
+                statement_timeout_ms = max(
+                    1000, round(get_settings().documents.ingestion_timeout * 1000)
+                )
+                await connection.execute(
+                    "SELECT set_config('statement_timeout', %s, true)",
+                    (str(statement_timeout_ms),),
+                )
                 cursor = await connection.execute(
                     "SELECT status FROM documents "
                     "WHERE id = %s AND user_id = %s FOR UPDATE",

@@ -173,7 +173,11 @@ async def upload_document(
             status_code=504, detail="Document processing timed out."
         ) from exc
     except ParserResponseError as exc:
-        logger.exception("Document parser service returned an unusable response")
+        # The message may name upstream details; the response stays generic.
+        logger.error(
+            "Document parser service returned an unusable response: %s",
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=502, detail="Parser service returned an error."
         ) from exc

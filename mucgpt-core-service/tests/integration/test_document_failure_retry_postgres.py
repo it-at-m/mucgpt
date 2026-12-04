@@ -11,7 +11,7 @@ import anyio
 import pytest
 from fastapi import UploadFile
 from langgraph.store.base import PutOp
-from sqlalchemy import update
+from sqlalchemy import text, update
 from starlette.datastructures import Headers
 from tests.integration.postgres_http_harness import postgres_http_harness
 
@@ -51,6 +51,24 @@ async def _body_exists(user_id: str, document_id: str) -> bool:
         or item.key.startswith(f"/{canonical_id}.review-")
         for item in await FileStoreManager.get_store().asearch(namespace)
     )
+
+
+async def _wait_for_blocked_lifecycle_update() -> None:
+    """Wait until a lifecycle UPDATE is blocked on another session's row lock."""
+    deadline = asyncio.get_running_loop().time() + 5
+    statement = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE wait_event_type = 'Lock' "
+        "AND query LIKE 'UPDATE documents%' "
+        "AND pid <> pg_backend_pid()"
+    )
+    while asyncio.get_running_loop().time() < deadline:
+        async with DocumentCatalogManager.get_session_factory()() as session:
+            blocked = (await session.execute(statement)).scalar_one()
+        if blocked:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the lifecycle update never blocked on the row lock")
 
 
 async def _assert_lock_released(document_id: str) -> None:
@@ -366,7 +384,9 @@ async def test_late_store_write_is_fenced_from_deletion(
                     harness.owner, document_id
                 )
             )
-            await anyio.sleep(0.1)
+            # Prove the reclaimer reached the catalog row before releasing the
+            # writer; a fixed sleep could pass without overlap.
+            await _wait_for_blocked_lifecycle_update()
             assert not reclamation_task.done()
             row = await _catalog_document(harness.owner.user_id, document_id)
             assert row is not None and row.status == "processing"

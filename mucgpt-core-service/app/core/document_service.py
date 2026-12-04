@@ -858,7 +858,21 @@ class DocumentIngestionService:
                     CancelScope(shield=True),
                     fail_after(self.settings.cleanup_timeout),
                 ):
-                    await self._compensate(user_id, document_id, written_keys)
+                    # The upload released its advisory lock, so re-acquire it: a
+                    # public deletion may own the row now, and two compensation
+                    # paths must not run for one document.
+                    async with document_work_lock(
+                        self.session_factory, document_id
+                    ) as acquired:
+                        if not acquired:
+                            logger.warning(
+                                "Late document write cleanup for %s skipped: the "
+                                "document is busy elsewhere; leaving it to the lock "
+                                "holder or reconciliation",
+                                document_id,
+                            )
+                            return
+                        await self._compensate(user_id, document_id, written_keys)
             except TimeoutError:
                 logger.warning(
                     "Late document write cleanup for %s timed out after %.2fs "

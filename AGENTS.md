@@ -121,7 +121,7 @@ Entry: `app.py` → `backend.py` builds the FastAPI app, mounts `api_app` at `/a
 
 **Parsing** (`parsing/`): factory pattern; Xberg (`xberg.py`) is the only backend (Kreuzberg is ELv2-licensed, not MIT).
 
-**Document library** (`core/document_service.py`, `database/document_repo.py`): a catalog row owns one of ten slots and stays `processing`/`deleting` until every stored body is gone, so cleanup failure never frees capacity early. Ingestion and deletion hold the document's advisory lock, and an ingestion body write commits together with its catalog-state check — deletion therefore cannot remove a row while a write that already passed the check is in flight, and a later write is rejected once the row stops being `processing`.
+**Document library** (`core/document_service.py`, `database/document_repo.py`): every catalog row occupies one of ten library slots, including a `pending_review` draft. A failed upload or an incomplete deletion keeps its `processing`/`deleting` row and slot until every stored body is gone, so cleanup failure never frees capacity early. Ingestion and deletion hold the document's advisory lock, and an ingestion body write commits together with its catalog-state check — deletion therefore cannot remove a row while a write that already passed the check is in flight, and a later write is rejected once the row stops being `processing`.
 
 ## Assistant service architecture (`mucgpt-assistant-service/app/`)
 

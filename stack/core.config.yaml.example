@@ -169,8 +169,9 @@ parser_backend: "xberg"
 xberg_url: "http://xberg-full:8000"
 # HTTP inactivity timeout for one parser request.
 xberg_timeout: 120.0
-# Total wall-clock limit for one /v1/parse request (the document upload path is
-# bounded by documents.ingestion_timeout instead).
+# Deadline for one /v1/parse request; a result that arrives later is rejected
+# (the document upload path uses documents.ingestion_timeout instead). A decode
+# worker cannot be interrupted, so the response can be slightly late.
 parse_timeout: 180.0
 
 # Langfuse is configured via the standard environment variables

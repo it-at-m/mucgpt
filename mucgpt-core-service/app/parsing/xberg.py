@@ -56,8 +56,11 @@ class XbergBackend(ParserBackend):
                     response.headers.get("content-encoding", "identity").strip().lower()
                 )
                 if encoding not in ("", "identity"):
+                    logger.error(
+                        "Xberg returned an unsupported content encoding: %s", encoding
+                    )
                     raise ParserResponseError(
-                        f"Xberg returned unsupported content encoding '{encoding}'"
+                        "Xberg returned an unsupported content encoding"
                     )
                 response_body = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -69,8 +72,13 @@ class XbergBackend(ParserBackend):
 
         # Off the event loop, but not abandoned on cancellation: the response cap
         # bounds this work, and abandoned threads would pile up after timeouts.
-        payload = await to_thread.run_sync(json.loads, response_body)
-        text = await to_thread.run_sync(_extract_text, payload)
+        try:
+            payload = await to_thread.run_sync(json.loads, response_body)
+            text = await to_thread.run_sync(_extract_text, payload)
+        except (ValueError, TypeError, KeyError) as exc:
+            # HTTP 200 with an undecodable or malformed body is an upstream fault,
+            # not a server error in this service.
+            raise ParserResponseError("Xberg returned an invalid response") from exc
         # A decode thread cannot be interrupted, so a result that only arrives
         # after the caller's deadline must fail instead of reporting success.
         if monotonic() >= current_effective_deadline():

@@ -648,17 +648,23 @@ async def test_document_deadline_reports_the_nested_lock_timeout(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_publication_deadline_inside_shield_compensates(ingestion, monkeypatch):
-    # The shield keeps the operation deadline: a hung commit must not hang forever
-    # nor fall through and report an unpublished document as ready.
+    # The shield keeps the operation deadline: a hung publication statement must
+    # not hang forever nor fall through and report an unpublished document.
     service, sessions, _, _ = ingestion
     service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=1)
+    publication_started = MagicMock()
 
     async def hang(*_args, **_kwargs):
+        publication_started()
         await anyio.sleep_forever()
 
     monkeypatch.setattr(DocumentRepository, "mark_pending_review", hang)
     with pytest.raises(services.DocumentOperationTimeoutError, match="ingestion"):
         await service.ingest_document(user(), upload())
+    # An earlier ingestion timeout would also raise and compensate; this proves
+    # the deadline expired during publication. Transaction exit needs the
+    # PostgreSQL harness.
+    publication_started.assert_called_once()
     assert sessions.rows() == []
     assert sessions.locked_ids == set()
 

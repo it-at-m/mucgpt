@@ -137,8 +137,9 @@ class DocumentRecoveryService:
             self._offset += examined
 
     async def _recover_one(self, user_id: str, document_id: str) -> str:
-        # A stalled delete must not hold this document's lock and stall the sweep.
-        async with document_deadline(self.settings.cleanup_timeout, "recovery"):
+        # Reclaiming a row is a deletion: bound it with the deletion budget so a
+        # stalled store delete cannot hold this lock and stall the whole sweep.
+        async with document_deadline(self.settings.deletion_timeout, "recovery"):
             async with document_work_lock(
                 self.session_factory, document_id
             ) as acquired:

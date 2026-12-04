@@ -95,7 +95,8 @@ The core service sweeps for such rows and finishes them:
 
 A sweep reclaims a row only after acquiring that document's advisory lock, so a
 live upload or deletion is never interrupted; a busy row is skipped and retried
-on the next sweep. Stale `processing` rows are first moved to `deleting` and then
+on the next sweep. Each row is reclaimed under `deletion_timeout`, so a stalled
+store delete releases the lock instead of blocking the rest of the sweep. Stale `processing` rows are first moved to `deleting` and then
 cleaned like a failed upload. The catalog row lock also fences a write that has
 already outlived its request's advisory lock. Recovery deletes only keys that
 belong to the row's own document; malformed or foreign keys are logged and left

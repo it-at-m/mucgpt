@@ -330,7 +330,7 @@ async def test_a_stalled_cleanup_releases_the_lock_and_the_sweep_continues(
 ):
     """One stalled delete must not hold its document lock for the whole sweep."""
     service, sessions, store, engine = recovery
-    service.settings = DocumentConfig(cleanup_timeout=0.05)
+    service.settings = DocumentConfig(deletion_timeout=0.05)
     old = datetime.now(UTC) - timedelta(hours=1)
     stalled_id = add_row(engine, status="deleting", created_at=old)
     add_row(engine, status="deleting", created_at=old + timedelta(seconds=1), slot=1)

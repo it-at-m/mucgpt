@@ -638,7 +638,7 @@ it("does not move focus when retrying or removing an upload from outside its row
     log.mockRestore();
 });
 
-it("keeps a legacy document in browser storage until review publishes it", async () => {
+it("keeps a deferred legacy document and resumes its pending upload without duplicating it", async () => {
     const user = userEvent.setup();
     const key = "MUCGPT_PARSED_DOCUMENTS_V1";
     const legacy = {
@@ -655,14 +655,29 @@ it("keeps a legacy document in browser storage until review publishes it", async
     vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
     vi.mocked(startDocumentReviewApi).mockResolvedValue(reviewSnapshot());
-    renderPage();
+    const page = renderPage();
 
     await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
-    await user.click(within(reviewDialog).getByRole("radio", { name: "document_library.review_accept" }));
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
-    await user.click(await within(reviewDialog).findByRole("button", { name: "document_library.review_confirm" }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later" }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later_confirm" }));
+
+    await waitFor(() => {
+        const [stored] = JSON.parse(localStorage.getItem(key) ?? "[]");
+        expect(stored).toMatchObject({ id: "old", pendingReviewDocumentId: "Flagged.txt" });
+    });
+
+    page.unmount();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
+    const resumedReviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
+    await user.click(within(resumedReviewDialog).getByRole("radio", { name: "document_library.review_accept" }));
+    await user.click(within(resumedReviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
+    await user.click(await within(resumedReviewDialog).findByRole("button", { name: "document_library.review_confirm" }));
 
     await waitFor(() => expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([]));
+    expect(uploadDocumentApi).toHaveBeenCalledOnce();
+    expect(startDocumentReviewApi).toHaveBeenNthCalledWith(1, "Flagged.txt");
+    expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "Flagged.txt");
     expect(confirmDocumentReviewApi).toHaveBeenCalledOnce();
 });

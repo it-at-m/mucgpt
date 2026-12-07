@@ -93,6 +93,28 @@ Der Scanbericht speichert Kategorien und deren Anzahl. Die gefundenen Werte blei
 
 Jeder Upload muss von der besitzenden Person geprüft und bestätigt werden, bevor er an einen Chat angehängt werden kann – auch wenn der Scan keine Funde meldet. Der extrahierte Text kann in einem Nur-Text-Editor korrigiert werden; die ursprüngliche Datei bleibt unverändert und wird nicht gespeichert. Der Dialog unterscheidet den ursprünglich extrahierten Text von der aktuellen Prüffassung. Beim Speichern einer Änderung prüft der Service Revision, UTF-8-Kodierung und Größenlimit und führt alle aktivierten Dokument-Guardrails erneut aus. Veraltete Änderungen werden abgewiesen; vorherige Fundstellen und Entscheidungen werden ungültig, und die neue Prüfung muss bestätigt werden. Bearbeitungsstatus, bearbeitende Person und Zeitstempel werden gespeichert.
 
+### Dokumentklassifizierung
+
+Das aktuelle Frontend übermittelt noch keine Dokumentklassifizierungen. Wenn
+mindestens ein Katalog konfiguriert ist, erfordern Upload und Prüfbestätigung
+einen API-Client, der die entsprechenden Klassifizierungs-IDs übermittelt.
+
+Sind Klassifizierungsstufen konfiguriert, muss das Ausgangsdokument vor dem
+Upload klassifiziert werden. Unbekannte Stufen und nicht unterstützte
+Vertraulichkeitsstufen werden vor dem Aufruf des Parsers abgewiesen. Eine
+bekannte, nicht unterstützte Stufe personenbezogener Daten ist als
+Ausgangsstufe zulässig: Die Daten können bei der Prüfung bearbeitet oder
+entfernt werden. Parser und temporärer Prüfspeicher müssen daher für alle
+konfigurierten personenbezogenen Ausgangsstufen freigegeben sein, auch für
+nicht unterstützte Stufen.
+
+Für die Veröffentlichung ist in jeder konfigurierten Dimension eine
+unterstützte endgültige Stufe erforderlich. Die Vertraulichkeitsstufe darf
+nicht herabgesetzt werden; die Stufe personenbezogener Daten darf sich nach
+der Prüfung ändern. Die besitzende Person ist dafür verantwortlich, dass die
+endgültige Klassifizierung zum geprüften Text passt. Der automatische Scan ist
+unvollständig und kann die Entfernung personenbezogener Daten nicht beweisen.
+
 Für jeden aktuellen Fund kann die besitzende Person entscheiden, ihn beizubehalten oder aus dem extrahierten Text zu schwärzen. Nach einer Schwärzung wird erneut gescannt und eine neue Bestätigung verlangt. Erst der geprüfte und bestätigte Text wird für Chats verfügbar. Beim Abbrechen eines neuen Uploads wird das ausstehende Dokument gelöscht; beim Abbrechen einer erneuten Prüfung wird die zuvor veröffentlichte Fassung wiederhergestellt. Bei einem Fehler des Scanners liefert der Service HTTP 503 zurück; die aktuelle Fassung kann nicht veröffentlicht werden. Führen Sie die Core-Datenbankmigrationen aus, bevor Sie Service und Frontend ausrollen.
 
 Konfigurieren Sie den dokumentlokalen Guardrail unter `documents.guardrails.sensitive_content`:

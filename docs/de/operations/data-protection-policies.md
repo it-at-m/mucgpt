@@ -166,8 +166,12 @@ tolerieren.
   `supported: false` ist dem Löschen vorzuziehen.
 
 `supported: false` hält eine Stufe für bestehende Zuordnungen lesbar, schließt
-sie aber von neuen Zuordnungen und von Verarbeitung aus, die eine ausdrücklich
-freigegebene Stufe voraussetzt.
+sie aber von neuen endgültigen Zuordnungen und von Verarbeitung aus, die eine
+ausdrücklich freigegebene Stufe voraussetzt. Bei Dokumenten darf eine nicht
+unterstützte personenbezogene Ausgangsstufe für die Prüfung ausgewählt werden,
+damit die besitzende Person die Daten entfernen kann. Parser und temporärer
+Prüfspeicher müssen für alle konfigurierten personenbezogenen Ausgangsstufen
+freigegeben sein; siehe [Dokumentklassifizierung](./documents.md#dokumentklassifizierung).
 
 ## Assistant-Service
 

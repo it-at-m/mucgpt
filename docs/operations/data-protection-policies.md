@@ -157,8 +157,11 @@ Clients must treat the field as optional and tolerate empty level lists.
   falling back to another level. Prefer `supported: false` over deletion.
 
 `supported: false` keeps a level readable for existing assignments but excludes
-it from new assignments and from processing that requires an explicitly approved
-level.
+it from new final assignments and from processing that requires an explicitly
+approved level. Document uploads are an exception: an unsupported personal-data
+source level may be selected so the owner can remove that data during review.
+The parser and temporary review storage must be approved for every configured
+personal-data source level; see [Document classification](./documents.md#document-classification).
 
 ## Assistant service
 

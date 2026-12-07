@@ -1002,7 +1002,11 @@ class ConfigResponse(BaseModel):
     )
     classification_policy_impact: dict[str, Any] = Field(
         default_factory=dict,
-        description="Level additions, removals, retirements, and edits since the prior policy.",
+        description="Level additions, removals, retirements, and edits since the generation identified by classification_policy_impact_from_generation.",
+    )
+    classification_policy_impact_from_generation: int | None = Field(
+        None,
+        description="Generation the active policy impact summary was compared against; null when no prior policy existed.",
     )
     footer_link_url: str | None = Field(
         None,

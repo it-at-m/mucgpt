@@ -43,7 +43,7 @@ async def test_policy_staging_activation_and_stale_replica_rejection() -> None:
 
             proposed = Settings(
                 db=database.db_config,
-                classification_policy_generation=2,
+                classification_policy_generation=3,
                 classifications={
                     "confidentiality": {
                         "levels": [
@@ -55,16 +55,32 @@ async def test_policy_staging_activation_and_stale_replica_rejection() -> None:
             )
             staged = await stage_configured_policy(factory, proposed)
             assert staged.version_id is not None
+            assert staged.impact_from_generation == 1
             assert staged.impact["added_level_ids"]["confidentiality"] == ["public"]
             assert staged.impact["removed_level_ids"]["confidentiality"] == []
             active_before = await get_active_policy(factory, proposed)
             assert active_before.version_id == first.version_id
 
+            intermediate = Settings(
+                db=database.db_config,
+                classification_policy_generation=2,
+                classifications={
+                    "confidentiality": {
+                        "levels": [
+                            {"id": "internal", "value": 1, "title": "Staff"},
+                            {"id": "restricted", "value": 2, "title": "Restricted"},
+                        ]
+                    }
+                },
+            )
+            await activate_configured_policy(factory, intermediate)
+
             activated = await activate_policy_version(factory, staged.version_id)
             assert activated.version_id == staged.version_id
-            assert (
-                await get_active_policy(factory, initial)
-            ).version_id == staged.version_id
+            assert activated.impact_from_generation == 1
+            active_after = await get_active_policy(factory, initial)
+            assert active_after.version_id == staged.version_id
+            assert active_after.impact_from_generation == 1
 
             with pytest.raises(ClassificationPolicyConflictError, match="older"):
                 await activate_configured_policy(factory, initial)

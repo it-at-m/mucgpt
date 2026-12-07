@@ -153,6 +153,9 @@ async def get_config(user_info=Depends(authenticate_user)) -> ConfigResponse:
             else policy.generation
         ),
         classification_policy_impact={} if policy is None else policy.impact,
+        classification_policy_impact_from_generation=(
+            None if policy is None else policy.impact_from_generation
+        ),
         footer_link_url=settings.footer_link_url,
         footer_label=settings.footer_label,
         faq_url=settings.faq_url,

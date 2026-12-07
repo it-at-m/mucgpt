@@ -523,6 +523,14 @@ def test_unusable_source_confidentiality_requires_an_owner_replacement(
     monkeypatch.setattr(services, "get_settings", lambda: retired)
     stale = client.get(f"/api/v1/documents/{document_id}/review")
     assert stale.json()["source_confidentiality_usable"] is False
+    decided = client.post(
+        f"/api/v1/documents/{document_id}/review/decisions",
+        json={"revision": revision, "decisions": []},
+    )
+    assert decided.status_code == 200
+    # Applying decisions rebuilds the snapshot; it must not drop the flag that
+    # keeps the client asking for a replacement.
+    assert decided.json()["source_confidentiality_usable"] is False
 
     def confirm(**classifications):
         return client.post(

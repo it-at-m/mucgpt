@@ -5,6 +5,7 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Integer,
     String,
     Text,
@@ -121,3 +122,29 @@ class Document(Base):
     # document store, never in this catalog column.
     review_state: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     retired_storage_keys: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+
+
+class ClassificationPolicyVersion(Base):
+    """Immutable, generic snapshot of a deployment classification policy."""
+
+    __tablename__ = "classification_policy_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    policy: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    impact: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ActiveClassificationPolicy(Base):
+    """Singleton pointer to the policy accepted by the running deployment."""
+
+    __tablename__ = "active_classification_policy"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version_id: Mapped[int] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=False
+    )

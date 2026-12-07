@@ -119,6 +119,10 @@ classifications:
         color: "warning"
         supported: true
 
+# Increment for every classification configuration edit (including cosmetic
+# changes). Use a new generation for rollbacks; older replicas are rejected.
+classification_policy_generation: 1
+
 frontend_version: "unknown"
 assistant_version: "unknown"
 footer_link_url: ""

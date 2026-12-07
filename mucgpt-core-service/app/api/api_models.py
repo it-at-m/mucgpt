@@ -994,6 +994,16 @@ class ConfigResponse(BaseModel):
         default_factory=ClassificationsDTO,
         description="Deployment-defined confidentiality and personal-data levels, ordered by value. Empty when a dimension is not configured.",
     )
+    classification_policy_version_id: int | None = Field(
+        None, description="Active immutable shared classification policy version."
+    )
+    classification_policy_generation: int = Field(
+        1, description="Monotonic deployment generation for policy activation."
+    )
+    classification_policy_impact: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Level additions, removals, retirements, and edits since the prior policy.",
+    )
     footer_link_url: str | None = Field(
         None,
         description="URL for the footer link.",

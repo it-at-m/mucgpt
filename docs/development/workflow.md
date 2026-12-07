@@ -61,6 +61,12 @@ uv remove pydantic
 uv run pytest
 ```
 
+PDF rendering uses WeasyPrint and requires its native libraries (including
+Pango and GObject) on the host. The core-service container image installs them;
+for local development, follow the [WeasyPrint installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#installation).
+Tests that render PDFs skip when those libraries are unavailable; dispatch tests
+do not require them. Local PDF exports still need the native libraries.
+
 ### Real PostgreSQL in tests via Testcontainers
 
 The core-service opt-in lifecycle tests (`tests/integration/test_*_postgres.py`) and

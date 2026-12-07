@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock
 
+import anyio
 import httpx
 import pytest
 
@@ -75,6 +76,26 @@ async def test_parse_unexpected_payload_shape_returns_empty(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"results": [None]},
+        {"results": ["text"]},
+        {"results": {"content": "not a list"}},
+        {"results": [{"content": 42}]},
+    ],
+)
+async def test_parse_rejects_malformed_results(monkeypatch, payload):
+    """A malformed 200 response must reach the upstream-error handler, not a 500."""
+    backend = _backend(
+        monkeypatch, _transport(lambda request: httpx.Response(200, json=payload))
+    )
+
+    with pytest.raises(xberg.ParserResponseError, match="invalid response"):
+        await backend.parse(_upload())
+
+
+@pytest.mark.asyncio
 async def test_parse_error_response_raises(monkeypatch):
     backend = _backend(
         monkeypatch,
@@ -82,4 +103,58 @@ async def test_parse_error_response_raises(monkeypatch):
     )
 
     with pytest.raises(httpx.HTTPStatusError):
+        await backend.parse(_upload())
+
+
+@pytest.mark.asyncio
+async def test_parse_rejects_an_encoded_response(monkeypatch):
+    """A compressed body would be decoded past the response cap before the check."""
+    backend = _backend(
+        monkeypatch,
+        _transport(
+            lambda request: httpx.Response(
+                200,
+                headers={"content-encoding": "gzip"},
+                content=b"\x1f\x8b\x08\x00",
+            )
+        ),
+    )
+
+    with pytest.raises(xberg.ParserResponseError, match="content encoding"):
+        await backend.parse(_upload())
+
+
+@pytest.mark.asyncio
+async def test_parse_stops_a_trickling_response_at_the_total_deadline(monkeypatch):
+    """Traffic below the HTTP inactivity timeout must still honour the deadline."""
+
+    class TricklingStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for _ in range(100):
+                await anyio.sleep(0.02)
+                yield b" "
+
+    backend = _backend(
+        monkeypatch,
+        _transport(lambda request: httpx.Response(200, stream=TricklingStream())),
+    )
+
+    with pytest.raises(TimeoutError):
+        with anyio.fail_after(0.2):
+            await backend.parse(_upload())
+
+
+@pytest.mark.asyncio
+async def test_parse_fails_when_decoding_outlived_the_caller_deadline(monkeypatch):
+    """A decode worker cannot be interrupted, so its late result must not succeed."""
+    backend = _backend(
+        monkeypatch,
+        _transport(
+            lambda request: httpx.Response(200, json={"results": [{"content": "late"}]})
+        ),
+    )
+    monkeypatch.setattr(xberg, "monotonic", lambda: 10.0)
+    monkeypatch.setattr(xberg, "current_effective_deadline", lambda: 5.0)
+
+    with pytest.raises(TimeoutError):
         await backend.parse(_upload())

@@ -16,6 +16,7 @@ from config.settings import (
 )
 from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
+from core.document_recovery import DocumentRecoveryRunner
 from core.document_service import SelectedDocument
 from core.lf_prompts import PromptPool
 from core.logtools import getLogger
@@ -84,11 +85,17 @@ async def warmup_app() -> None:
         with CancelScope(shield=True):
             await destroy_app()
         raise
+    DocumentRecoveryRunner.start(settings)
     logger.info("App context warmed up")
 
 
 async def destroy_app() -> None:
     logger.info("Cleaning up app context...")
+    # stop background sweeps before the resources they use are closed
+    try:
+        await DocumentRecoveryRunner.stop()
+    except Exception:
+        logger.exception("Failed to stop DocumentRecoveryRunner")
     # close redis
     try:
         redis = await RedisCache.get_redis()

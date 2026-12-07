@@ -85,7 +85,7 @@
         "global-agent": "4.1.6",
         "glob": "14.0.6",
         "filelist": "2.0.2",
-        "minimatch@^10.0.0": "11.0.8",
+        "minimatch@^10.0.0": "11.0.10",
         "katex": "0.19.1",
         "markdown-it": "15.0.3",
         "minimatch": "11.0.10",

@@ -57,14 +57,17 @@ Tests do not talk to the mock directly. The `llm` fixture (`e2e/tests/fixtures.t
 ```ts
 import { test, expect } from "./fixtures";
 
-test("assistant answers a chat message", async ({ page, llm }) => {
-    await llm.ask(page, "Wie viele Einwohner hat München?", "München hat etwa 1,5 Millionen Einwohner.");
+test("chat from the start page", async ({ page, llm }) => {
+    await llm.expectReply("Wie viele Einwohner hat München?", "München hat etwa 1,5 Millionen Einwohner.");
+    const title = await llm.expectChatTitle("Wie viele Einwohner hat München?", "München Einwohner");
+    // … send the question from the page …
     await expect(page.getByText("München hat etwa 1,5 Millionen Einwohner.")).toBeVisible();
+    await expect(page.getByText(title)).toBeVisible();
 });
 ```
 
 - `ask`/`send`/`expectReply` register an answer for a chat turn; the answer is keyed by a random UUID that the fixture embeds into the sent message, so parallel tests cannot influence each other even with identical wording.
-- Background model calls (title generation, compliance checks, assistant drafts) are answered by request shape and need no registration; `expectTitle` overrides the canned chat title when a test wants to assert on it.
+- Background model calls (assistant drafts) are answered by request shape and need no registration. `expectStructured(schemaName, args)` registers the parsed JSON for schema-named structured-output calls (e.g. compliance checks) that would otherwise fall back to a canned chat-title decision, and `expectChatTitle(question, title)` registers the generated chat title keyed to that chat turn and returns it with a short unique-ID prefix, so the new chat stays identifiable in the chat list alongside older chats.
 
 ## Debugging
 

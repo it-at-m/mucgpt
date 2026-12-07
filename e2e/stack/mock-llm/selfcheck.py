@@ -62,30 +62,35 @@ assert_eq(
     "exhausted repeats last",
 )
 
-# structured output: shape beats token, substring key match, default fallback
-client.post(
-    "/admin/scenarios",
-    json={
-        "structured": {
-            "ChatTitleDecision": {
-                "args": {"decision": "create", "title": "Einwohner-München"}
-            }
-        }
-    },
-)
+# structured output: token-keyed override; second registration must not wipe
+# the token's steps; token without structured registration falls back to default
 structured_request = {
     "model": "m",
     "messages": [{"role": "user", "content": f"Titel für ({token})"}],
     "tools": [{"function": {"name": "_ChatTitleDecision", "parameters": {}}}],
 }
+client.post(
+    "/admin/scenarios",
+    json={
+        "token": token,
+        "structured": {"decision": "new_title", "title": "Einwohner-München"},
+    },
+)
 response = post_chat(structured_request)
 assert_eq(
     json.loads(
         response["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
     ),
-    {"decision": "create", "title": "Einwohner-München"},
-    "structured registered",
+    {"decision": "new_title", "title": "Einwohner-München"},
+    "structured token override",
 )
+response = post_chat(chat_with_token)
+assert_eq(
+    response["choices"][0]["message"]["content"],
+    "Fertig zusammengefasst.",
+    "steps survive structured registration",
+)
+
 response = post_chat(
     {"model": "m", "tools": [{"function": {"name": "_UnknownSchema"}}]}
 )
@@ -94,7 +99,106 @@ assert_eq(
         response["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
     ),
     DEFAULT_TITLE_ARGS,
-    "structured default",
+    "structured default without token",
+)
+
+# a registered token without structured args also falls back to the default
+other_token = "00000000-0000-0000-0000-000000000002"
+client.post("/admin/scenarios", json={"token": other_token, "steps": [{"text": "x"}]})
+response = post_chat(
+    {
+        "model": "m",
+        "messages": [{"role": "user", "content": f"Titel für ({other_token})"}],
+        "tools": [{"function": {"name": "_ChatTitleDecision", "parameters": {}}}],
+    }
+)
+assert_eq(
+    json.loads(
+        response["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
+    ),
+    DEFAULT_TITLE_ARGS,
+    "structured default with tokenless steps",
+)
+
+# json-mode structured output (langchain default protocol): token-keyed args
+# are returned as the message content JSON, name-keyed args serve tokenless
+# background calls (e.g. compliance), token wins over name
+JSON_MODE_TITLE = {"decision": "new_title", "title": "Journalclub-Bescheid"}
+client.post(
+    "/admin/scenarios",
+    json={"token": token, "structured": JSON_MODE_TITLE},
+)
+client.post(
+    "/admin/scenarios",
+    json={
+        "name": "MigrationAsylumBorderCheck",
+        "structured": {"high_risk": False},
+    },
+)
+
+
+def json_mode_request(content: str, schema_name: str) -> dict:
+    return {
+        "model": "m",
+        "messages": [{"role": "user", "content": content}],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": schema_name, "schema": {}},
+        },
+    }
+
+
+response = post_chat(json_mode_request(f"Titel für ({token})", "_ChatTitleDecision"))
+assert_eq(
+    response["choices"][0]["message"]["content"],
+    json.dumps(JSON_MODE_TITLE, ensure_ascii=False),
+    "json mode token args",
+)
+assert_eq(response["choices"][0]["finish_reason"], "stop", "json mode finish")
+
+response = post_chat(
+    json_mode_request("Prüfe diesen Bescheid", "MigrationAsylumBorderCheck")
+)
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    {"high_risk": False},
+    "json mode name args",
+)
+
+response = post_chat(
+    json_mode_request(
+        f"Titel ({token}) with compliance context", "MigrationAsylumBorderCheck"
+    )
+)
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    JSON_MODE_TITLE,
+    "json mode token beats name",
+)
+
+response = post_chat(json_mode_request("Nichts registriert", "_Unknown"))
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    DEFAULT_TITLE_ARGS,
+    "json mode default",
+)
+
+# flat response_format (json_object quirk) still resolves the name
+client.post(
+    "/admin/scenarios",
+    json={"name": "FlatSchema", "structured": {"flat": True}},
+)
+response = post_chat(
+    {
+        "model": "m",
+        "messages": [{"role": "user", "content": "x"}],
+        "response_format": {"type": "json_object", "name": "FlatSchema"},
+    }
+)
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    {"flat": True},
+    "json mode flat name",
 )
 
 # streaming shape (default chat text): SSE chunks + usage + [DONE]

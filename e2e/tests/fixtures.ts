@@ -1,7 +1,16 @@
-import { test as base, expect, type Page } from "@playwright/test";
-import { sendChatMessage } from "./helpers";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
 const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? "http://localhost:9000";
+
+const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument hoch";
+
+type SendTarget = Page | Locator;
+
+function resolveComposer(target: SendTarget): Locator {
+  // Playwright exports Page/Locator only as types, so instanceof is impossible
+  // with the public API; structural check: only Page has goto().
+  return "goto" in target ? target.getByPlaceholder(COMPOSER_PLACEHOLDER) : target;
+}
 
 type MockStep = { text?: string; toolCall?: { name: string; args: object } };
 type MockAnswer = string | { reply?: string; toolCall?: { name: string; args: object } };
@@ -18,8 +27,9 @@ function toSteps(answer: MockAnswer): MockStep[] {
  * Mock-LLM client for the fake-llm compose service. Answers are registered
  * per question under a random UUID that gets embedded into the sent chat
  * message, so parallel tests cannot influence each other. Background model
- * calls (title generation, compliance, drafts) are answered by request
- * shape and need no registration unless a custom answer is wanted.
+ * calls (compliance checks, drafts) are answered by request shape and need
+ * no registration; chat titles are keyed to the chat turn's token via
+ * expectChatTitle.
  */
 class FakeLLM {
   readonly #tokens = new Map<string, string>();
@@ -39,21 +49,38 @@ class FakeLLM {
     await this.#register({ token, steps: toSteps(answer) });
   }
 
-  async expectTitle(title: string): Promise<void> {
+  async expectChatTitle(question: string, title: string): Promise<string> {
+    const token = this.#tokens.get(question);
+    if (!token) throw new Error(`no chat turn registered for question: ${question} (call expectReply first)`);
+    // Short UUID prefix first: even a truncated chat-list entry stays unique.
+    const uniqueTitle = `${token.slice(0, 8)} · ${title}`;
     await this.#register({
-      structured: { ChatTitleDecision: { args: { decision: "create", title } } },
+      token,
+      structured: { decision: "new_title", title: uniqueTitle },
     });
+    return uniqueTitle;
   }
 
-  async send(page: Page, question: string): Promise<void> {
+  /**
+   * Registers the parsed JSON for a tokenless structured-output call keyed
+   * by the langchain schema name (e.g. compliance checks from the assistant
+   * editor). Any structured call whose schema matches gets these args.
+   */
+  async expectStructured(schemaName: string, args: object): Promise<void> {
+    await this.#register({ name: schemaName, structured: args });
+  }
+
+  async send(target: SendTarget, question: string): Promise<void> {
     const token = this.#tokens.get(question);
     if (!token) throw new Error(`no answer registered for question: ${question}`);
-    await sendChatMessage(page, `${question} (mock: ${token})`);
+    const composer = resolveComposer(target);
+    await composer.fill(`${question} (mock: ${token})`);
+    await composer.press("Enter");
   }
 
-  async ask(page: Page, question: string, answer: MockAnswer): Promise<void> {
+  async ask(target: SendTarget, question: string, answer: MockAnswer): Promise<void> {
     await this.expectReply(question, answer);
-    await this.send(page, question);
+    await this.send(target, question);
   }
 }
 

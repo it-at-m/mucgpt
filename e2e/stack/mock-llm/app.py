@@ -5,18 +5,23 @@ chain (frontend -> gateway -> core -> assistant service) stays real; only the
 outbound model endpoint is faked.
 
 Dispatch (first match wins):
-1. Non-streaming request with `tools`  -> structured output; the response is
-   looked up by (substring of) the requested tool name, default is a canned
-   chat-title decision.
-2. Any message containing a registered token -> the token's scripted steps
+1. Non-streaming request with `response_format` (langchain structured-output
+   JSON mode, e.g. chat-title, compliance) -> the parsed JSON object in
+   message.content; args come from the token found in the messages, else
+   from the schema name, else a canned "new_title" decision.
+2. Non-streaming request with `tools` (function-calling protocol) -> the
+   args from the token, else the canned "new_title" decision.
+3. Any message containing a registered token -> the token's scripted steps
    (optional tool call, then text), consumed in order; the last step repeats
    when exhausted.
-3. Streaming without token -> default chat text.
-4. Non-streaming without token -> default markdown (assistant drafts).
+4. Streaming without token -> default chat text.
+5. Non-streaming without token -> default markdown (assistant drafts).
 
 Tests register scenarios at runtime via POST /admin/scenarios, keyed by a
 random UUID that the test embeds in its chat message; UUIDs make parallel
-tests collision-proof even with identical wording.
+tests collision-proof even with identical wording. Schema-name-keyed
+structured responses ("structured" under a "name") serve background calls
+that carry no token, e.g. compliance checks.
 """
 
 import json
@@ -25,7 +30,7 @@ import time
 from collections import deque
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 logger = logging.getLogger("fake-llm")
@@ -35,12 +40,17 @@ app = FastAPI()
 
 DEFAULT_CHAT_TEXT = "Dies ist eine Mock-Antwort des E2E-Test-LLM."
 DEFAULT_DRAFT_TEXT = "# Mock-Assistent\n\nErsetzt die echte Modellantwort in E2E-Tests."
-DEFAULT_TITLE_ARGS = {"decision": "create", "title": "Mock-Titel"}
+DEFAULT_TITLE_ARGS = {"decision": "new_title", "title": "Mock-Titel"}
 
 # token -> deque of steps; a step is {"text": str} and/or {"toolCall": {...}}
 scenarios: dict[str, deque[dict[str, Any]]] = {}
-# tool-name substring -> {"args": {...}} for structured-output requests
-structured: dict[str, dict[str, Any]] = {}
+# token -> structured-output args for requests whose messages contain the
+# token (used for per-chat title generation)
+structured_by_token: dict[str, dict[str, Any]] = {}
+# schema name -> structured-output args for tokenless structured requests
+# (e.g. compliance checks); langchain sends the schema name inside
+# response_format.json_schema.name
+structured_by_name: dict[str, dict[str, Any]] = {}
 
 
 def _content_strings(messages: list[dict[str, Any]]) -> list[str]:
@@ -58,17 +68,16 @@ def _content_strings(messages: list[dict[str, Any]]) -> list[str]:
 
 def _find_token(messages: list[dict[str, Any]]) -> str | None:
     contents = "\n".join(_content_strings(messages))
-    for token in scenarios:
+    for token in list(scenarios) + list(structured_by_token):
         if token in contents:
             return token
     return None
 
 
-def _find_structured_args(tool_name: str) -> dict[str, Any]:
-    for key, entry in structured.items():
-        if key in tool_name:
-            return entry["args"]
-    return DEFAULT_TITLE_ARGS
+def _schema_name(response_format: dict[str, Any]) -> str | None:
+    if schema := response_format.get("json_schema"):
+        return schema.get("name")
+    return response_format.get("name")
 
 
 def _usage(completion_tokens: int) -> dict[str, int]:
@@ -187,10 +196,10 @@ def _tool_call_completion(
 
 
 def _next_step(token: str) -> dict[str, Any]:
-    steps = scenarios[token]
-    if len(steps) > 1:
+    steps = scenarios.get(token)
+    if steps and len(steps) > 1:
         return steps.popleft()
-    return steps[0]
+    return steps[0] if steps else {}
 
 
 @app.post("/v1/chat/completions")
@@ -200,12 +209,42 @@ async def chat_completions(request: Request) -> Response:
     messages = body.get("messages", [])
     stream = bool(body.get("stream", False))
     tools = body.get("tools") or []
+    response_format = body.get("response_format")
 
-    # 1) structured output (shape beats token: title prompts contain chat history)
+    # 1) structured JSON mode (langchain default protocol): the registered
+    #    args object goes into message.content as JSON; token-keyed wins
+    #    over schema-name-keyed
+    if response_format and not stream:
+        token = _find_token(messages)
+        schema_name = _schema_name(response_format)
+        args = (
+            structured_by_token.get(token)
+            or structured_by_name.get(schema_name)
+            or DEFAULT_TITLE_ARGS
+        )
+        logger.info(
+            "json structured output (token=%s, schema=%s)",
+            token[:8] if token else "-",
+            schema_name,
+        )
+        return JSONResponse(
+            _text_completion(model, json.dumps(args, ensure_ascii=False))
+        )
+
+    # 2) function-calling protocol: same precedence in tool-call form
     if tools and not stream:
         tool_name = tools[0].get("function", {}).get("name", "")
-        args = _find_structured_args(tool_name)
-        logger.info("structured output for %s", tool_name)
+        token = _find_token(messages)
+        args = (
+            structured_by_token.get(token, DEFAULT_TITLE_ARGS)
+            if token
+            else DEFAULT_TITLE_ARGS
+        )
+        logger.info(
+            "structured output for %s (token=%s)",
+            tool_name,
+            token[:8] if token else "-",
+        )
         return JSONResponse(_tool_call_completion(model, tool_name, args))
 
     # 2) token-registered scripted turn
@@ -227,7 +266,7 @@ async def chat_completions(request: Request) -> Response:
             return await _stream_text(model, text)
         return JSONResponse(_text_completion(model, text))
 
-    # 3) + 4) defaults: streaming chat text, non-streaming draft markdown
+    # 4) + 5) defaults: streaming chat text, non-streaming draft markdown
     text = DEFAULT_CHAT_TEXT if stream else DEFAULT_DRAFT_TEXT
     logger.info("default response (stream=%s)", stream)
     if stream:
@@ -246,16 +285,29 @@ async def model_info() -> dict[str, Any]:
 
 @app.post("/admin/scenarios")
 async def register_scenario(body: dict[str, Any]) -> dict[str, bool]:
-    if structured_entries := body.get("structured"):
-        structured.update(structured_entries)
+    if structured_args := body.get("structured"):
+        if body.get("token"):
+            structured_by_token[body["token"]] = structured_args
+        elif name := body.get("name"):
+            structured_by_name[name] = structured_args
+        else:
+            raise HTTPException(
+                status_code=400, detail="structured requires a token or a schema name"
+            )
     if token := body.get("token"):
-        scenarios[token] = deque(body.get("steps", []))
+        if "steps" in body:
+            scenarios[token] = deque(body["steps"])
+        else:
+            scenarios.setdefault(token, deque())
+    if "structured" not in body and "token" not in body:
+        raise HTTPException(status_code=400, detail="token or structured is required")
     return {"ok": True}
 
 
 @app.delete("/admin/scenarios/{token}")
 async def delete_scenario(token: str) -> dict[str, bool]:
     scenarios.pop(token, None)
+    structured_by_token.pop(token, None)
     return {"ok": True}
 
 
@@ -263,5 +315,8 @@ async def delete_scenario(token: str) -> dict[str, bool]:
 async def list_scenarios() -> dict[str, Any]:
     return {
         "tokens": {token: len(steps) for token, steps in scenarios.items()},
-        "structured": sorted(structured),
+        "structured": {
+            "by_name": sorted(structured_by_name),
+            "by_token": sorted(structured_by_token),
+        },
     }

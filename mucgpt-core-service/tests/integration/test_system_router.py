@@ -25,7 +25,6 @@ def test_config_endpoint(test_client):
     assert "env_name" in data
     assert "alternative_logo" in data
     assert "admin_role" in data
-    assert "classification_policy_impact_from_generation" in data
     assert "models" in data
     assert isinstance(data["models"], list)
 

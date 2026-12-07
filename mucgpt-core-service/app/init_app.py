@@ -16,7 +16,7 @@ from config.settings import (
 )
 from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
-from core.classification_policy import activate_configured_policy
+from core.classification_policy import register_catalog
 from core.document_recovery import DocumentRecoveryRunner
 from core.document_service import SelectedDocument
 from core.lf_prompts import PromptPool
@@ -82,14 +82,10 @@ async def warmup_app() -> None:
         await PersistanceHelpers.init(settings)
         await FileStoreManager.init(settings)
         await DocumentCatalogManager.init(settings)
-        active_policy = await activate_configured_policy(
+        catalog = await register_catalog(
             DocumentCatalogManager.get_session_factory(), settings
         )
-        logger.info(
-            "Classification policy generation %s active (version %s)",
-            active_policy.generation,
-            active_policy.version_id,
-        )
+        logger.info("Classification catalog snapshot %s ready", catalog.version_id)
     except BaseException:
         with CancelScope(shield=True):
             await destroy_app()

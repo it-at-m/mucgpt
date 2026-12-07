@@ -34,18 +34,6 @@ def test_classifications_are_empty_by_default():
     assert ClassificationsConfig().confidentiality.levels == []
 
 
-def test_classification_policy_generation_is_limited_to_postgres_integer_range():
-    """A generation rejected by PostgreSQL must fail config validation."""
-    assert (
-        Settings(
-            classification_policy_generation=2**31 - 1
-        ).classification_policy_generation
-        == 2**31 - 1
-    )
-    with pytest.raises(ValidationError):
-        Settings(classification_policy_generation=2**31)
-
-
 def test_classification_level_keeps_configured_values():
     """A fully configured level round-trips every supported property."""
     parsed = ClassificationLevelConfig(**level())

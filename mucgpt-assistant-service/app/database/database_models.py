@@ -84,6 +84,7 @@ class AssistantVersion(Base):
 
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
+    info_link: Mapped[str | None] = mapped_column(String(2048))
     system_prompt: Mapped[str] = mapped_column(Text)
     creativity: Mapped[str] = mapped_column(
         String(10), default="medium", nullable=True
@@ -125,6 +126,7 @@ class AssistantVersion(Base):
         return {
             "name": self.name,
             "description": self.description,
+            "info_link": self.info_link,
             "system_prompt": self.system_prompt,
             "creativity": self.creativity,
             "default_model": self.default_model,

@@ -66,6 +66,7 @@ async def _build_assistant_response_list(
                 created_at=getattr(latest_version, "created_at"),
                 name=getattr(latest_version, "name", ""),
                 description=getattr(latest_version, "description", ""),
+                info_link=getattr(latest_version, "info_link", None),
                 system_prompt=getattr(latest_version, "system_prompt", ""),
                 hierarchical_access=assistant.hierarchical_access
                 if isinstance(assistant.hierarchical_access, list)

@@ -211,6 +211,7 @@ async def createAssistant(
             new_assistant,
             name=assistant.name,
             description=assistant.description or "",
+            info_link=assistant.info_link,
             system_prompt=assistant.system_prompt,
             creativity=assistant.creativity,
             default_model=assistant.default_model,
@@ -287,6 +288,7 @@ async def createAssistant(
             created_at=latest_version.created_at,
             name=latest_version.name,
             description=latest_version.description or "",
+            info_link=latest_version.info_link,
             system_prompt=latest_version.system_prompt,
             hierarchical_access=assistant_record.hierarchical_access or [],
             creativity=latest_version.creativity,
@@ -377,6 +379,7 @@ async def duplicateAssistant(
             new_assistant,
             name=f"{source_version.name}{_DUPLICATE_NAME_SUFFIX}",
             description=source_version.description or "",
+            info_link=source_version.info_link,
             system_prompt=source_version.system_prompt,
             creativity=source_version.creativity,
             default_model=source_version.default_model,
@@ -630,6 +633,7 @@ async def updateAssistant(
     previous_version = {
         "name": latest_version.name,
         "description": latest_version.description,
+        "info_link": latest_version.info_link,
         "system_prompt": latest_version.system_prompt,
         "creativity": latest_version.creativity,
         "default_model": latest_version.default_model,
@@ -662,6 +666,11 @@ async def updateAssistant(
         description=assistant_update.description
         if assistant_update.description is not None
         else previous_version["description"],
+        info_link=(
+            assistant_update.info_link  # ""/whitespace is normalized to None (cleared)
+            if "info_link" in assistant_update.model_fields_set
+            else previous_version["info_link"]
+        ),
         system_prompt=assistant_update.system_prompt
         if assistant_update.system_prompt is not None
         else previous_version["system_prompt"],
@@ -715,6 +724,7 @@ async def updateAssistant(
         for field in (
             "name",
             "description",
+            "info_link",
             "system_prompt",
             "creativity",
             "default_model",
@@ -724,6 +734,7 @@ async def updateAssistant(
             "tools",
         )
         if getattr(assistant_update, field) is not None
+        or (field == "info_link" and "info_link" in assistant_update.model_fields_set)
     ]
     changed_fields.extend(
         field
@@ -774,6 +785,7 @@ async def updateAssistant(
         created_at=latest_version.created_at,
         name=latest_version.name,
         description=latest_version.description or "",
+        info_link=latest_version.info_link,
         system_prompt=latest_version.system_prompt,
         hierarchical_access=assistant.hierarchical_access or [],
         creativity=latest_version.creativity,
@@ -939,6 +951,7 @@ async def getAllAssistants(
                 created_at=latest_version.created_at,
                 name=latest_version.name,
                 description=latest_version.description or "",
+                info_link=latest_version.info_link,
                 system_prompt=latest_version.system_prompt,
                 hierarchical_access=assistant.hierarchical_access or [],
                 creativity=latest_version.creativity,
@@ -1061,6 +1074,7 @@ async def getAssistant(
         created_at=latest_version.created_at,
         name=latest_version.name,
         description=latest_version.description or "",
+        info_link=latest_version.info_link,
         system_prompt=latest_version.system_prompt,
         hierarchical_access=assistant.hierarchical_access or [],
         creativity=latest_version.creativity,
@@ -1179,6 +1193,7 @@ async def get_assistant_version(
         created_at=assistant_version.created_at,
         name=assistant_version.name,
         description=assistant_version.description or "",
+        info_link=assistant_version.info_link,
         system_prompt=assistant_version.system_prompt,
         hierarchical_access=assistant.hierarchical_access or [],
         creativity=assistant_version.creativity,

@@ -1,6 +1,7 @@
 import hashlib
 import importlib
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -3737,3 +3738,102 @@ def test_duplicate_assistant_not_found(test_client):
     response = test_client.post(f"assistant/{uuid.uuid4()}/duplicate", headers=headers)
 
     assert response.status_code == 404
+
+
+# --- info_link tests ---------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_create_assistant_with_info_link_roundtrip(sample_assistant_create):
+    """A stored info link is returned by the create response."""
+    sample_assistant_create.info_link = "https://wiki.example.com/my-assistant"
+
+    created = AssistantCreate.model_validate(sample_assistant_create.model_dump())
+    assert created.info_link == "https://wiki.example.com/my-assistant"
+    # AssistantVersionResponse inherits the field and accepts it
+    version = AssistantVersionResponse(
+        id="a1",
+        version=1,
+        created_at=datetime.now(UTC),
+        name="n",
+        system_prompt="s",
+        info_link=created.info_link,
+    )
+    assert version.info_link == "https://wiki.example.com/my-assistant"
+
+
+@pytest.mark.integration
+def test_info_link_normalizes_whitespace_and_empty():
+    created = AssistantCreate.model_validate(
+        {"name": "n", "system_prompt": "s", "info_link": "  "}
+    )
+    assert created.info_link is None
+
+
+@pytest.mark.parametrize(
+    "bad_link",
+    [
+        "javascript:alert(1)",
+        "data:text/html;base64,AAAA",
+        "ftp://example.com/file",
+        "www.example.com",
+        "https://",
+        "a" * 2049,
+    ],
+)
+@pytest.mark.integration
+def test_info_link_rejects_invalid_values(bad_link):
+    with pytest.raises(ValueError):
+        AssistantCreate.model_validate(
+            {"name": "n", "system_prompt": "s", "info_link": bad_link}
+        )
+
+
+@pytest.mark.integration
+def test_update_assistant_rejects_invalid_info_link(created_assistant_for_update, test_client):
+    assistant = created_assistant_for_update
+
+    response = test_client.post(
+        f"assistant/{assistant.id}/update",
+        json={"version": 1, "info_link": "javascript:alert(1)"},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.integration
+def test_update_assistant_sets_and_clears_info_link(
+    created_assistant_for_update, test_client
+):
+    """A set info link persists into a new version and can be cleared again."""
+    assistant = created_assistant_for_update
+
+    set_data = AssistantUpdate(
+        version=1, info_link="https://wiki.example.com/assistant"
+    )
+    response = test_client.post(
+        f"assistant/{assistant.id}/update", json=set_data.model_dump(), headers=headers
+    )
+    assert response.status_code == 200
+    updated = AssistantResponse.model_validate(response.json())
+    assert updated.latest_version.info_link == "https://wiki.example.com/assistant"
+    assert updated.latest_version.version == 2
+
+    clear_data = AssistantUpdate(version=2, info_link="")
+    response = test_client.post(
+        f"assistant/{assistant.id}/update", json=clear_data.model_dump(), headers=headers
+    )
+    assert response.status_code == 200
+    cleared = AssistantResponse.model_validate(response.json())
+    assert cleared.latest_version.info_link is None
+    assert cleared.latest_version.version == 3
+
+    # A partial update without info_link keeps it cleared
+    keep_data = AssistantUpdate(version=3, name="Renamed")
+    response = test_client.post(
+        f"assistant/{assistant.id}/update", json=keep_data.model_dump(), headers=headers
+    )
+    assert response.status_code == 200
+    kept = AssistantResponse.model_validate(response.json())
+    assert kept.latest_version.info_link is None

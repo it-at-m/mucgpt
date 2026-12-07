@@ -134,6 +134,7 @@ class ClassificationPolicyVersion(Base):
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     policy: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     impact: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    impact_from_generation: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

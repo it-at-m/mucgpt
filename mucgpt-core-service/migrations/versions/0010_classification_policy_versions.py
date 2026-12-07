@@ -17,6 +17,7 @@ def upgrade() -> None:
         sa.Column("fingerprint", sa.String(length=64), nullable=False),
         sa.Column("policy", sa.JSON(), nullable=False),
         sa.Column("impact", sa.JSON(), nullable=False),
+        sa.Column("impact_from_generation", sa.Integer(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),

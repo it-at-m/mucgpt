@@ -33,6 +33,7 @@ class ClassificationPolicy:
     fingerprint: str
     config: ClassificationsConfig
     impact: dict[str, Any]
+    impact_from_generation: int | None
 
 
 def _policy_json(config: ClassificationsConfig) -> dict[str, Any]:
@@ -47,7 +48,7 @@ def _fingerprint(policy: dict[str, Any]) -> str:
 
 
 def _impact(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    """Describe generic level changes; presentation-only edits are not impacts."""
+    """Report level changes; presentation-only edits do not invalidate consumers."""
     summary: dict[str, Any] = {
         "added_level_ids": {},
         "removed_level_ids": {},
@@ -84,6 +85,7 @@ def _to_policy(row: ClassificationPolicyVersion) -> ClassificationPolicy:
         fingerprint=row.fingerprint,
         config=ClassificationsConfig.model_validate(row.policy),
         impact=row.impact,
+        impact_from_generation=row.impact_from_generation,
     )
 
 
@@ -96,6 +98,7 @@ def configured_policy(settings: Settings) -> ClassificationPolicy:
         fingerprint=_fingerprint(policy),
         config=settings.classifications,
         impact=_impact({}, policy),
+        impact_from_generation=None,
     )
 
 
@@ -166,6 +169,9 @@ async def activate_configured_policy(
             fingerprint=fingerprint,
             policy=policy,
             impact=impact,
+            impact_from_generation=(
+                None if current_row is None else current_row.generation
+            ),
         )
         session.add(version)
         await session.flush()
@@ -226,6 +232,7 @@ async def stage_configured_policy(
             fingerprint=fingerprint,
             policy=policy,
             impact=_impact(current.policy if current else {}, policy),
+            impact_from_generation=None if current is None else current.generation,
         )
         session.add(version)
         await session.flush()

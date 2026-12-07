@@ -76,8 +76,11 @@ startup. Rollbacks use the desired catalog under a new, higher generation.
 Activation is serialized through PostgreSQL and shared across replicas. `/config`
 reports the active database policy rather than a potentially stale local copy.
 Policy versions retain the complete catalog snapshot and a generic change
-summary. The core also supports staging a policy without activating it, allowing
-future administrative workflows to preview impacts and migrate consumers first.
+summary. `/config` includes `classification_policy_impact_from_generation` to
+identify the active generation against which that summary was computed (or
+`null` when there was no prior policy). The core also supports staging a policy
+without activating it, allowing future administrative workflows to preview
+impacts and migrate consumers first.
 
 Presentation-only edits and additions do not invalidate existing assignments.
 Removing or retiring a level is recorded as an impact; consumers decide how

@@ -96,7 +96,7 @@ class DocumentRecoveryService:
         self.settings = settings if settings is not None else get_settings().documents
         # Rotate the bounded batch so a row whose cleanup keeps failing cannot
         # occupy every sweep's window and starve newer stale rows.
-        self._offset = 0
+        self._cursor: tuple[datetime, str] | None = None
 
     async def reconcile_once(
         self, *, now: datetime | None = None
@@ -107,10 +107,10 @@ class DocumentRecoveryService:
         )
         async with self.session_factory() as session:
             stale = await DocumentRepository(session).list_stale_lifecycle_rows(
-                cutoff, self.settings.recovery_batch_size, self._offset
+                cutoff, self.settings.recovery_batch_size, self._cursor
             )
         recovered = busy = failed = 0
-        for document_id, user_id in stale:
+        for document_id, user_id, _created_at in stale:
             try:
                 outcome = await self._recover_one(user_id, document_id)
             except Exception:
@@ -121,7 +121,13 @@ class DocumentRecoveryService:
                 busy += 1
             else:
                 recovered += 1
-        self._advance_offset(len(stale))
+        if len(stale) < self.settings.recovery_batch_size:
+            # Wrap around to retry failed or busy rows and newly eligible rows
+            # that sort before the cursor.
+            self._cursor = None
+        else:
+            document_id, _, created_at = stale[-1]
+            self._cursor = (created_at, document_id)
         report = DocumentRecoveryReport(
             scanned=len(stale), recovered=recovered, busy=busy, failed=failed
         )
@@ -134,14 +140,6 @@ class DocumentRecoveryService:
                 report.failed,
             )
         return report
-
-    def _advance_offset(self, examined: int) -> None:
-        """Continue after the examined rows; restart once the window is empty."""
-        if examined < self.settings.recovery_batch_size:
-            # A short page means the offset reached the end of the stale set.
-            self._offset = 0
-        else:
-            self._offset += examined
 
     async def _recover_one(self, user_id: str, document_id: str) -> str:
         # Reclaiming a row is a deletion: bound it with the deletion budget so a

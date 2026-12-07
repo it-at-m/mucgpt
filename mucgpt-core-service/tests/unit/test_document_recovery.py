@@ -323,7 +323,7 @@ async def test_row_published_between_selection_and_lock_keeps_its_body(
     monkeypatch.setattr(
         recovery_module.DocumentRepository,
         "list_stale_lifecycle_rows",
-        AsyncMock(return_value=[(document_id, OWNER)]),
+        AsyncMock(return_value=[(document_id, OWNER, old)]),
     )
 
     report = await service.reconcile_once()
@@ -410,6 +410,90 @@ async def test_a_failing_row_does_not_starve_newer_stale_rows(recovery, monkeypa
 
     # An exhausted window restarts, so the poison row stays eligible.
     assert (await service.reconcile_once()).scanned == 0
-    assert service._offset == 0
+    assert service._cursor is None
     retried = await service.reconcile_once()
     assert (retried.scanned, retried.failed) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_successful_recoveries_do_not_skip_the_next_batch(recovery):
+    service, sessions, _store, engine = recovery
+    service.settings = DocumentConfig(recovery_batch_size=2)
+    old = datetime.now(UTC) - timedelta(hours=1)
+    ids = [
+        add_row(
+            engine,
+            status="deleting",
+            created_at=old + timedelta(seconds=i),
+            slot=i,
+        )
+        for i in range(5)
+    ]
+
+    first = await service.reconcile_once()
+    assert (first.scanned, first.recovered) == (2, 2)
+    assert {row.id for row in sessions.rows()} == set(ids[2:])
+
+    second = await service.reconcile_once()
+    assert (second.scanned, second.recovered) == (2, 2)
+    assert {row.id for row in sessions.rows()} == {ids[4]}
+
+    third = await service.reconcile_once()
+    assert (third.scanned, third.recovered) == (1, 1)
+    assert sessions.rows() == []
+    assert service._cursor is None
+
+
+@pytest.mark.asyncio
+async def test_cursor_uses_document_id_to_break_timestamp_ties(recovery, monkeypatch):
+    service, sessions, _store, engine = recovery
+    service.settings = DocumentConfig(recovery_batch_size=1)
+    old = datetime.now(UTC) - timedelta(hours=1)
+    ids = [add_row(engine, status="deleting", created_at=old, slot=i) for i in range(3)]
+    recovered_ids = []
+    real_delete = recovery_module.delete_document_key
+
+    async def record_delete(user_id, document_id, storage_key):
+        recovered_ids.append(document_id)
+        await real_delete(user_id, document_id, storage_key)
+
+    monkeypatch.setattr(recovery_module, "delete_document_key", record_delete)
+
+    for _ in ids:
+        report = await service.reconcile_once()
+        assert (report.scanned, report.recovered) == (1, 1)
+
+    assert recovered_ids == sorted(ids)
+    assert sessions.rows() == []
+
+
+@pytest.mark.asyncio
+async def test_busy_and_earlier_rows_are_revisited_after_wraparound(recovery):
+    service, sessions, _store, engine = recovery
+    service.settings = DocumentConfig(recovery_batch_size=1)
+    old = datetime.now(UTC) - timedelta(hours=1)
+    busy_id = add_row(engine, status="deleting", created_at=old)
+    later_id = add_row(
+        engine, status="deleting", created_at=old + timedelta(seconds=1), slot=1
+    )
+    sessions.locked_ids.add(busy_id)
+
+    first = await service.reconcile_once()
+    assert (first.scanned, first.busy) == (1, 1)
+
+    # A row can become eligible or be inserted behind the cursor between sweeps.
+    earlier_id = add_row(
+        engine, status="deleting", created_at=old - timedelta(seconds=1), slot=2
+    )
+    second = await service.reconcile_once()
+    assert (second.scanned, second.recovered) == (1, 1)
+    assert {row.id for row in sessions.rows()} == {busy_id, earlier_id}
+    assert later_id not in {row.id for row in sessions.rows()}
+
+    assert (await service.reconcile_once()).scanned == 0
+    assert service._cursor is None
+    sessions.locked_ids.remove(busy_id)
+    assert (await service.reconcile_once()).recovered == 1
+    assert {row.id for row in sessions.rows()} == {busy_id}
+    assert (await service.reconcile_once()).recovered == 1
+    assert sessions.rows() == []

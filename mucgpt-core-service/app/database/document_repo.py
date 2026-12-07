@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -309,25 +309,33 @@ class DocumentRepository:
         return result.scalar_one_or_none() is not None
 
     async def list_stale_lifecycle_rows(
-        self, cutoff: datetime, limit: int, offset: int = 0
-    ) -> list[tuple[str, str]]:
-        """Return (document_id, user_id) of unfinished rows older than the cutoff.
+        self, cutoff: datetime, limit: int, cursor: tuple[datetime, str] | None = None
+    ) -> list[tuple[str, str, datetime]]:
+        """Return IDs, owners and creation times of stale unfinished rows.
 
         Recovery re-reads and locks every row, so this only nominates candidates.
-        ``offset`` rotates the bounded window between sweeps so a row that keeps
-        failing cannot block newer stale rows from being examined.
+        The cursor uses the same order as the query, so removing recovered rows
+        does not shift later candidates out of the next bounded window.
         """
-        result = await self.session.execute(
-            select(Document.id, Document.user_id)
+        query = (
+            select(Document.id, Document.user_id, Document.created_at)
             .where(
                 Document.status.in_(("processing", "deleting")),
                 Document.created_at <= cutoff,
             )
             .order_by(Document.created_at, Document.id)
-            .offset(offset)
             .limit(limit)
         )
-        return [(row[0], row[1]) for row in result.all()]
+        if cursor is not None:
+            created_at, document_id = cursor
+            query = query.where(
+                or_(
+                    Document.created_at > created_at,
+                    and_(Document.created_at == created_at, Document.id > document_id),
+                )
+            )
+        result = await self.session.execute(query)
+        return [(row[0], row[1], row[2]) for row in result.all()]
 
     async def mark_deleting(
         self,

@@ -1,7 +1,8 @@
 /**
  * Validation for the assistant info link, mirroring the assistant-service
- * backend rule: empty (optional) or an absolute http(s) URL. Any other
- * scheme (javascript:, data:, ftp:, scheme-less hostnames, ...) is invalid.
+ * backend rule: empty (optional) or an absolute https URL. Any other
+ * scheme (http:, javascript:, data:, ftp:, scheme-less hostnames, ...) is
+ * invalid.
  */
 export const isValidInfoLink = (value: string | undefined | null): boolean => {
     const trimmed = (value ?? "").trim();
@@ -12,7 +13,7 @@ export const isValidInfoLink = (value: string | undefined | null): boolean => {
     } catch {
         return false;
     }
-    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname !== "";
+    return url.protocol === "https:" && url.hostname !== "";
 };
 
 /** Normalized save value: trims and drops empty strings so unset links are stored as undefined. */

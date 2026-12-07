@@ -18,9 +18,9 @@ INFO_LINK_MAX_LENGTH = 2048
 def validate_info_link_url(value: str | None) -> str | None:
     """Validate an optional assistant info link.
 
-    Only http(s) URLs are accepted; anything else (javascript:, data:, ftp:,
-    scheme-less hostnames, ...) is rejected so the stored value is always a
-    safe, browser-openable URL.
+    Only absolute https URLs are accepted; anything else (javascript:, data:,
+    ftp:, http:, scheme-less hostnames, ...) is rejected so the stored value
+    is always a safe, browser-openable TLS URL.
     """
     if value is None:
         return None
@@ -32,9 +32,9 @@ def validate_info_link_url(value: str | None) -> str | None:
             f"info_link must not exceed {INFO_LINK_MAX_LENGTH} characters"
         )
     parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme != "https" or not parsed.netloc:
         raise ValueError(
-            "info_link must be an absolute http(s) URL, e.g. https://example.com/page"
+            "info_link must be an absolute https URL, e.g. https://example.com/page"
         )
     return value
 
@@ -260,7 +260,7 @@ class AssistantBase(BaseModel):
         description=(
             "Optional external URL with further information about this assistant "
             "(e.g. a team wiki page or manual). Shown as an info button that opens "
-            "the link in a new tab. Only http(s) URLs are allowed."
+            "the link in a new tab. Only https:// URLs are allowed."
         ),
         example="https://wiki.example.com/my-assistant",
     )
@@ -461,7 +461,7 @@ class AssistantUpdate(BaseModel):
         description=(
             "Optional external URL with further information about this assistant "
             "(e.g. a team wiki page or manual). Shown as an info button that opens "
-            "the link in a new tab. Only http(s) URLs are allowed."
+            "the link in a new tab. Only https:// URLs are allowed."
         ),
         example="https://wiki.example.com/my-assistant",
     )

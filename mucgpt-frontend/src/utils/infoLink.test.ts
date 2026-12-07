@@ -9,13 +9,13 @@ describe("isValidInfoLink", () => {
         expect(isValidInfoLink(null)).toBe(true);
     });
 
-    it("accepts absolute http(s) URLs", () => {
+    it("accepts absolute https URLs", () => {
         expect(isValidInfoLink("https://wiki.example.com/my-assistant")).toBe(true);
-        expect(isValidInfoLink("http://intranet.local/page")).toBe(true);
         expect(isValidInfoLink("  https://wiki.example.com  ")).toBe(true);
     });
 
-    it("rejects non-http(s) schemes and scheme-less hosts", () => {
+    it("rejects non-https schemes and scheme-less hosts", () => {
+        expect(isValidInfoLink("http://intranet.local/page")).toBe(false);
         expect(isValidInfoLink("javascript:alert(1)")).toBe(false);
         expect(isValidInfoLink("data:text/html;base64,AAAA")).toBe(false);
         expect(isValidInfoLink("ftp://example.com/file")).toBe(false);

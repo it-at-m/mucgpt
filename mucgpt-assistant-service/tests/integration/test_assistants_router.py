@@ -3776,6 +3776,7 @@ def test_info_link_normalizes_whitespace_and_empty():
         "javascript:alert(1)",
         "data:text/html;base64,AAAA",
         "ftp://example.com/file",
+        "http://example.com/page",
         "www.example.com",
         "https://",
         "a" * 2049,

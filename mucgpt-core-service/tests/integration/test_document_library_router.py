@@ -172,6 +172,10 @@ def test_listing_is_owner_scoped_ordered_and_includes_quota_states(library_api):
             "status",
             "created_at",
             "guardrails",
+            "source_confidentiality_level_id",
+            "source_personal_data_level_id",
+            "confidentiality_level_id",
+            "personal_data_level_id",
         }
         if entry["status"] != "ready":
             assert entry["text_length"] is None and entry["preview"] is None

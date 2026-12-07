@@ -35,6 +35,26 @@ class TestParsingRouter:
         assert response.status_code == 503
         assert "not enabled" in response.json()["detail"].lower()
 
+    def test_parse_is_disabled_when_document_classifications_are_configured(
+        self, test_client: TestClient
+    ):
+        mock_parser = AsyncMock()
+        with (
+            patch("api.routers.parsing_router.settings") as mock_settings,
+            patch("api.routers.parsing_router._parser", mock_parser),
+        ):
+            mock_settings.parser_backend = ParserBackendType.XBERG
+            mock_settings.classifications.confidentiality.levels = ["internal"]
+            mock_settings.classifications.personal_data.levels = []
+            response = test_client.post(
+                "/v1/parse",
+                files={"file": ("test.txt", b"secret", "text/plain")},
+                headers=headers,
+            )
+        assert response.status_code == 503
+        assert "classification" in response.json()["detail"].lower()
+        mock_parser.parse.assert_not_awaited()
+
     def test_parse_returns_extracted_text(self, test_client: TestClient):
         """When a parser backend is configured, the endpoint returns the extracted text."""
         extracted_text = "Extracted content from document."
@@ -200,9 +220,7 @@ class TestParsingRouter:
         upstream_response = MagicMock(spec=httpx.Response)
         upstream_response.status_code = 422
         # A streamed error body is unread; the handler must not touch it.
-        type(upstream_response).text = PropertyMock(
-            side_effect=httpx.ResponseNotRead()
-        )
+        type(upstream_response).text = PropertyMock(side_effect=httpx.ResponseNotRead())
 
         mock_parser = AsyncMock()
         mock_parser.parse = AsyncMock(

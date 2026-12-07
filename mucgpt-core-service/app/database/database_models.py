@@ -110,6 +110,14 @@ class Document(Base):
     preview_kind: Mapped[str | None] = mapped_column(String, nullable=True)
     storage_key: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False)
+    source_confidentiality_level_id: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )
+    source_personal_data_level_id: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )
+    confidentiality_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    personal_data_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

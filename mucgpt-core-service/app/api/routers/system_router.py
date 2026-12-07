@@ -131,6 +131,11 @@ async def get_config(user_info=Depends(authenticate_user)) -> ConfigResponse:
                 settings.classifications.personal_data.levels
             ),
         ),
+        trusted_document_remediation_personal_data_levels=(
+            sorted(set(settings.documents.trusted_remediation_personal_data_levels))
+            if settings.documents.trusted_remediation_enabled
+            else []
+        ),
         footer_link_url=settings.footer_link_url,
         footer_label=settings.footer_label,
         faq_url=settings.faq_url,

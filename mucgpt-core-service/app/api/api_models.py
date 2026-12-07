@@ -62,6 +62,18 @@ class DocumentMetadata(BaseModel):
     path: str = Field(description="Stable model-visible document path.")
     created_at: datetime
     guardrails: DocumentGuardrailsInfo
+    source_confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the original confidentiality level."
+    )
+    source_personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the original personal-data level."
+    )
+    confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final confidentiality level."
+    )
+    personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final personal-data level."
+    )
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -79,6 +91,18 @@ class DocumentLibraryEntry(BaseModel):
     path: str
     created_at: datetime
     guardrails: DocumentGuardrailsInfo
+    source_confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the original confidentiality level."
+    )
+    source_personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the original personal-data level."
+    )
+    confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final confidentiality level."
+    )
+    personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final personal-data level."
+    )
 
 
 class PendingDocumentReviewReference(BaseModel):
@@ -104,6 +128,13 @@ class DocumentReviewSnapshot(BaseModel):
     edited: bool
     edited_by: str | None = None
     edited_at: datetime | None = None
+    source_confidentiality_level_id: str | None = Field(
+        None,
+        description="Original confidentiality level; null when not yet classified.",
+    )
+    source_personal_data_level_id: str | None = Field(
+        None, description="Original personal-data level; null when not yet classified."
+    )
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -119,6 +150,20 @@ class DocumentReviewDecisions(BaseModel):
 
 class DocumentReviewRevision(BaseModel):
     revision: str = Field(min_length=1, max_length=100)
+    source_confidentiality_level_id: str | None = Field(
+        None,
+        description="Original confidentiality level, required if the document has not been classified before.",
+    )
+    source_personal_data_level_id: str | None = Field(
+        None,
+        description="Original personal-data level, required if the document has not been classified before.",
+    )
+    confidentiality_level_id: str | None = Field(
+        None, description="Owner-confirmed final confidentiality level."
+    )
+    personal_data_level_id: str | None = Field(
+        None, description="Owner-confirmed final personal-data level."
+    )
 
 
 class DocumentReviewTextUpdate(BaseModel):
@@ -993,6 +1038,13 @@ class ConfigResponse(BaseModel):
     classifications: ClassificationsDTO = Field(
         default_factory=ClassificationsDTO,
         description="Deployment-defined confidentiality and personal-data levels, ordered by value. Empty when a dimension is not configured.",
+    )
+    trusted_document_remediation_personal_data_levels: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Source personal-data level IDs explicitly approved for trusted "
+            "document remediation. Empty unless the deployment enables it."
+        ),
     )
     footer_link_url: str | None = Field(
         None,

@@ -101,6 +101,59 @@ async def test_ownership_readiness_and_selection_revalidation(catalog):
 
 
 @pytest.mark.asyncio
+async def test_selection_revalidates_missing_and_retired_classifications(
+    catalog, monkeypatch
+):
+    repository, service, session = catalog
+    document = await reserve(repository)
+    assert await repository.mark_ready(
+        user().user_id, document.id, text_length=12, preview="excerpt"
+    )
+    session.commit()
+    configured = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {
+                        "id": "retired",
+                        "value": 2,
+                        "title": "Retired",
+                        "supported": False,
+                    },
+                ]
+            },
+            "personal_data": {"levels": [{"id": "none", "value": 0, "title": "None"}]},
+        }
+    )
+    monkeypatch.setattr("core.document_service.get_settings", lambda: configured)
+
+    missing = await service.resolve_selected_documents(
+        user(), [document.id], saved_selection=True
+    )
+    assert missing.documents == ()
+    assert missing.unavailable_ids == (document.id,)
+    with pytest.raises(DocumentUnavailableError):
+        await service.resolve_selected_documents(user(), [document.id])
+
+    document.source_confidentiality_level_id = "internal"
+    document.source_personal_data_level_id = "none"
+    document.confidentiality_level_id = "internal"
+    document.personal_data_level_id = "none"
+    session.commit()
+    available = await service.resolve_selected_documents(user(), [document.id])
+    assert available.document_ids == (document.id,)
+
+    document.confidentiality_level_id = "retired"
+    session.commit()
+    retired = await service.resolve_selected_documents(
+        user(), [document.id], saved_selection=True
+    )
+    assert retired.documents == ()
+    assert retired.unavailable_ids == (document.id,)
+
+
+@pytest.mark.asyncio
 async def test_catalog_engine_hides_bound_parameters():
     engine, _ = create_engine_and_session_factory(get_settings())
     try:

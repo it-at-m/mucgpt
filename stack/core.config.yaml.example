@@ -156,6 +156,10 @@ documents:
   recovery_interval_seconds: 300.0
   recovery_stale_after_seconds: 900.0
   recovery_batch_size: 50
+  # Trusted remediation is a deployment approval, not a runtime inference. Keep
+  # disabled unless parser and temporary review storage are approved for levels.
+  trusted_remediation_enabled: false
+  trusted_remediation_personal_data_levels: []
   guardrails:
     # Detect personal data and secrets in extracted text. Flagged documents show
     # a warning and must be confirmed once before their text is stored. Findings

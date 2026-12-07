@@ -155,6 +155,10 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
             "preview_kind": "initial_excerpt",
             "path": f"/documents/{document_id}.txt",
             "created_at": metadata["created_at"],
+            "source_confidentiality_level_id": None,
+            "source_personal_data_level_id": None,
+            "confidentiality_level_id": None,
+            "personal_data_level_id": None,
         }
         assert metadata["guardrails"]["sensitive_content"]["confirmed_at"]
         assert metadata["created_at"]

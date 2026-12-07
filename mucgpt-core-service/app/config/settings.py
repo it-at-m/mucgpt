@@ -947,7 +947,7 @@ class Settings(BaseSettings):
     )
     # Increment for every classification configuration edit, including cosmetic
     # changes. Rollbacks use a newer generation rather than reactivating history.
-    classification_policy_generation: PositiveInt = 1
+    classification_policy_generation: PositiveInt = Field(1, le=2**31 - 1)
 
     @model_validator(mode="before")
     @classmethod

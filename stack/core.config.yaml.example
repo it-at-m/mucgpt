@@ -57,6 +57,52 @@ canvas_allowed_html_tags: ["u"]
 # hosted on these hosts server-side (https only). Empty list (code default):
 # every link stays sanitized.
 allowed_link_domains: ["*.muenchen.de"]
+# Central classification catalogs (confidentiality and personal data). Empty
+# by default; levels are referenced by `id`, `value` is the comparable rank and
+# must be unique per dimension and never reused. A configured dimension needs
+# at least one level with supported: true. Values are shown verbatim (not
+# translated); colors are semantic roles: neutral | info | success | warning |
+# danger | brand. Override via MUCGPT_CORE_CLASSIFICATIONS (JSON object): keys
+# merge with this section, {} keeps all levels, and a dimension key replaces
+# only that dimension's levels list. To clear both dimensions, use
+# {"confidentiality": {"levels": []}, "personal_data": {"levels": []}}.
+classifications:
+  confidentiality:
+    levels:
+      - id: "public"
+        value: 0
+        title: "Public"
+        description: "Data that is approved for publication."
+        info_url: "https://intranet.example.org/data-classification#public"
+        icon: "globe"
+        color: "neutral"
+        supported: true
+      - id: "internal"
+        value: 1
+        title: "Internal"
+        description: "Data for internal use only."
+        info_url: "https://intranet.example.org/data-classification#internal"
+        icon: "shield"
+        color: "info"
+        supported: true
+  personal_data:
+    levels:
+      - id: "none"
+        value: 0
+        title: "No personal data"
+        description: "Content that does not relate to a natural person."
+        info_url: "https://intranet.example.org/privacy#none"
+        icon: "person"
+        color: "neutral"
+        supported: true
+      - id: "personal"
+        value: 1
+        title: "Personal data"
+        description: "Content that relates to a natural person."
+        info_url: "https://intranet.example.org/privacy#personal-data"
+        icon: "person"
+        color: "warning"
+        supported: true
 app_version: "2.0"
 frontend_version: "0.0.2"
 assistant_version: "0.0.3"
@@ -81,13 +127,35 @@ db:
   # Demo value for the local stack only (matches POSTGRES_PASSWORD in docker-compose.yml).
   # For real deployments provide it via MUCGPT_CORE_DB__PASSWORD instead of storing it here.
   password: "admin"
+  # Per-process psycopg pools. Keep the sum across replicas below the server's
+  # max_connections. See docs/operations/documents.md.
+  pool_min_size: 4
+  pool_max_size: 20
+  pool_timeout: 30.0
+  connect_timeout: 10.0
+  # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
+  statement_timeout: 60.0
 
 # Document-library ingestion bounds (MUCGPT_CORE_DOCUMENTS__MAX_UPLOAD_BYTES, etc.).
 # Accepted extracted text is retained verbatim; original binaries are not stored.
 documents:
   max_upload_bytes: 104857600
   max_text_bytes: 5242880
+  parser_response_max_bytes: 10485760
   preview_max_chars: 1000
+  # Deadlines in seconds for a whole upload/deletion. cleanup_timeout bounds the
+  # cleanup after a failed upload and is additional to ingestion_timeout.
+  # See docs/operations/documents.md#document-operation-deadlines for sizing guidance.
+  # xberg_timeout remains the HTTP inactivity timeout; the ingestion deadline
+  # rejects late parse results but cannot interrupt a running decode worker.
+  ingestion_timeout: 300.0
+  deletion_timeout: 90.0
+  cleanup_timeout: 60.0
+  # Retry stale processing/deleting rows so their quota slots return.
+  recovery_enabled: true
+  recovery_interval_seconds: 300.0
+  recovery_stale_after_seconds: 900.0
+  recovery_batch_size: 50
   guardrails:
     # Detect personal data and secrets in extracted text. Flagged documents show
     # a warning and must be confirmed once before their text is stored. Findings
@@ -108,7 +176,13 @@ compliance_cache_ttl_seconds: 1800
 # Parsing settings
 parser_backend: "xberg"
 xberg_url: "http://xberg-full:8000"
+# HTTP inactivity timeout for one parser request.
 xberg_timeout: 120.0
+# Deadline for one /v1/parse request; a result that arrives later is rejected
+# (the document upload path uses documents.ingestion_timeout instead). A decode
+# worker cannot be interrupted, so the response may arrive after the deadline;
+# the byte cap bounds the work, not the elapsed time.
+parse_timeout: 180.0
 
 # Langfuse is configured via the standard environment variables
 # LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_HOST; the Langfuse SDK

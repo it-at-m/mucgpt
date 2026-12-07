@@ -265,3 +265,77 @@ def test_enabled_transcription_without_model_stays_disabled_with_warning(
     assert any(
         "transcription_model is not set" in record.message for record in caplog.records
     )
+
+
+@pytest.mark.integration
+def test_config_endpoint_reports_empty_classifications_by_default(test_client):
+    """Unconfigured dimensions are exposed as empty level lists."""
+    mock_settings = Settings(classifications={})
+    with patch("api.routers.system_router.settings", mock_settings):
+        response = test_client.get("/config", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["classifications"] == {
+        "confidentiality": {"levels": []},
+        "personal_data": {"levels": []},
+    }
+
+
+@pytest.mark.integration
+def test_config_endpoint_exposes_classification_levels_ordered_by_value(test_client):
+    """Levels carry every configured property and are sorted by rank."""
+    mock_settings = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {
+                        "id": "internal",
+                        "value": 1,
+                        "title": "Intern",
+                        "description": "Daten für den internen Dienstgebrauch.",
+                        "info_url": "https://intranet.example.org/datenklassifikation#intern",
+                        "icon": "shield",
+                        "color": "info",
+                    },
+                    {"id": "public", "value": 0, "title": "Öffentlich"},
+                ]
+            },
+            "personal_data": {
+                "levels": [
+                    {
+                        "id": "none",
+                        "value": 0,
+                        "title": "Keine personenbezogenen Daten",
+                    },
+                    {
+                        "id": "personal",
+                        "value": 1,
+                        "title": "Personenbezogene Daten",
+                        "icon": "person",
+                        "color": "warning",
+                        "supported": False,
+                    },
+                ]
+            },
+        }
+    )
+    with patch("api.routers.system_router.settings", mock_settings):
+        response = test_client.get("/config", headers=headers)
+
+    assert response.status_code == 200
+    classifications = response.json()["classifications"]
+    confidentiality = classifications["confidentiality"]["levels"]
+    assert [level["value"] for level in confidentiality] == [0, 1]
+    assert confidentiality[1] == {
+        "id": "internal",
+        "value": 1,
+        "title": "Intern",
+        "description": "Daten für den internen Dienstgebrauch.",
+        "info_url": "https://intranet.example.org/datenklassifikation#intern",
+        "icon": "shield",
+        "color": "info",
+        "supported": True,
+    }
+    personal_data = classifications["personal_data"]["levels"]
+    assert [level["id"] for level in personal_data] == ["none", "personal"]
+    assert personal_data[1]["supported"] is False

@@ -66,6 +66,59 @@ canvas_allowed_html_tags: ["u"]
 # every link stays sanitized.
 allowed_link_domains: ["*.muenchen.de"]
 
+# Central classification catalogs. Two independent dimensions: confidentiality
+# and personal data. Empty by default — a dimension without levels is "not
+# configured". Features that classify documents, chats, MCP sources or
+# assistants use these levels later. Levels are referenced by `id`; `value` is
+# the comparable rank (higher = more sensitive), must be unique per dimension
+# and must never be reused. A dimension that has levels needs at least one
+# with supported: true; supported: false retires a level while keeping
+# existing classifications readable. Values are configured and shown verbatim
+# (not translated). Colors are semantic roles (neutral | info | success |
+# warning | danger | brand), not raw color values.
+# Override via MUCGPT_CORE_CLASSIFICATIONS (JSON object). Keys merge with the
+# YAML section: {} keeps all levels, and a dimension key replaces only that
+# dimension's levels list. To clear both dimensions, use
+# {"confidentiality": {"levels": []}, "personal_data": {"levels": []}}.
+classifications:
+  confidentiality:
+    levels:
+      # Fictional sample levels for a deployment.
+      - id: "public"
+        value: 0
+        title: "Public"
+        description: "Data that is approved for publication."
+        info_url: "https://intranet.example.org/data-classification#public"
+        icon: "globe"
+        color: "neutral"
+        supported: true
+      - id: "internal"
+        value: 1
+        title: "Internal"
+        description: "Data for internal use only."
+        info_url: "https://intranet.example.org/data-classification#internal"
+        icon: "shield"
+        color: "info"
+        supported: true
+  personal_data:
+    levels:
+      - id: "none"
+        value: 0
+        title: "No personal data"
+        description: "Content that does not relate to a natural person."
+        info_url: "https://intranet.example.org/privacy#none"
+        icon: "person"
+        color: "neutral"
+        supported: true
+      - id: "personal"
+        value: 1
+        title: "Personal data"
+        description: "Content that relates to a natural person."
+        info_url: "https://intranet.example.org/privacy#personal-data"
+        icon: "person"
+        color: "warning"
+        supported: true
+
 frontend_version: "unknown"
 assistant_version: "unknown"
 footer_link_url: ""
@@ -89,13 +142,39 @@ db:
   user: "admin"
   # Provide via environment variable MUCGPT_CORE_DB__PASSWORD instead of storing it here.
   # password: "admin"
+  # Per-process psycopg pools (documents and conversation persistence). The sum
+  # across replicas, including unpooled document-lock sessions, must stay below
+  # the server's max_connections. See docs/operations/documents.md.
+  pool_min_size: 4
+  pool_max_size: 20
+  # Seconds to wait for a pooled connection and to establish one.
+  pool_timeout: 30.0
+  connect_timeout: 10.0
+  # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
+  statement_timeout: 60.0
 
 # Document-library ingestion bounds (MUCGPT_CORE_DOCUMENTS__MAX_UPLOAD_BYTES, etc.).
 # Accepted extracted text is retained verbatim; original binaries are not stored.
 documents:
   max_upload_bytes: 104857600
   max_text_bytes: 5242880
+  parser_response_max_bytes: 10485760
   preview_max_chars: 1000
+  # Deadlines in seconds for a whole upload/deletion. cleanup_timeout bounds the
+  # cleanup after a failed upload and is additional to ingestion_timeout.
+  # See docs/operations/documents.md#document-operation-deadlines for sizing guidance.
+  # xberg_timeout remains the HTTP inactivity timeout; the ingestion deadline
+  # rejects late parse results but cannot interrupt a running decode worker.
+  ingestion_timeout: 300.0
+  deletion_timeout: 90.0
+  cleanup_timeout: 60.0
+  # Retry stale processing/deleting rows on an interval so their quota slots
+  # return without manual intervention. Rows are only reclaimed when no worker
+  # holds their document lock and they are older than the stale threshold.
+  recovery_enabled: true
+  recovery_interval_seconds: 300.0
+  recovery_stale_after_seconds: 900.0
+  recovery_batch_size: 50
   guardrails:
     # Detect personal data and secrets in extracted text. Flagged documents show
     # a warning and must be confirmed once before their text is stored. Findings

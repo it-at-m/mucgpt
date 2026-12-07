@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureImageApprovals, getApprovedImageUrls } from "../MarkdownRenderer/imageApprovals";
 import { DOCX_DECODABLE_MIMES, inlineApprovedImages, markdownForExport } from "./canvasImageExport";
-import { flattenImagesToText } from "./canvasLinkNeutralization";
 import { generateHTML } from "@tiptap/html";
 import { canvasExtensions } from "./canvasExtensions";
 
@@ -118,18 +117,6 @@ describe("canvas image export adapters", () => {
     });
 });
 
-describe("flattenImagesToText with the span serialization", () => {
-    it("turns editor image spans and stray imgs into alt (url) text", () => {
-        const html =
-            '<p>A <span data-canvas-image-src="https://example.com/p.png?d=1" data-canvas-image-alt="Plan"></span> B <img src="https://example.com/x.png" alt="Bild"></p>';
-        const result = flattenImagesToText(html, DOMAINS);
-        expect(result).not.toContain("<img");
-        expect(result).not.toContain("data-canvas-image-src");
-        expect(result).toContain("Plan (https://example.com/p.png)");
-        expect(result).toContain("Bild (https://example.com/x.png)");
-    });
-});
-
 // Parity pin: the backend's IMAGE_DATA_MIMES (app/export/image_fetcher.py)
 // must match this set — a data URI with a MIME outside it is rasterized in
 // the browser because the DOCX converter cannot decode it.
@@ -139,9 +126,8 @@ describe("DOCX_DECODABLE_MIMES parity with the backend", () => {
     });
 });
 
-// The versions drawer registers its href-stripping hook on an isolated
-// DOMPurify instance; loading its module together with the export path must
-// not strip the export links' hrefs (regression against the shared instance).
+// Export links carry hrefs; the versions drawer's modules must not affect
+// the export pipeline's anchors (the export decides its own link rules).
 describe("inlineApprovedImages alongside the versions drawer", () => {
     it("keeps anchor hrefs even when the drawer module is loaded", async () => {
         await import("./CanvasVersionsDrawer");

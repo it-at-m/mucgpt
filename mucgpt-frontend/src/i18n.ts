@@ -216,7 +216,8 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Agent schreibt…",
                         limit_warning: "Text zu lang: der ausgegraute Bereich wird nicht vom Agenten gelesen, bleibt aber im Chat gespeichert.",
-                        limit_paste_clipped: "Der eingefügte Text wurde auf {{limit}} Zeichen begrenzt.",
+                        limit_reject_blocked:
+                            "Die Änderung konnte nicht verworfen werden. Kürze den Text außerhalb der markierten Änderungen und versuche es erneut.",
                         limit_persist_notice:
                             "Das Dokument übersteigt das Speichern-Limit. Es bleibt lesbar und exportierbar, aber der Agent bearbeitet es nicht — verkleinere den Inhalt, um die Bearbeitung wieder zu aktivieren.",
                         split_divider: "Canvas-Breite anpassen",
@@ -227,6 +228,19 @@ i18n
                             insert_into_chat: "In Chat übernehmen",
                             agent_revise: "Agent soll das überarbeiten",
                             agent_revise_template: "Bitte überarbeite den folgenden markierten Text aus dem Canvas:\n\n{{selection}}"
+                        },
+                        review: {
+                            pending_one: "1 Änderung zu prüfen",
+                            pending_other: "{{count}} Änderungen zu prüfen",
+                            hint: "Klicke neu markierten Text an, um die Änderung zu übernehmen. Durchgestrichenen entfernten Text anklicken, um ihn abzulehnen. Die Schaltflächen ✓ und ✕ an jeder Änderung erledigen dies auch per Tastatur. Nicht geprüfte Änderungen werden bei der nächsten Nachricht an den Assistenten automatisch übernommen.",
+                            accept_all: "Alle übernehmen",
+                            reject_all: "Alle ablehnen",
+                            added_text: "Hinzugefügter Text:",
+                            removed_text: "Entfernter Text:",
+                            accept_new: "Neuen Text übernehmen",
+                            keep_old: "Alten Text behalten",
+                            remove_old: "Alten Text entfernen",
+                            remove_new: "Neuen Text entfernen"
                         },
                         toolbar: {
                             label: "Canvas-Werkzeuge",
@@ -272,10 +286,15 @@ i18n
                             manual_group: "Gespeicherte Versionen",
                             auto_group: "Verlauf",
                             restore: "Wiederherstellen",
+                            close: "Versionen schließen",
+                            diff_caption: "Unterschied zum aktuellen Text",
+                            no_difference: "Kein Unterschied zum aktuellen Text",
                             empty: "Noch keine Versionen gespeichert.",
                             source_manual: "Manuell gespeichert",
-                            source_agent: "Nach Agent-Bearbeitung",
+                            source_agent: "Vor Agent-Änderung",
+                            source_agent_result: "Nach Agent-Änderung",
                             source_restore: "Wiederhergestellt",
+                            source_restore_before: "Vor Wiederherstellung",
                             source_autosave: "Automatische Sicherung",
                             source_cleared: "Geleert",
                             source_local: "Nur lokal (überschrieben)"
@@ -1236,7 +1255,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Agent is writing…",
                         limit_warning: "Text too long: the greyed-out section is not read by the agent but stays saved with the chat.",
-                        limit_paste_clipped: "The pasted text was clipped to {{limit}} characters.",
+                        limit_reject_blocked: "The change could not be rejected. Shorten the text outside the marked changes and try again.",
                         limit_persist_notice:
                             "The document exceeds the persistence limit. It stays readable and exportable, but the agent will not edit it — reduce the content to re-enable agent editing.",
                         split_divider: "Resize canvas",
@@ -1247,6 +1266,19 @@ i18n
                             insert_into_chat: "Transfer to chat",
                             agent_revise: "Let the agent revise this",
                             agent_revise_template: "Please revise the following selected passage from the canvas:\n\n{{selection}}"
+                        },
+                        review: {
+                            pending_one: "1 change to review",
+                            pending_other: "{{count}} changes to review",
+                            hint: "Click highlighted new text to accept a change. Click struck-through removed text to reject it. The ✓ and ✕ buttons next to each change can also be operated via the keyboard. Unreviewed changes are applied automatically with the next message to the assistant.",
+                            accept_all: "Accept all",
+                            reject_all: "Reject all",
+                            added_text: "Added text:",
+                            removed_text: "Removed text:",
+                            accept_new: "Accept new text",
+                            keep_old: "Keep old text",
+                            remove_old: "Remove old text",
+                            remove_new: "Remove new text"
                         },
                         toolbar: {
                             label: "Canvas tools",
@@ -1291,10 +1323,15 @@ i18n
                             manual_group: "Saved versions",
                             auto_group: "History",
                             restore: "Restore",
+                            close: "Close versions",
+                            diff_caption: "Difference from the current text",
+                            no_difference: "No difference from the current text",
                             empty: "No versions saved yet.",
                             source_manual: "Manually saved",
-                            source_agent: "After agent edit",
+                            source_agent: "Before agent change",
+                            source_agent_result: "After agent change",
                             source_restore: "Restored",
+                            source_restore_before: "Before restore",
                             source_autosave: "Automatic backup",
                             source_cleared: "Cleared",
                             source_local: "Local only (replaced)"
@@ -2284,7 +2321,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Agent schreibt…",
                         limit_warning: "Text zu lang: da ausgegraute Bereich wird vom Agenten ned glesen, bleibts aber im Chat gspeichert.",
-                        limit_paste_clipped: "Da eingfügte Text is auf {{limit}} Zeichn begrenzt worn.",
+                        limit_reject_blocked: "Di Änderung hod ned verworfn werne köna. Kiaz den Text außahoib vo de markiertn Änderunga und versuachs nomoi.",
                         limit_persist_notice:
                             "Des Dokument is gräßer wias Speichan-Limit. Es bleibd lesbar und exportierbar, oba da Agent bearbatd es ned — mach an Inhalt kleana, damid da Agent wida bearbatn ko.",
                         split_divider: "Canvas-Breit apassn",
@@ -2295,6 +2332,19 @@ i18n
                             insert_into_chat: "In Chat übernehma",
                             agent_revise: "Agent soi des überarbeite",
                             agent_revise_template: "Bitte überarbeit da folgende markierte Text aus'm Canvas:\n\n{{selection}}"
+                        },
+                        review: {
+                            pending_one: "1 Änderung zum Prüfa",
+                            pending_other: "{{count}} Änderungen zum Prüfa",
+                            hint: "Klick auf neu markiertn Text, um de Änderung z' übernehma. Auf durchgstrichna entfernten Text klicka, um eahm abz'lehna. De Schaltflächn ✓ und ✕ bei jeder Änderung machn des a per Tastatur. Ned ogschaugte Änderungen wern bei da nächstn Nochricht an Assistentn automatisch übernomma.",
+                            accept_all: "Alle übernehma",
+                            reject_all: "Alle ab'lehna",
+                            added_text: "Dazugfügter Text:",
+                            removed_text: "Entfernter Text:",
+                            accept_new: "Neien Text übernehma",
+                            keep_old: "Altn Text behoidn",
+                            remove_old: "Altn Text entfern",
+                            remove_new: "Neien Text entfern"
                         },
                         toolbar: {
                             label: "Canvas-Werkzeig",
@@ -2340,10 +2390,15 @@ i18n
                             manual_group: "Gspeicherte Versionen",
                             auto_group: "Verlauf",
                             restore: "Wiedaherstejn",
+                            close: "Versionen schliaßn",
+                            diff_caption: "Untaschied zum aktuelln Text",
+                            no_difference: "Koan Untaschied zum aktuelln Text",
                             empty: "No koane Versionen gspeichert.",
                             source_manual: "Manuell gspeichert",
-                            source_agent: "Noch da Agent-Bearbeitung",
+                            source_agent: "Vor da Agent-Änderung",
+                            source_agent_result: "Nach da Agent-Änderung",
                             source_restore: "Wiedahergstellt",
+                            source_restore_before: "Vor da Wiederherstellung",
                             source_autosave: "Automatisch gsichert",
                             source_cleared: "Gleert",
                             source_local: "Nur lokal (überschrieben)"
@@ -3211,7 +3266,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "L'agent écrit…",
                         limit_warning: "Texte trop long : la partie grisée n'est pas lue par l'agent mais reste enregistrée avec le chat.",
-                        limit_paste_clipped: "Le texte collé a été limité à {{limit}} caractères.",
+                        limit_reject_blocked: "La modification n'a pas pu être rejetée. Raccourcissez le texte hors des modifications marquées et réessayez.",
                         limit_persist_notice:
                             "Le document dépasse la limite de persistance. Il reste lisible et exportable, mais l'agent ne le modifiera pas — réduisez le contenu pour réactiver l'édition par l'agent.",
                         split_divider: "Redimensionner le canvas",
@@ -3222,6 +3277,19 @@ i18n
                             insert_into_chat: "Transférer dans le chat",
                             agent_revise: "Faire réviser par l'agent",
                             agent_revise_template: "Veuillez réviser le passage suivant sélectionné dans le canvas :\n\n{{selection}}"
+                        },
+                        review: {
+                            pending_one: "1 modification à examiner",
+                            pending_other: "{{count}} modifications à examiner",
+                            hint: "Cliquez sur le nouveau texte surligné pour accepter une modification. Cliquez sur le texte supprimé et barré pour la rejeter. Les boutons ✓ et ✕ à côté de chaque modification font de même au clavier. Les modifications non examinées sont appliquées automatiquement lors du prochain message à l'assistant.",
+                            accept_all: "Tout accepter",
+                            reject_all: "Tout rejeter",
+                            added_text: "Texte ajouté :",
+                            removed_text: "Texte supprimé :",
+                            accept_new: "Accepter le nouveau texte",
+                            keep_old: "Garder l'ancien texte",
+                            remove_old: "Supprimer l'ancien texte",
+                            remove_new: "Supprimer le nouveau texte"
                         },
                         toolbar: {
                             label: "Outils du canvas",
@@ -3267,10 +3335,15 @@ i18n
                             manual_group: "Versions enregistrées",
                             auto_group: "Historique",
                             restore: "Restaurer",
+                            close: "Fermer les versions",
+                            diff_caption: "Différence avec le texte actuel",
+                            no_difference: "Aucune différence avec le texte actuel",
                             empty: "Aucune version enregistrée pour le moment.",
                             source_manual: "Enregistré manuellement",
-                            source_agent: "Après modification par l'agent",
+                            source_agent: "Avant la modification par l'agent",
+                            source_agent_result: "Après la modification par l'agent",
                             source_restore: "Restauré",
+                            source_restore_before: "Avant la restauration",
                             source_autosave: "Sauvegarde automatique",
                             source_cleared: "Vidé",
                             source_local: "Local uniquement (remplacé)"
@@ -4199,7 +4272,7 @@ i18n
                         panel_title: "Canvas",
                         status_writing: "Агент пише…",
                         limit_warning: "Текст задовгий: сіру частину агент не читає, але вона зберігається разом із чатом.",
-                        limit_paste_clipped: "Вставлений текст було обрізано до {{limit}} символів.",
+                        limit_reject_blocked: "Зміну не вдалося відхилити. Скоротіть текст поза позначеними змінами та спробуйте ще раз.",
                         limit_persist_notice:
                             "Документ перевищує ліміт збереження. Він залишається доступним для читання та експорту, але агент не редагуватиме його — зменшіть вміст, щоб знову увімкнути редагування агентом.",
                         split_divider: "Змінити ширину canvas",
@@ -4210,6 +4283,21 @@ i18n
                             insert_into_chat: "Перенести в чат",
                             agent_revise: "Доручити агенту доопрацювати",
                             agent_revise_template: "Будь ласка, доопрацюйте наступний виділений текст із canvas:\n\n{{selection}}"
+                        },
+                        review: {
+                            pending_one: "{{count}} зміна до перевірки",
+                            pending_few: "{{count}} зміни до перевірки",
+                            pending_many: "{{count}} змін до перевірки",
+                            pending_other: "{{count}} змін до перевірки",
+                            hint: "Натисніть на виділений новий текст, щоб прийняти зміну. Натисніть на закреслений вилучений текст, щоб відхилити її. Кнопки ✓ і ✕ біля кожної зміни роблять те саме з клавіатури. Непереглянуті зміни застосовуються автоматично під час наступного повідомлення асистенту.",
+                            accept_all: "Прийняти всі",
+                            reject_all: "Відхилити всі",
+                            added_text: "Доданий текст:",
+                            removed_text: "Вилучений текст:",
+                            accept_new: "Прийняти новий текст",
+                            keep_old: "Залишити старий текст",
+                            remove_old: "Видалити старий текст",
+                            remove_new: "Видалити новий текст"
                         },
                         toolbar: {
                             label: "Інструменти canvas",
@@ -4255,10 +4343,15 @@ i18n
                             manual_group: "Збережені версії",
                             auto_group: "Історія",
                             restore: "Відновити",
+                            close: "Закрити версії",
+                            diff_caption: "Різниця з поточним текстом",
+                            no_difference: "Без змін щодо поточного тексту",
                             empty: "Ще немає збережених версій.",
                             source_manual: "Збережено вручну",
-                            source_agent: "Після редагування агентом",
+                            source_agent: "До зміни агента",
+                            source_agent_result: "Після зміни агента",
                             source_restore: "Відновлено",
+                            source_restore_before: "До відновлення",
                             source_autosave: "Автоматичне резервне копіювання",
                             source_cleared: "Очищено",
                             source_local: "Лише локально (перезаписано)"

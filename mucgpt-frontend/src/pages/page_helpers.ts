@@ -216,15 +216,20 @@ export async function handleRegenerate(
 export interface CanvasWiring {
     /** Current canvas state; null when the canvas is closed or empty */
     getCanvasState: () => CanvasState | null;
+    /** Synchronously before the request is built: settles a pending canvas
+     * review (approval default), so the agent always works with reviewed text
+     * and the reviewed content is part of the captured canvas state. */
+    settleCanvasReview?: () => void;
     /** Configured editor limit (canvas_editor_max_chars): bounds the canvas
      * stream-event payload guard, since the backend tools accept content up to
      * the configured CANVAS_CONTENT_MAX_CHARS. */
     streamContentLimit: number;
     /** Applies one streamed canvas chunk (STARTED/APPEND/UPDATE) into the editor */
     onStreamEvent: (event: CanvasStreamEvent) => void;
-    /** RUN_STARTED: lock the editor and take a pre-run snapshot */
+    /** RUN_STARTED: lock the editor (reviews were settled when the message was
+     * submitted; the write baseline is stored with the first content event) */
     onRunStarted: () => void;
-    /** RUN_FINISHED/RUN_ERROR: post-run snapshot and unlock */
+    /** RUN_FINISHED/RUN_ERROR: turn written canvas content into review markup and unlock */
     onRunFinished: () => void;
     /** Synchronously at a fresh conversation's first request: captures the
      * current canvas content for the failed-request draft recovery, before
@@ -407,6 +412,12 @@ export const makeApiRequest = async (
             fetchHistory?.();
         }
     }
+
+    // Pending canvas reviews are settled with the submit, before the fresh
+    // capture: the new-conversation path awaits the placeholder creation while
+    // the old conversation's review controls stay live, and the capture must
+    // already hold the settled text for the request to match the canvas.
+    canvasWiring?.settleCanvasReview?.();
 
     /** Fails the request, discarding an orphaned first persisted conversation. */
     const abortRequest = async (error: unknown): Promise<never> => {

@@ -14,7 +14,9 @@ class DocumentCatalogManager:
     async def init(settings: Settings) -> None:
         if DocumentCatalogManager._engine is not None:
             return
-        engine, factory = create_engine_and_session_factory(settings)
+        engine, factory = create_engine_and_session_factory(
+            settings, application_name="mucgpt-catalog"
+        )
         DocumentCatalogManager._engine = engine
         DocumentCatalogManager._session_factory = factory
 

@@ -27,7 +27,9 @@ from database.session import create_engine_and_session_factory
 logger = getLogger()
 
 
-def _create_connection_args(settings: Settings) -> dict[str, Any]:
+def _create_connection_args(
+    settings: Settings, application_name: str = "mucgpt"
+) -> dict[str, Any]:
     """Create PostgreSQL connection parameters from settings."""
     db = settings.db
     return {
@@ -38,6 +40,19 @@ def _create_connection_args(settings: Settings) -> dict[str, Any]:
         "password": db.password.get_secret_value(),
         "autocommit": True,
         "prepare_threshold": 0,
+        # Bound one connect attempt so a pool worker cannot hang forever and
+        # silently shrink the pool while operations queue behind it.
+        "connect_timeout": max(1, round(db.connect_timeout)),
+        # Attribute this pool's sessions in pg_stat_activity.
+        "application_name": application_name,
+        # Detect a peer that vanished instead of leaving a leased connection and
+        # its transaction blocked forever. A server-side statement timeout cannot
+        # fire when the connection itself is gone, so TCP keepalives are what end
+        # a stuck read (~2 minutes with these values) and let psycopg discard it.
+        "keepalives": 1,
+        "keepalives_idle": 60,
+        "keepalives_interval": 10,
+        "keepalives_count": 6,
         # Return rows as dicts so queries can read columns by name. The
         # AsyncPostgresSaver sets this on its own cursors regardless.
         "row_factory": dict_row,
@@ -119,12 +134,16 @@ class PersistanceHelpers:
             return
         pool = AsyncConnectionPool[AsyncConnection[dict[str, Any]]](
             conninfo="",
-            max_size=20,
+            min_size=settings.db.pool_min_size,
+            max_size=settings.db.pool_max_size,
+            timeout=settings.db.pool_timeout,
             open=False,
             check=AsyncConnectionPool[AsyncConnection[dict[str, Any]]].check_connection,
-            kwargs=_create_connection_args(settings),
+            kwargs=_create_connection_args(settings, "mucgpt-conversations"),
         )
-        engine, session_factory = create_engine_and_session_factory(settings)
+        engine, session_factory = create_engine_and_session_factory(
+            settings, application_name="mucgpt-chats"
+        )
         try:
             await pool.open()
             checkpointer = FencedPostgresSaver(conn=pool)
@@ -389,7 +408,7 @@ class PersistanceHelpers:
                     "UPDATE chats SET deleted_at = COALESCE(deleted_at, now()), "
                     "chat_title = 'New Chat', assistant_id = NULL, "
                     "document_ids = '[]', document_names = '{}', "
-                    "approved_images = '[]', rejected_images = '[]' "
+                    "approved_images = '[]', rejected_images = '[]', favorite = false "
                     "WHERE conversation_id = %s",
                     (conversation_id,),
                 )
@@ -450,6 +469,15 @@ class PersistanceHelpers:
         async with factory.begin() as session:
             return await ConversationRepository(session).set_approved_images(
                 user_id, conversation_id, approved_images, rejected_images
+            )
+
+    @staticmethod
+    async def set_favorite(user_id: str, conversation_id: str, favorite: bool) -> bool:
+        """Update favorite state for a live conversation owned by user_id."""
+        factory = PersistanceHelpers._get_session_factory()
+        async with factory.begin() as session:
+            return await ConversationRepository(session).set_favorite(
+                user_id, conversation_id, favorite
             )
 
     @staticmethod

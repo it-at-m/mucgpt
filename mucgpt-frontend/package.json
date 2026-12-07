@@ -18,7 +18,7 @@
         "@tiptap/pm": "3.33.0",
         "@tiptap/react": "3.33.0",
         "@tiptap/starter-kit": "3.33.0",
-        "dompurify": "3.4.17",
+        "dompurify": "3.5.1",
         "i18next": "26.7.1",
         "idb": "8.0.4",
         "markmap-common": "0.18.9",
@@ -85,10 +85,10 @@
         "global-agent": "4.1.6",
         "glob": "14.0.6",
         "filelist": "2.0.2",
-        "minimatch@^10.0.0": "11.0.8",
+        "minimatch@^10.0.0": "11.0.10",
         "katex": "0.19.1",
         "markdown-it": "15.0.3",
-        "minimatch": "11.0.8",
+        "minimatch": "11.0.10",
         "deepmerge": "4.3.1",
         "sharp": "0.35.5",
         "zod": "4.6.7",
@@ -126,5 +126,5 @@
         "watch": "tsc && vite build --watch"
     },
     "type": "module",
-    "version": "1.20.1"
+    "version": "1.24.0"
 }

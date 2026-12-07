@@ -29,6 +29,7 @@ from api.api_models import (
     ChatCompletionRequest,
     ChatTitleResult,
     ConversationAssistantRebindRequest,
+    ConversationFavoriteRequest,
     ConversationMessage,
     ConversationMetadata,
     ConversationRenameRequest,
@@ -271,6 +272,26 @@ async def rebind_conversation_assistant(
         if await PersistanceHelpers.conversation_exists(conversation_id):
             raise HTTPException(status_code=403, detail="Conversation access denied")
         raise HTTPException(status_code=404, detail="Conversation not found")
+
+
+@router.put(
+    "/conversations/{conversation_id}/favorite",
+    summary="Set conversation favorite state",
+    status_code=204,
+    responses={403: {"description": "Forbidden"}, 404: {"description": "Not found"}},
+)
+async def put_conversation_favorite(
+    conversation_id: str,
+    request: ConversationFavoriteRequest,
+    user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+) -> Response:
+    """Persist whether the authenticated owner protects this conversation."""
+    await _authorize_conversation_access(conversation_id, user_info.user_id)
+    if not await PersistanceHelpers.set_favorite(
+        user_info.user_id, conversation_id, request.favorite
+    ):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return Response(status_code=204)
 
 
 @router.delete(

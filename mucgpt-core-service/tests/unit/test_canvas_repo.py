@@ -143,6 +143,7 @@ async def test_erase_conversation_cascades_canvas_in_one_transaction(
 
     executed = [call.args[0] for call in connection.execute.await_args_list]
     assert any("UPDATE chats" in sql for sql in executed)
+    assert any("favorite = false" in sql for sql in executed)
     assert any("DELETE FROM canvas_documents" in sql for sql in executed)
     eraser.assert_awaited_once()
     transaction.__aexit__.assert_awaited_once_with(None, None, None)

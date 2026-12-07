@@ -28,9 +28,9 @@ from core.virtual_file_system_helper import (
     FileStoreManager,
     get_document_namespace,
     get_document_path,
-    get_document_storage_key,
 )
 from database.document_catalog import DocumentCatalogManager
+from database.document_repo import DocumentRepository
 
 pytestmark = [
     pytest.mark.integration,
@@ -39,6 +39,11 @@ pytestmark = [
         reason="real PostgreSQL opt-in required",
     ),
 ]
+
+
+async def _catalog_document(user_id: str, document_id: str):
+    async with DocumentCatalogManager.get_session_factory()() as session:
+        return await DocumentRepository(session).get_document(user_id, document_id)
 
 
 def _browser_history(*turns: tuple[str, str], prompt: str) -> list[dict[str, str]]:
@@ -182,14 +187,18 @@ async def test_uploaded_attachment_is_read_immediately_and_remains_safe_through_
         unselected_text = "Unselected owner attachment"
         foreign_text = "Foreign confidential attachment"
         harness.parser.text = extracted_text
-        uploaded = await harness.upload_document("council-decision.txt", b"source")
+        uploaded = await harness.upload_confirmed_document(
+            "council-decision.txt", b"source"
+        )
 
-        assert uploaded.status_code == 201
+        assert uploaded.status_code == 200
         document_id = str(UUID(uploaded.json()["id"]))
         document_path = get_document_path(document_id)
+        catalog_document = await _catalog_document(harness.owner.user_id, document_id)
+        assert catalog_document is not None and catalog_document.storage_key is not None
         stored_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
-            get_document_storage_key(document_id),
+            catalog_document.storage_key,
         )
         assert stored_document is not None
         assert stored_document.value["content"] == extracted_text
@@ -197,15 +206,19 @@ async def test_uploaded_attachment_is_read_immediately_and_remains_safe_through_
         # Another owner document is uploaded but never selected: its content may
         # not reach any request, just like another user's document.
         harness.parser.text = unselected_text
-        unselected_upload = await harness.upload_document("unselected.txt", b"unused")
-        assert unselected_upload.status_code == 201
+        unselected_upload = await harness.upload_confirmed_document(
+            "unselected.txt", b"unused"
+        )
+        assert unselected_upload.status_code == 200
 
         # A different user's document must be rejected before a conversation or
         # checkpoint can be created for the owner.
         harness.parser.text = foreign_text
         with harness.as_user(harness.foreign_user) as foreign_harness:
-            foreign_upload = await foreign_harness.upload_document("foreign.txt", b"x")
-        assert foreign_upload.status_code == 201
+            foreign_upload = await foreign_harness.upload_confirmed_document(
+                "foreign.txt", b"x"
+            )
+        assert foreign_upload.status_code == 200
         foreign_document_id = str(UUID(foreign_upload.json()["id"]))
         foreign_conversation_id = f"foreign-attachment-{uuid4()}"
         rejected_foreign = await harness.client.post(
@@ -355,13 +368,13 @@ async def test_persisted_chat_replaces_preserves_and_detaches_document_selection
     """Persist only this turn's authorized selection and revoke detached file access."""
     async with postgres_http_harness(monkeypatch) as harness:
         harness.parser.text = "First attachment"
-        first_upload = await harness.upload_document("first.txt", b"first")
-        assert first_upload.status_code == 201
+        first_upload = await harness.upload_confirmed_document("first.txt", b"first")
+        assert first_upload.status_code == 200
         first_id = str(UUID(first_upload.json()["id"]))
 
         harness.parser.text = "Second attachment"
-        second_upload = await harness.upload_document("second.txt", b"second")
-        assert second_upload.status_code == 201
+        second_upload = await harness.upload_confirmed_document("second.txt", b"second")
+        assert second_upload.status_code == 200
         second_id = str(UUID(second_upload.json()["id"]))
         first_path = get_document_path(first_id)
         second_path = get_document_path(second_id)
@@ -483,8 +496,8 @@ async def test_parallel_chats_can_read_the_same_selected_document(monkeypatch) -
     async with postgres_http_harness(monkeypatch) as harness:
         extracted_text = "A document available to concurrent chats"
         harness.parser.text = extracted_text
-        uploaded = await harness.upload_document("shared.txt", b"shared")
-        assert uploaded.status_code == 201
+        uploaded = await harness.upload_confirmed_document("shared.txt", b"shared")
+        assert uploaded.status_code == 200
         document_id = str(UUID(uploaded.json()["id"]))
         document_path = get_document_path(document_id)
         first_model = harness.set_model_script(
@@ -560,13 +573,17 @@ async def test_document_insert_does_not_block_chats_reading_other_documents(
     """An in-progress upload remains isolated from chats reading existing documents."""
     async with postgres_http_harness(monkeypatch) as harness:
         harness.parser.text = "First existing document"
-        first_upload = await harness.upload_document("first-existing.txt", b"first")
-        assert first_upload.status_code == 201
+        first_upload = await harness.upload_confirmed_document(
+            "first-existing.txt", b"first"
+        )
+        assert first_upload.status_code == 200
         first_id = str(UUID(first_upload.json()["id"]))
 
         harness.parser.text = "Second existing document"
-        second_upload = await harness.upload_document("second-existing.txt", b"second")
-        assert second_upload.status_code == 201
+        second_upload = await harness.upload_confirmed_document(
+            "second-existing.txt", b"second"
+        )
+        assert second_upload.status_code == 200
         second_id = str(UUID(second_upload.json()["id"]))
 
         insertion_started = asyncio.Event()
@@ -644,12 +661,19 @@ async def test_document_insert_does_not_block_chats_reading_other_documents(
             assert final_text(events) == message_text(read.content)
 
         finish_insertion.set()
-        inserted = await insertion
-        assert inserted.status_code == 201
+        inserted = await harness.confirm_document_upload(await insertion)
+        assert inserted.status_code == 200
         inserted_id = str(UUID(inserted.json()["id"]))
+        inserted_catalog_document = await _catalog_document(
+            harness.owner.user_id, inserted_id
+        )
+        assert (
+            inserted_catalog_document is not None
+            and inserted_catalog_document.storage_key is not None
+        )
         stored_inserted_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
-            get_document_storage_key(inserted_id),
+            inserted_catalog_document.storage_key,
         )
         assert stored_inserted_document is not None
         assert (

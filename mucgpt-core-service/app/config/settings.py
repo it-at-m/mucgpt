@@ -3,8 +3,8 @@ import re
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
-from typing import Any, Literal
-from urllib.parse import urljoin
+from typing import Annotated, Any, Literal
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import (
@@ -30,6 +30,7 @@ from pydantic_settings import (
 from guardrails.sensitive_content.models import SensitiveContentCategory
 
 MODEL_INFO_TIMEOUT_SECONDS = 8.0
+PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 # Plain HTML tag name without attributes or brackets (canvas_allowed_html_tags).
 _HTML_TAG_NAME = re.compile(r"^[a-z][a-z0-9]*$")
@@ -570,6 +571,34 @@ class DBConfig(BaseModel):
     name: str = "checkpoints"
     user: str = "admin"
     password: SecretStr = SecretStr("admin")
+    # Per-process psycopg pools (documents and conversation persistence). Every
+    # replica holds its own pools, so the sum across replicas plus unpooled
+    # document-lock sessions must stay below the server's max_connections.
+    pool_min_size: PositiveInt = 4
+    pool_max_size: PositiveInt = 20
+    # Seconds to wait for a pooled connection before failing the operation.
+    pool_timeout: PositiveSeconds = 30.0
+    # Bounds one TCP/TLS connect attempt so a pool worker cannot hang forever.
+    connect_timeout: PositiveSeconds = 10.0
+    # Bounds one statement on the catalog/conversation engine, so a lock wait or
+    # slow query cannot hold a pooled connection. It does not cover transaction
+    # finalization: deferred work at COMMIT runs outside the statement limit.
+    statement_timeout: PositiveSeconds = 60.0
+
+    @field_validator("statement_timeout")
+    @classmethod
+    def check_statement_timeout_fits_postgres(cls, value: float) -> float:
+        """Reject a value PostgreSQL would refuse when the engine connects."""
+        if round(value * 1000) > 2_147_483_647:
+            raise ValueError("db.statement_timeout must not exceed 2147483.647 seconds")
+        return value
+
+    @model_validator(mode="after")
+    def check_pool_sizes(self) -> "DBConfig":
+        """Reject a range psycopg_pool would refuse when the pools are created."""
+        if self.pool_min_size > self.pool_max_size:
+            raise ValueError("db.pool_min_size must not exceed db.pool_max_size")
+        return self
 
 
 class SensitiveContentGuardrailConfig(BaseModel):
@@ -595,9 +624,184 @@ class DocumentConfig(BaseModel):
 
     max_upload_bytes: PositiveInt = 100 * 1024 * 1024
     max_text_bytes: PositiveInt = 5 * 1024 * 1024
+    parser_response_max_bytes: PositiveInt = 10 * 1024 * 1024
     preview_max_chars: PositiveInt = 1000
+    ingestion_timeout: PositiveSeconds = 300.0
+    deletion_timeout: PositiveSeconds = 90.0
+    cleanup_timeout: PositiveSeconds = 60.0
+    # Retry stale processing/deleting rows so quota slots return without manual
+    # intervention. Rows are only reclaimed once no worker holds their lock.
+    recovery_enabled: bool = True
+    recovery_interval_seconds: PositiveSeconds = 300.0
+    recovery_stale_after_seconds: PositiveSeconds = 900.0
+    recovery_batch_size: PositiveInt = 50
     guardrails: DocumentGuardrailsConfig = Field(
         default_factory=DocumentGuardrailsConfig
+    )
+
+
+# Classification levels are referenced by `id`, while `value` is the comparable
+# rank. Ids and icon names share the same lowercase slug shape.
+_CLASSIFICATION_SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+
+ClassificationColor = Literal[
+    "neutral", "info", "success", "warning", "danger", "brand"
+]
+
+# JavaScript clients parse the rank as a Number; above 2**53 - 1 distinct ranks
+# would collapse to the same value.
+_MAX_SAFE_RANK = 2**53 - 1
+
+
+class ClassificationLevelConfig(BaseModel):
+    """One configured level of a classification dimension."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Stable reference used by stored classifications and other configuration.
+    id: str
+    # Comparable rank (higher means more sensitive); never reuse a value. Capped
+    # at the largest integer JavaScript represents exactly so distinct ranks
+    # stay distinguishable in the JSON /config response.
+    value: int = Field(..., ge=0, le=_MAX_SAFE_RANK)
+    title: str
+    description: str | None = None
+    info_url: str | None = None
+    # Fluent icon slug; the frontend maps unknown slugs to its default icon.
+    icon: str | None = None
+    color: ClassificationColor = "neutral"
+    # False retires a level without deleting it: existing classifications stay
+    # readable, but the level is not offered for new assignments.
+    supported: bool = True
+
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        """Requires a lowercase slug so ids stay stable across title edits."""
+        if not _CLASSIFICATION_SLUG.fullmatch(value):
+            raise ValueError(
+                f"Invalid classification level id {value!r}: use a lowercase slug "
+                "such as 'public' or 'strictly-confidential'."
+            )
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        """Rejects blank titles; they are the only label users see."""
+        title = value.strip()
+        if not title:
+            raise ValueError("Classification level title must not be empty.")
+        if len(title) > 120:
+            raise ValueError(
+                "Classification level title must be at most 120 characters."
+            )
+        return title
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        """Trims descriptions and normalizes blank values to None."""
+        if value is None:
+            return None
+        description = value.strip()
+        if len(description) > 1000:
+            raise ValueError(
+                "Classification level description must be at most 1000 characters."
+            )
+        return description or None
+
+    @field_validator("info_url")
+    @classmethod
+    def validate_info_url(cls, value: str | None) -> str | None:
+        """Restricts guidance links to absolute http(s) URLs."""
+        if value is None:
+            return None
+        try:
+            parsed = urlsplit(value)
+            # Accessing `port` raises for a non-numeric or out-of-range port.
+            parsed.port
+        except ValueError:
+            parsed = None
+        if (
+            parsed is None
+            or parsed.scheme not in {"http", "https"}
+            # `netloc` alone is not enough: "https://:443/guide" has a port but
+            # no hostname.
+            or not parsed.hostname
+        ):
+            raise ValueError(
+                f"Invalid classification level info_url {value!r}: use an absolute "
+                "http(s) URL with a hostname."
+            )
+        return value
+
+    @field_validator("icon")
+    @classmethod
+    def validate_icon(cls, value: str | None) -> str | None:
+        """Restricts icons to slugs the frontend registry can resolve."""
+        if value is None:
+            return None
+        if not _CLASSIFICATION_SLUG.fullmatch(value):
+            raise ValueError(
+                f"Invalid classification level icon {value!r}: use a Fluent icon "
+                "slug such as 'lock-closed'."
+            )
+        return value
+
+
+class ClassificationSchemeConfig(BaseModel):
+    """Levels of one classification dimension (e.g. confidentiality)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Empty means the dimension is not configured for this deployment.
+    levels: list[ClassificationLevelConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_levels(self) -> "ClassificationSchemeConfig":
+        """Rejects ambiguous catalogs and unusable dimensions at startup."""
+        if not self.levels:
+            return self
+
+        ids = [level.id for level in self.levels]
+        duplicate_ids = sorted({value for value in ids if ids.count(value) > 1})
+        if duplicate_ids:
+            raise ValueError(
+                "Duplicate classification level id(s): "
+                + ", ".join(duplicate_ids)
+                + ". Every level of a dimension needs a unique id."
+            )
+
+        values = [level.value for level in self.levels]
+        duplicate_values = sorted(
+            {value for value in values if values.count(value) > 1}
+        )
+        if duplicate_values:
+            raise ValueError(
+                "Duplicate classification level value(s): "
+                + ", ".join(str(value) for value in duplicate_values)
+                + ". Every level of a dimension needs a unique value."
+            )
+
+        if not any(level.supported for level in self.levels):
+            raise ValueError(
+                "At least one classification level must be supported: true. "
+                "Otherwise the dimension cannot be used for new classifications."
+            )
+        return self
+
+
+class ClassificationsConfig(BaseModel):
+    """Deployment-defined classification dimensions exposed to clients."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confidentiality: ClassificationSchemeConfig = Field(
+        default_factory=ClassificationSchemeConfig
+    )
+    personal_data: ClassificationSchemeConfig = Field(
+        default_factory=ClassificationSchemeConfig
     )
 
 
@@ -684,6 +888,9 @@ class Settings(BaseSettings):
     parser_backend: ParserBackendType = ParserBackendType.NONE
     xberg_url: str = ""
     xberg_timeout: float = 120.0
+    # Total wall-clock limit for one /v1/parse request. xberg_timeout only bounds
+    # HTTP inactivity, so a trickling response needs its own deadline.
+    parse_timeout: PositiveSeconds = 180.0
 
     # Frontend feature flags
     # Enables the browser-based speech-to-text UI. Transcription runs fully
@@ -733,6 +940,11 @@ class Settings(BaseSettings):
     redis: RedisConfig = Field(default_factory=RedisConfig)
     db: DBConfig = Field(default_factory=DBConfig)
     documents: DocumentConfig = Field(default_factory=DocumentConfig)
+    # Central confidentiality and personal-data classification catalogs. Empty
+    # by default; deployments configure the levels they actually use.
+    classifications: ClassificationsConfig = Field(
+        default_factory=ClassificationsConfig
+    )
 
     @model_validator(mode="before")
     @classmethod

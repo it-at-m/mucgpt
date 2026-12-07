@@ -1,13 +1,25 @@
+import asyncio
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Generator, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
-from anyio import CancelScope, to_thread
+from anyio import (
+    CancelScope,
+    current_effective_deadline,
+    fail_after,
+    to_thread,
+)
 from fastapi import UploadFile
+from psycopg.errors import QueryCanceled
+from psycopg_pool import PoolTimeout
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import (
@@ -18,9 +30,8 @@ from config.settings import (
 from core.auth_models import AuthenticationResult
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
-    create_document_backend,
-    delete_document_body,
-    delete_document_storage_key,
+    delete_document_key,
+    document_store_write,
     get_document_path,
     get_document_review_storage_key,
     get_document_storage_key,
@@ -41,6 +52,15 @@ from guardrails.sensitive_content import (
 from parsing.factory import get_parser
 
 logger = getLogger()
+
+# Keep references to queued storage writes and their cleanup tasks until settled.
+_background_tasks: set[asyncio.Task[None]] = set()
+
+
+def _consume_task_result(task: asyncio.Task[Any]) -> None:
+    """Mark a retained task's result as observed so asyncio does not warn."""
+    if not task.cancelled():
+        task.exception()
 
 
 class InvalidDocumentUploadError(ValueError):
@@ -69,6 +89,81 @@ class DocumentProcessingDisabledError(RuntimeError):
 
 class DocumentStorageError(RuntimeError):
     """The body write or catalog finalization did not succeed."""
+
+
+class DocumentOperationTimeoutError(RuntimeError):
+    """A bounded document operation did not complete in time."""
+
+
+# PostgreSQL cancels a statement that exceeds statement_timeout with SQLSTATE
+# 57014 (query_canceled); both asyncpg and psycopg expose it as ``sqlstate``.
+_DB_STATEMENT_TIMEOUT_SQLSTATE = "57014"
+
+
+def _is_database_statement_timeout(exc: DBAPIError) -> bool:
+    """Return whether a database error is PostgreSQL's statement timeout."""
+    return getattr(exc.orig, "sqlstate", None) == _DB_STATEMENT_TIMEOUT_SQLSTATE
+
+
+@asynccontextmanager
+async def document_deadline(timeout: float, operation: str) -> AsyncGenerator[None]:
+    """Bound a whole document operation and report expiry as a public error.
+
+    Database timeouts are normalized too: the catalog engine's statement limit
+    and a pool that cannot supply a connection are expiry, not an internal
+    error, so the routers return their documented 503/504 responses.
+    """
+    started = monotonic()
+    try:
+        with fail_after(timeout):
+            yield
+    except TimeoutError as exc:
+        phase = getattr(exc, "phase", operation)
+        logger.warning(
+            "Document %s timed out after %.2fs (limit %.2fs)",
+            phase,
+            monotonic() - started,
+            getattr(exc, "timeout", timeout),
+        )
+        raise DocumentOperationTimeoutError(f"Document {phase} timed out.") from exc
+    except (SATimeoutError, PoolTimeout) as exc:
+        logger.warning(
+            "Document %s could not acquire a database connection in time", operation
+        )
+        raise DocumentOperationTimeoutError(f"Document {operation} timed out.") from exc
+    except QueryCanceled as exc:
+        # The fenced body write runs on psycopg, where the server's statement
+        # limit surfaces as this error rather than a SQLAlchemy wrapper.
+        logger.warning(
+            "Document %s hit the database statement timeout after %.2fs",
+            operation,
+            monotonic() - started,
+        )
+        raise DocumentOperationTimeoutError(f"Document {operation} timed out.") from exc
+    except DBAPIError as exc:
+        if not _is_database_statement_timeout(exc):
+            raise
+        logger.warning(
+            "Document %s hit the database statement timeout after %.2fs",
+            operation,
+            monotonic() - started,
+        )
+        raise DocumentOperationTimeoutError(f"Document {operation} timed out.") from exc
+
+
+@contextmanager
+def shielded_within_deadline() -> Generator[None]:
+    """Shield operation phases from caller cancellation without hiding deadlines."""
+    with CancelScope(shield=True, deadline=current_effective_deadline()) as scope:
+        yield
+    if scope.cancelled_caught:
+        raise TimeoutError
+
+
+def operation_deadline() -> float | None:
+    """Return this operation's absolute deadline, or None when unbounded."""
+    deadline = current_effective_deadline()
+    return None if deadline == float("inf") else deadline
 
 
 def create_initial_excerpt(
@@ -127,6 +222,9 @@ class SensitiveContentGuardrail:
     legacy_findings: tuple[SensitiveContentFinding, ...] | None = None
     confirmed_at: datetime | None = None
     redacted: bool = False
+    edited: bool = False
+    edited_by: str | None = None
+    edited_at: datetime | None = None
 
     @property
     def findings(self) -> tuple[SensitiveContentFinding, ...] | None:
@@ -169,6 +267,9 @@ def _sensitive_content_guardrail(
         ),
         confirmed_at=data.get("confirmed_at"),
         redacted=bool(data.get("redacted", False)),
+        edited=bool(data.get("edited", False)),
+        edited_by=data.get("edited_by"),
+        edited_at=data.get("edited_at"),
     )
 
 
@@ -193,6 +294,30 @@ def scan_document_text(
         )
     except Exception:
         raise DocumentScanError("Document scan failed. Retry upload.") from None
+
+
+def validate_document_text(text: str, settings: DocumentConfig) -> None:
+    """Enforce the same nonempty, NUL-free UTF-8 byte limits on every revision."""
+    if not isinstance(text, str):
+        raise InvalidDocumentTextError("Document extraction must return text")
+    if not text.strip():
+        raise EmptyDocumentExtractionError(
+            "Document extraction returned no usable text"
+        )
+    if "\x00" in text:
+        raise InvalidDocumentTextError(
+            "Document extraction must not contain NUL characters"
+        )
+    if len(text) > settings.max_text_bytes:
+        raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise InvalidDocumentTextError(
+            "Document extraction must be valid UTF-8 text"
+        ) from None
+    if size > settings.max_text_bytes:
+        raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
 
 
 def confirmation_fingerprint(
@@ -233,11 +358,15 @@ class PendingDocumentReviewReference:
 class DocumentReviewSnapshot:
     id: str
     filename: str
+    original_text: str
     text: str
     occurrences: tuple[SensitiveContentOccurrence, ...]
     findings: tuple[SensitiveContentFinding, ...]
     revision: str
     redacted: bool
+    edited: bool
+    edited_by: str | None = None
+    edited_at: datetime | None = None
 
 
 def document_review_revision(
@@ -281,15 +410,6 @@ def _redact_occurrences(
         cursor = end
     parts.append(text[cursor:])
     return "".join(parts)
-
-
-async def _delete_document_key(
-    user_id: str, document_id: str, storage_key: str
-) -> None:
-    if storage_key == get_document_storage_key(document_id):
-        await delete_document_body(user_id, document_id)
-    else:
-        await delete_document_storage_key(user_id, storage_key)
 
 
 @dataclass(frozen=True)
@@ -381,81 +501,77 @@ class DocumentLibraryService:
     ) -> None:
         """Hide -> delete exact body -> free slot, retaining deleting rows on failure."""
         document_id = str(UUID(document_id))
+        started_at = monotonic()
         # Finish an authorized deletion even if its HTTP caller disconnects.
         with CancelScope(shield=True):
-            # Check ownership before attempting a lock, so foreign IDs remain
-            # unavailable even when their workers are active.
-            async with self.session_factory() as session:
-                document = await DocumentRepository(session).get_document(
-                    user_info.user_id, document_id
-                )
-                if document is None:
-                    raise DocumentUnavailableError("Document is unavailable.")
-
-            async with document_work_lock(
-                self.session_factory, document_id
-            ) as acquired:
-                if not acquired:
-                    raise DocumentProcessingError("Document is busy. Retry deletion.")
-                async with self.session_factory.begin() as session:
-                    repository = DocumentRepository(session)
-                    # Recheck after acquisition: another worker may have finished.
-                    document = await repository.get_document(
+            async with document_deadline(
+                get_settings().documents.deletion_timeout, "deletion"
+            ):
+                # Check ownership before attempting a lock, so foreign IDs remain
+                # unavailable even when their workers are active.
+                async with self.session_factory() as session:
+                    document = await DocumentRepository(session).get_document(
                         user_info.user_id, document_id
                     )
                     if document is None:
                         raise DocumentUnavailableError("Document is unavailable.")
-                    candidate_keys = {
-                        document.storage_key,
-                        *(document.retired_storage_keys or []),
-                    }
-                    if document.review_state:
-                        candidate_keys.add(
-                            document.review_state.get("draft_storage_key", "")
+                async with document_work_lock(
+                    self.session_factory, document_id
+                ) as acquired:
+                    if not acquired:
+                        raise DocumentProcessingError(
+                            "Document is busy. Retry deletion."
                         )
+
+                    async with self.session_factory.begin() as session:
+                        repository = DocumentRepository(session)
+                        # Recheck after acquisition: another worker may have finished.
+                        document = await repository.get_document(
+                            user_info.user_id, document_id
+                        )
+                        if document is None:
+                            raise DocumentUnavailableError("Document is unavailable.")
+                        candidate_keys = {
+                            document.storage_key,
+                            *(document.retired_storage_keys or []),
+                        }
+                        review_state = document.review_state or {}
                         candidate_keys.update(
-                            document.review_state.get("draft_cleanup_keys", [])
-                        )
-                    if any(
-                        not isinstance(key, str)
-                        or not is_document_storage_key(document_id, key)
-                        for key in candidate_keys
-                    ):
-                        raise DocumentStorageError(
-                            "Document storage key is inconsistent"
-                        )
-                    # Ingestion holds this lock for its whole lifetime, so a
-                    # processing row seen here is stale (e.g. worker crashed).
-                    if not await repository.mark_deleting(
-                        user_info.user_id, document_id, allow_processing=True
-                    ):
-                        raise DocumentUnavailableError("Document is unavailable.")
-                    storage_keys = {
-                        document.storage_key,
-                        *(document.retired_storage_keys or []),
-                    }
-                    if document.review_state:
-                        draft_key = document.review_state.get("draft_storage_key")
-                        if isinstance(draft_key, str):
-                            storage_keys.add(draft_key)
-                        storage_keys.update(
                             key
-                            for key in document.review_state.get(
-                                "draft_cleanup_keys", []
+                            for key in (
+                                review_state.get("draft_storage_key"),
+                                review_state.get("original_storage_key"),
+                                *(review_state.get("draft_cleanup_keys") or []),
                             )
                             if isinstance(key, str)
                         )
+                        if any(
+                            not isinstance(key, str)
+                            or not is_document_storage_key(document_id, key)
+                            for key in candidate_keys
+                        ):
+                            raise DocumentStorageError(
+                                "Document storage key is inconsistent"
+                            )
+                        # Ingestion holds this lock for its whole lifetime, so a
+                        # processing row seen here is stale (e.g. worker crashed).
+                        if not await repository.mark_deleting(
+                            user_info.user_id, document_id, allow_processing=True
+                        ):
+                            raise DocumentUnavailableError("Document is unavailable.")
+                        storage_keys = candidate_keys
 
-                # No database transaction spans the store operation. Missing bodies are
-                # already cleaned up, so retries use the same idempotent exact-key delete.
-                for storage_key in storage_keys:
-                    await _delete_document_key(
-                        user_info.user_id, document_id, storage_key
-                    )
-                async with self.session_factory.begin() as session:
-                    await DocumentRepository(session).remove_after_cleanup(
-                        user_info.user_id, document_id
-                    )
+                    # No database transaction spans the store operation. Missing bodies are
+                    # already cleaned up, so retries use the same idempotent exact-key delete.
+                    for storage_key in storage_keys:
+                        await delete_document_key(
+                            user_info.user_id, document_id, storage_key
+                        )
+                    async with self.session_factory.begin() as session:
+                        await DocumentRepository(session).remove_after_cleanup(
+                            user_info.user_id, document_id
+                        )
+        logger.info("Document deletion completed in %.2fs", monotonic() - started_at)
 
 
 class DocumentIngestionService:
@@ -479,6 +595,15 @@ class DocumentIngestionService:
         self.settings = settings if settings is not None else get_settings().documents
 
     async def ingest_document(
+        self,
+        user_info: AuthenticationResult,
+        file: UploadFile,
+        confirmation: str | None = None,
+    ) -> SelectedDocument | PendingDocumentReviewReference:
+        async with document_deadline(self.settings.ingestion_timeout, "ingestion"):
+            return await self._ingest_document(user_info, file, confirmation)
+
+    async def _ingest_document(
         self,
         user_info: AuthenticationResult,
         file: UploadFile,
@@ -514,10 +639,11 @@ class DocumentIngestionService:
                 raise DocumentStorageError("Document work lock could not be acquired")
             document_id = None
             written_keys: set[str] = set()
+            write_task: asyncio.Task[Any] | None = None
             try:
                 # Shield reservation publication so cancellation cannot lose a committed
                 # row's ID before compensation can identify it.
-                with CancelScope(shield=True):
+                with shielded_within_deadline():
                     async with self.session_factory.begin() as session:
                         document = await DocumentRepository(session).reserve_document(
                             user_info.user_id,
@@ -527,20 +653,20 @@ class DocumentIngestionService:
                             document_id=reserved_id,
                         )
                         document_id = document.id
-                        created_at = document.created_at
 
                 if document_id is None:
                     raise DocumentStorageError("Document reservation was not published")
 
                 text = await parser.parse(file)
                 self._validate_text(text)
-                preview = await to_thread.run_sync(
-                    create_initial_excerpt, text, self.settings
-                )
+                # The guardrail scan only produces values used after this await, so
+                # abandoning the worker on cancellation keeps the deadline hard. The
+                # scan is bounded by max_text_bytes, so the thread ends soon.
                 report = await to_thread.run_sync(
                     scan_document_text,
                     text,
                     self.settings.guardrails.sensitive_content,
+                    abandon_on_cancel=True,
                 )
                 occurrences = (
                     None
@@ -552,111 +678,138 @@ class DocumentIngestionService:
                     if report is None
                     else [finding.model_dump() for finding in report.findings]
                 )
-                if occurrences:
-                    draft_key = get_document_review_storage_key(document_id)
-                    revision = document_review_revision(
-                        user_info.user_id, document_id, text, occurrences
-                    )
-                    review_state = {
-                        "mode": "new",
-                        "draft_storage_key": draft_key,
-                        "draft_cleanup_keys": [],
-                        "revision": revision,
-                        "occurrences": occurrences,
-                        "findings": findings,
-                        "redacted": False,
-                        "decisions_revision": None,
-                        "previous": None,
-                    }
-                    written_keys.add(draft_key)
-                    result = await create_document_backend(user_info.user_id).awrite(
-                        draft_key, text
-                    )
-                    if result.error:
-                        raise DocumentStorageError("Document body could not be stored")
-                    with CancelScope(shield=True):
-                        async with self.session_factory.begin() as session:
-                            if not await DocumentRepository(
-                                session
-                            ).mark_pending_review(
-                                user_info.user_id,
-                                document_id,
-                                review_state=review_state,
-                            ):
-                                raise DocumentStorageError(
-                                    "Document review could not be started"
-                                )
-                    return PendingDocumentReviewReference(
-                        id=document_id, filename=filename
-                    )
-
-                published_key = get_document_storage_key(document_id)
-                written_keys.add(published_key)
-                result = await create_document_backend(user_info.user_id).awrite(
-                    published_key, text
+                # All uploads start in review, including clean text, so owners can
+                # correct extraction errors before the body becomes attachable.
+                draft_key = get_document_review_storage_key(document_id)
+                revision = document_review_revision(
+                    user_info.user_id, document_id, text, occurrences or []
                 )
-                if result.error:
-                    raise DocumentStorageError("Document body could not be stored")
-
-                # Construct metadata before publication: no fallible work after commit.
-                metadata = SelectedDocument(
-                    id=document_id,
-                    filename=filename,
-                    mime_type=mime_type,
-                    original_size=original_size,
-                    text_length=len(text),
-                    preview=preview,
-                    preview_kind="initial_excerpt",
-                    path=get_document_path(document_id),
-                    created_at=created_at,
-                    storage_key=published_key,
-                    guardrails=DocumentGuardrails(
-                        sensitive_content=SensitiveContentGuardrail(
-                            occurrences=None
-                            if occurrences is None
-                            else tuple(
-                                SensitiveContentOccurrence.model_validate(item)
-                                for item in occurrences
-                            ),
-                            confirmed_at=None,
-                        )
-                    ),
-                )
-                with CancelScope(shield=True):
+                review_state = {
+                    "mode": "new",
+                    "draft_storage_key": draft_key,
+                    "original_storage_key": draft_key,
+                    "draft_cleanup_keys": [],
+                    "revision": revision,
+                    "occurrences": occurrences or [],
+                    "findings": findings,
+                    "scan_enabled": report is not None,
+                    "redacted": False,
+                    "edited": False,
+                    "edited_by": None,
+                    "edited_at": None,
+                    "edit_history": [],
+                    "decisions_revision": revision if not occurrences else None,
+                    "previous": None,
+                }
+                # Record the planned key before its body exists: a hard kill between
+                # the write and review publication must stay discoverable from the
+                # catalog row alone.
+                with shielded_within_deadline():
                     async with self.session_factory.begin() as session:
-                        if not await DocumentRepository(session).mark_ready(
-                            user_info.user_id,
-                            document_id,
-                            text_length=len(text),
-                            preview=preview,
-                            guardrails=None
-                            if occurrences is None
-                            else {
-                                "sensitive_content": {
-                                    "occurrences": occurrences,
-                                    "confirmed_at": None,
-                                    "coverage": "complete",
-                                    "redacted": False,
-                                    "review_history": [],
-                                }
-                            },
+                        if not await DocumentRepository(
+                            session
+                        ).record_processing_review_draft_key(
+                            user_info.user_id, document_id, draft_key
                         ):
                             raise DocumentStorageError(
-                                "Document could not be marked ready"
+                                "Document review could not be started"
                             )
-                return metadata
+                written_keys.add(draft_key)
+                write_task = asyncio.create_task(
+                    document_store_write(
+                        user_info.user_id,
+                        document_id,
+                        draft_key,
+                        text,
+                        # The task does not inherit this operation's cancel
+                        # scope, so pass the absolute deadline explicitly and
+                        # let the server bound the write with it.
+                        deadline=operation_deadline(),
+                    )
+                )
+                result = await asyncio.shield(write_task)
+                if result.error:
+                    raise DocumentStorageError("Document body could not be stored")
+                with shielded_within_deadline():
+                    async with self.session_factory.begin() as session:
+                        if not await DocumentRepository(session).mark_pending_review(
+                            user_info.user_id,
+                            document_id,
+                            review_state=review_state,
+                        ):
+                            raise DocumentStorageError(
+                                "Document review could not be started"
+                            )
+                return PendingDocumentReviewReference(id=document_id, filename=filename)
             except BaseException:
                 if document_id is not None:
-                    with CancelScope(shield=True):
-                        try:
-                            await self._compensate(
-                                user_info.user_id, document_id, written_keys
-                            )
-                        except Exception:
-                            logger.exception(
-                                "Document ingestion cleanup failed for %s", document_id
-                            )
+                    await self._compensate_failed_upload(
+                        user_info.user_id, document_id, written_keys, write_task
+                    )
                 raise
+
+    async def _compensate_failed_upload(
+        self,
+        user_id: str,
+        document_id: str,
+        written_keys: set[str],
+        write_task: asyncio.Task[Any] | None,
+    ) -> None:
+        """Finish cleanup while the work lock is still held, or retain the row.
+
+        A store write that already holds the catalog row lock must be allowed to
+        settle before compensation changes that row. Its key is recorded before
+        the write starts, so the processing row remains recoverable during the
+        bounded wait. A write that outlives the cleanup budget is finished by a
+        background task or retained for later reconciliation.
+        """
+        pending = (
+            write_task if write_task is not None and not write_task.done() else None
+        )
+        started = monotonic()
+        phase = "store-write settlement"
+        with CancelScope(shield=True):
+            try:
+                with fail_after(self.settings.cleanup_timeout):
+                    if pending is not None:
+                        # The reservation already records the canonical key;
+                        # flagged uploads durably record their draft key before
+                        # starting the write. Do not update the row here: that
+                        # update would wait on the writer's row lock and prevent
+                        # this bounded cleanup path from returning.
+                        try:
+                            await asyncio.shield(pending)
+                        except asyncio.CancelledError:
+                            raise
+                        except BaseException:
+                            logger.warning(
+                                "Late document write failed for %s", document_id
+                            )
+                        pending = None
+                    phase = "compensation"
+                    await self._compensate(user_id, document_id, written_keys)
+            except TimeoutError:
+                # The phase that expired decides what state the row is in: an
+                # unsettled write leaves it processing, compensation leaves it
+                # deleting only after mark_deleting committed. Keep either row.
+                logger.warning(
+                    "Document %s cleanup timed out in %s after %.2fs "
+                    "(limit %.2fs); retaining the row for reconciliation",
+                    document_id,
+                    phase,
+                    monotonic() - started,
+                    self.settings.cleanup_timeout,
+                )
+            except Exception:
+                logger.exception(
+                    "Document ingestion cleanup failed for %s in %s",
+                    document_id,
+                    phase,
+                )
+        if pending is not None:
+            self._schedule_late_write_cleanup(
+                user_id, document_id, written_keys, pending
+            )
 
     async def _validate_upload_size(self, file: UploadFile) -> int:
         """Count with bounded reads even when the supplied size is absent/inaccurate.
@@ -682,29 +835,13 @@ class DocumentIngestionService:
         return size
 
     def _validate_text(self, text: str) -> None:
-        if not isinstance(text, str):
-            raise InvalidDocumentTextError("Document extraction must return text")
-        if not text.strip():
-            raise EmptyDocumentExtractionError(
-                "Document extraction returned no usable text"
-            )
-        if "\x00" in text:
-            raise InvalidDocumentTextError(
-                "Document extraction must not contain NUL characters"
-            )
-        if len(text) > self.settings.max_text_bytes:
-            raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
-        try:
-            size = len(text.encode("utf-8"))
-        except UnicodeEncodeError:
-            raise InvalidDocumentTextError(
-                "Document extraction must be valid UTF-8 text"
-            ) from None
-        if size > self.settings.max_text_bytes:
-            raise DocumentSizeExceededError("Extracted text exceeds the byte limit")
+        validate_document_text(text, self.settings)
 
     async def _compensate(
-        self, user_id: str, document_id: str, written_keys: set[str] | bool
+        self,
+        user_id: str,
+        document_id: str,
+        written_keys: set[str] | bool,
     ) -> None:
         # First hide even an ambiguously committed ready row. Never free capacity
         # before an uncertain/partial write has been deleted successfully.
@@ -726,9 +863,98 @@ class DocumentIngestionService:
             else written_keys
         )
         for storage_key in storage_keys:
-            await _delete_document_key(user_id, document_id, storage_key)
+            await delete_document_key(user_id, document_id, storage_key)
         async with self.session_factory.begin() as session:
             await DocumentRepository(session).remove_after_cleanup(user_id, document_id)
+
+    def _schedule_late_write_cleanup(
+        self,
+        user_id: str,
+        document_id: str,
+        written_keys: set[str],
+        write_task: asyncio.Task[Any],
+    ) -> None:
+        """Delete queued writes only after they can no longer recreate a body."""
+
+        async def cleanup() -> None:
+            started = monotonic()
+            try:
+                # A store write that never settles must not retain this task, its
+                # keys, or the row's slot: the catalog-row fence rejects the write
+                # once the row is gone, and reconciliation reclaims the row.
+                with fail_after(self.settings.cleanup_timeout):
+                    await asyncio.shield(write_task)
+            except TimeoutError:
+                if not write_task.done():
+                    logger.warning(
+                        "Late document write for %s did not settle within %.2fs; "
+                        "leaving the row to reconciliation",
+                        document_id,
+                        self.settings.cleanup_timeout,
+                    )
+                    write_task.add_done_callback(_consume_task_result)
+                    return
+                # The writer settled with an error of its own, including its
+                # deadline: its transaction rolled back and released the row
+                # lock, so compensate now instead of retaining the slot.
+                logger.warning(
+                    "Late document write failed for %s; compensating", document_id
+                )
+            except asyncio.CancelledError:
+                # Cancellation is not a settled write: the write transaction may
+                # still commit after this task stops. Its processing row and
+                # pre-recorded keys stay recorded for later reconciliation.
+                logger.warning(
+                    "Late document write cleanup cancelled for %s; retaining the "
+                    "row for reconciliation",
+                    document_id,
+                )
+                raise
+            except BaseException:
+                # A failed write may have reached storage before reporting failure.
+                logger.warning(
+                    "Late document write settled with an error for %s", document_id
+                )
+            try:
+                with (
+                    CancelScope(shield=True),
+                    fail_after(self.settings.cleanup_timeout),
+                ):
+                    # The upload released its advisory lock, so re-acquire it: a
+                    # public deletion may own the row now, and two compensation
+                    # paths must not run for one document.
+                    async with document_work_lock(
+                        self.session_factory, document_id
+                    ) as acquired:
+                        if not acquired:
+                            logger.warning(
+                                "Late document write cleanup for %s skipped: the "
+                                "document is busy elsewhere; leaving it to the lock "
+                                "holder or reconciliation",
+                                document_id,
+                            )
+                            return
+                        await self._compensate(user_id, document_id, written_keys)
+            except TimeoutError:
+                logger.warning(
+                    "Late document write cleanup for %s timed out after %.2fs "
+                    "(limit %.2fs); retaining the row for reconciliation",
+                    document_id,
+                    monotonic() - started,
+                    self.settings.cleanup_timeout,
+                )
+            except Exception:
+                # Retain the deleting row for retry rather than free capacity while
+                # a body may remain.
+                logger.exception(
+                    "Late document write cleanup failed for %s", document_id
+                )
+
+        task = asyncio.create_task(
+            cleanup(), name=f"document-late-write-cleanup-{document_id}"
+        )
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
 
 class DocumentReviewService:
@@ -777,9 +1003,11 @@ class DocumentReviewService:
                 text,
                 self.settings.guardrails.sensitive_content,
             )
-            if report is None:
-                raise DocumentScanError("Document review scanning is not enabled.")
-            occurrences = [item.model_dump() for item in report.occurrences]
+            occurrences = (
+                []
+                if report is None
+                else [item.model_dump() for item in report.occurrences]
+            )
             revision = document_review_revision(
                 user_info.user_id, document_id, text, occurrences
             )
@@ -788,11 +1016,19 @@ class DocumentReviewService:
             state = {
                 "mode": "manual",
                 "draft_storage_key": draft_key,
+                "original_storage_key": draft_key,
                 "draft_cleanup_keys": [],
                 "revision": revision,
                 "occurrences": occurrences,
-                "findings": [item.model_dump() for item in report.findings],
+                "findings": []
+                if report is None
+                else [item.model_dump() for item in report.findings],
+                "scan_enabled": report is not None,
                 "redacted": bool(existing_guardrail.get("redacted", False)),
+                "edited": False,
+                "edited_by": None,
+                "edited_at": None,
+                "edit_history": [],
                 "decisions_revision": revision if not occurrences else None,
                 "previous": {
                     "storage_key": row.storage_key,
@@ -827,7 +1063,7 @@ class DocumentReviewService:
                 # Keep the immutable draft across an ambiguous commit: if the
                 # transaction landed, review_state points at this exact object.
                 raise
-            return self._snapshot(row.id, row.filename, text, state)
+            return self._snapshot(row.id, row.filename, text, state, original_text=text)
 
     async def get_review(
         self, user_info: AuthenticationResult, document_id: str
@@ -846,6 +1082,131 @@ class DocumentReviewService:
             if row.status != "pending_review" or not row.review_state:
                 raise DocumentReviewUnavailableError("Document has no pending review.")
             return await self._load_snapshot(user_info.user_id, row)
+
+    async def save_text(
+        self,
+        user_info: AuthenticationResult,
+        document_id: str,
+        revision: str,
+        updated_text: str,
+    ) -> DocumentReviewSnapshot:
+        """Save an exact plain-text revision, rescan it, and invalidate decisions."""
+        document_id = str(UUID(document_id))
+        await self._get_owned_row(user_info.user_id, document_id)
+        async with document_work_lock(self.session_factory, document_id) as acquired:
+            if not acquired:
+                raise DocumentProcessingError("Document is busy. Retry review.")
+            row = await self._get_pending_row(user_info.user_id, document_id)
+            snapshot = await self._load_snapshot(user_info.user_id, row)
+            if snapshot.revision != revision:
+                raise DocumentReviewConflictError(
+                    "The document changed. Review the updated text."
+                )
+            validate_document_text(updated_text, self.settings)
+            if updated_text == snapshot.text:
+                return snapshot
+
+            state = dict(row.review_state or {})
+            report = await to_thread.run_sync(
+                scan_document_text,
+                updated_text,
+                self.settings.guardrails.sensitive_content,
+            )
+            previous_sensitive = (
+                ((state.get("previous") or {}).get("guardrails") or {}).get(
+                    "sensitive_content", {}
+                )
+                if state.get("mode") == "manual"
+                else {}
+            )
+            if report is None and previous_sensitive.get("coverage") in {
+                "complete",
+                "incomplete",
+                "failed",
+            }:
+                raise DocumentScanError(
+                    "Sensitive-content scanning is disabled; edited text cannot be checked safely."
+                )
+            occurrences = (
+                []
+                if report is None
+                else [item.model_dump() for item in report.occurrences]
+            )
+            findings = (
+                []
+                if report is None
+                else [item.model_dump() for item in report.findings]
+            )
+            previous_key = state.get("draft_storage_key")
+            original_key = state.get("original_storage_key", previous_key)
+            if not isinstance(previous_key, str) or not isinstance(original_key, str):
+                raise DocumentStorageError("Review draft is unavailable")
+            state["original_storage_key"] = original_key
+            draft_key = get_document_review_storage_key(document_id)
+            next_revision = document_review_revision(
+                user_info.user_id, document_id, updated_text, occurrences
+            )
+            now = datetime.now(UTC)
+            edited = updated_text != snapshot.original_text
+            edit_history = list(state.get("edit_history", []))
+            edit_history.append(
+                {
+                    "edited_by": user_info.user_id,
+                    "edited_at": now.isoformat(),
+                    "edited": edited,
+                }
+            )
+            cleanup_keys = list(state.get("draft_cleanup_keys", []))
+            if previous_key != original_key and previous_key not in cleanup_keys:
+                cleanup_keys.append(previous_key)
+
+            # Track a not-yet-published immutable object before writing it. If a
+            # commit result is ambiguous, cleanup/deletion can still find it.
+            staged_state = dict(state)
+            staged_state["draft_cleanup_keys"] = list(
+                dict.fromkeys([*cleanup_keys, draft_key])
+            )
+            async with self.session_factory.begin() as session:
+                if not await DocumentRepository(session).update_review_state(
+                    user_info.user_id, document_id, staged_state
+                ):
+                    raise DocumentReviewConflictError(
+                        "The document changed. Review it again."
+                    )
+
+            await write_document_storage_text(
+                user_info.user_id, draft_key, updated_text
+            )
+            state.update(
+                {
+                    "draft_storage_key": draft_key,
+                    "draft_cleanup_keys": cleanup_keys,
+                    "revision": next_revision,
+                    "occurrences": occurrences,
+                    "findings": findings,
+                    "scan_enabled": report is not None,
+                    "decisions_revision": next_revision if not occurrences else None,
+                    "edited": edited,
+                    "edited_by": user_info.user_id,
+                    "edited_at": now.isoformat(),
+                    "edit_history": edit_history,
+                }
+            )
+            async with self.session_factory.begin() as session:
+                if not await DocumentRepository(session).update_review_state(
+                    user_info.user_id, document_id, state
+                ):
+                    raise DocumentReviewConflictError(
+                        "The document changed. Review it again."
+                    )
+            await self._cleanup_draft_keys(user_info.user_id, document_id, state)
+            return self._snapshot(
+                row.id,
+                row.filename,
+                updated_text,
+                state,
+                original_text=snapshot.original_text,
+            )
 
     async def submit_decisions(
         self,
@@ -896,18 +1257,47 @@ class DocumentReviewService:
                 occurrences = [item.model_dump() for item in report.occurrences]
                 previous_draft_key = draft_key
                 draft_key = get_document_review_storage_key(document_id)
+                original_key = state.get("original_storage_key", previous_draft_key)
+                state["original_storage_key"] = original_key
                 state["draft_storage_key"] = draft_key
+                discard_previous_draft = previous_draft_key != original_key or (
+                    state.get("mode") == "new"
+                )
                 state["draft_cleanup_keys"] = list(
                     dict.fromkeys(
-                        [*state.get("draft_cleanup_keys", []), previous_draft_key]
+                        [
+                            *state.get("draft_cleanup_keys", []),
+                            *([previous_draft_key] if discard_previous_draft else []),
+                        ]
                     )
                 )
+                if state.get("mode") == "new":
+                    # A redaction supersedes the unreviewed upload. Do not keep
+                    # the original sensitive draft as the review baseline.
+                    if original_key != draft_key:
+                        state["draft_cleanup_keys"] = list(
+                            dict.fromkeys([*state["draft_cleanup_keys"], original_key])
+                        )
+                    state["original_storage_key"] = draft_key
                 state["occurrences"] = occurrences
                 state["findings"] = [item.model_dump() for item in report.findings]
                 state["revision"] = document_review_revision(
                     user_info.user_id, document_id, updated_text, occurrences
                 )
                 state["redacted"] = True
+                edited_at = datetime.now(UTC).isoformat()
+                state["edited"] = updated_text != text.original_text
+                state["edited_by"] = user_info.user_id
+                state["edited_at"] = edited_at
+                state["edit_history"] = [
+                    *state.get("edit_history", []),
+                    {
+                        "edited_by": user_info.user_id,
+                        "edited_at": edited_at,
+                        "edited": updated_text != text.original_text,
+                        "change": "redaction",
+                    },
+                ]
                 state["decisions_revision"] = (
                     state["revision"] if not occurrences else None
                 )
@@ -945,7 +1335,17 @@ class DocumentReviewService:
                 raise
             if redacted_indices:
                 await self._cleanup_draft_keys(user_info.user_id, document_id, state)
-            return self._snapshot(row.id, row.filename, text_value, state)
+            return self._snapshot(
+                row.id,
+                row.filename,
+                text_value,
+                state,
+                original_text=(
+                    text_value
+                    if redacted_indices and state.get("mode") == "new"
+                    else text.original_text
+                ),
+            )
 
     async def confirm(
         self,
@@ -983,52 +1383,168 @@ class DocumentReviewService:
             draft_key = state.get("draft_storage_key")
             if not isinstance(draft_key, str):
                 raise DocumentStorageError("Review draft is unavailable")
+            publish_key = (
+                get_document_storage_key(document_id)
+                if state.get("mode") == "new"
+                else draft_key
+            )
             previous = state.get("previous") or {}
-            retired = list(row.retired_storage_keys or [])
+            retired = [
+                key for key in row.retired_storage_keys or [] if key != publish_key
+            ]
             retired.extend(
-                key for key in state.get("draft_cleanup_keys", []) if key not in retired
+                key
+                for key in state.get("draft_cleanup_keys", [])
+                if key != publish_key and key not in retired
             )
             old_key = previous.get("storage_key")
             if (
                 isinstance(old_key, str)
-                and old_key != draft_key
+                and old_key != publish_key
                 and old_key not in retired
             ):
                 retired.append(old_key)
+            original_key = state.get("original_storage_key")
+            if (
+                isinstance(original_key, str)
+                and original_key != publish_key
+                and original_key not in retired
+            ):
+                retired.append(original_key)
+            if draft_key != publish_key and draft_key not in retired:
+                retired.append(draft_key)
             now = datetime.now(UTC)
             old_guardrails = previous.get("guardrails") or row.guardrails or {}
             old_sensitive = old_guardrails.get("sensitive_content", {})
+            scan_enabled = bool(state.get("scan_enabled", True))
+            previous_preview = previous.get("preview")
+            preserve_prior_scan = (
+                state.get("mode") == "manual"
+                and not scan_enabled
+                and snapshot.text == snapshot.original_text
+                and isinstance(previous_preview, str)
+                and bool(previous_preview)
+            )
+            if (
+                state.get("mode") == "manual"
+                and not scan_enabled
+                and snapshot.text == snapshot.original_text
+                and not preserve_prior_scan
+            ):
+                raise DocumentScanError(
+                    "Sensitive-content scanning is disabled; a safe preview is unavailable."
+                )
             history = list(old_sensitive.get("review_history", []))
             history.append(
                 {
                     "reviewed_at": now.isoformat(),
                     "redacted": bool(state.get("redacted", False)),
-                    "occurrence_count": len(snapshot.occurrences),
+                    "occurrence_count": len(old_sensitive.get("occurrences") or [])
+                    if preserve_prior_scan
+                    else len(snapshot.occurrences),
+                    "edited": bool(state.get("edited", False)),
+                    "edited_by": state.get("edited_by"),
+                    "edited_at": state.get("edited_at"),
                 }
             )
             guardrails = {
                 "sensitive_content": {
-                    "occurrences": [item.model_dump() for item in snapshot.occurrences],
-                    "confirmed_at": now.isoformat(),
+                    **(
+                        old_sensitive
+                        if preserve_prior_scan
+                        else {
+                            "occurrences": [
+                                item.model_dump() for item in snapshot.occurrences
+                            ]
+                            if scan_enabled
+                            else None,
+                            "confirmed_at": now.isoformat() if scan_enabled else None,
+                            "coverage": "complete" if scan_enabled else "disabled",
+                        }
+                    ),
                     "review_revision": revision,
-                    "coverage": "complete",
                     "redacted": bool(state.get("redacted", False)),
+                    "edited": bool(state.get("edited", False)),
+                    "edited_by": state.get("edited_by"),
+                    "edited_at": state.get("edited_at"),
                     "review_history": history,
                 }
             }
-            preview = await to_thread.run_sync(
-                create_initial_excerpt,
-                snapshot.text,
-                self.settings,
-                [item.model_dump() for item in snapshot.occurrences],
-            )
+            if publish_key != draft_key:
+                # Track a canonical body before writing it. If storage succeeds
+                # but publication fails ambiguously, retry or cancellation can
+                # still find and clean up the uncommitted object.
+                staged_state = dict(state)
+                staged_state["draft_cleanup_keys"] = list(
+                    dict.fromkeys([*state.get("draft_cleanup_keys", []), publish_key])
+                )
+                async with self.session_factory.begin() as session:
+                    if not await DocumentRepository(session).update_review_state(
+                        user_info.user_id, document_id, staged_state
+                    ):
+                        raise DocumentReviewConflictError(
+                            "The document changed. Review it again."
+                        )
+                state = staged_state
+                await write_document_storage_text(
+                    user_info.user_id, publish_key, snapshot.text
+                )
+            if preserve_prior_scan and isinstance(previous.get("preview"), str):
+                preview = previous["preview"]
+            else:
+                preview = await to_thread.run_sync(
+                    create_initial_excerpt,
+                    snapshot.text,
+                    self.settings,
+                    [item.model_dump() for item in snapshot.occurrences],
+                )
+            if state.get("mode") == "new":
+                original_key = state.get("original_storage_key")
+                if isinstance(original_key, str) and original_key not in {
+                    publish_key,
+                    draft_key,
+                }:
+                    # Keep retries loadable after the original text is removed.
+                    # The current draft becomes the baseline only after its prior
+                    # edited state has already been recorded in review metadata.
+                    staged_state = dict(state)
+                    staged_state["original_storage_key"] = draft_key
+                    staged_state["draft_cleanup_keys"] = list(
+                        dict.fromkeys(
+                            [*state.get("draft_cleanup_keys", []), original_key]
+                        )
+                    )
+                    async with self.session_factory.begin() as session:
+                        if not await DocumentRepository(session).update_review_state(
+                            user_info.user_id, document_id, staged_state
+                        ):
+                            raise DocumentReviewConflictError(
+                                "The document changed. Review it again."
+                            )
+                    state = staged_state
+                for storage_key in retired:
+                    if storage_key in {publish_key, draft_key}:
+                        continue
+                    try:
+                        await delete_document_key(
+                            user_info.user_id, document_id, storage_key
+                        )
+                    except Exception as exc:
+                        logger.error(
+                            "Superseded upload draft cleanup failed for %s (%s)",
+                            document_id,
+                            type(exc).__name__,
+                        )
+                        raise DocumentStorageError(
+                            "Superseded document text could not be removed."
+                        ) from None
             try:
                 async with self.session_factory.begin() as session:
                     repository = DocumentRepository(session)
                     if not await repository.publish_review(
                         user_info.user_id,
                         document_id,
-                        storage_key=draft_key,
+                        storage_key=publish_key,
                         text_length=len(snapshot.text),
                         preview=preview,
                         guardrails=guardrails,
@@ -1047,10 +1563,10 @@ class DocumentReviewService:
                 )
                 raise DocumentStorageError("Document could not be published.") from None
             for storage_key in retired:
-                if storage_key == draft_key:
+                if storage_key == publish_key:
                     continue
                 try:
-                    await _delete_document_key(
+                    await delete_document_key(
                         user_info.user_id, document_id, storage_key
                     )
                     async with self.session_factory.begin() as session:
@@ -1062,7 +1578,17 @@ class DocumentReviewService:
                     logger.exception(
                         "Retired document body cleanup failed for %s", document_id
                     )
-            await self._cleanup_draft_keys(user_info.user_id, document_id, state)
+            cleanup_state = {
+                **state,
+                "draft_cleanup_keys": [
+                    key
+                    for key in state.get("draft_cleanup_keys", [])
+                    if key != publish_key
+                ],
+            }
+            await self._cleanup_draft_keys(
+                user_info.user_id, document_id, cleanup_state
+            )
             return SelectedDocument(
                 id=document_id,
                 filename=row.filename,
@@ -1078,7 +1604,7 @@ class DocumentReviewService:
                         guardrails["sensitive_content"]
                     )
                 ),
-                storage_key=draft_key,
+                storage_key=publish_key,
             )
 
     async def cancel(self, user_info: AuthenticationResult, document_id: str) -> None:
@@ -1100,6 +1626,9 @@ class DocumentReviewService:
                 for key in [draft_key, *state.get("draft_cleanup_keys", [])]:
                     if key not in retired:
                         retired.append(key)
+                original_key = state.get("original_storage_key")
+                if isinstance(original_key, str) and original_key not in retired:
+                    retired.append(original_key)
                 async with self.session_factory.begin() as session:
                     restored = await DocumentRepository(session).restore_review(
                         user_info.user_id,
@@ -1115,7 +1644,7 @@ class DocumentReviewService:
                             "The document could not be restored. Retry cancellation."
                         )
                 for storage_key in retired:
-                    await _delete_document_key(
+                    await delete_document_key(
                         user_info.user_id, document_id, storage_key
                     )
                     async with self.session_factory.begin() as session:
@@ -1127,10 +1656,14 @@ class DocumentReviewService:
                 await DocumentRepository(session).mark_deleting(
                     user_info.user_id, document_id
                 )
-            await _delete_document_key(user_info.user_id, document_id, draft_key)
-            for cleanup_key in state.get("draft_cleanup_keys", []):
-                await _delete_document_key(user_info.user_id, document_id, cleanup_key)
-            await _delete_document_key(user_info.user_id, document_id, row.storage_key)
+            await delete_document_key(user_info.user_id, document_id, draft_key)
+            original_key = state.get("original_storage_key")
+            cleanup_keys = list(state.get("draft_cleanup_keys", []))
+            if isinstance(original_key, str) and original_key != draft_key:
+                cleanup_keys.append(original_key)
+            for cleanup_key in dict.fromkeys(cleanup_keys):
+                await delete_document_key(user_info.user_id, document_id, cleanup_key)
+            await delete_document_key(user_info.user_id, document_id, row.storage_key)
             async with self.session_factory.begin() as session:
                 await DocumentRepository(session).remove_after_cleanup(
                     user_info.user_id, document_id
@@ -1169,24 +1702,37 @@ class DocumentReviewService:
         keys = list(state.get("draft_cleanup_keys", []))
         for storage_key in keys:
             try:
-                await _delete_document_key(user_id, document_id, storage_key)
+                await delete_document_key(user_id, document_id, storage_key)
             except Exception:
                 logger.exception(
                     "Retired review draft cleanup failed for %s", document_id
                 )
                 continue
             remaining = [key for key in keys if key != storage_key]
-            state["draft_cleanup_keys"] = remaining
-            async with self.session_factory.begin() as session:
-                row = await DocumentRepository(session).get_document(
-                    user_id, document_id
+            try:
+                async with self.session_factory.begin() as session:
+                    repository = DocumentRepository(session)
+                    row = await repository.get_document(user_id, document_id)
+                    if row is not None and row.status == "pending_review":
+                        next_state = dict(row.review_state or {})
+                        next_state["draft_cleanup_keys"] = remaining
+                        if not await repository.update_review_state(
+                            user_id, document_id, next_state
+                        ):
+                            raise DocumentReviewConflictError(
+                                "Review cleanup bookkeeping could not be updated."
+                            )
+            except Exception:
+                # The body is already deleted, but the catalog still tracks its
+                # key. A later review operation can safely retry this idempotent
+                # delete and bookkeeping update without failing the committed edit.
+                logger.exception(
+                    "Retired review draft cleanup bookkeeping failed for %s",
+                    document_id,
                 )
-                if row is not None and row.status == "pending_review":
-                    next_state = dict(row.review_state or {})
-                    next_state["draft_cleanup_keys"] = remaining
-                    await DocumentRepository(session).update_review_state(
-                        user_id, document_id, next_state
-                    )
+                continue
+            keys = remaining
+            state["draft_cleanup_keys"] = remaining
 
     async def _load_snapshot(
         self, user_id: str, row: Document
@@ -1206,15 +1752,39 @@ class DocumentReviewService:
             raise DocumentReviewConflictError(
                 "The document changed. Reload the review."
             )
-        return self._snapshot(row.id, row.filename, text, state)
+        original_key = state.get("original_storage_key")
+        if original_key is None:
+            # Review states created before editable text used the draft as their
+            # baseline. Keep them resumable after this feature is deployed.
+            original_text = text
+        elif not isinstance(original_key, str) or not is_document_storage_key(
+            row.id, original_key
+        ):
+            raise DocumentStorageError("Original review text is unavailable")
+        else:
+            try:
+                original_text = await read_document_storage_text(user_id, original_key)
+            except ValueError as exc:
+                raise DocumentStorageError(
+                    "Original review text is unavailable"
+                ) from exc
+        return self._snapshot(
+            row.id, row.filename, text, state, original_text=original_text
+        )
 
     @staticmethod
     def _snapshot(
-        document_id: str, filename: str, text: str, state: dict[str, Any]
+        document_id: str,
+        filename: str,
+        text: str,
+        state: dict[str, Any],
+        *,
+        original_text: str,
     ) -> DocumentReviewSnapshot:
         return DocumentReviewSnapshot(
             id=document_id,
             filename=filename,
+            original_text=original_text,
             text=text,
             occurrences=tuple(
                 SensitiveContentOccurrence.model_validate(item)
@@ -1226,6 +1796,13 @@ class DocumentReviewService:
             ),
             revision=state["revision"],
             redacted=bool(state.get("redacted", False)),
+            edited=bool(state.get("edited", False)),
+            edited_by=state.get("edited_by"),
+            edited_at=(
+                datetime.fromisoformat(state["edited_at"])
+                if isinstance(state.get("edited_at"), str)
+                else state.get("edited_at")
+            ),
         )
 
 

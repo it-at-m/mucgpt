@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from api.exception import ProviderErrorPayload
-from config.settings import ReasoningEffort, get_settings
+from config.settings import ClassificationColor, ReasoningEffort, get_settings
 from guardrails.sensitive_content.models import (
     SensitiveContentFinding,
     SensitiveContentOccurrence,
@@ -34,6 +34,9 @@ class SensitiveContentGuardrailInfo(BaseModel):
     )
     confirmed_at: datetime | None = None
     redacted: bool = False
+    edited: bool = False
+    edited_by: str | None = None
+    edited_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -92,11 +95,15 @@ class DocumentReviewSnapshot(BaseModel):
 
     id: str
     filename: str
+    original_text: str
     text: str
     occurrences: list[SensitiveContentOccurrence]
     findings: list[SensitiveContentFinding]
     revision: str
     redacted: bool
+    edited: bool
+    edited_by: str | None = None
+    edited_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -112,6 +119,11 @@ class DocumentReviewDecisions(BaseModel):
 
 class DocumentReviewRevision(BaseModel):
     revision: str = Field(min_length=1, max_length=100)
+
+
+class DocumentReviewTextUpdate(BaseModel):
+    revision: str = Field(min_length=1, max_length=100)
+    text: str
 
 
 class SummarizeResult(BaseModel):
@@ -770,6 +782,12 @@ class ConversationAssistantRebindRequest(BaseModel):
     )
 
 
+class ConversationFavoriteRequest(BaseModel):
+    """Whether the conversation should be protected as a user favorite."""
+
+    favorite: bool
+
+
 class ConversationMetadata(BaseModel):
     """One row of the caller's conversation list (metadata only, no messages)."""
 
@@ -786,7 +804,7 @@ class ConversationMetadata(BaseModel):
     )
     updated_at: datetime = Field(
         ...,
-        description="Last activity on the conversation (new message or title change).",
+        description="Last activity timestamp used to order the conversation history.",
     )
     document_ids: list[str] = Field(
         default_factory=list,
@@ -803,6 +821,10 @@ class ConversationMetadata(BaseModel):
     rejected_images: list[str] = Field(
         default_factory=list,
         description="Image URLs the user declined; they render as plain text in this conversation.",
+    )
+    favorite: bool = Field(
+        default=False,
+        description="Whether the user has favorited this conversation.",
     )
 
     @field_validator("title", mode="before")
@@ -893,6 +915,50 @@ class ReleaseNoteDTO(BaseModel):
     content: str
 
 
+class ClassificationLevelDTO(BaseModel):
+    """One configurable classification level exposed to clients."""
+
+    id: str = Field(
+        description="Stable identifier referenced by stored classifications and configuration."
+    )
+    value: int = Field(
+        description="Comparable rank of the level; higher means more sensitive."
+    )
+    title: str = Field(description="Human-readable level name.")
+    description: str | None = Field(
+        None, description="Longer explanation of what belongs in this level."
+    )
+    info_url: str | None = Field(None, description="Link to guidance about this level.")
+    icon: str | None = Field(
+        None,
+        description="Fluent icon slug. Unknown slugs fall back to a default icon in the frontend.",
+    )
+    color: ClassificationColor = Field(
+        "neutral", description="Semantic color role used by the frontend."
+    )
+    supported: bool = Field(
+        True,
+        description="False retires a level without deleting it: existing classifications stay readable, but the level is not offered for new assignments.",
+    )
+
+
+class ClassificationSchemeDTO(BaseModel):
+    """Levels of one classification dimension, ordered by value."""
+
+    levels: list[ClassificationLevelDTO] = Field(default_factory=list)
+
+
+class ClassificationsDTO(BaseModel):
+    """Deployment-defined confidentiality and personal-data catalogs."""
+
+    confidentiality: ClassificationSchemeDTO = Field(
+        default_factory=ClassificationSchemeDTO
+    )
+    personal_data: ClassificationSchemeDTO = Field(
+        default_factory=ClassificationSchemeDTO
+    )
+
+
 class ConfigResponse(BaseModel):
     env_name: str = "MUCGPT"
     alternative_logo: bool = False
@@ -923,6 +989,10 @@ class ConfigResponse(BaseModel):
     ai_act_compliance_check_enabled: bool = Field(
         True,
         description="Whether the AI Act compliance check workflow is enabled in the frontend assistant editor and discovery UI.",
+    )
+    classifications: ClassificationsDTO = Field(
+        default_factory=ClassificationsDTO,
+        description="Deployment-defined confidentiality and personal-data levels, ordered by value. Empty when a dimension is not configured.",
     )
     footer_link_url: str | None = Field(
         None,

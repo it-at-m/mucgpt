@@ -147,6 +147,9 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
                         "confirmed_at"
                     ],
                     "redacted": False,
+                    "edited": False,
+                    "edited_by": None,
+                    "edited_at": None,
                 },
             },
             "preview_kind": "initial_excerpt",
@@ -199,10 +202,10 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
 
         harness.parser.text = "Ordinary text"
         for number in range(1, DOCUMENT_LIMIT):
-            response = await harness.upload_document(
+            response = await harness.upload_confirmed_document(
                 f"additional-document-{number}.txt", b"source"
             )
-            assert response.status_code == 201
+            assert response.status_code == 200
 
         deleted = await harness.client.delete(f"/v1/documents/{document_id}")
         assert deleted.status_code == 204
@@ -219,8 +222,10 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
         assert repeated_deletion.status_code == 404
         assert repeated_deletion.json() == {"detail": "Document is unavailable."}
 
-        replacement = await harness.upload_document("replacement.txt", b"source")
-        assert replacement.status_code == 201
+        replacement = await harness.upload_confirmed_document(
+            "replacement.txt", b"source"
+        )
+        assert replacement.status_code == 200
         documents_after_replacement = await harness.client.get("/v1/documents")
         assert documents_after_replacement.status_code == 200
         assert len(documents_after_replacement.json()) == DOCUMENT_LIMIT

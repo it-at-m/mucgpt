@@ -6,6 +6,7 @@ from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
+import anyio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -23,10 +24,12 @@ from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
     FileStoreManager,
+    create_document_backend,
     get_document_namespace,
 )
 from database.database_models import Base, Document
 from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
+from parsing.base import ParserResponseError
 
 pytestmark = pytest.mark.integration
 
@@ -68,6 +71,17 @@ def upload_api(monkeypatch):
     service = services.DocumentIngestionService(
         session_factory, DocumentConfig(preview_max_chars=10)
     )
+
+    async def fake_fenced_store_write(user_id, document_id, storage_key, text, **_):
+        async with session_factory() as session:
+            row = await DocumentRepository(session).get_document(user_id, document_id)
+        if row is None or row.status != "processing":
+            raise services.DocumentStorageError(
+                "Document is no longer accepting an ingestion write"
+            )
+        return await create_document_backend(user_id).awrite(storage_key, text)
+
+    monkeypatch.setattr(services, "document_store_write", fake_fenced_store_write)
     factory = MagicMock(return_value=service)
     monkeypatch.setattr(document_router, "DocumentIngestionService", factory)
     monkeypatch.setattr(
@@ -104,7 +118,7 @@ def rows(engine):
         return list(session.scalars(select(Document)).all())
 
 
-def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_api):
+def test_clean_upload_can_be_edited_before_becoming_attachable(upload_api):
     client, _, parser, engine, store, owner, _ = upload_api
     received_files = []
 
@@ -125,33 +139,45 @@ def test_upload_returns_only_ready_metadata_and_uses_authenticated_owner(upload_
             "id": "forged-id",
         },
     )
-    assert response.status_code == 201
-    metadata = response.json()
-    document_id = str(UUID(metadata["id"]))
-    assert metadata == {
+    assert response.status_code == 202
+    pending = response.json()
+    document_id = str(UUID(pending["id"]))
+    assert pending == {
         "id": document_id,
         "filename": "report.pdf",
-        "mime_type": "application/pdf",
-        "original_size": len(b"original binary"),
-        "text_length": len("First line\r\nSecond line\n"),
-        "preview": "First line",
-        "preview_kind": "initial_excerpt",
-        "path": f"/documents/{document_id}.txt",
-        "created_at": metadata["created_at"],
-        "guardrails": {
-            "sensitive_content": {
-                "findings": [],
-                "occurrences": [],
-                "confirmed_at": None,
-                "redacted": False,
-            },
-        },
+        "status": "pending_review",
     }
-    assert metadata["created_at"]
+    assert "First line" not in response.text
     row = rows(engine)[0]
-    assert row.status == "ready" and row.user_id == owner.user_id
+    assert row.status == "pending_review" and row.user_id == owner.user_id
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review").json()
+    assert snapshot["original_text"] == "First line\r\nSecond line\n"
+    corrected_text = "First line\r\nCorrected 🙂\n"
+    edited = client.put(
+        f"/api/v1/documents/{document_id}/review/text",
+        json={"revision": snapshot["revision"], "text": corrected_text},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["original_text"] == snapshot["original_text"]
+    assert edited.json()["text"] == corrected_text
+    assert edited.json()["edited"] is True
+    assert edited.json()["edited_by"] == owner.user_id
+    assert edited.json()["edited_at"]
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={"revision": edited.json()["revision"]},
+    )
+    assert published.status_code == 200
+    metadata = published.json()
+    assert metadata["text_length"] == len(corrected_text)
+    assert metadata["preview"].startswith("First line")
+    assert metadata["guardrails"]["sensitive_content"]["edited"] is True
+    assert metadata["guardrails"]["sensitive_content"]["edited_by"] == owner.user_id
+    assert metadata["guardrails"]["sensitive_content"]["edited_at"]
+    row = rows(engine)[0]
+    assert row.status == "ready"
     stored = store.get(get_document_namespace(owner.user_id), row.storage_key)
-    assert stored.value["content"] == "First line\r\nSecond line\n"
+    assert stored.value["content"] == corrected_text
     assert store.search(get_document_namespace("foreign-user")) == []
     assert store.search(get_document_namespace(owner.department)) == []
     assert received_files[0].file.closed
@@ -230,7 +256,7 @@ def test_upload_beyond_library_limit_returns_conflict_without_eviction(upload_ap
     }
     assert parser.parse.await_count == DOCUMENT_LIMIT
     assert {row.id for row in rows(engine)} == set(ids)
-    assert all(row.status == "ready" for row in rows(engine))
+    assert all(row.status == "pending_review" for row in rows(engine))
 
 
 @pytest.mark.parametrize("status", [400, 413, 415, 422, 401, 403, 404, 429, 500, 503])
@@ -254,6 +280,7 @@ def test_parser_http_error_mapping_compensates_and_hides_payload(upload_api, sta
         (httpx.ReadTimeout("secret timeout"), 504),
         (httpx.ConnectError("secret connection"), 502),
         (httpx.RemoteProtocolError("secret protocol"), 502),
+        (ParserResponseError("Xberg response exceeds the byte limit"), 502),
         (RuntimeError("secret internal failure"), 500),
     ],
 )
@@ -267,12 +294,33 @@ def test_parser_failures_compensate_and_hide_internals(upload_api, error, expect
     assert store.search(get_document_namespace(owner.user_id)) == []
 
 
+def test_document_operation_timeout_returns_a_sanitized_gateway_timeout(upload_api):
+    client, service, parser, engine, store, owner, _ = upload_api
+    service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=1)
+
+    reached_parser = anyio.Event()
+
+    async def parse(_):
+        reached_parser.set()
+        await anyio.sleep_forever()
+
+    parser.parse.side_effect = parse
+    response = post_document(client)
+    # Without this the deadline could expire before parsing and the test would
+    # still see the expected 504.
+    assert reached_parser.is_set()
+    assert response.status_code == 504
+    assert response.json() == {"detail": "Document processing timed out."}
+    assert rows(engine) == []
+    assert store.search(get_document_namespace(owner.user_id)) == []
+
+
 def test_failed_storage_returns_safe_error_and_releases_slot(upload_api, monkeypatch):
     client, _, _, engine, store, owner, _ = upload_api
     monkeypatch.setattr(
         services,
-        "create_document_backend",
-        lambda _: MagicMock(awrite=AsyncMock(return_value=MagicMock(error="secret"))),
+        "document_store_write",
+        AsyncMock(return_value=MagicMock(error="secret")),
     )
     response = post_document(client)
     assert response.status_code == 500
@@ -285,11 +333,10 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
     schema = api_app.openapi()
     operation = schema["paths"]["/v1/documents"]["post"]
     assert "multipart/form-data" in operation["requestBody"]["content"]
-    assert operation["responses"]["202"]["content"]["application/json"]["schema"][
-        "$ref"
-    ] == ("#/components/schemas/PendingDocumentReviewReference")
+    assert operation["responses"]["202"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/PendingDocumentReviewReference"
+    }
     assert set(operation["responses"]) == {
-        "201",
         "202",
         "400",
         "409",
@@ -301,6 +348,8 @@ def test_upload_openapi_documents_multipart_metadata_and_errors(upload_api):
         "503",
         "504",
     }
+    assert "private review draft" in operation["description"]
+    assert "ready metadata" not in operation["description"]
     properties = schema["components"]["schemas"]["DocumentMetadata"]["properties"]
     assert "preview" in properties and "path" in properties
     assert not {"content", "user_id", "storage_key", "namespace"} & properties.keys()

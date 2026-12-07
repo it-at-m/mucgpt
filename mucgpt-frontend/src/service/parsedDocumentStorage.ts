@@ -12,6 +12,7 @@ export interface StoredParsedDocument {
     fileSignature: string;
     parsedAt: string;
     content: string;
+    pendingReviewDocumentId?: string;
 }
 
 const generateId = () =>
@@ -62,7 +63,8 @@ export const getStoredParsedDocuments = (): StoredParsedDocument[] => {
                 lastModified: Number(doc.lastModified ?? 0),
                 fileSignature: String(doc.fileSignature ?? buildFileSignature(String(doc.name ?? ""), Number(doc.size ?? 0), Number(doc.lastModified ?? 0))),
                 parsedAt: String(doc.parsedAt ?? new Date(0).toISOString()),
-                content: String(doc.content ?? "")
+                content: String(doc.content ?? ""),
+                ...(typeof doc.pendingReviewDocumentId === "string" ? { pendingReviewDocumentId: doc.pendingReviewDocumentId } : {})
             }))
             .sort((a, b) => Date.parse(b.parsedAt) - Date.parse(a.parsedAt));
     } catch (error) {
@@ -144,6 +146,16 @@ export const removeStoredParsedDocument = (id: string) => {
     const documents = getStoredParsedDocuments();
     const nextDocuments = documents.filter(doc => doc.id !== id);
     saveStoredParsedDocuments(nextDocuments);
+};
+
+export const setStoredParsedDocumentPendingReviewId = (id: string, pendingReviewDocumentId: string): boolean => {
+    const documents = getStoredParsedDocuments();
+    if (!documents.some(document => document.id === id)) return false;
+
+    const nextDocuments = documents.map(document => (document.id === id ? { ...document, pendingReviewDocumentId } : document));
+    if (!saveStoredParsedDocuments(nextDocuments)) return false;
+
+    return getStoredParsedDocuments().some(document => document.id === id && document.pendingReviewDocumentId === pendingReviewDocumentId);
 };
 
 export const clearStoredParsedDocuments = () => {

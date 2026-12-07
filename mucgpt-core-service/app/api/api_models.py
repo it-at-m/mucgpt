@@ -192,13 +192,18 @@ class DocumentReviewRevision(BaseModel):
     source_confidentiality_level_id: str | None = Field(
         None,
         description=(
-            "Original confidentiality level, required if the document has not been "
-            "classified before or if its recorded level is no longer usable."
+            "Original confidentiality level. Required when confidentiality is "
+            "configured and the document has no recorded source level, or its "
+            "recorded level is no longer usable."
         ),
     )
     source_personal_data_level_id: str | None = Field(
         None,
-        description="Original personal-data level, required if the document has not been classified before.",
+        description=(
+            "Original personal-data level. Required when the personal-data "
+            "dimension is configured and the document has no recorded source "
+            "level; a recorded level cannot be changed."
+        ),
     )
     confidentiality_level_id: str | None = Field(
         None, description="Owner-confirmed final confidentiality level."

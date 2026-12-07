@@ -2,8 +2,8 @@
 
 from alembic import op
 
-revision = "0010_document_classifications"
-down_revision = "0009_chat_favorites"
+revision = "0011_doc_classifications"
+down_revision = "0010_class_policy"
 branch_labels = None
 depends_on = None
 

@@ -302,6 +302,58 @@ def test_direct_publication_persists_confirmed_classifications(upload_api, monke
     assert changed_retry.status_code == 409
 
 
+def test_edit_while_dimension_is_disabled_invalidates_final_classification(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, _, owner, _ = upload_api
+    configured = classified_settings()
+    monkeypatch.setattr(services, "get_settings", lambda: configured)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    document_id = uploaded.json()["id"]
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": review["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "none",
+        },
+    )
+    assert published.status_code == 200
+
+    rereview = client.post(f"/api/v1/documents/{document_id}/review").json()
+    edited = client.put(
+        f"/api/v1/documents/{document_id}/review/text",
+        json={"revision": rereview["revision"], "text": "New names in text"},
+    ).json()
+    monkeypatch.setattr(services, "get_settings", Settings)
+    confirmed_without_catalog = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={"revision": edited["revision"]},
+    )
+    assert confirmed_without_catalog.status_code == 200
+    row = rows(engine)[0]
+    assert row.personal_data_level_id is None
+    assert row.confidentiality_level_id is None
+
+    monkeypatch.setattr(services, "get_settings", lambda: configured)
+    selection_service = services.DocumentService(
+        MagicMock(get_ready_documents=AsyncMock(return_value=[row]))
+    )
+
+    async def select():
+        return await selection_service.resolve_selected_documents(owner, [document_id])
+
+    with pytest.raises(services.DocumentUnavailableError):
+        anyio.run(select)
+
+
 def test_clean_upload_can_be_edited_before_becoming_attachable(upload_api):
     client, _, parser, engine, store, owner, _ = upload_api
     received_files = []

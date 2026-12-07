@@ -68,11 +68,17 @@ class DocumentMetadata(BaseModel):
     source_personal_data_level_id: str | None = Field(
         None, description="Stable ID of the original personal-data level."
     )
+    source_policy_version_id: int | None = Field(
+        None, description="Immutable policy version used for source classification."
+    )
     confidentiality_level_id: str | None = Field(
         None, description="Stable ID of the confirmed final confidentiality level."
     )
     personal_data_level_id: str | None = Field(
         None, description="Stable ID of the confirmed final personal-data level."
+    )
+    final_policy_version_id: int | None = Field(
+        None, description="Immutable policy version used for final classification."
     )
     model_config = ConfigDict(from_attributes=True)
 
@@ -97,11 +103,17 @@ class DocumentLibraryEntry(BaseModel):
     source_personal_data_level_id: str | None = Field(
         None, description="Stable ID of the original personal-data level."
     )
+    source_policy_version_id: int | None = Field(
+        None, description="Immutable policy version used for source classification."
+    )
     confidentiality_level_id: str | None = Field(
         None, description="Stable ID of the confirmed final confidentiality level."
     )
     personal_data_level_id: str | None = Field(
         None, description="Stable ID of the confirmed final personal-data level."
+    )
+    final_policy_version_id: int | None = Field(
+        None, description="Immutable policy version used for final classification."
     )
 
 
@@ -134,6 +146,9 @@ class DocumentReviewSnapshot(BaseModel):
     )
     source_personal_data_level_id: str | None = Field(
         None, description="Original personal-data level; null when not yet classified."
+    )
+    source_policy_version_id: int | None = Field(
+        None, description="Historical policy version for the original classification."
     )
     model_config = ConfigDict(from_attributes=True)
 
@@ -1038,13 +1053,6 @@ class ConfigResponse(BaseModel):
     classifications: ClassificationsDTO = Field(
         default_factory=ClassificationsDTO,
         description="Deployment-defined confidentiality and personal-data levels, ordered by value. Empty when a dimension is not configured.",
-    )
-    trusted_document_remediation_personal_data_levels: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Source personal-data level IDs explicitly approved for trusted "
-            "document remediation. Empty unless the deployment enables it."
-        ),
     )
     footer_link_url: str | None = Field(
         None,

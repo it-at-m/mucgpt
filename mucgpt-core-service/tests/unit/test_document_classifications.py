@@ -186,3 +186,59 @@ def test_replacement_confidentiality_must_be_owner_chosen_supported_and_not_lowe
         )
         == "confidential"
     )
+
+
+def test_source_snapshot_is_recorded_only_where_it_interprets_every_level():
+    recorded = settings().classifications
+    extended = settings().classifications
+    extended.confidentiality.levels.append(
+        extended.confidentiality.levels[0].model_copy(
+            update={"id": "new-level", "value": 9}
+        )
+    )
+
+    # The recorded snapshot still resolves every id: keep it.
+    assert document_service._resolve_source_snapshot(
+        source_confidentiality_level_id="internal",
+        source_personal_data_level_id="personal",
+        recorded_version_id=5,
+        recorded_config=recorded,
+        current_version_id=9,
+        current_config=extended,
+    ) == (5, recorded)
+
+    # A newly recorded level only exists in the active catalog.
+    assert document_service._resolve_source_snapshot(
+        source_confidentiality_level_id="new-level",
+        source_personal_data_level_id="personal",
+        recorded_version_id=5,
+        recorded_config=recorded,
+        current_version_id=9,
+        current_config=extended,
+    ) == (9, extended)
+
+    # An unconfigured dimension never constrains its ids.
+    empty = Settings().classifications
+    version_id, config = document_service._resolve_source_snapshot(
+        source_confidentiality_level_id="historic",
+        source_personal_data_level_id="historic",
+        recorded_version_id=5,
+        recorded_config=empty,
+        current_version_id=9,
+        current_config=empty,
+    )
+    assert version_id == 5
+    assert config is empty
+
+    # No catalog knows the id: refuse instead of guessing a snapshot.
+    with pytest.raises(
+        document_service.DocumentClassificationError, match="no longer available"
+    ):
+        document_service._resolve_source_snapshot(
+            source_confidentiality_level_id="unknown-level",
+            source_personal_data_level_id="personal",
+            recorded_version_id=5,
+            recorded_config=recorded,
+            current_version_id=9,
+            current_config=extended,
+        )

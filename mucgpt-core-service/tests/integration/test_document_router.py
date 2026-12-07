@@ -554,6 +554,52 @@ def test_legacy_document_can_be_classified_through_a_new_review(
     assert len(anyio.run(select_documents(owner, row)).documents) == 1
 
 
+@pytest.mark.parametrize(
+    "stale_snapshot, expected",
+    [(False, "confidential"), (True, None)],
+)
+def test_preserved_final_classification_is_only_kept_with_its_snapshot(
+    upload_api, monkeypatch, stale_snapshot, expected
+):
+    client, _, _, engine, _, _, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    document_id = uploaded.json()["id"]
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": review["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert published.status_code == 200
+    if stale_snapshot:
+        with Session(engine) as session:
+            row = session.scalars(select(Document)).one()
+            row.final_policy_version_id = 99
+            session.commit()
+
+    rereview = client.post(f"/api/v1/documents/{document_id}/review").json()
+    monkeypatch.setattr(services, "get_settings", Settings)
+    confirmed = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={"revision": rereview["revision"]},
+    )
+    assert confirmed.status_code == 200
+    row = rows(engine)[0]
+    # A final level is only interpretable under the snapshot that recorded it.
+    assert row.confidentiality_level_id == expected
+    assert row.personal_data_level_id == ("personal" if expected else None)
+
+
 def test_clean_upload_can_be_edited_before_becoming_attachable(upload_api):
     client, _, parser, engine, store, owner, _ = upload_api
     received_files = []

@@ -566,8 +566,14 @@ def _validate_final_classifications(
     allow_retired_source: bool = False,
     config: ClassificationsConfig | None = None,
     source_config: ClassificationsConfig | None = None,
+    final_config: ClassificationsConfig | None = None,
 ) -> tuple[str | None, str | None, str | None, str | None]:
-    """Validate the source snapshot and supported final levels under active policy."""
+    """Validate the source snapshot and supported final levels under active policy.
+
+    ``final_config`` is the snapshot a stored final classification was recorded
+    under. Supplying it lets callers detect a final level whose rank changed
+    even though its id and ``supported`` flag did not.
+    """
     source_confidentiality_config = source_config or config
     source_personal_data_config = source_config or config
     if not _classification_levels(
@@ -632,6 +638,21 @@ def _validate_final_classifications(
             "The final personal-data classification is not supported.",
             reason="retired",
         )
+    if personal_data is not None and final_config is not None:
+        # The final personal-data level may differ from the source, so its
+        # meaning can only be compared with the snapshot that recorded it.
+        recorded_personal_data = _find_classification_level(
+            "personal_data", personal_data.id, final_config
+        )
+        if (
+            recorded_personal_data is not None
+            and recorded_personal_data.value != personal_data.value
+        ):
+            raise DocumentClassificationError(
+                "The recorded personal-data classification changed meaning; "
+                "classify the document again before it can be attached.",
+                reason="reranked",
+            )
     if _classification_levels("personal_data", config) and personal_data is None:
         if personal_data_level_id is not None:
             raise DocumentClassificationError(
@@ -710,6 +731,7 @@ def document_classification_issue(
     personal_data_level_id: str | None,
     config: ClassificationsConfig | None = None,
     source_config: ClassificationsConfig | None = None,
+    final_config: ClassificationsConfig | None = None,
 ) -> DocumentClassificationIssue | None:
     """Why a stored classification blocks attachment, or ``None`` when usable.
 
@@ -725,6 +747,7 @@ def document_classification_issue(
             allow_retired_source=True,
             config=config,
             source_config=source_config,
+            final_config=final_config,
         )
     except DocumentClassificationError as exc:
         reason = exc.reason
@@ -846,7 +869,15 @@ class DocumentLibraryService:
             rows = await DocumentRepository(session).list_documents(user_info.user_id)
             policy = current_catalog(get_settings())
             source_configs = await get_policy_version_configs(
-                session, (row.source_policy_version_id for row in rows)
+                session,
+                (
+                    version_id
+                    for row in rows
+                    for version_id in (
+                        row.source_policy_version_id,
+                        row.final_policy_version_id,
+                    )
+                ),
             )
             documents: list[LibraryDocument] = []
             for row in rows:
@@ -868,6 +899,7 @@ class DocumentLibraryService:
                         personal_data_level_id=row.personal_data_level_id,
                         config=policy.config,
                         source_config=source_config,
+                        final_config=source_configs.get(row.final_policy_version_id),
                     )
                     attachable = issue is None
                 documents.append(
@@ -2548,7 +2580,14 @@ class DocumentService:
         policy = current_catalog(get_settings())
         source_configs = await get_policy_version_configs(
             self.repository.session,
-            (row.source_policy_version_id for row in rows),
+            (
+                version_id
+                for row in rows
+                for version_id in (
+                    row.source_policy_version_id,
+                    row.final_policy_version_id,
+                )
+            ),
         )
         classified_rows: dict[str, Document] = {}
         for row in rows:
@@ -2565,6 +2604,7 @@ class DocumentService:
                     personal_data_level_id=row.personal_data_level_id,
                     config=policy.config,
                     source_config=source_config,
+                    final_config=source_configs.get(row.final_policy_version_id),
                 )
                 is not None
             ):

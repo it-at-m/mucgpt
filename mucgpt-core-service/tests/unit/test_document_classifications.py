@@ -107,6 +107,36 @@ def test_unconfigured_dimensions_are_ignored(monkeypatch):
     ) == (None, None, None, None)
 
 
+def test_final_personal_data_level_must_keep_its_recorded_rank(monkeypatch):
+    monkeypatch.setattr(document_service, "get_settings", settings)
+    active = settings().classifications
+    recorded = settings().classifications
+    recorded.personal_data.levels[1].value = 2
+
+    def validate(final_config):
+        return document_service._validate_final_classifications(
+            source_confidentiality_level_id="internal",
+            source_personal_data_level_id="personal",
+            confidentiality_level_id="internal",
+            personal_data_level_id="personal",
+            config=active,
+            final_config=final_config,
+        )
+
+    with pytest.raises(document_service.DocumentClassificationError) as error:
+        validate(recorded)
+    assert error.value.reason == "reranked"
+
+    assert validate(active) == ("internal", "personal", "internal", "personal")
+    # A snapshot that never contained the level cannot report a previous rank.
+    assert validate(Settings(classifications={}).classifications) == (
+        "internal",
+        "personal",
+        "internal",
+        "personal",
+    )
+
+
 def test_recorded_source_confidentiality_stays_usable_only_while_meaningful():
     active = settings().classifications
 

@@ -73,6 +73,8 @@ npx playwright test tests/smoke.spec.ts --headed
 PWDEBUG=1 npm test
 ```
 
+Defaults are tuned for fast failure feedback: actions and assertions time out after 10 seconds, while the overall test timeout of 60 seconds stays as the ceiling. A step that legitimately needs longer (for example waiting for a long streamed answer) overrides per call: `await expect(locator).toBeVisible({ timeout: 30_000 })`.
+
 ## Authentication
 
 A setup test (`tests/auth.setup.ts`) creates an authenticated browser state that all other tests reuse; how it works is documented in the test itself.

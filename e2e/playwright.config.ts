@@ -11,6 +11,10 @@ export default defineConfig({
     baseURL: BASE_URL,
     viewport: { width: 1920, height: 1080 },
     trace: "retain-on-failure",
+    actionTimeout: 10_000,
+  },
+  expect: {
+    timeout: 10_000,
   },
   projects: [
     {

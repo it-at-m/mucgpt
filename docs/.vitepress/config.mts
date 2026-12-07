@@ -92,6 +92,7 @@ export default withMermaid(
                             items: [
                                 { text: "Overview", link: "/development/" },
                                 { text: "Development guide", link: "/development/workflow" },
+                                { text: "E2E testing", link: "/development/e2e-testing" },
                                 { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
                                 { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
                                 { text: "Tools & MCP", link: "/development/tools-mcp" },
@@ -187,6 +188,7 @@ export default withMermaid(
                             items: [
                                 { text: "Overview", link: "/development/" },
                                 { text: "Development guide", link: "/development/workflow" },
+                                { text: "E2E testing", link: "/development/e2e-testing" },
                                 { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
                                 { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
                                 { text: "Tools & MCP", link: "/development/tools-mcp" },

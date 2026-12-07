@@ -28,6 +28,9 @@
 # Generated license notices (produced inside the build; never build input)
 THIRD_PARTY_LICENSES/
 
+# Not used by any docker build (local Playwright E2E suite)
+/e2e/
+
 # Inherited from the obsolete per-service ignore files (sources, caches and
 # editor data are never shipped; *.md is deliberately NOT ignored because
 # app/agent/prompt_pool/*.md is runtime data for the core service).

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from api.routers import document_router
+from config.settings import Settings
 from core import document_service as services
 from core import virtual_file_system_helper
 from core.auth import authenticate_user
@@ -131,6 +132,99 @@ def rows(engine):
         return list(session.scalars(select(Document)).all())
 
 
+def set_classification(engine, document_id, **fields):
+    with Session(engine) as session:
+        row = session.get(Document, document_id)
+        assert row is not None
+        for key, value in fields.items():
+            setattr(row, key, value)
+        session.commit()
+
+
+def test_listing_explains_why_a_document_cannot_be_attached(library_api, monkeypatch):
+    client, _, _, engine, _, owner, _ = library_api
+    monkeypatch.setattr(
+        services,
+        "get_settings",
+        lambda: Settings(
+            classifications={
+                "confidentiality": {
+                    "levels": [
+                        {"id": "internal", "value": 1, "title": "Internal"},
+                        {
+                            "id": "retired",
+                            "value": 2,
+                            "title": "Retired",
+                            "supported": False,
+                        },
+                    ]
+                },
+                "personal_data": {
+                    "levels": [
+                        {"id": "none", "value": 0, "title": "None"},
+                        {
+                            "id": "sensitive",
+                            "value": 1,
+                            "title": "Sensitive",
+                            "supported": False,
+                        },
+                    ]
+                },
+            }
+        ),
+    )
+    classified = add_document(engine, owner.user_id, slot=0)
+    set_classification(
+        engine,
+        classified,
+        source_confidentiality_level_id="internal",
+        source_personal_data_level_id="none",
+        confidentiality_level_id="internal",
+        personal_data_level_id="none",
+    )
+    unclassified = add_document(engine, owner.user_id, slot=1)
+    retired = add_document(engine, owner.user_id, slot=2)
+    set_classification(
+        engine,
+        retired,
+        source_confidentiality_level_id="retired",
+        source_personal_data_level_id="none",
+        confidentiality_level_id="retired",
+        personal_data_level_id="none",
+    )
+    removed = add_document(engine, owner.user_id, slot=3)
+    set_classification(
+        engine,
+        removed,
+        source_confidentiality_level_id="gone",
+        source_personal_data_level_id="none",
+        confidentiality_level_id="gone",
+        personal_data_level_id="none",
+    )
+    retired_personal_data = add_document(engine, owner.user_id, slot=4)
+    set_classification(
+        engine,
+        retired_personal_data,
+        source_confidentiality_level_id="internal",
+        source_personal_data_level_id="sensitive",
+        confidentiality_level_id="internal",
+        personal_data_level_id="sensitive",
+    )
+    processing = add_document(engine, owner.user_id, status="processing", slot=5)
+
+    entries = {entry["id"]: entry for entry in client.get("/api/v1/documents").json()}
+    assert entries[classified]["attachable"] is True
+    assert entries[classified]["classification_issue"] is None
+    assert entries[unclassified]["attachable"] is False
+    assert entries[unclassified]["classification_issue"] == "unclassified"
+    assert entries[retired]["classification_issue"] == "retired"
+    assert entries[removed]["classification_issue"] == "removed"
+    assert entries[retired_personal_data]["classification_issue"] == "retired"
+    # Status, not classification, decides this one.
+    assert entries[processing]["attachable"] is None
+    assert entries[processing]["classification_issue"] is None
+
+
 def test_empty_library_returns_empty_list_without_body_access(library_api):
     client, _, _, _, store, _, _ = library_api
     response = client.get("/api/v1/documents")
@@ -178,6 +272,8 @@ def test_listing_is_owner_scoped_ordered_and_includes_quota_states(library_api):
             "confidentiality_level_id",
             "personal_data_level_id",
             "final_policy_version_id",
+            "attachable",
+            "classification_issue",
         }
         if entry["status"] != "ready":
             assert entry["text_length"] is None and entry["preview"] is None

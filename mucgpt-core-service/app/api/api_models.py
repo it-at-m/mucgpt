@@ -115,6 +115,22 @@ class DocumentLibraryEntry(BaseModel):
     final_policy_version_id: int | None = Field(
         None, description="Immutable policy version used for final classification."
     )
+    attachable: bool | None = Field(
+        None,
+        description=(
+            "Whether the document may be attached now; null until the document is ready."
+        ),
+    )
+    classification_issue: (
+        Literal["unclassified", "removed", "retired", "reranked"] | None
+    ) = Field(
+        None,
+        description=(
+            "Why a ready document cannot be attached: no classification, a level "
+            "removed from or retired in the active catalog, or a source/final rank "
+            "mismatch."
+        ),
+    )
 
 
 class PendingDocumentReviewReference(BaseModel):
@@ -149,6 +165,14 @@ class DocumentReviewSnapshot(BaseModel):
     )
     source_policy_version_id: int | None = Field(
         None, description="Historical policy version for the original classification."
+    )
+    source_confidentiality_usable: bool = Field(
+        True,
+        description=(
+            "False when the recorded source confidentiality level was removed, "
+            "retired or re-ranked; the owner must select a supported replacement "
+            "when confirming."
+        ),
     )
     model_config = ConfigDict(from_attributes=True)
 

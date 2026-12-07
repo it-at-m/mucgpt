@@ -226,8 +226,11 @@ classification.
 
 Removing, retiring or re-ranking a level blocks the documents whose final
 classification uses it: they stay stored and discoverable but cannot be
-attached, and the service never substitutes another level. The owner restores
-access by starting a new review and selecting a supported replacement
+attached, and the service never substitutes another level. The library listing
+reports `attachable` and `classification_issue` (`unclassified`, `removed`,
+`retired`, `reranked`) and a review reports `source_confidentiality_usable`, so
+clients can explain the state without re-implementing catalog policy. The owner
+restores access by starting a new review and selecting a supported replacement
 confidentiality level; after a rank change, confirming the same level again
 under the new rank is enough. The replacement must not be lower than the recorded
 level when the catalog still lists it; when the level was removed entirely,

@@ -118,7 +118,11 @@ unvollständig und kann die Entfernung personenbezogener Daten nicht beweisen.
 Das Entfernen, Außerbetriebsetzen oder Umrangieren einer Stufe macht die
 Dokumente unanhängbar, deren endgültige Klassifizierung sie verwendet: Sie
 bleiben gespeichert und sichtbar, und der Service ersetzt die Stufe nie selbst.
-Die besitzende Person stellt den Zugriff über eine neue Prüfung wieder her und
+Die Bibliotheksliste meldet `attachable` und `classification_issue`
+(`unclassified`, `removed`, `retired`, `reranked`), eine Prüfung meldet
+`source_confidentiality_usable`; Clients müssen die Katalogregeln daher nicht
+selbst nachbilden. Die besitzende Person stellt den Zugriff über eine neue
+Prüfung wieder her und
 wählt dabei eine unterstützte Vertraulichkeitsstufe. Ist die Stufe im Katalog
 noch vorhanden, darf die Ersatzstufe nicht niedriger sein; wurde sie
 vollständig entfernt, ist jede unterstützte Stufe zulässig, weil die Ränge

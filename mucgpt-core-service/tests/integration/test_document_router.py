@@ -406,7 +406,9 @@ def test_unusable_source_confidentiality_requires_an_owner_replacement(
     )
     assert uploaded.status_code == 202
     document_id = uploaded.json()["id"]
-    revision = client.post(f"/api/v1/documents/{document_id}/review").json()["revision"]
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    revision = review["revision"]
+    assert review["source_confidentiality_usable"] is True
 
     changed_source = client.post(
         f"/api/v1/documents/{document_id}/review/confirm",
@@ -423,6 +425,8 @@ def test_unusable_source_confidentiality_requires_an_owner_replacement(
     retired = reclassifiable_settings()
     retired.classifications.confidentiality.levels[1].supported = False
     monkeypatch.setattr(services, "get_settings", lambda: retired)
+    stale = client.get(f"/api/v1/documents/{document_id}/review")
+    assert stale.json()["source_confidentiality_usable"] is False
 
     def confirm(**classifications):
         return client.post(

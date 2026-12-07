@@ -5,7 +5,6 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
-    ForeignKey,
     Integer,
     String,
     Text,
@@ -125,27 +124,22 @@ class Document(Base):
 
 
 class ClassificationPolicyVersion(Base):
-    """Immutable, generic snapshot of a deployment classification policy."""
+    """Immutable snapshot of a deployment classification catalog.
+
+    Keyed by the catalog's meaning (level ids, ranks and ``supported`` flags),
+    so presentation-only edits reuse the existing snapshot.
+    """
 
     __tablename__ = "classification_policy_versions"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    generation: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
-    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
-    policy: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
-    impact: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
-    impact_from_generation: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
+    __table_args__ = (
+        UniqueConstraint(
+            "fingerprint", name="uq_classification_policy_versions_fingerprint"
+        ),
     )
 
-
-class ActiveClassificationPolicy(Base):
-    """Singleton pointer to the policy accepted by the running deployment."""
-
-    __tablename__ = "active_classification_policy"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    version_id: Mapped[int] = mapped_column(
-        ForeignKey("classification_policy_versions.id"), nullable=False
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    policy: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -64,28 +64,32 @@ section: `{}` keeps every configured level, and a dimension key replaces only
 that dimension's `levels` list. To clear both dimensions, set both lists to
 empty. Individual list entries cannot be overridden separately.
 
-### Versioning and rollout
+### Catalog snapshots and change handling
 
-The core service persists every activated classification catalog as an immutable
-policy version. Set `classification_policy_generation` in the core YAML and
-increment it for **every** catalog edit, including label-only edits. Replicas
-with a generation older than the database's active generation fail startup;
-replicas with the same generation but different catalog contents also fail
-startup. Rollbacks use the desired catalog under a new, higher generation.
+At startup the core service stores the configured catalog as an immutable
+snapshot. A snapshot is identified by the catalog's **meaning**: which levels
+exist, their `id`, their `value` (rank) and their `supported` flag. Titles,
+descriptions, `info_url`, icons, colors and the list order are presentation.
+Changing them does not create a snapshot, never affects stored classifications
+and needs no migration.
 
-Activation is serialized through PostgreSQL and shared across replicas. `/config`
-reports the active database policy rather than a potentially stale local copy.
-Policy versions retain the complete catalog snapshot and a generic change
-summary. `/config` includes `classification_policy_impact_from_generation` to
-identify the active generation against which that summary was computed (or
-`null` when there was no prior policy). The core also supports staging a policy
-without activating it, allowing future administrative workflows to preview
-impacts and migrate consumers first.
+Snapshots keep stored classifications interpretable: a consumer records the
+snapshot it classified against and resolves that catalog later. `/config`
+serves the catalog of the running deployment, so a rollout may briefly show
+different labels on different replicas.
 
-Presentation-only edits and additions do not invalidate existing assignments.
-Removing or retiring a level is recorded as an impact; consumers decide how
-affected records are handled. Never change the meaning/rank of an existing
-level ID; create a new ID instead.
+There is no generation counter and no activation step. Registration is
+idempotent across replicas and restarts, and rolling back the configuration is
+an ordinary configuration rollback that resolves an existing snapshot again.
+
+Adding a level is additive and never invalidates stored data; the service logs
+the added ids. Removing a level, changing its rank or retiring it changes what
+stored assignments mean. Those cases are logged at startup, and consumers must
+treat such assignments as unconfigured or unavailable until the affected data is
+classified again. Prefer `supported: false` over deleting a level: existing
+assignments stay readable and only new assignments are blocked, so a retirement
+can be rolled out without invalidating anything. Delete the level id only once
+no stored assignment references it.
 
 ## Level properties
 
@@ -144,10 +148,10 @@ Clients must treat the field as optional and tolerate empty level lists.
   reference a level by `id`. Titles, descriptions, icons, colors and the list
   order can change without affecting stored data.
 - `value` is the **rank**. It defines ordering and comparisons such as "this
-  tool may receive data up to level X". A level's rank must not change while it
-  retains the same ID; create a new ID for a different rank. Values must be
-  unique and must never be reused for a different meaning, even after a level
-  is retired.
+  tool may receive data up to level X". Never change the rank of an existing
+  level ID: create a new ID for a different rank, because stored assignments
+  keep their meaning only while the rank stays stable. Values must be unique and
+  must never be reused for a different meaning, even after a level is retired.
 - Removing a level leaves stored assignments pointing at an `id` no longer in
   the catalog. Clients must render such values as unconfigured instead of
   falling back to another level. Prefer `supported: false` over deletion.

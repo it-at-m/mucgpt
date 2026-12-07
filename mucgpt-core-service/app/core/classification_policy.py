@@ -1,7 +1,18 @@
-"""Persisted, versioned classification policy shared by core consumers.
+"""Persisted, content-addressed classification catalog snapshots.
 
-Policy snapshots are generic: documents are the first consumer, but future
-MCP and other integrations can use the same activation history and impact data.
+Snapshots are generic: documents are the first consumer, but future MCP and
+other integrations can record the catalog identity they depended on.
+
+A snapshot is keyed by the catalog's *meaning* (which levels exist, their ``id``,
+``value`` rank and ``supported`` flag), not by its presentation. Editing a
+title, description, icon, color or the list order therefore reuses the stored
+snapshot and never affects stored assignments: consumers validate what an
+assignment meant, and presentation is served from the running configuration.
+
+There is no activation step and no generation counter. Every snapshot is
+immutable and resolvable by ``version_id``; startup only stores catalogs it has
+not seen before. Rolling back the configuration is an ordinary configuration
+rollback that resolves an existing snapshot again.
 """
 
 import hashlib
@@ -9,325 +20,273 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import ClassificationsConfig, Settings
-from database.database_models import (
-    ActiveClassificationPolicy,
-    ClassificationPolicyVersion,
-)
+from core.logtools import getLogger
+from database.database_models import ClassificationPolicyVersion
 
-_LOCK_NAME = "mucgpt-classification-policy-activation"
-
-
-class ClassificationPolicyConflictError(RuntimeError):
-    """Configured policy conflicts with the policy already active in the DB."""
+logger = getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class ClassificationPolicy:
+class ClassificationCatalog:
+    """Catalog snapshot a process classifies against.
+
+    ``version_id`` is ``None`` when the catalog was never stored (before
+    startup registration or in isolated tests); consumers may persist that
+    absence.
+    """
+
     version_id: int | None
-    generation: int
     fingerprint: str
     config: ClassificationsConfig
-    impact: dict[str, Any]
-    impact_from_generation: int | None
+
+
+@dataclass(frozen=True)
+class ClassificationCatalogChanges:
+    """Semantic differences between two catalogs, grouped per dimension.
+
+    Presentation-only edits (title, description, ``info_url``, icon, color and
+    list order) never appear here; they do not change what stored assignments
+    mean.
+    """
+
+    added_level_ids: dict[str, list[str]]
+    removed_level_ids: dict[str, list[str]]
+    retired_level_ids: dict[str, list[str]]
+    rank_changed_level_ids: dict[str, list[str]]
+
+    def invalidates_stored_assignments(self) -> bool:
+        """Whether stored assignments may no longer be interpretable."""
+        return any(
+            ids
+            for group in (
+                self.removed_level_ids,
+                self.retired_level_ids,
+                self.rank_changed_level_ids,
+            )
+            for ids in group.values()
+        )
+
+
+# Catalog registered by this process at startup. Consumers resolve it through
+# ``current_catalog``; tests register their own catalog to control the process.
+_registered_catalog: ClassificationCatalog | None = None
 
 
 def _policy_json(config: ClassificationsConfig) -> dict[str, Any]:
     return config.model_dump(mode="json")
 
 
+def _semantic_view(policy: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Return the part of the catalog that stored assignments depend on.
+
+    Levels are sorted by id so reordering the configured list is presentation.
+    """
+    return {
+        dimension: sorted(
+            (
+                {
+                    "id": level["id"],
+                    "value": level["value"],
+                    "supported": level.get("supported", True),
+                }
+                for level in scheme.get("levels", [])
+            ),
+            key=lambda level: level["id"],
+        )
+        for dimension, scheme in policy.items()
+    }
+
+
 def _fingerprint(policy: dict[str, Any]) -> str:
     canonical = json.dumps(
-        policy, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        _semantic_view(policy),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _impact(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    """Report level changes; presentation-only edits do not invalidate consumers."""
-    summary: dict[str, Any] = {
-        "added_level_ids": {},
-        "removed_level_ids": {},
-        "retired_level_ids": {},
-        "changed_level_ids": {},
+def semantic_changes(
+    previous: dict[str, Any], current: dict[str, Any]
+) -> ClassificationCatalogChanges:
+    """Compare two serialized catalogs by meaning.
+
+    Presentation-only differences are intentionally ignored: they neither
+    require a new snapshot nor invalidate stored assignments.
+    """
+    before = {
+        dimension: {level["id"]: level for level in levels}
+        for dimension, levels in _semantic_view(previous).items()
     }
-    for dimension in ("confidentiality", "personal_data"):
-        before = {
-            item["id"]: item for item in previous.get(dimension, {}).get("levels", [])
-        }
-        after = {
-            item["id"]: item for item in current.get(dimension, {}).get("levels", [])
-        }
-        summary["added_level_ids"][dimension] = sorted(after.keys() - before.keys())
-        summary["removed_level_ids"][dimension] = sorted(before.keys() - after.keys())
-        summary["retired_level_ids"][dimension] = sorted(
+    after = {
+        dimension: {level["id"]: level for level in levels}
+        for dimension, levels in _semantic_view(current).items()
+    }
+
+    added: dict[str, list[str]] = {}
+    removed: dict[str, list[str]] = {}
+    retired: dict[str, list[str]] = {}
+    rank_changed: dict[str, list[str]] = {}
+    for dimension in sorted(before.keys() | after.keys()):
+        before_levels = before.get(dimension, {})
+        after_levels = after.get(dimension, {})
+        common = before_levels.keys() & after_levels.keys()
+        added[dimension] = sorted(after_levels.keys() - before_levels.keys())
+        removed[dimension] = sorted(before_levels.keys() - after_levels.keys())
+        retired[dimension] = sorted(
             level_id
-            for level_id in before.keys() & after.keys()
-            if before[level_id].get("supported", True)
-            and not after[level_id].get("supported", True)
+            for level_id in common
+            if before_levels[level_id]["supported"]
+            and not after_levels[level_id]["supported"]
         )
-        summary["changed_level_ids"][dimension] = sorted(
+        rank_changed[dimension] = sorted(
             level_id
-            for level_id in before.keys() & after.keys()
-            if before[level_id] != after[level_id]
+            for level_id in common
+            if before_levels[level_id]["value"] != after_levels[level_id]["value"]
         )
-    return summary
+    return ClassificationCatalogChanges(
+        added_level_ids=added,
+        removed_level_ids=removed,
+        retired_level_ids=retired,
+        rank_changed_level_ids=rank_changed,
+    )
 
 
-def _to_policy(row: ClassificationPolicyVersion) -> ClassificationPolicy:
-    return ClassificationPolicy(
+def _to_catalog(row: ClassificationPolicyVersion) -> ClassificationCatalog:
+    return ClassificationCatalog(
         version_id=row.id,
-        generation=row.generation,
         fingerprint=row.fingerprint,
         config=ClassificationsConfig.model_validate(row.policy),
-        impact=row.impact,
-        impact_from_generation=row.impact_from_generation,
     )
 
 
-def configured_policy(settings: Settings) -> ClassificationPolicy:
-    """Build the non-persisted policy used by isolated, lifespan-free tests."""
+def configured_catalog(settings: Settings) -> ClassificationCatalog:
+    """Build the non-persisted catalog used before registration or in tests."""
     policy = _policy_json(settings.classifications)
-    return ClassificationPolicy(
+    return ClassificationCatalog(
         version_id=None,
-        generation=settings.classification_policy_generation,
         fingerprint=_fingerprint(policy),
         config=settings.classifications,
-        impact=_impact({}, policy),
-        impact_from_generation=None,
     )
 
 
-async def activate_configured_policy(
-    session_factory: async_sessionmaker[AsyncSession], settings: Settings
-) -> ClassificationPolicy:
-    """Activate a strictly newer config generation, rejecting stale replicas.
+def current_catalog(settings: Settings) -> ClassificationCatalog:
+    """The catalog this process registered at startup, or the given settings.
 
-    PostgreSQL serializes activation across replicas. A deployment rollback must
-    increment ``classification_policy_generation``; an old replica cannot
-    overwrite a newer active policy during rolling deployment.
+    Registration is process state: consumers must persist the catalog they
+    actually classify against, and a request must not silently switch to a
+    catalog another replica wrote. When nothing was registered (isolated tests,
+    or callers before startup) the settings are the catalog.
     """
+    return _registered_catalog or configured_catalog(settings)
+
+
+def reset_registered_catalog() -> None:
+    """Forget the in-process registration (tests and restarts)."""
+    global _registered_catalog
+    _registered_catalog = None
+
+
+def _log_catalog_change(
+    catalog: ClassificationCatalog,
+    previous: dict[str, Any],
+    current: dict[str, Any],
+) -> None:
+    changes = semantic_changes(previous, current)
+    if changes.invalidates_stored_assignments():
+        logger.warning(
+            "Classification catalog snapshot %s changes the meaning of stored "
+            "classifications (removed=%s, retired=%s, rank_changed=%s); "
+            "affected assignments stay unavailable until they are classified again.",
+            catalog.version_id,
+            changes.removed_level_ids,
+            changes.retired_level_ids,
+            changes.rank_changed_level_ids,
+        )
+    else:
+        logger.info(
+            "Classification catalog snapshot %s registered (added=%s)",
+            catalog.version_id,
+            changes.added_level_ids,
+        )
+
+
+async def register_catalog(
+    session_factory: async_sessionmaker[AsyncSession], settings: Settings
+) -> ClassificationCatalog:
+    """Store the configured catalog if its meaning has not been stored yet.
+
+    Content addressing keeps registration idempotent: concurrent replicas, pod
+    restarts and rollbacks all resolve the same snapshot, and a label-only edit
+    neither stores a row nor reports a change.
+    """
+    global _registered_catalog
     policy = _policy_json(settings.classifications)
     fingerprint = _fingerprint(policy)
-    generation = settings.classification_policy_generation
-    async with session_factory() as session, session.begin():
-        bind = session.get_bind()
-        if bind.dialect.name == "postgresql":
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:lock_name))"),
-                {"lock_name": _LOCK_NAME},
-            )
-        active = await session.scalar(
-            select(ActiveClassificationPolicy).where(ActiveClassificationPolicy.id == 1)
-        )
-        current_row = None
-        if active is not None:
-            current_row = await session.get(
-                ClassificationPolicyVersion, active.version_id
-            )
-            if current_row is None:
-                raise ClassificationPolicyConflictError(
-                    "Active classification policy points to a missing version."
-                )
-            if generation < current_row.generation:
-                raise ClassificationPolicyConflictError(
-                    "This instance has an older classification policy generation; "
-                    "update its configuration before serving requests."
-                )
-            if generation == current_row.generation:
-                if fingerprint != current_row.fingerprint:
-                    raise ClassificationPolicyConflictError(
-                        "Classification policy changed without incrementing "
-                        "classification_policy_generation."
-                    )
-                return _to_policy(current_row)
-
-        staged = await session.scalar(
-            select(ClassificationPolicyVersion).where(
-                ClassificationPolicyVersion.generation == generation
-            )
-        )
-        if staged is not None:
-            if staged.fingerprint != fingerprint:
-                raise ClassificationPolicyConflictError(
-                    "Classification policy generation already exists with different contents."
-                )
-            if active is None:
-                session.add(ActiveClassificationPolicy(id=1, version_id=staged.id))
-            else:
-                active.version_id = staged.id
-            await session.flush()
-            return _to_policy(staged)
-
-        impact = _impact(current_row.policy if current_row else {}, policy)
-        version = ClassificationPolicyVersion(
-            generation=generation,
-            fingerprint=fingerprint,
-            policy=policy,
-            impact=impact,
-            impact_from_generation=(
-                None if current_row is None else current_row.generation
-            ),
-        )
-        session.add(version)
-        await session.flush()
-        if active is None:
-            session.add(ActiveClassificationPolicy(id=1, version_id=version.id))
-        else:
-            active.version_id = version.id
-        await session.flush()
-        return _to_policy(version)
-
-
-async def stage_configured_policy(
-    session_factory: async_sessionmaker[AsyncSession], settings: Settings
-) -> ClassificationPolicy:
-    """Persist a proposed policy without changing the active policy pointer.
-
-    This is the foundation for future admin-led preview/migration workflows.
-    Production config currently uses automatic activation; administrative
-    callers can stage, inspect ``impact``, migrate consumers, then activate.
-    """
-    policy = _policy_json(settings.classifications)
-    fingerprint = _fingerprint(policy)
-    generation = settings.classification_policy_generation
-    async with session_factory() as session, session.begin():
-        bind = session.get_bind()
-        if bind.dialect.name == "postgresql":
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:lock_name))"),
-                {"lock_name": _LOCK_NAME},
-            )
-        active = await session.scalar(
-            select(ActiveClassificationPolicy).where(ActiveClassificationPolicy.id == 1)
-        )
-        current = (
-            None
-            if active is None
-            else await session.get(ClassificationPolicyVersion, active.version_id)
-        )
-        if current is not None and generation <= current.generation:
-            if generation == current.generation and fingerprint == current.fingerprint:
-                return _to_policy(current)
-            raise ClassificationPolicyConflictError(
-                "A staged policy must have a generation newer than the active policy."
-            )
-        existing = await session.scalar(
-            select(ClassificationPolicyVersion).where(
-                ClassificationPolicyVersion.generation == generation
-            )
-        )
-        if existing is not None:
-            if existing.fingerprint == fingerprint:
-                return _to_policy(existing)
-            raise ClassificationPolicyConflictError(
-                "Classification policy generation already exists with different contents."
-            )
-        version = ClassificationPolicyVersion(
-            generation=generation,
-            fingerprint=fingerprint,
-            policy=policy,
-            impact=_impact(current.policy if current else {}, policy),
-            impact_from_generation=None if current is None else current.generation,
-        )
-        session.add(version)
-        await session.flush()
-        return _to_policy(version)
-
-
-async def activate_policy_version(
-    session_factory: async_sessionmaker[AsyncSession], version_id: int
-) -> ClassificationPolicy:
-    """Activate a staged version only if it advances the shared generation."""
-    async with session_factory() as session, session.begin():
-        bind = session.get_bind()
-        if bind.dialect.name == "postgresql":
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:lock_name))"),
-                {"lock_name": _LOCK_NAME},
-            )
-        target = await session.get(ClassificationPolicyVersion, version_id)
-        if target is None:
-            raise ClassificationPolicyConflictError(
-                "Classification policy version does not exist."
-            )
-        active = await session.scalar(
-            select(ActiveClassificationPolicy).where(ActiveClassificationPolicy.id == 1)
-        )
-        current = (
-            None
-            if active is None
-            else await session.get(ClassificationPolicyVersion, active.version_id)
-        )
-        if current is not None and target.generation < current.generation:
-            raise ClassificationPolicyConflictError(
-                "An older classification policy cannot be reactivated."
-            )
-        if current is not None and target.generation == current.generation:
-            if target.id == current.id:
-                return _to_policy(target)
-            raise ClassificationPolicyConflictError(
-                "Classification policy generation is already active."
-            )
-        if active is None:
-            session.add(ActiveClassificationPolicy(id=1, version_id=target.id))
-        else:
-            active.version_id = target.id
-        await session.flush()
-        return _to_policy(target)
-
-
-async def get_active_policy(
-    session_factory: async_sessionmaker[AsyncSession],
-    fallback_settings: Settings,
-) -> ClassificationPolicy:
-    """Read the shared active policy, with a config fallback for isolated tests."""
+    previous: dict[str, Any] | None = None
+    inserted = False
+    raced = False
     try:
+        async with session_factory() as session, session.begin():
+            latest = await session.scalar(
+                select(ClassificationPolicyVersion)
+                .order_by(ClassificationPolicyVersion.id.desc())
+                .limit(1)
+            )
+            previous = None if latest is None else latest.policy
+            row = await session.scalar(
+                select(ClassificationPolicyVersion).where(
+                    ClassificationPolicyVersion.fingerprint == fingerprint
+                )
+            )
+            if row is None:
+                row = ClassificationPolicyVersion(
+                    fingerprint=fingerprint, policy=policy
+                )
+                session.add(row)
+                await session.flush()
+                inserted = True
+    except IntegrityError:
+        # A concurrent replica stored this catalog first; reuse its snapshot.
+        raced = True
         async with session_factory() as session:
-            return await get_active_policy_from_session(session, fallback_settings)
-    except OperationalError as exc:
-        # Lightweight unit/router fixtures create only the document table and
-        # bypass production lifespan/migrations. Production startup activates a
-        # policy before accepting traffic, so do not mask other DB failures.
-        message = str(exc.orig).lower()
-        if "classification_policy_versions" not in message:
-            raise
-    return configured_policy(fallback_settings)
-
-
-async def get_active_policy_from_session(
-    session: AsyncSession, fallback_settings: Settings
-) -> ClassificationPolicy:
-    """Read the active snapshot using a caller-owned session."""
-    if not isinstance(session, AsyncSession):
-        return configured_policy(fallback_settings)
-    try:
-        result = await session.execute(
-            select(ClassificationPolicyVersion)
-            .join(
-                ActiveClassificationPolicy,
-                ActiveClassificationPolicy.version_id == ClassificationPolicyVersion.id,
+            row = await session.scalar(
+                select(ClassificationPolicyVersion).where(
+                    ClassificationPolicyVersion.fingerprint == fingerprint
+                )
             )
-            .where(ActiveClassificationPolicy.id == 1)
-        )
-        row = result.scalar_one_or_none()
-    except OperationalError as exc:
-        if "classification_policy_versions" not in str(exc.orig).lower():
-            raise
-        row = None
-    if row is not None:
-        return _to_policy(row)
-    return configured_policy(fallback_settings)
+            if row is None:
+                raise
+
+    catalog = _to_catalog(row)
+    _registered_catalog = catalog
+    if inserted:
+        if previous is None:
+            logger.info(
+                "Stored initial classification catalog snapshot %s",
+                catalog.version_id,
+            )
+        else:
+            _log_catalog_change(catalog, previous, policy)
+    elif (
+        not raced and previous is not None and row.fingerprint != _fingerprint(previous)
+    ):
+        # This replica runs a catalog that is not the latest stored one, e.g. a
+        # rollback. Report the difference; the snapshot itself is already known.
+        _log_catalog_change(catalog, previous, policy)
+    return catalog
 
 
 async def get_policy_version_config(
     session_factory: async_sessionmaker[AsyncSession], version_id: int | None
 ) -> ClassificationsConfig | None:
-    """Load the immutable catalog that gave historical document IDs meaning."""
+    """Load the immutable catalog that gave stored classifications meaning."""
     if version_id is None:
         return None
     async with session_factory() as session:

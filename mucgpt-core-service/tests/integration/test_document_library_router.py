@@ -225,6 +225,47 @@ def test_listing_explains_why_a_document_cannot_be_attached(library_api, monkeyp
     assert entries[processing]["classification_issue"] is None
 
 
+def test_listing_reports_a_reordered_final_personal_data_level(
+    library_api, monkeypatch
+):
+    client, _, _, engine, _, owner, _ = library_api
+    active = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [{"id": "internal", "value": 1, "title": "Internal"}]
+            },
+            "personal_data": {
+                "levels": [
+                    {"id": "none", "value": 0, "title": "None"},
+                    {"id": "personal", "value": 1, "title": "Personal"},
+                ]
+            },
+        }
+    )
+    monkeypatch.setattr(services, "get_settings", lambda: active)
+    document_id = add_document(engine, owner.user_id)
+    set_classification(
+        engine,
+        document_id,
+        source_confidentiality_level_id="internal",
+        source_personal_data_level_id="personal",
+        confidentiality_level_id="internal",
+        personal_data_level_id="personal",
+        final_policy_version_id=7,
+    )
+    recorded = active.classifications.model_copy(deep=True)
+    recorded.personal_data.levels[1].value = 2
+
+    async def snapshots(_session, version_ids):
+        return {7: recorded} if 7 in set(version_ids) else {}
+
+    monkeypatch.setattr(services, "get_policy_version_configs", snapshots)
+
+    entry = client.get("/api/v1/documents").json()[0]
+    assert entry["attachable"] is False
+    assert entry["classification_issue"] == "reranked"
+
+
 def test_empty_library_returns_empty_list_without_body_access(library_api):
     client, _, _, _, store, _, _ = library_api
     response = client.get("/api/v1/documents")

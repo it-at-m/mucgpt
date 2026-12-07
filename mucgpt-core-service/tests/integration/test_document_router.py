@@ -488,6 +488,46 @@ def test_edit_while_dimension_is_disabled_invalidates_final_classification(
         anyio.run(select)
 
 
+def test_reranked_final_personal_data_level_blocks_attachment(upload_api, monkeypatch):
+    client, _, _, engine, _, owner, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    document_id = uploaded.json()["id"]
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": review["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert published.status_code == 200
+
+    # The final personal-data level was recorded under a snapshot that ranked it
+    # one step higher than the active catalog does.
+    recorded = classified_settings()
+    recorded.classifications.personal_data.levels[1].value = 2
+    with Session(engine) as session:
+        row = session.scalars(select(Document)).one()
+        row.final_policy_version_id = 7
+        session.commit()
+
+    async def snapshots(_session, version_ids):
+        return {7: recorded.classifications} if 7 in set(version_ids) else {}
+
+    monkeypatch.setattr(services, "get_policy_version_configs", snapshots)
+
+    with pytest.raises(services.DocumentUnavailableError):
+        anyio.run(select_documents(owner, rows(engine)[0]))
+
+
 def test_unusable_source_confidentiality_requires_an_owner_replacement(
     upload_api, monkeypatch
 ):

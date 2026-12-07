@@ -86,13 +86,20 @@ Adding a level is additive and never invalidates stored data; the service logs
 the added ids. Removing a level, changing its rank or retiring it changes what
 stored assignments mean. Those cases are logged at startup, and consumers must
 treat such assignments as unconfigured or unavailable until the affected data is
-classified again. Documents whose **final** classification uses a removed or
-retired level become unavailable for attachment; historical snapshots stay
-available and the service never substitutes another level. Prefer
-`supported: false` over deleting a level: existing assignments stay readable and
-only new assignments are blocked, so a retirement can be rolled out without
-invalidating anything. Delete the level id only once no stored assignment
-references it.
+classified again. Documents whose **final** classification uses a removed,
+retired or re-ranked level become unavailable for attachment; historical
+snapshots stay available and the service never substitutes another level. The
+owning user reclassifies such a document by starting a new review and selecting
+a supported replacement, which is recorded with the active snapshot; see
+[Document classification](./documents.md#document-classification). Until then
+the document stays stored but unattachable. Consequently, prepare a catalog
+change before rolling it out: check which documents a removal, retirement or
+rank change affects, because they need an owner review afterwards. The service
+offers no administrative override, and an unattachable document must not be
+mistaken for data loss. Prefer `supported: false` over deleting a level:
+existing assignments stay readable and only new assignments are blocked, so a
+retirement can be rolled out without invalidating anything. Delete the level id
+only once no stored assignment references it.
 
 ## Level properties
 

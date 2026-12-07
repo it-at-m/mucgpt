@@ -167,7 +167,10 @@ class DocumentReviewRevision(BaseModel):
     revision: str = Field(min_length=1, max_length=100)
     source_confidentiality_level_id: str | None = Field(
         None,
-        description="Original confidentiality level, required if the document has not been classified before.",
+        description=(
+            "Original confidentiality level, required if the document has not been "
+            "classified before or if its recorded level is no longer usable."
+        ),
     )
     source_personal_data_level_id: str | None = Field(
         None,

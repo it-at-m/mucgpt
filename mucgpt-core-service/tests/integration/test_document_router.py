@@ -149,6 +149,44 @@ def classified_settings():
     )
 
 
+def reclassifiable_settings():
+    """Catalog with a supported replacement above the retired level."""
+    return Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {"id": "confidential", "value": 2, "title": "Confidential"},
+                    {
+                        "id": "secret",
+                        "value": 3,
+                        "title": "Secret",
+                        "supported": False,
+                    },
+                    {"id": "restricted", "value": 4, "title": "Restricted"},
+                ]
+            },
+            "personal_data": {
+                "levels": [
+                    {"id": "none", "value": 0, "title": "None"},
+                    {"id": "personal", "value": 1, "title": "Personal"},
+                ]
+            },
+        },
+    )
+
+
+def select_documents(owner, row):
+    service = services.DocumentService(
+        MagicMock(get_ready_documents=AsyncMock(return_value=[row]))
+    )
+
+    async def select():
+        return await service.resolve_selected_documents(owner, [row.id])
+
+    return select
+
+
 def test_direct_upload_requires_known_levels_and_supported_confidentiality_before_parser(
     upload_api, monkeypatch
 ):
@@ -352,6 +390,164 @@ def test_edit_while_dimension_is_disabled_invalidates_final_classification(
 
     with pytest.raises(services.DocumentUnavailableError):
         anyio.run(select)
+
+
+def test_unusable_source_confidentiality_requires_an_owner_replacement(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, owner, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", reclassifiable_settings)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    assert uploaded.status_code == 202
+    document_id = uploaded.json()["id"]
+    revision = client.post(f"/api/v1/documents/{document_id}/review").json()["revision"]
+
+    changed_source = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": revision,
+            "source_confidentiality_level_id": "internal",
+            "confidentiality_level_id": "internal",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert changed_source.status_code == 422
+    assert "cannot be changed" in changed_source.json()["detail"]
+
+    retired = reclassifiable_settings()
+    retired.classifications.confidentiality.levels[1].supported = False
+    monkeypatch.setattr(services, "get_settings", lambda: retired)
+
+    def confirm(**classifications):
+        return client.post(
+            f"/api/v1/documents/{document_id}/review/confirm",
+            json={
+                "revision": revision,
+                "personal_data_level_id": "personal",
+                **classifications,
+            },
+        )
+
+    missing = confirm()
+    assert missing.status_code == 422
+    assert "no longer available" in missing.json()["detail"]
+    lower = confirm(source_confidentiality_level_id="internal")
+    assert lower.status_code == 422
+    assert "cannot be lower" in lower.json()["detail"]
+    unsupported = confirm(source_confidentiality_level_id="secret")
+    assert unsupported.status_code == 422
+    assert "not supported" in unsupported.json()["detail"]
+    unknown = confirm(source_confidentiality_level_id="unknown")
+    assert unknown.status_code == 422
+    assert "unknown" in unknown.json()["detail"]
+    assert rows(engine)[0].status == "pending_review"
+
+    reclassified = confirm(source_confidentiality_level_id="restricted")
+    assert reclassified.status_code == 200
+    row = rows(engine)[0]
+    assert row.source_confidentiality_level_id == "restricted"
+    # The final level must equal the source, so omitting it is not ambiguous.
+    assert row.confidentiality_level_id == "restricted"
+    assert row.personal_data_level_id == "personal"
+    assert len(anyio.run(select_documents(owner, row)).documents) == 1
+
+
+def test_removed_confidentiality_level_blocks_attachment_until_reclassified(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, owner, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    document_id = uploaded.json()["id"]
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": review["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert published.status_code == 200
+
+    removed = reclassifiable_settings()
+    removed.classifications.confidentiality.levels = [
+        level
+        for level in removed.classifications.confidentiality.levels
+        if level.id not in {"confidential", "secret"}
+    ]
+    monkeypatch.setattr(services, "get_settings", lambda: removed)
+    assert [level.id for level in removed.classifications.confidentiality.levels] == [
+        "internal",
+        "restricted",
+    ]
+    with pytest.raises(services.DocumentUnavailableError):
+        anyio.run(select_documents(owner, rows(engine)[0]))
+
+    rereview = client.post(f"/api/v1/documents/{document_id}/review").json()
+    reclassified = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": rereview["revision"],
+            "source_confidentiality_level_id": "restricted",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert reclassified.status_code == 200
+    row = rows(engine)[0]
+    assert row.source_confidentiality_level_id == "restricted"
+    assert row.confidentiality_level_id == "restricted"
+    assert len(anyio.run(select_documents(owner, row)).documents) == 1
+
+
+def test_legacy_document_can_be_classified_through_a_new_review(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, owner, _ = upload_api
+    uploaded = post_document(client)
+    assert uploaded.status_code == 202
+    document_id = uploaded.json()["id"]
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={"revision": review["revision"]},
+    )
+    assert published.status_code == 200
+    assert rows(engine)[0].confidentiality_level_id is None
+
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+    with pytest.raises(services.DocumentUnavailableError):
+        anyio.run(select_documents(owner, rows(engine)[0]))
+
+    rereview = client.post(f"/api/v1/documents/{document_id}/review").json()
+    classified = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": rereview["revision"],
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "none",
+        },
+    )
+    assert classified.status_code == 200
+    row = rows(engine)[0]
+    assert row.source_confidentiality_level_id == "confidential"
+    assert row.confidentiality_level_id == "confidential"
+    assert row.personal_data_level_id == "none"
+    assert len(anyio.run(select_documents(owner, row)).documents) == 1
 
 
 def test_clean_upload_can_be_edited_before_becoming_attachable(upload_api):

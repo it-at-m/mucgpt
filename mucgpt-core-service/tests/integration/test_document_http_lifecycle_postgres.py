@@ -198,7 +198,14 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
 
         restarted_documents = await harness.client.get("/v1/documents")
         assert restarted_documents.status_code == 200
-        assert restarted_documents.json() == [metadata | {"status": "ready"}]
+        assert restarted_documents.json() == [
+            metadata
+            | {
+                "status": "ready",
+                "attachable": True,
+                "classification_issue": None,
+            }
+        ]
         restarted_stored_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
             storage_key,

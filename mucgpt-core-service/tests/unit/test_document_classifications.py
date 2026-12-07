@@ -68,12 +68,12 @@ def test_unsupported_personal_data_can_be_reviewed_but_not_published(monkeypatch
         )
 
 
-def test_final_classification_cannot_lower_confidentiality_but_can_lower_personal_data(
+def test_final_classification_must_keep_confidentiality_but_can_change_personal_data(
     monkeypatch,
 ):
     monkeypatch.setattr(document_service, "get_settings", settings)
     with pytest.raises(
-        document_service.DocumentClassificationError, match="cannot be lowered"
+        document_service.DocumentClassificationError, match="cannot be changed"
     ):
         document_service._validate_final_classifications(
             source_confidentiality_level_id="confidential",

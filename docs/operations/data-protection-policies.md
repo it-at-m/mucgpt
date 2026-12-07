@@ -86,10 +86,13 @@ Adding a level is additive and never invalidates stored data; the service logs
 the added ids. Removing a level, changing its rank or retiring it changes what
 stored assignments mean. Those cases are logged at startup, and consumers must
 treat such assignments as unconfigured or unavailable until the affected data is
-classified again. Prefer `supported: false` over deleting a level: existing
-assignments stay readable and only new assignments are blocked, so a retirement
-can be rolled out without invalidating anything. Delete the level id only once
-no stored assignment references it.
+classified again. Documents whose **final** classification uses a removed or
+retired level become unavailable for attachment; historical snapshots stay
+available and the service never substitutes another level. Prefer
+`supported: false` over deleting a level: existing assignments stay readable and
+only new assignments are blocked, so a retirement can be rolled out without
+invalidating anything. Delete the level id only once no stored assignment
+references it.
 
 ## Level properties
 

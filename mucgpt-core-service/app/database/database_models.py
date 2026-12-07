@@ -5,6 +5,7 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Integer,
     String,
     Text,
@@ -116,8 +117,14 @@ class Document(Base):
     source_personal_data_level_id: Mapped[str | None] = mapped_column(
         String, nullable=True
     )
+    source_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
     confidentiality_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
     personal_data_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    final_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

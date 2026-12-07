@@ -216,10 +216,19 @@ supported final level for each configured dimension. Source and final IDs are
 stored separately with the document. Confidentiality cannot be lowered during
 review; the personal-data level may change after redaction and owner review.
 Classifications are checked again when publishing and whenever a document is
-attached, so a changed or retired catalog can make a document unavailable until
-it is re-reviewed. Existing documents remain unclassified after migration and
-must be reviewed when a relevant catalog is enabled. An unconfigured dimension
-does not restrict document use.
+attached. Each document retains source and final policy-version references, and
+the database keeps immutable policy snapshots. Cosmetic changes and added
+levels do not invalidate documents. Removing or retiring a level blocks
+documents whose final classification uses it; the service never silently
+substitutes another level. Confidentiality cannot be changed during review;
+personal-data classification can change after review. Existing documents remain
+unclassified after migration and must be reviewed when a relevant catalog is
+enabled. If a dimension is disabled and its document text is edited during
+review, that final classification is cleared so re-enabling the dimension
+requires a fresh classification.
+
+See [Data protection policies](./data-protection-policies.md#catalog-snapshots-and-change-handling)
+for how catalog snapshots, level removal and change impact rules work.
 
 Every pending review text is held in the authenticated owner's private
 PostgreSQL-backed document store. Cancellation of a new upload deletes the

@@ -1826,26 +1826,6 @@ class DocumentReviewService:
             if row.status == "ready":
                 sensitive = (row.guardrails or {}).get("sensitive_content", {})
                 if sensitive.get("review_revision") == revision:
-                    source_confidentiality = (
-                        row.source_confidentiality_level_id
-                        if row.source_confidentiality_level_id is not None
-                        else source_confidentiality_level_id
-                    )
-                    source_personal_data = (
-                        row.source_personal_data_level_id
-                        if row.source_personal_data_level_id is not None
-                        else source_personal_data_level_id
-                    )
-                    requested_confidentiality = (
-                        row.confidentiality_level_id
-                        if confidentiality_level_id is None
-                        else confidentiality_level_id
-                    )
-                    requested_personal_data = (
-                        row.personal_data_level_id
-                        if personal_data_level_id is None
-                        else personal_data_level_id
-                    )
                     if (
                         row.source_confidentiality_level_id is not None
                         and source_confidentiality_level_id is not None
@@ -1860,31 +1840,30 @@ class DocumentReviewService:
                         raise DocumentClassificationError(
                             "Source classifications cannot be changed on retry."
                         )
-                    validated = _validate_final_classifications(
-                        source_confidentiality_level_id=source_confidentiality,
-                        source_personal_data_level_id=source_personal_data,
-                        confidentiality_level_id=requested_confidentiality,
-                        personal_data_level_id=requested_personal_data,
-                        allow_retired_source=(
-                            row.source_confidentiality_level_id is not None
-                        ),
-                        config=policy.config,
-                        source_config=source_policy_config,
+                    requested_confidentiality = (
+                        row.confidentiality_level_id
+                        if confidentiality_level_id is None
+                        else confidentiality_level_id
                     )
-                    stored = _validate_final_classifications(
-                        source_confidentiality_level_id=row.source_confidentiality_level_id,
-                        source_personal_data_level_id=row.source_personal_data_level_id,
-                        confidentiality_level_id=row.confidentiality_level_id,
-                        personal_data_level_id=row.personal_data_level_id,
-                        allow_retired_source=True,
-                        config=policy.config,
-                        source_config=source_policy_config,
+                    requested_personal_data = (
+                        row.personal_data_level_id
+                        if personal_data_level_id is None
+                        else personal_data_level_id
                     )
-                    if validated == stored:
-                        return _selected_document(row)
-                    raise DocumentReviewConflictError(
-                        "The document was already published with different classifications."
-                    )
+                    if (
+                        requested_confidentiality,
+                        requested_personal_data,
+                    ) != (
+                        row.confidentiality_level_id,
+                        row.personal_data_level_id,
+                    ):
+                        raise DocumentReviewConflictError(
+                            "The document was already published with different classifications."
+                        )
+                    # A replay of the committed confirmation is idempotent. It
+                    # must not fail because this replica's catalog moved on after
+                    # publication; current policy is enforced on attachment.
+                    return _selected_document(row)
             if row.status != "pending_review" or not row.review_state:
                 raise DocumentReviewUnavailableError("Document has no pending review.")
             state = dict(row.review_state or {})

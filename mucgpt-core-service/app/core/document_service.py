@@ -1791,6 +1791,7 @@ class DocumentReviewService:
                     if redacted_indices and state.get("mode") == "new"
                     else text.original_text
                 ),
+                source_confidentiality_usable=text.source_confidentiality_usable,
             )
 
     async def confirm(
@@ -2470,7 +2471,7 @@ class DocumentReviewService:
         state: dict[str, Any],
         *,
         original_text: str,
-        source_confidentiality_usable: bool = True,
+        source_confidentiality_usable: bool,
     ) -> DocumentReviewSnapshot:
         return DocumentReviewSnapshot(
             id=document_id,

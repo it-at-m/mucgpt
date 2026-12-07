@@ -135,7 +135,11 @@ Ein ausstehender Upload, dessen Ausgangsstufe nicht mehr verfügbar ist, kann
 erst nach Auswahl einer Ersatzstufe veröffentlicht werden – oder muss
 abgebrochen werden. Stufen personenbezogener Daten benötigen keine gesonderte
 Neuklassifizierung: Die endgültige Stufe darf von der Ausgangsstufe abweichen,
-daher lässt sich bei der nächsten Prüfung jede unterstützte Stufe wählen.
+daher lässt sich bei der nächsten Prüfung jede unterstützte Stufe wählen. Wird
+eine Dimension deaktiviert und der Text bei der Prüfung geändert – oder ist der
+gespeicherte Katalog-Snapshot nicht mehr der aktive –, wird die endgültige
+Stufe gelöscht: Eine gespeicherte Stufe bleibt nur erhalten, solange der
+Snapshot, der sie interpretiert, noch aktuell ist.
 
 Für jeden aktuellen Fund kann die besitzende Person entscheiden, ihn beizubehalten oder aus dem extrahierten Text zu schwärzen. Nach einer Schwärzung wird erneut gescannt und eine neue Bestätigung verlangt. Erst der geprüfte und bestätigte Text wird für Chats verfügbar. Beim Abbrechen eines neuen Uploads wird das ausstehende Dokument gelöscht; beim Abbrechen einer erneuten Prüfung wird die zuvor veröffentlichte Fassung wiederhergestellt. Bei einem Fehler des Scanners liefert der Service HTTP 503 zurück; die aktuelle Fassung kann nicht veröffentlicht werden. Führen Sie die Core-Datenbankmigrationen aus, bevor Sie Service und Frontend ausrollen.
 

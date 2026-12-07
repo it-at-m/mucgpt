@@ -220,9 +220,10 @@ attached. Each document retains source and final policy-version references, and
 the database keeps immutable policy snapshots. Cosmetic changes and added
 levels do not invalidate documents. Existing documents remain unclassified after
 migration and must be reviewed when a relevant catalog is enabled. If a
-dimension is disabled and its document text is edited during review, that final
-classification is cleared so re-enabling the dimension requires a fresh
-classification.
+dimension is disabled and its document text is edited during review, or if the
+recorded catalog snapshot is no longer the active one, that final classification
+is cleared: a stored level is only kept while the snapshot that interpreted it
+is still current, so re-enabling the dimension requires a fresh classification.
 
 Removing, retiring or re-ranking a level blocks the documents whose final
 classification uses it: they stay stored and discoverable but cannot be

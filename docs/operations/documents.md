@@ -217,7 +217,11 @@ stored separately with the document. Confidentiality cannot be lowered during
 review; the personal-data level may change after redaction and owner review.
 Classifications are checked again when publishing and whenever a document is
 attached. Each document retains source and final policy-version references, and
-the database keeps immutable policy snapshots. Cosmetic changes and added
+the database keeps immutable policy snapshots. Source snapshots are kept per
+dimension: a confidentiality replacement does not reinterpret an unchanged
+personal-data assessment, and a dimension configured after upload is recorded
+under the catalog that assessed it. When both dimensions were recorded under the
+same snapshot, the document also carries that shared reference. Cosmetic changes and added
 levels do not invalidate documents. Existing documents remain unclassified after
 migration and must be reviewed when a relevant catalog is enabled. If a
 dimension is disabled and its document text is edited during review, or if the

@@ -69,7 +69,11 @@ class DocumentMetadata(BaseModel):
         None, description="Stable ID of the original personal-data level."
     )
     source_policy_version_id: int | None = Field(
-        None, description="Immutable policy version used for source classification."
+        None,
+        description=(
+            "Immutable policy version used for source classification; null when "
+            "the dimensions were recorded under different versions."
+        ),
     )
     confidentiality_level_id: str | None = Field(
         None, description="Stable ID of the confirmed final confidentiality level."
@@ -104,7 +108,11 @@ class DocumentLibraryEntry(BaseModel):
         None, description="Stable ID of the original personal-data level."
     )
     source_policy_version_id: int | None = Field(
-        None, description="Immutable policy version used for source classification."
+        None,
+        description=(
+            "Immutable policy version used for source classification; null when "
+            "the dimensions were recorded under different versions."
+        ),
     )
     confidentiality_level_id: str | None = Field(
         None, description="Stable ID of the confirmed final confidentiality level."

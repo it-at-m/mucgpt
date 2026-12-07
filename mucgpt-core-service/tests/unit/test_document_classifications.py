@@ -1,7 +1,11 @@
+from types import SimpleNamespace
+from typing import cast
+
 import pytest
 
 from config.settings import Settings
 from core import document_service
+from database.database_models import Document
 
 
 def settings() -> Settings:
@@ -220,7 +224,7 @@ def test_replacement_confidentiality_must_be_owner_chosen_supported_and_not_lowe
     )
 
 
-def test_source_snapshot_is_recorded_only_where_it_interprets_every_level():
+def test_source_snapshot_keeps_the_one_that_interprets_the_level():
     recorded = settings().classifications
     extended = settings().classifications
     extended.confidentiality.levels.append(
@@ -229,48 +233,47 @@ def test_source_snapshot_is_recorded_only_where_it_interprets_every_level():
         )
     )
 
-    # The recorded snapshot still resolves every id: keep it.
-    assert document_service._resolve_source_snapshot(
-        source_confidentiality_level_id="internal",
-        source_personal_data_level_id="personal",
-        recorded_version_id=5,
-        recorded_config=recorded,
-        current_version_id=9,
-        current_config=extended,
-    ) == (5, recorded)
+    def resolve(level_id, *, recorded_config=recorded, active_config=extended):
+        return document_service._resolve_source_snapshot(
+            dimension="confidentiality",
+            level_id=level_id,
+            recorded_version_id=5,
+            recorded_config=recorded_config,
+            active_version_id=9,
+            active_config=active_config,
+        )
 
-    # A newly recorded level only exists in the active catalog.
-    assert document_service._resolve_source_snapshot(
-        source_confidentiality_level_id="new-level",
-        source_personal_data_level_id="personal",
-        recorded_version_id=5,
-        recorded_config=recorded,
-        current_version_id=9,
-        current_config=extended,
-    ) == (9, extended)
+    # The recorded snapshot still interprets the level: keep it, even when the
+    # active catalog knows more levels.
+    assert resolve("internal") == (5, recorded)
 
-    # An unconfigured dimension never constrains its ids.
+    # A level that only exists in the active catalog belongs to it.
+    assert resolve("new-level") == (9, extended)
+
+    # Nothing was recorded for the dimension.
+    assert resolve(None) == (5, recorded)
+
+    # A re-ranked level keeps the snapshot that recorded its original rank.
+    reranked = settings().classifications
+    reranked.confidentiality.levels[1].value = 7
+    assert resolve("confidential", active_config=reranked) == (5, recorded)
+
+    # A disabled dimension cannot constrain its ids.
     empty = Settings(classifications={}).classifications
-    version_id, config = document_service._resolve_source_snapshot(
-        source_confidentiality_level_id="historic",
-        source_personal_data_level_id="historic",
-        recorded_version_id=5,
-        recorded_config=empty,
-        current_version_id=9,
-        current_config=empty,
-    )
-    assert version_id == 5
-    assert config is empty
+    assert resolve("historic", recorded_config=empty, active_config=empty) == (5, empty)
 
     # No catalog knows the id: refuse instead of guessing a snapshot.
     with pytest.raises(
         document_service.DocumentClassificationError, match="no longer available"
     ):
-        document_service._resolve_source_snapshot(
-            source_confidentiality_level_id="unknown-level",
-            source_personal_data_level_id="personal",
-            recorded_version_id=5,
-            recorded_config=recorded,
-            current_version_id=9,
-            current_config=extended,
-        )
+        resolve("unknown-level")
+
+
+def test_source_snapshot_ids_prefer_each_dimension_reference():
+    row = SimpleNamespace(
+        source_policy_version_id=4,
+        source_confidentiality_policy_version_id=7,
+        source_personal_data_policy_version_id=None,
+    )
+    # The shared reference only fills a dimension that has none of its own.
+    assert document_service._source_snapshot_ids(cast(Document, row)) == (7, 4)

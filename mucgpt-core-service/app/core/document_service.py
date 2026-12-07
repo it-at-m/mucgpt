@@ -565,17 +565,21 @@ def _validate_final_classifications(
     personal_data_level_id: str | None,
     allow_retired_source: bool = False,
     config: ClassificationsConfig | None = None,
-    source_config: ClassificationsConfig | None = None,
+    source_confidentiality_config: ClassificationsConfig | None = None,
+    source_personal_data_config: ClassificationsConfig | None = None,
     final_config: ClassificationsConfig | None = None,
 ) -> tuple[str | None, str | None, str | None, str | None]:
-    """Validate the source snapshot and supported final levels under active policy.
+    """Validate the source snapshots and supported final levels under active policy.
 
+    Each source dimension is resolved under the snapshot that recorded it.
     ``final_config`` is the snapshot a stored final classification was recorded
     under. Supplying it lets callers detect a final level whose rank changed
     even though its id and ``supported`` flag did not.
     """
-    source_confidentiality_config = source_config or config
-    source_personal_data_config = source_config or config
+    source_confidentiality_config = source_confidentiality_config or config
+    source_personal_data_config = source_personal_data_config or config
+    # A snapshot recorded before a dimension was configured cannot interpret a
+    # level that only exists in the active catalog.
     if not _classification_levels(
         "confidentiality", source_confidentiality_config
     ) and _classification_levels("confidentiality", config):
@@ -671,51 +675,42 @@ def _validate_final_classifications(
     )
 
 
-def _source_ids_resolve(
-    confidentiality_level_id: str | None,
-    personal_data_level_id: str | None,
-    config: ClassificationsConfig | None,
-) -> bool:
-    """Whether a catalog contains every recorded source level id.
-
-    A dimension without configured levels does not constrain its ids: an
-    unconfigured dimension is ignored, matching the validation rules.
-    """
-    for dimension, level_id in (
-        ("confidentiality", confidentiality_level_id),
-        ("personal_data", personal_data_level_id),
-    ):
-        if (
-            level_id is not None
-            and _classification_levels(dimension, config)
-            and _find_classification_level(dimension, level_id, config) is None
-        ):
-            return False
-    return True
+def _source_snapshot_ids(row: Document) -> tuple[int | None, int | None]:
+    """The snapshot ids that give each recorded source level its meaning."""
+    shared = row.source_policy_version_id
+    return (
+        row.source_confidentiality_policy_version_id or shared,
+        row.source_personal_data_policy_version_id or shared,
+    )
 
 
 def _resolve_source_snapshot(
     *,
-    source_confidentiality_level_id: str | None,
-    source_personal_data_level_id: str | None,
+    dimension: str,
+    level_id: str | None,
     recorded_version_id: int | None,
     recorded_config: ClassificationsConfig | None,
-    current_version_id: int | None,
-    current_config: ClassificationsConfig | None,
+    active_version_id: int | None,
+    active_config: ClassificationsConfig | None,
 ) -> tuple[int | None, ClassificationsConfig | None]:
-    """Pick the snapshot that gives every recorded source level its meaning.
+    """Pick the snapshot that gives one recorded source level its meaning.
 
-    Keeps the recorded snapshot when it resolves all ids, otherwise records the
-    active one, so the persisted pair stays interpretable. Never guesses a level.
+    The snapshot a level was recorded under wins even when the active catalog
+    re-ranked the same id. Only when that snapshot cannot interpret the id at
+    all does the active snapshot take over; a level no catalog knows is refused
+    instead of being guessed.
     """
-    if _source_ids_resolve(
-        source_confidentiality_level_id, source_personal_data_level_id, recorded_config
-    ):
+    if level_id is None:
+        return recorded_version_id, recorded_config or active_config
+    if _find_classification_level(dimension, level_id, recorded_config) is not None:
         return recorded_version_id, recorded_config
-    if _source_ids_resolve(
-        source_confidentiality_level_id, source_personal_data_level_id, current_config
-    ):
-        return current_version_id, current_config
+    if _find_classification_level(dimension, level_id, active_config) is not None:
+        return active_version_id, active_config
+    if not _classification_levels(
+        dimension, recorded_config
+    ) and not _classification_levels(dimension, active_config):
+        # A disabled dimension cannot constrain its ids; keep what was recorded.
+        return recorded_version_id, recorded_config or active_config
     raise DocumentClassificationError(
         "A recorded source classification is no longer available in the active "
         "catalog. Restore the level before this document can be published.",
@@ -730,7 +725,8 @@ def document_classification_issue(
     confidentiality_level_id: str | None,
     personal_data_level_id: str | None,
     config: ClassificationsConfig | None = None,
-    source_config: ClassificationsConfig | None = None,
+    source_confidentiality_config: ClassificationsConfig | None = None,
+    source_personal_data_config: ClassificationsConfig | None = None,
     final_config: ClassificationsConfig | None = None,
 ) -> DocumentClassificationIssue | None:
     """Why a stored classification blocks attachment, or ``None`` when usable.
@@ -746,7 +742,8 @@ def document_classification_issue(
             personal_data_level_id=personal_data_level_id,
             allow_retired_source=True,
             config=config,
-            source_config=source_config,
+            source_confidentiality_config=source_confidentiality_config,
+            source_personal_data_config=source_personal_data_config,
             final_config=final_config,
         )
     except DocumentClassificationError as exc:
@@ -868,25 +865,24 @@ class DocumentLibraryService:
         async with self.session_factory() as session:
             rows = await DocumentRepository(session).list_documents(user_info.user_id)
             policy = current_catalog(get_settings())
-            source_configs = await get_policy_version_configs(
+            snapshot_configs = await get_policy_version_configs(
                 session,
-                (
+                {
                     version_id
                     for row in rows
                     for version_id in (
-                        row.source_policy_version_id,
+                        *_source_snapshot_ids(row),
                         row.final_policy_version_id,
                     )
-                ),
+                },
             )
             documents: list[LibraryDocument] = []
             for row in rows:
                 attachable: bool | None = None
                 issue: DocumentClassificationIssue | None = None
                 if row.status == "ready":
-                    source_config = (
-                        source_configs.get(row.source_policy_version_id)
-                        or policy.config
+                    (source_confidentiality_version, source_personal_data_version) = (
+                        _source_snapshot_ids(row)
                     )
                     issue = document_classification_issue(
                         source_confidentiality_level_id=(
@@ -898,8 +894,15 @@ class DocumentLibraryService:
                         confidentiality_level_id=row.confidentiality_level_id,
                         personal_data_level_id=row.personal_data_level_id,
                         config=policy.config,
-                        source_config=source_config,
-                        final_config=source_configs.get(row.final_policy_version_id),
+                        source_confidentiality_config=(
+                            snapshot_configs.get(source_confidentiality_version)
+                            or policy.config
+                        ),
+                        source_personal_data_config=(
+                            snapshot_configs.get(source_personal_data_version)
+                            or policy.config
+                        ),
+                        final_config=snapshot_configs.get(row.final_policy_version_id),
                     )
                     attachable = issue is None
                 documents.append(
@@ -1109,6 +1112,8 @@ class DocumentIngestionService:
                             source_confidentiality_level_id=source_confidentiality_level_id,
                             source_personal_data_level_id=source_personal_data_level_id,
                             source_policy_version_id=policy.version_id,
+                            source_confidentiality_policy_version_id=policy.version_id,
+                            source_personal_data_policy_version_id=policy.version_id,
                         )
                         document_id = document.id
 
@@ -1849,10 +1854,18 @@ class DocumentReviewService:
             if row is None:
                 raise DocumentUnavailableError("Document is unavailable.")
             policy = current_catalog(get_settings())
-            source_policy_version_id = row.source_policy_version_id
-            source_policy_config = (
+            recorded_confidentiality_version, recorded_personal_data_version = (
+                _source_snapshot_ids(row)
+            )
+            recorded_confidentiality_config = (
                 await get_policy_version_config(
-                    self.session_factory, source_policy_version_id
+                    self.session_factory, recorded_confidentiality_version
+                )
+                or policy.config
+            )
+            recorded_personal_data_config = (
+                await get_policy_version_config(
+                    self.session_factory, recorded_personal_data_version
                 )
                 or policy.config
             )
@@ -1906,9 +1919,6 @@ class DocumentReviewService:
             personal_data_configured = bool(
                 _classification_levels("personal_data", policy.config)
             )
-            confirmed_source_policy_version_id = (
-                row.source_policy_version_id or state.get("source_policy_version_id")
-            )
             source_confidentiality = (
                 row.source_confidentiality_level_id
                 if row.source_confidentiality_level_id is not None
@@ -1919,7 +1929,6 @@ class DocumentReviewService:
                 if row.source_personal_data_level_id is not None
                 else source_personal_data_level_id
             )
-            reclassified_source = False
             if (
                 row.source_personal_data_level_id is not None
                 and source_personal_data_level_id is not None
@@ -1928,26 +1937,16 @@ class DocumentReviewService:
                 raise DocumentClassificationError(
                     "Source classifications cannot be changed during review."
                 )
-            if (
-                row.source_confidentiality_level_id is None
-                and row.source_personal_data_level_id is None
-                and (
-                    source_confidentiality is not None
-                    or source_personal_data is not None
-                )
-            ):
-                # Legacy/unclassified documents receive their source assessment
-                # under the active policy at the point the owner classifies them.
-                confirmed_source_policy_version_id = policy.version_id
-            elif (
+            reclassified_source = (
                 confidentiality_configured
                 and row.source_confidentiality_level_id is not None
                 and not _recorded_source_confidentiality_is_usable(
                     row.source_confidentiality_level_id,
                     config=policy.config,
-                    source_config=source_policy_config,
+                    source_config=recorded_confidentiality_config,
                 )
-            ):
+            )
+            if reclassified_source:
                 # A removed, retired or re-ranked level cannot stay authoritative.
                 # The owner selects a supported replacement; the service never
                 # substitutes one on its own.
@@ -1956,7 +1955,6 @@ class DocumentReviewService:
                     requested_level_id=source_confidentiality_level_id,
                     config=policy.config,
                 )
-                reclassified_source = True
                 if confidentiality_level_id is None:
                     # The confirmed final level must equal the source, so the
                     # replacement also decides it.
@@ -1970,32 +1968,61 @@ class DocumentReviewService:
                 raise DocumentClassificationError(
                     "Source classifications cannot be changed during review."
                 )
-            if reclassified_source:
-                # The replacement is only meaningful under the active catalog, so
-                # every other recorded source level must resolve there too.
-                if not _source_ids_resolve(
-                    source_confidentiality, source_personal_data, policy.config
-                ):
-                    raise DocumentClassificationError(
-                        "A recorded source classification is no longer available in "
-                        "the active catalog. Restore the level before this document "
-                        "can be published.",
-                        reason="removed",
-                    )
-                confirmed_source_policy_version_id = policy.version_id
-                source_snapshot_config = policy.config
+            # Each source dimension keeps the snapshot that gave its level
+            # meaning. A dimension assessed for the first time (or reclassified
+            # under a replacement) belongs to the active catalog; an unchanged
+            # one keeps its own snapshot even if the active catalog re-ranked it.
+            if reclassified_source or (
+                row.source_confidentiality_level_id is None
+                and source_confidentiality is not None
+            ):
+                confirmed_confidentiality_version = policy.version_id
+                confirmed_confidentiality_config = policy.config
             else:
                 (
-                    confirmed_source_policy_version_id,
-                    source_snapshot_config,
+                    confirmed_confidentiality_version,
+                    confirmed_confidentiality_config,
                 ) = _resolve_source_snapshot(
-                    source_confidentiality_level_id=source_confidentiality,
-                    source_personal_data_level_id=source_personal_data,
-                    recorded_version_id=confirmed_source_policy_version_id,
-                    recorded_config=source_policy_config,
-                    current_version_id=policy.version_id,
-                    current_config=policy.config,
+                    dimension="confidentiality",
+                    level_id=row.source_confidentiality_level_id,
+                    recorded_version_id=recorded_confidentiality_version,
+                    recorded_config=recorded_confidentiality_config,
+                    active_version_id=policy.version_id,
+                    active_config=policy.config,
                 )
+            if (
+                row.source_personal_data_level_id is None
+                and source_personal_data is not None
+            ):
+                confirmed_personal_data_version = policy.version_id
+                confirmed_personal_data_config = policy.config
+            else:
+                (
+                    confirmed_personal_data_version,
+                    confirmed_personal_data_config,
+                ) = _resolve_source_snapshot(
+                    dimension="personal_data",
+                    level_id=row.source_personal_data_level_id,
+                    recorded_version_id=recorded_personal_data_version,
+                    recorded_config=recorded_personal_data_config,
+                    active_version_id=policy.version_id,
+                    active_config=policy.config,
+                )
+            if confirmed_confidentiality_version is None:
+                confirmed_confidentiality_version = confirmed_personal_data_version
+            if confirmed_personal_data_version is None:
+                confirmed_personal_data_version = confirmed_confidentiality_version
+            if confirmed_confidentiality_version is None:
+                # Nothing was recorded or supplied; keep the active marker.
+                confirmed_confidentiality_version = policy.version_id
+                confirmed_personal_data_version = policy.version_id
+            # The shared reference keeps its meaning only while both dimensions
+            # were recorded under the same snapshot.
+            confirmed_source_policy_version_id = (
+                confirmed_confidentiality_version
+                if confirmed_confidentiality_version == confirmed_personal_data_version
+                else None
+            )
             snapshot = await self._load_snapshot(user_info.user_id, row)
             if snapshot.revision != revision:
                 raise DocumentReviewConflictError(
@@ -2037,7 +2064,8 @@ class DocumentReviewService:
                 ),
                 allow_retired_source=(row.source_confidentiality_level_id is not None),
                 config=policy.config,
-                source_config=source_snapshot_config,
+                source_confidentiality_config=confirmed_confidentiality_config,
+                source_personal_data_config=confirmed_personal_data_config,
             )
             if not confidentiality_configured:
                 source_confidentiality = (
@@ -2232,8 +2260,12 @@ class DocumentReviewService:
                         retired_storage_keys=retired,
                         source_confidentiality_level_id=source_confidentiality,
                         source_personal_data_level_id=source_personal_data,
-                        source_policy_version_id=(
-                            confirmed_source_policy_version_id or policy.version_id
+                        source_policy_version_id=confirmed_source_policy_version_id,
+                        source_confidentiality_policy_version_id=(
+                            confirmed_confidentiality_version
+                        ),
+                        source_personal_data_policy_version_id=(
+                            confirmed_personal_data_version
                         ),
                         confidentiality_level_id=confidentiality_level_id,
                         personal_data_level_id=personal_data_level_id,
@@ -2295,9 +2327,7 @@ class DocumentReviewService:
                 ),
                 source_confidentiality_level_id=source_confidentiality,
                 source_personal_data_level_id=source_personal_data,
-                source_policy_version_id=(
-                    confirmed_source_policy_version_id or policy.version_id
-                ),
+                source_policy_version_id=confirmed_source_policy_version_id,
                 confidentiality_level_id=confidentiality_level_id,
                 personal_data_level_id=personal_data_level_id,
                 final_policy_version_id=policy.version_id,
@@ -2483,9 +2513,10 @@ class DocumentReviewService:
             return True
         if row.source_confidentiality_level_id is None:
             return True
+        source_confidentiality_version, _ = _source_snapshot_ids(row)
         source_config = (
             await get_policy_version_config(
-                self.session_factory, row.source_policy_version_id
+                self.session_factory, source_confidentiality_version
             )
             or policy.config
         )
@@ -2578,23 +2609,23 @@ class DocumentService:
 
         rows = await self.repository.get_ready_documents(user_info.user_id, ids)
         policy = current_catalog(get_settings())
-        source_configs = await get_policy_version_configs(
+        snapshot_configs = await get_policy_version_configs(
             self.repository.session,
-            (
+            {
                 version_id
                 for row in rows
                 for version_id in (
-                    row.source_policy_version_id,
+                    *_source_snapshot_ids(row),
                     row.final_policy_version_id,
                 )
-            ),
+            },
         )
         classified_rows: dict[str, Document] = {}
         for row in rows:
             if not is_document_storage_key(row.id, row.storage_key):
                 continue
-            source_config = (
-                source_configs.get(row.source_policy_version_id) or policy.config
+            source_confidentiality_version, source_personal_data_version = (
+                _source_snapshot_ids(row)
             )
             if (
                 document_classification_issue(
@@ -2603,8 +2634,15 @@ class DocumentService:
                     confidentiality_level_id=row.confidentiality_level_id,
                     personal_data_level_id=row.personal_data_level_id,
                     config=policy.config,
-                    source_config=source_config,
-                    final_config=source_configs.get(row.final_policy_version_id),
+                    source_confidentiality_config=(
+                        snapshot_configs.get(source_confidentiality_version)
+                        or policy.config
+                    ),
+                    source_personal_data_config=(
+                        snapshot_configs.get(source_personal_data_version)
+                        or policy.config
+                    ),
+                    final_config=snapshot_configs.get(row.final_policy_version_id),
                 )
                 is not None
             ):

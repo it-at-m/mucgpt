@@ -32,7 +32,7 @@ from core.auth_models import AuthenticationResult
 from core.classification_policy import (
     current_catalog,
     get_policy_version_config,
-    get_policy_version_config_from_session,
+    get_policy_version_configs,
 )
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
@@ -845,15 +845,16 @@ class DocumentLibraryService:
         async with self.session_factory() as session:
             rows = await DocumentRepository(session).list_documents(user_info.user_id)
             policy = current_catalog(get_settings())
+            source_configs = await get_policy_version_configs(
+                session, (row.source_policy_version_id for row in rows)
+            )
             documents: list[LibraryDocument] = []
             for row in rows:
                 attachable: bool | None = None
                 issue: DocumentClassificationIssue | None = None
                 if row.status == "ready":
                     source_config = (
-                        await get_policy_version_config_from_session(
-                            session, row.source_policy_version_id
-                        )
+                        source_configs.get(row.source_policy_version_id)
                         or policy.config
                     )
                     issue = document_classification_issue(
@@ -2561,15 +2562,16 @@ class DocumentService:
 
         rows = await self.repository.get_ready_documents(user_info.user_id, ids)
         policy = current_catalog(get_settings())
+        source_configs = await get_policy_version_configs(
+            self.repository.session,
+            (row.source_policy_version_id for row in rows),
+        )
         classified_rows: dict[str, Document] = {}
         for row in rows:
             if not is_document_storage_key(row.id, row.storage_key):
                 continue
             source_config = (
-                await get_policy_version_config_from_session(
-                    self.repository.session, row.source_policy_version_id
-                )
-                or policy.config
+                source_configs.get(row.source_policy_version_id) or policy.config
             )
             if (
                 document_classification_issue(

@@ -1,5 +1,5 @@
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -11,6 +11,7 @@ from core.classification_policy import (
     current_catalog,
     get_policy_version_config,
     get_policy_version_config_from_session,
+    get_policy_version_configs,
     reset_registered_catalog,
     semantic_changes,
 )
@@ -164,3 +165,36 @@ def test_current_catalog_falls_back_to_settings_without_registration(monkeypatch
 async def test_resolving_no_snapshot_id_returns_none():
     assert await get_policy_version_config(MagicMock(), None) is None
     assert await get_policy_version_config_from_session(MagicMock(), None) is None
+
+
+@pytest.mark.asyncio
+async def test_resolving_snapshots_in_one_statement_deduplicates_ids():
+    policy = catalog(
+        confidentiality=[{"id": "internal", "value": 1, "title": "Internal"}]
+    )
+    rows = [
+        MagicMock(id=3, policy=policy),
+        MagicMock(id=7, policy=policy),
+    ]
+    session = MagicMock(scalars=AsyncMock(return_value=MagicMock(all=lambda: rows)))
+
+    resolved = await get_policy_version_configs(session, [3, 7, 3, None])
+
+    assert set(resolved) == {3, 7}
+    assert resolved[3].confidentiality.levels[0].id == "internal"
+    session.scalars.assert_awaited_once()
+    statement = session.scalars.await_args.args[0]
+    params = statement.compile().params
+    compiled_ids = sorted(
+        value
+        for values in params.values()
+        for value in (values if isinstance(values, list) else [values])
+    )
+    assert compiled_ids == [3, 7]
+
+
+@pytest.mark.asyncio
+async def test_resolving_no_snapshot_ids_skips_the_database():
+    session = MagicMock()
+    assert await get_policy_version_configs(session, [None, None]) == {}
+    session.scalars.assert_not_called()

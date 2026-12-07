@@ -17,7 +17,7 @@ from fastapi import UploadFile
 from langgraph.store.base import PutOp
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
-from psycopg_pool import PoolTimeout
+from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from sqlalchemy import text, update
 from starlette.datastructures import Headers
 from tests.integration.postgres_http_harness import postgres_http_harness
@@ -666,7 +666,7 @@ async def test_stalled_fenced_write_ends_itself_at_its_deadline(
 async def test_fenced_checkout_health_check_deadline_recovers_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A stalled checkout check cannot retain the writer or deplete the pool."""
+    """Repeated stalled checks return or replace the pool's only connection."""
     async with postgres_http_harness(monkeypatch) as harness:
         document_id = str(UUID(int=10))
         storage_key = get_document_storage_key(document_id)
@@ -679,48 +679,86 @@ async def test_fenced_checkout_health_check_deadline_recovers_pool(
                 document_id=document_id,
             )
 
-        check_started = anyio.Event()
         original_execute = psycopg.AsyncConnection.execute
 
         async def stalled_check(connection, query, *args, **kwargs):
             if query == "":
-                check_started.set()
-                await anyio.sleep_forever()
+                # Stall inside psycopg's real query path, not in a mock await.
+                return await original_execute(connection, "SELECT pg_sleep(30)")
             return await original_execute(connection, query, *args, **kwargs)
 
-        monkeypatch.setattr(psycopg.AsyncConnection, "execute", stalled_check)
-        writer = asyncio.create_task(
-            virtual_file_system_helper.document_store_write(
-                harness.owner.user_id,
-                document_id,
-                storage_key,
-                "body",
-                deadline=monotonic() + 2,
-            )
-        )
-        try:
-            with anyio.fail_after(5):
-                await check_started.wait()
-                with pytest.raises((TimeoutError, PoolTimeout)):
-                    await writer
-        finally:
-            if not writer.done():
-                writer.cancel()
-            await asyncio.gather(writer, return_exceptions=True)
+        async with AsyncConnectionPool(
+            conninfo="",
+            min_size=1,
+            max_size=1,
+            timeout=5,
+            open=False,
+            check=virtual_file_system_helper._check_document_store_connection,
+            kwargs=virtual_file_system_helper._create_connection_args(
+                harness.database.settings, "mucgpt-document-store-check-test"
+            ),
+        ) as pool:
+            with monkeypatch.context() as pool_patch:
+                pool_patch.setattr(FileStoreManager, "_pool", pool)
+                for attempt in range(3):
+                    with monkeypatch.context() as check_patch:
+                        check_patch.setattr(
+                            psycopg.AsyncConnection, "execute", stalled_check
+                        )
+                        writer = asyncio.create_task(
+                            virtual_file_system_helper.document_store_write(
+                                harness.owner.user_id,
+                                document_id,
+                                storage_key,
+                                f"body {attempt}",
+                                deadline=monotonic() + 2,
+                            )
+                        )
+                        try:
+                            # Confirm PostgreSQL is executing the check before
+                            # its deadline, rather than timing out in checkout.
+                            with anyio.fail_after(5):
+                                while True:
+                                    async with (
+                                        DocumentCatalogManager.get_session_factory()()
+                                    ) as session:
+                                        running = await session.scalar(
+                                            text(
+                                                "SELECT count(*) FROM pg_stat_activity "
+                                                "WHERE datname = current_database() "
+                                                "AND query = 'SELECT pg_sleep(30)' "
+                                                "AND state = 'active'"
+                                            )
+                                        )
+                                    if running:
+                                        break
+                                    await anyio.sleep(0.01)
+                                with pytest.raises((TimeoutError, PoolTimeout)):
+                                    await writer
+                        finally:
+                            if not writer.done():
+                                writer.cancel()
+                            await asyncio.gather(writer, return_exceptions=True)
 
-        monkeypatch.setattr(psycopg.AsyncConnection, "execute", original_execute)
-        row = await _catalog_document(harness.owner.user_id, document_id)
-        assert row is not None and row.status == "processing"
-        assert not await _body_exists(harness.owner.user_id, document_id)
-        with anyio.fail_after(5):
-            result = await virtual_file_system_helper.document_store_write(
-                harness.owner.user_id,
-                document_id,
-                storage_key,
-                "body",
-                deadline=monotonic() + 5,
-            )
-        assert not result.error
+                    row = await _catalog_document(harness.owner.user_id, document_id)
+                    assert row is not None and row.status == "processing"
+                    if attempt == 0:
+                        assert not await _body_exists(
+                            harness.owner.user_id, document_id
+                        )
+                    # With max_size=1, this write cannot succeed if the timed-out
+                    # checkout leaked the connection or failed to replace it.
+                    with anyio.fail_after(5):
+                        result = await virtual_file_system_helper.document_store_write(
+                            harness.owner.user_id,
+                            document_id,
+                            storage_key,
+                            f"body {attempt}",
+                            deadline=monotonic() + 5,
+                        )
+                    assert not result.error
+                    assert pool.get_stats()["pool_available"] == 1
+
         assert await _body_exists(harness.owner.user_id, document_id)
 
 

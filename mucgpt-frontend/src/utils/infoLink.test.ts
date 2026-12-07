@@ -16,12 +16,22 @@ describe("isValidInfoLink", () => {
 
     it("rejects non-https schemes and scheme-less hosts", () => {
         expect(isValidInfoLink("http://intranet.local/page")).toBe(false);
+        expect(isValidInfoLink("https:example.com")).toBe(false);
         expect(isValidInfoLink("javascript:alert(1)")).toBe(false);
         expect(isValidInfoLink("data:text/html;base64,AAAA")).toBe(false);
         expect(isValidInfoLink("ftp://example.com/file")).toBe(false);
         expect(isValidInfoLink("www.example.com")).toBe(false);
         expect(isValidInfoLink("https://")).toBe(false);
         expect(isValidInfoLink("not a url")).toBe(false);
+    });
+
+    it("rejects values longer than the backend limit of 2048 code points", () => {
+        expect(isValidInfoLink(`https://example.com/${"a".repeat(2000)}`)).toBe(true);
+        expect(isValidInfoLink(`https://example.com/${"a".repeat(2100)}`)).toBe(false);
+    });
+
+    it("rejects values containing whitespace, matching the backend rule", () => {
+        expect(isValidInfoLink("https://example.com/a b")).toBe(false);
     });
 });
 

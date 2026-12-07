@@ -7,6 +7,10 @@ import { isAllowedForSession, requestExternalLink } from "../MarkdownRenderer/ex
 import styles from "./AssistantInfoLinkButton.module.css";
 const useStyles = makeStyles({
     link: {
+        // DiscoveryCard stretches the title's ::after overlay over the whole card;
+        // the info button must stay above it to remain independently clickable.
+        position: "relative",
+        zIndex: 1,
         color: tokens.colorNeutralForeground2,
         ":hover": {
             color: tokens.colorBrandForeground1
@@ -54,7 +58,16 @@ export const AssistantInfoLinkButton = ({ href, assistantName, tooltipContent }:
 
     return (
         <Tooltip content={tooltipContent ?? label} relationship="label">
-            <Link as="a" className={classes.link} href={target} target="_blank" rel="noopener noreferrer" aria-label={label} onClick={guardedActivation}>
+            <Link
+                as="a"
+                className={classes.link}
+                href={target}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={label}
+                onClick={guardedActivation}
+                onAuxClick={guardedActivation}
+            >
                 <Info16Regular aria-hidden="true" className={styles.icon} />
             </Link>
         </Tooltip>

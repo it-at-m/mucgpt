@@ -31,6 +31,10 @@ def validate_info_link_url(value: str | None) -> str | None:
         raise ValueError(
             f"info_link must not exceed {INFO_LINK_MAX_LENGTH} characters"
         )
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        raise ValueError(
+            "info_link must not contain whitespace or control characters"
+        )
     parsed = urlparse(value)
     if parsed.scheme != "https" or not parsed.netloc:
         raise ValueError(

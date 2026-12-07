@@ -28,6 +28,7 @@ interface HomeAssistant {
     id: string;
     title: string;
     description: string;
+    infoLink?: string;
     lastUsed: number;
     linkTo: string;
     metadataOwner?: OwnerDetailsResponse;
@@ -289,6 +290,7 @@ const Home = () => {
                                 : orphan.description,
                         lastUsed: orphan.lastUsed,
                         linkTo: `/${orphan.kind === "deleted" ? "deleted/communityassistant" : "communityassistant"}/${orphan.id}`,
+                        infoLink: orphan.info_link,
                         metadataFallbackLabel: t("components.community_assistants.filter_all", "Community"),
                         rawData: (orphan.snapshot ?? {}) as AssistantResponse,
                         subscriberCount: 0
@@ -446,7 +448,7 @@ const Home = () => {
                                     id={assistant.id}
                                     title={assistant.title}
                                     description={assistant.description}
-                                    infoLinkHref={getAssistantInfoLink(assistant)}
+                                    infoLinkHref={assistant.infoLink ?? getAssistantInfoLink(assistant)}
                                     badges={getAssistantBadges(assistant, t, config?.ai_act_compliance_check_enabled)}
                                     metadataStartNode={<OwnerMetadataLink owner={assistant.metadataOwner} fallbackLabel={assistant.metadataFallbackLabel} />}
                                     subscriberCount={assistant.subscriberCount}

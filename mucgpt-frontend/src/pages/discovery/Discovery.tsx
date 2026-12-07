@@ -707,6 +707,7 @@ const Discovery = () => {
                                                         key={orphan.id}
                                                         id={orphan.id}
                                                         title={orphan.title ?? t("components.community_assistants.orphaned_deleted_title")}
+                                                        infoLinkHref={orphan.info_link}
                                                         description={
                                                             orphan.kind === "deleted" || !orphan.description
                                                                 ? t(

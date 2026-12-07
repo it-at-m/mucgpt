@@ -31,7 +31,10 @@ const isEditAssistantDraft = (draft: unknown): draft is EditAssistantDraft => {
         typeof draft.version === "string" &&
         typeof draft.title === "string" &&
         typeof draft.description === "string" &&
-        typeof draft.infoLink === "string" &&
+        // Drafts saved before the info link existed carry no infoLink at all; accept
+        // them so restoring the draft keeps the title/prompt edits and the hook's
+        // fallback to the assistant's own info link applies.
+        (draft.infoLink === undefined || typeof draft.infoLink === "string") &&
         typeof draft.systemPrompt === "string" &&
         typeof draft.creativity === "string" &&
         typeof draft.defaultModel === "string" &&

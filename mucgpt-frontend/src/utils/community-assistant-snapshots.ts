@@ -77,6 +77,7 @@ export const mapCommunitySnapshotToCommunityConfig = (snapshot: CommunityAssista
 export const mapCommunityConfigToAssistantCreateInput = (config: CommunityAssistantConfigData): AssistantCreateInput => ({
     name: config.title,
     description: config.description,
+    info_link: config.info_link,
     system_prompt: config.system_message,
     creativity: config.creativity,
     default_model: config.default_model,

@@ -256,6 +256,7 @@ export function buildAssistantCreateResponse(overrides: Partial<AssistantCreateR
             created_at: overrides.latest_version?.created_at || new Date().toISOString(),
             name,
             description,
+            info_link: overrides.latest_version?.info_link,
             system_prompt: overrides.latest_version?.system_prompt || `You are the ${name}. Provide excellent, clear, and structured assistance.`,
             hierarchical_access: overrides.latest_version?.hierarchical_access || ["TEAM-A"],
             creativity: overrides.latest_version?.creativity ?? randomOf([CREATIVITY_LOW, CREATIVITY_MEDIUM, CREATIVITY_HIGH]),

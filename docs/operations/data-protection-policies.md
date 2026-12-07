@@ -144,10 +144,10 @@ Clients must treat the field as optional and tolerate empty level lists.
   reference a level by `id`. Titles, descriptions, icons, colors and the list
   order can change without affecting stored data.
 - `value` is the **rank**. It defines ordering and comparisons such as "this
-  tool may receive data up to level X". Values must be unique and must never be
-  reused for a different meaning, even after a level is retired.
-- Renumbering shifts the rank of persisted level values. Only do it with a data
-  migration if stored values exist.
+  tool may receive data up to level X". A level's rank must not change while it
+  retains the same ID; create a new ID for a different rank. Values must be
+  unique and must never be reused for a different meaning, even after a level
+  is retired.
 - Removing a level leaves stored assignments pointing at an `id` no longer in
   the catalog. Clients must render such values as unconfigured instead of
   falling back to another level. Prefer `supported: false` over deletion.

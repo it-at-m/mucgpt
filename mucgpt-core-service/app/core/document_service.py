@@ -1470,6 +1470,12 @@ class DocumentReviewService:
                 "source_personal_data_level_id": row.source_personal_data_level_id,
                 "source_policy_version_id": row.source_policy_version_id,
             }
+            # Resolve policy metadata before the transition commits. A lookup
+            # failure here leaves the document ready instead of pending with a
+            # response the owner never received.
+            source_confidentiality_usable = await self._source_confidentiality_usable(
+                row
+            )
             async with self.session_factory.begin() as session:
                 if not await DocumentRepository(session).record_retired_storage_key(
                     user_info.user_id, document_id, draft_key
@@ -1501,9 +1507,7 @@ class DocumentReviewService:
                 text,
                 state,
                 original_text=text,
-                source_confidentiality_usable=(
-                    await self._source_confidentiality_usable(row)
-                ),
+                source_confidentiality_usable=source_confidentiality_usable,
             )
 
     async def get_review(

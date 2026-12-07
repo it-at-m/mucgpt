@@ -340,6 +340,43 @@ def test_direct_publication_persists_confirmed_classifications(upload_api, monke
     assert changed_retry.status_code == 409
 
 
+def test_review_does_not_commit_before_resolving_source_usability(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, _, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    document_id = uploaded.json()["id"]
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review").json()
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": snapshot["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert published.status_code == 200
+
+    async def failing_lookup(*args, **kwargs):
+        raise RuntimeError("policy snapshot lookup failed")
+
+    monkeypatch.setattr(services, "get_policy_version_config", failing_lookup)
+    failed = client.post(f"/api/v1/documents/{document_id}/review")
+    assert failed.status_code == 500
+    # The failed response must not leave a document the owner cannot resume
+    # without the snapshot the failed response never returned.
+    row = rows(engine)[0]
+    assert row.status == "ready"
+    assert row.review_state is None
+
+
 def test_edit_while_dimension_is_disabled_invalidates_final_classification(
     upload_api, monkeypatch
 ):

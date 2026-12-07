@@ -186,6 +186,13 @@
     gap: var(--spacingVerticalXS) var(--spacingHorizontalXS);
 }
 
+.infoLinkRow {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    overflow-wrap: anywhere;
+}
+
 @media (max-width: 1200px) {
     .drawer {
         min-width: var(--assistantDetailsDrawerCompactWidth);

@@ -21,7 +21,7 @@ import { useToolsContext } from "../../components/ToolsProvider";
 import { ConfigContext } from "../../context/ConfigContext";
 import { getSelectedDocumentIds, type ChatDocument } from "../../components/ChatDocuments/documentSelection";
 import { STORAGE_KEYS } from "../layout/LayoutHelper";
-import { getAssistantBadges, isAssistantPrivate } from "../../utils/assistantCardDisplay";
+import { getAssistantBadges, getAssistantInfoLink, isAssistantPrivate } from "../../utils/assistantCardDisplay";
 import { resolveOrphanedAssistantChats } from "../../utils/orphanedAssistantChats";
 
 interface HomeAssistant {
@@ -446,6 +446,7 @@ const Home = () => {
                                     id={assistant.id}
                                     title={assistant.title}
                                     description={assistant.description}
+                                    infoLinkHref={getAssistantInfoLink(assistant)}
                                     badges={getAssistantBadges(assistant, t, config?.ai_act_compliance_check_enabled)}
                                     metadataStartNode={<OwnerMetadataLink owner={assistant.metadataOwner} fallbackLabel={assistant.metadataFallbackLabel} />}
                                     subscriberCount={assistant.subscriberCount}

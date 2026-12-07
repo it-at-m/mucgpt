@@ -9,6 +9,7 @@ import {
     AccordionPanel,
     Button,
     Field,
+    Input,
     MessageBar,
     MessageBarBody,
     Text,
@@ -54,6 +55,7 @@ import {
 } from "../shared";
 import { AssistantStrategy } from "../../../pages/assistant/AssistantStrategy";
 import { CREATIVITY_LOW } from "../../../constants";
+import { isValidInfoLink, normalizeInfoLink } from "../../../utils/infoLink";
 import { EdelweissSpinner } from "../../EdelweissSpinner";
 import { AssistantPreviewChat } from "../AssistantPreviewChat/AssistantPreviewChat";
 import { useResizablePreview } from "./useResizablePreview";
@@ -125,9 +127,11 @@ function SectionCard({
 interface SettingsFormProps {
     title: string;
     description: string;
+    infoLink: string;
     systemPrompt: string;
     onTitleChange: (value: string) => void;
     onDescriptionChange: (value: string) => void;
+    onInfoLinkChange: (value: string) => void;
     onSystemPromptChange: (value: string) => void;
     creativity: string;
     defaultModel: string | undefined;
@@ -160,6 +164,7 @@ interface SettingsFormProps {
 function SettingsForm(props: SettingsFormProps) {
     const { t } = useTranslation();
     const { tools: availableTools } = useToolsContext();
+    const infoLinkInvalid = props.infoLink.trim() !== "" && !isValidInfoLink(props.infoLink);
 
     const onChange = (setter: (value: string) => void) => (_event: FormEvent<HTMLInputElement | HTMLTextAreaElement>, data?: TextareaOnChangeData) => {
         setter(data?.value || "");
@@ -192,6 +197,22 @@ function SettingsForm(props: SettingsFormProps) {
                             }}
                             disabled={!props.isOwner}
                             dialogTitle={t("components.assistant_editor.description")}
+                        />
+                    </Field>
+                    <Field
+                        size="large"
+                        className={styles.formField}
+                        label={{ children: t("components.assistant_editor.info_link") }}
+                        hint={t("components.assistant_editor.info_link_description")}
+                        validationMessage={infoLinkInvalid ? t("components.assistant_editor.info_link_invalid") : undefined}
+                        validationState={infoLinkInvalid ? "error" : undefined}
+                    >
+                        <Input
+                            type="url"
+                            placeholder={t("components.assistant_editor.info_link_placeholder")}
+                            value={props.infoLink}
+                            onChange={onChange(props.onInfoLinkChange)}
+                            disabled={!props.isOwner}
                         />
                     </Field>
                 </SectionCard>
@@ -431,6 +452,12 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
             return;
         }
 
+        // Mirror the backend validation: only absolute http(s) URLs are stored.
+        if (!isValidInfoLink(s.infoLink)) {
+            showError(t("components.assistant_editor.assistant_save_failed"), t("components.assistant_editor.info_link_invalid"));
+            return;
+        }
+
         setLoading(true);
 
         const complianceResultToSave = isComplianceCheckEnabled ? (reviewCheckOutdated ? undefined : (reviewCheckResult ?? undefined)) : undefined;
@@ -449,6 +476,7 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
                 const response = await createCommunityAssistantApi({
                     name: assistantTitle,
                     description: assistantDescription,
+                    info_link: normalizeInfoLink(createState.infoLink),
                     system_prompt: systemPrompt,
                     creativity: createState.creativity,
                     default_model: createState.defaultModel,
@@ -678,9 +706,11 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
                     <SettingsForm
                         title={settingsState.title}
                         description={settingsState.description}
+                        infoLink={settingsState.infoLink ?? ""}
                         systemPrompt={settingsState.systemPrompt}
                         onTitleChange={settingsState.updateTitle}
                         onDescriptionChange={settingsState.updateDescription}
+                        onInfoLinkChange={settingsState.updateInfoLink}
                         onSystemPromptChange={settingsState.updateSystemPrompt}
                         creativity={settingsState.creativity}
                         defaultModel={settingsState.defaultModel}

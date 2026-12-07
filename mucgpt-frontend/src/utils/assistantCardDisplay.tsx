@@ -83,3 +83,14 @@ export const isAssistantPrivate = (assistant: Pick<AssistantCardData, "rawData" 
 
     return false;
 };
+
+/** Optional external info link stored on the assistant version (assistant card info button). */
+export const getAssistantInfoLink = (assistant: Pick<AssistantCardData, "rawData">): string | undefined => {
+    if ("latest_version" in assistant.rawData) {
+        return assistant.rawData.latest_version.info_link || undefined;
+    }
+    if ("info_link" in assistant.rawData) {
+        return assistant.rawData.info_link || undefined;
+    }
+    return undefined;
+};

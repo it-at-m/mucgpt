@@ -333,6 +333,7 @@ export interface DirectoryNode {
 export type Assistant = {
     title: string;
     description: string;
+    info_link?: string;
     system_message: string;
     publish: boolean;
     id?: string;
@@ -377,6 +378,7 @@ export interface StarterPromptInput {
 export interface AssistantCreateInput {
     name: string;
     description?: string;
+    info_link?: string;
     system_prompt: string;
     hierarchical_access?: string[];
     creativity?: string;
@@ -396,6 +398,7 @@ export interface AssistantVersionResponse {
     created_at: string;
     name: string;
     description?: string;
+    info_link?: string;
     system_prompt: string;
     hierarchical_access?: string[];
     creativity: string;
@@ -429,6 +432,7 @@ export interface AssistantCreateResponse {
 export interface AssistantUpdateInput {
     name?: string;
     description?: string;
+    info_link?: string;
     system_prompt?: string;
     hierarchical_access?: string[];
     creativity?: string;
@@ -564,6 +568,7 @@ export type CommunityAssistantSnapshot = {
     id: string;
     title: string;
     description: string;
+    info_link?: string;
     system_message: string;
     creativity: string;
     version: string;

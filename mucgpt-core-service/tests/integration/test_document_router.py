@@ -18,7 +18,7 @@ from tests.document_disconnect import upload_disconnected_during_extraction
 
 from api.routers import document_router
 from backend import api_app, backend
-from config.settings import DocumentConfig, SSOSettings, get_sso_settings
+from config.settings import DocumentConfig, Settings, SSOSettings, get_sso_settings
 from core import document_service as services
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
@@ -116,6 +116,130 @@ def post_document(client, *, body=b"original binary", filename="report.pdf", **k
 def rows(engine):
     with Session(engine) as session:
         return list(session.scalars(select(Document)).all())
+
+
+def classified_settings(*, trusted_remediation=False):
+    return Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {"id": "confidential", "value": 2, "title": "Confidential"},
+                    {
+                        "id": "secret",
+                        "value": 3,
+                        "title": "Secret",
+                        "supported": False,
+                    },
+                ]
+            },
+            "personal_data": {
+                "levels": [
+                    {"id": "none", "value": 0, "title": "None"},
+                    {"id": "personal", "value": 1, "title": "Personal"},
+                    {
+                        "id": "sensitive",
+                        "value": 2,
+                        "title": "Sensitive",
+                        "supported": False,
+                    },
+                ]
+            },
+        },
+        documents={
+            "trusted_remediation_enabled": trusted_remediation,
+            "trusted_remediation_personal_data_levels": (
+                ["sensitive"] if trusted_remediation else []
+            ),
+        },
+    )
+
+
+def test_direct_upload_requires_supported_source_levels_before_parser(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, _, _, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+
+    missing = post_document(client)
+    assert missing.status_code == 422
+    unsupported_confidentiality = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "secret",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    assert unsupported_confidentiality.status_code == 422
+    unsupported_personal_data = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "sensitive",
+        },
+    )
+    assert unsupported_personal_data.status_code == 422
+    assert parser.parse.call_count == 0
+    assert rows(engine) == []
+
+
+def test_direct_publication_persists_confirmed_classifications(upload_api, monkeypatch):
+    client, _, _, engine, _, _, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    assert uploaded.status_code == 202
+    document_id = uploaded.json()["id"]
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review").json()
+
+    downgraded = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": snapshot["revision"],
+            "confidentiality_level_id": "internal",
+            "personal_data_level_id": "none",
+        },
+    )
+    assert downgraded.status_code == 422
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": snapshot["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "none",
+        },
+    )
+    # Confidentiality cannot be lowered; the personal-data classification can
+    # change after the owner reviews the exact revision.
+    assert published.status_code == 200
+    row = rows(engine)[0]
+    assert row.source_confidentiality_level_id == "confidential"
+    assert row.source_personal_data_level_id == "personal"
+    assert row.confidentiality_level_id == "confidential"
+    assert row.personal_data_level_id == "none"
+    retry = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": snapshot["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "none",
+        },
+    )
+    changed_retry = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": snapshot["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert retry.status_code == 200
+    assert changed_retry.status_code == 409
 
 
 def test_clean_upload_can_be_edited_before_becoming_attachable(upload_api):

@@ -2,7 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
 from api.api_models import (
     DocumentLibraryEntry,
@@ -18,6 +18,7 @@ from api.api_models import (
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.document_service import (
+    DocumentClassificationError,
     DocumentIngestionService,
     DocumentLibraryService,
     DocumentOperationTimeoutError,
@@ -112,7 +113,8 @@ async def delete_document(
     response_model=PendingDocumentReviewReference,
     summary="Upload a document to the authenticated user's library",
     description=(
-        "Extracts and stores document text in a private review draft. Uploads remain "
+        "Requires source confidentiality and personal-data IDs for every configured "
+        "dimension before parser dispatch. Extracts and stores document text in a private review draft. Uploads remain "
         "unavailable to chats until the owner reviews and confirms the exact text. "
         "Original files are not retained. Processing, pending-review, ready, and "
         "deleting documents count toward the ten-document limit."
@@ -126,7 +128,9 @@ async def delete_document(
         },
         413: {"description": "Upload or extracted text exceeds its byte limit"},
         415: {"description": "Parser does not support the document format"},
-        422: {"description": "Missing file, invalid extraction, or no usable text"},
+        422: {
+            "description": "Missing file, missing or disallowed source classification, invalid extraction, or no usable text"
+        },
         500: {"description": "Document storage or ingestion failed"},
         502: {"description": "Parser service returned an error"},
         503: {"description": "Document processing disabled or guardrail scan failed"},
@@ -136,11 +140,24 @@ async def delete_document(
 async def upload_document(
     file: Annotated[UploadFile, File(description="Document to extract and store")],
     user_info: Annotated[AuthenticationResult, Depends(authenticate_user)],
+    source_confidentiality_level_id: Annotated[
+        str | None,
+        Form(description="Original confidentiality level ID when configured."),
+    ] = None,
+    source_personal_data_level_id: Annotated[
+        str | None,
+        Form(description="Original personal-data level ID when configured."),
+    ] = None,
 ) -> PendingDocumentReviewReference:
     # FastAPI owns the multipart upload's lifetime. Ingestion bounds actual file
     # reads before parsing; these limits do not bound HTTP multipart spooling.
     try:
-        result = await DocumentIngestionService().ingest_document(user_info, file)
+        result = await DocumentIngestionService().ingest_document(
+            user_info,
+            file,
+            source_confidentiality_level_id=source_confidentiality_level_id,
+            source_personal_data_level_id=source_personal_data_level_id,
+        )
         if not isinstance(result, PendingDocumentReviewServiceResult):
             raise DocumentProcessingError("Upload did not enter pending review")
         return PendingDocumentReviewReference.model_validate(
@@ -150,6 +167,8 @@ async def upload_document(
         raise HTTPException(409, detail=str(exc)) from exc
     except DocumentScanError as exc:
         raise HTTPException(503, detail=str(exc)) from exc
+    except DocumentClassificationError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
     except InvalidDocumentUploadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DocumentQuotaExceededError as exc:
@@ -366,7 +385,13 @@ async def confirm_document_review(
 ) -> DocumentMetadata:
     try:
         result = await DocumentReviewService().confirm(
-            user_info, str(document_id), confirmation.revision
+            user_info,
+            str(document_id),
+            confirmation.revision,
+            source_confidentiality_level_id=confirmation.source_confidentiality_level_id,
+            source_personal_data_level_id=confirmation.source_personal_data_level_id,
+            confidentiality_level_id=confirmation.confidentiality_level_id,
+            personal_data_level_id=confirmation.personal_data_level_id,
         )
         return DocumentMetadata.model_validate(result, from_attributes=True)
     except DocumentUnavailableError as exc:
@@ -374,6 +399,8 @@ async def confirm_document_review(
     except (DocumentProcessingError, DocumentReviewConflictError) as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except InvalidDocumentReviewDecisionsError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    except DocumentClassificationError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
     except DocumentReviewUnavailableError as exc:
         raise HTTPException(409, detail=str(exc)) from exc

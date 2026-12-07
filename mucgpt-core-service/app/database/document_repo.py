@@ -39,6 +39,8 @@ class DocumentRepository:
         mime_type: str,
         original_size: int,
         document_id: str | None = None,
+        source_confidentiality_level_id: str | None = None,
+        source_personal_data_level_id: str | None = None,
     ) -> Document:
         """Allocate a server UUID and a slot using database uniqueness arbitration.
 
@@ -62,6 +64,8 @@ class DocumentRepository:
                     filename=filename,
                     mime_type=mime_type,
                     original_size=original_size,
+                    source_confidentiality_level_id=source_confidentiality_level_id,
+                    source_personal_data_level_id=source_personal_data_level_id,
                     storage_key=get_document_storage_key(document_id),
                     status="processing",
                 )
@@ -231,6 +235,10 @@ class DocumentRepository:
         preview: str,
         guardrails: dict[str, Any],
         retired_storage_keys: list[str],
+        source_confidentiality_level_id: str | None = None,
+        source_personal_data_level_id: str | None = None,
+        confidentiality_level_id: str | None = None,
+        personal_data_level_id: str | None = None,
     ) -> bool:
         get_document_namespace(user_id)
         result = await self.session.execute(
@@ -247,6 +255,10 @@ class DocumentRepository:
                 preview=preview,
                 preview_kind="initial_excerpt",
                 guardrails=guardrails,
+                source_confidentiality_level_id=source_confidentiality_level_id,
+                source_personal_data_level_id=source_personal_data_level_id,
+                confidentiality_level_id=confidentiality_level_id,
+                personal_data_level_id=personal_data_level_id,
                 review_state=None,
                 retired_storage_keys=retired_storage_keys,
             )

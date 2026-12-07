@@ -40,6 +40,16 @@ async def parse_file(file: UploadFile, user_info=Depends(authenticate_user)) -> 
         raise HTTPException(
             status_code=503, detail="Document processing is not enabled."
         )
+    if tuple(settings.classifications.confidentiality.levels) or tuple(
+        settings.classifications.personal_data.levels
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Direct parsing is disabled when document classifications are "
+                "configured. Use the classified document review workflow."
+            ),
+        )
     try:
         with fail_after(settings.parse_timeout):
             content = await parser.parse(file)

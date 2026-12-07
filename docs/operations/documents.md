@@ -33,6 +33,13 @@ Where:
   the work, not the elapsed time. A parser response larger than
   `documents.parser_response_max_bytes` is reported as an upstream `502`.
 
+The legacy `/v1/parse` endpoint returns extracted text without the owner review
+and classification flow. It is disabled whenever either document classification
+catalog is configured; use the document library workflow instead. Multipart
+uploads may already have been spooled by the ASGI server before application-level
+classification validation, so this gate prevents parser dispatch but is not an
+ingress guarantee that unsupported bytes never reach the service host.
+
 ## Document operation deadlines
 
 The `documents` settings bound document-library ingestion and deletion with
@@ -187,6 +194,48 @@ enabled document guardrails. A stale save is rejected, previous finding offsets
 and decisions are discarded, and the new scan must be reviewed before
 confirmation. The service records whether text was edited and the editor and
 timestamp in review metadata.
+
+### Document classification
+
+When confidentiality and/or personal-data levels are configured in the core
+`classifications` catalogs, the uploader must classify the original document
+before submitting it. Unknown and unsupported confidentiality levels are
+rejected before the parser is called. An unsupported personal-data source level
+is accepted only when the deployment explicitly enables trusted remediation and
+allowlists that level. Unknown IDs are never accepted. Do not configure that
+allowlist unless the parser and the temporary review store are approved for the
+source level.
+
+After the owner reviews the exact extracted-text revision, they must confirm a
+supported final level for each configured dimension. Source and final IDs are
+stored separately with the document. Confidentiality cannot be lowered during
+review; the personal-data level may change after redaction and owner review.
+Classifications are checked again when publishing and whenever a document is
+attached, so a changed or retired catalog can make a document unavailable until
+it is re-reviewed. Existing documents remain unclassified after migration and
+must be reviewed when a relevant catalog is enabled. An unconfigured dimension
+does not restrict document use.
+
+Trusted remediation is off by default. Enable only after the deployment's
+security/privacy approval, and list only approved source personal-data IDs:
+
+```yaml
+documents:
+    trusted_remediation_enabled: true
+    trusted_remediation_personal_data_levels:
+        - special-category
+```
+
+Every pending review text is held in the authenticated owner's private
+PostgreSQL-backed document store. Cancellation of a new upload deletes the
+draft; cancellation of a re-review restores the existing published document.
+Failed cleanup retains a tracked catalog row and storage key for retry rather
+than silently freeing the quota slot. Pending reviews do not expire
+automatically: they remain until the owner cancels or deletes them. Set and
+document your deployment's access controls and retention policy for the parser,
+database, backups, and operational logs; the application does not provide a
+separate remediation TTL. Classification is an owner assertion, and automated
+scanning is incomplete—it cannot prove that personal data has been removed.
 
 For each current sensitive-content finding, the owner can keep it or redact it
 from the extracted text. Redaction also reruns the scan and requires fresh

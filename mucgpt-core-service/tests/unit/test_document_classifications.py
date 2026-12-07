@@ -96,7 +96,9 @@ def test_final_classification_must_keep_confidentiality_but_can_change_personal_
 
 
 def test_unconfigured_dimensions_are_ignored(monkeypatch):
-    monkeypatch.setattr(document_service, "get_settings", lambda: Settings())
+    monkeypatch.setattr(
+        document_service, "get_settings", lambda: Settings(classifications={})
+    )
     assert document_service._validate_final_classifications(
         source_confidentiality_level_id="historic-source",
         source_personal_data_level_id="historic-data",
@@ -218,7 +220,7 @@ def test_source_snapshot_is_recorded_only_where_it_interprets_every_level():
     ) == (9, extended)
 
     # An unconfigured dimension never constrains its ids.
-    empty = Settings().classifications
+    empty = Settings(classifications={}).classifications
     version_id, config = document_service._resolve_source_snapshot(
         source_confidentiality_level_id="historic",
         source_personal_data_level_id="historic",

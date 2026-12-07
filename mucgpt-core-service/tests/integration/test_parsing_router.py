@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import api_app
-from config.settings import ParserBackendType, Settings
+from config.settings import ClassificationsConfig, ParserBackendType, Settings
 
 headers = {
     "Authorization": "Bearer dummy_access_token",
@@ -27,7 +27,7 @@ class TestParsingRouter:
         """When PARSER_BACKEND is NONE, the endpoint should return 503."""
         with patch("api.routers.parsing_router.settings") as mock_settings:
             mock_settings.parser_backend = ParserBackendType.NONE
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             response = test_client.post(
                 "/v1/parse",
                 files={"file": ("test.txt", b"hello world", "text/plain")},
@@ -73,7 +73,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",
@@ -104,7 +104,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             test_client.post(
                 "/v1/parse",
@@ -124,7 +124,7 @@ class TestParsingRouter:
         """With an invalid token, the endpoint should reject the request with 401."""
         with patch("api.routers.parsing_router.settings") as mock_settings:
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             response = unauthenticated_client.post(
                 "/v1/parse",
@@ -145,7 +145,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             # raise_server_exceptions=False makes the test client return a 500
             # response instead of re-raising the exception in the test process.
@@ -168,7 +168,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",
@@ -193,7 +193,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 0.01
             response = test_client.post(
                 "/v1/parse",
@@ -216,7 +216,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",
@@ -249,7 +249,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",
@@ -274,7 +274,7 @@ class TestParsingRouter:
             patch("api.routers.parsing_router._parser", mock_parser),
         ):
             mock_settings.parser_backend = ParserBackendType.XBERG
-            mock_settings.classifications = Settings().classifications
+            mock_settings.classifications = ClassificationsConfig()
             mock_settings.parse_timeout = 180
             response = test_client.post(
                 "/v1/parse",

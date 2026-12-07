@@ -426,7 +426,6 @@ def _validate_source_classifications(
     allow_retired_confidentiality: bool = False,
 ) -> tuple[str | None, str | None]:
     """Validate classifications before any source bytes are sent to the parser."""
-    settings = get_settings()
     confidentiality = _classification_level("confidentiality", confidentiality_level_id)
     if (
         confidentiality is not None
@@ -438,17 +437,8 @@ def _validate_source_classifications(
         )
 
     personal_data = _classification_level("personal_data", personal_data_level_id)
-    if personal_data is not None and not personal_data.supported:
-        documents = settings.documents
-        remediation_approved = (
-            documents.trusted_remediation_enabled
-            and personal_data.id in documents.trusted_remediation_personal_data_levels
-            and documents.guardrails.sensitive_content.enabled
-        )
-        if not remediation_approved:
-            raise DocumentClassificationError(
-                "The source personal-data classification is not supported for upload."
-            )
+    # Unsupported personal data may be removed during review. The final level
+    # must still be supported before the document can be published or attached.
     return (
         confidentiality.id if confidentiality is not None else None,
         personal_data.id if personal_data is not None else None,

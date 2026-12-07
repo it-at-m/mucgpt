@@ -635,11 +635,6 @@ class DocumentConfig(BaseModel):
     recovery_interval_seconds: PositiveSeconds = 300.0
     recovery_stale_after_seconds: PositiveSeconds = 900.0
     recovery_batch_size: PositiveInt = 50
-    # Deployment attestation that the configured parser and temporary review
-    # store are approved for these source personal-data levels. Keep disabled
-    # unless that approval has been completed.
-    trusted_remediation_enabled: bool = False
-    trusted_remediation_personal_data_levels: list[str] = Field(default_factory=list)
     guardrails: DocumentGuardrailsConfig = Field(
         default_factory=DocumentGuardrailsConfig
     )
@@ -675,8 +670,8 @@ class ClassificationLevelConfig(BaseModel):
     # Fluent icon slug; the frontend maps unknown slugs to its default icon.
     icon: str | None = None
     color: ClassificationColor = "neutral"
-    # False retires a level without deleting it: existing classifications stay
-    # readable, but the level is not offered for new assignments.
+    # False keeps existing classifications readable but disallows new final
+    # assignments. Document review may accept unsupported personal-data sources.
     supported: bool = True
 
     @field_validator("id")
@@ -1039,33 +1034,6 @@ class Settings(BaseSettings):
                     "followed by at least two dots ('*.de' or 'company.de*' would "
                     "also match lookalike hosts)."
                 )
-        return settings
-
-    @model_validator(mode="after")
-    @staticmethod
-    def validate_trusted_document_remediation(settings) -> "Settings":
-        """Require remediation allowlists to be explicitly enabled and known."""
-        documents = settings.documents
-        levels = documents.trusted_remediation_personal_data_levels
-        if levels and not documents.trusted_remediation_enabled:
-            raise ValueError(
-                "documents.trusted_remediation_personal_data_levels requires "
-                "documents.trusted_remediation_enabled: true."
-            )
-        if levels and not documents.guardrails.sensitive_content.enabled:
-            raise ValueError(
-                "Trusted document remediation requires "
-                "documents.guardrails.sensitive_content.enabled: true."
-            )
-        configured = {
-            level.id for level in settings.classifications.personal_data.levels
-        }
-        unknown = sorted(set(levels) - configured)
-        if unknown:
-            raise ValueError(
-                "documents.trusted_remediation_personal_data_levels must reference "
-                "configured personal_data level IDs: " + ", ".join(unknown)
-            )
         return settings
 
     # Customize settings sources to prioritize YAML config

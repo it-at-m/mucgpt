@@ -197,14 +197,19 @@ timestamp in review metadata.
 
 ### Document classification
 
+The current frontend does not yet send document classifications. When either
+catalog is configured, uploads and review confirmations require an API client
+that supplies the corresponding classification IDs.
+
 When confidentiality and/or personal-data levels are configured in the core
 `classifications` catalogs, the uploader must classify the original document
-before submitting it. Unknown and unsupported confidentiality levels are
-rejected before the parser is called. An unsupported personal-data source level
-is accepted only when the deployment explicitly enables trusted remediation and
-allowlists that level. Unknown IDs are never accepted. Do not configure that
-allowlist unless the parser and the temporary review store are approved for the
-source level.
+before submitting it. Unknown IDs and unsupported confidentiality levels are
+rejected before the parser is called. A known personal-data source level may be
+unsupported: its content can be edited or redacted during review before the
+owner selects a supported final level. The parser and temporary review store
+must therefore be approved for **all configured personal-data source levels**,
+including unsupported ones. Do not configure a level if the deployment cannot
+safely process and temporarily store documents at that level.
 
 After the owner reviews the exact extracted-text revision, they must confirm a
 supported final level for each configured dimension. Source and final IDs are
@@ -216,16 +221,6 @@ it is re-reviewed. Existing documents remain unclassified after migration and
 must be reviewed when a relevant catalog is enabled. An unconfigured dimension
 does not restrict document use.
 
-Trusted remediation is off by default. Enable only after the deployment's
-security/privacy approval, and list only approved source personal-data IDs:
-
-```yaml
-documents:
-    trusted_remediation_enabled: true
-    trusted_remediation_personal_data_levels:
-        - special-category
-```
-
 Every pending review text is held in the authenticated owner's private
 PostgreSQL-backed document store. Cancellation of a new upload deletes the
 draft; cancellation of a re-review restores the existing published document.
@@ -234,8 +229,9 @@ than silently freeing the quota slot. Pending reviews do not expire
 automatically: they remain until the owner cancels or deletes them. Set and
 document your deployment's access controls and retention policy for the parser,
 database, backups, and operational logs; the application does not provide a
-separate remediation TTL. Classification is an owner assertion, and automated
-scanning is incomplete—it cannot prove that personal data has been removed.
+separate remediation TTL. The owner is responsible for ensuring that the final
+classification matches the reviewed text; automated scanning is incomplete and
+cannot prove that personal data has been removed.
 
 For each current sensitive-content finding, the owner can keep it or redact it
 from the extracted text. Redaction also reruns the scan and requires fresh

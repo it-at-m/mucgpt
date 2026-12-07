@@ -118,7 +118,7 @@ def rows(engine):
         return list(session.scalars(select(Document)).all())
 
 
-def classified_settings(*, trusted_remediation=False):
+def classified_settings():
     return Settings(
         classifications={
             "confidentiality": {
@@ -146,16 +146,10 @@ def classified_settings(*, trusted_remediation=False):
                 ]
             },
         },
-        documents={
-            "trusted_remediation_enabled": trusted_remediation,
-            "trusted_remediation_personal_data_levels": (
-                ["sensitive"] if trusted_remediation else []
-            ),
-        },
     )
 
 
-def test_direct_upload_requires_supported_source_levels_before_parser(
+def test_direct_upload_requires_known_levels_and_supported_confidentiality_before_parser(
     upload_api, monkeypatch
 ):
     client, _, parser, engine, _, _, _ = upload_api
@@ -171,16 +165,82 @@ def test_direct_upload_requires_supported_source_levels_before_parser(
         },
     )
     assert unsupported_confidentiality.status_code == 422
-    unsupported_personal_data = post_document(
+    unknown_personal_data = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "unknown",
+        },
+    )
+    assert unknown_personal_data.status_code == 422
+    assert parser.parse.call_count == 0
+    assert rows(engine) == []
+
+
+def test_unsupported_personal_data_can_be_edited_and_reclassified(
+    upload_api, monkeypatch
+):
+    client, _, parser, engine, store, owner, _ = upload_api
+    monkeypatch.setattr(services, "get_settings", classified_settings)
+    uploaded = post_document(
         client,
         data={
             "source_confidentiality_level_id": "confidential",
             "source_personal_data_level_id": "sensitive",
         },
     )
-    assert unsupported_personal_data.status_code == 422
-    assert parser.parse.call_count == 0
-    assert rows(engine) == []
+    assert uploaded.status_code == 202
+    parser.parse.assert_awaited_once()
+    document_id = uploaded.json()["id"]
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review").json()
+
+    rejected = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": snapshot["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "sensitive",
+        },
+    )
+    assert rejected.status_code == 422
+    assert rows(engine)[0].status == "pending_review"
+
+    edited = client.put(
+        f"/api/v1/documents/{document_id}/review/text",
+        json={"revision": snapshot["revision"], "text": "Reviewed text"},
+    )
+    assert edited.status_code == 200
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": edited.json()["revision"],
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "none",
+        },
+    )
+    assert published.status_code == 200
+    row = rows(engine)[0]
+    assert row.source_personal_data_level_id == "sensitive"
+    assert row.personal_data_level_id == "none"
+    assert (
+        store.get(get_document_namespace(owner.user_id), row.storage_key).value[
+            "content"
+        ]
+        == "Reviewed text"
+    )
+    selection_service = services.DocumentService(
+        MagicMock(get_ready_documents=AsyncMock(return_value=[row]))
+    )
+
+    async def select():
+        return await selection_service.resolve_selected_documents(owner, [document_id])
+
+    assert len(anyio.run(select).documents) == 1
+    changed = classified_settings()
+    changed.classifications.personal_data.levels[0].supported = False
+    monkeypatch.setattr(services, "get_settings", lambda: changed)
+    with pytest.raises(services.DocumentUnavailableError):
+        anyio.run(select)
 
 
 def test_direct_publication_persists_confirmed_classifications(upload_api, monkeypatch):

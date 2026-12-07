@@ -983,7 +983,7 @@ class ClassificationLevelDTO(BaseModel):
     )
     supported: bool = Field(
         True,
-        description="False retires a level without deleting it: existing classifications stay readable, but the level is not offered for new assignments.",
+        description="False keeps existing classifications readable but disallows new final assignments. Document review may accept unsupported personal-data source levels.",
     )
 
 

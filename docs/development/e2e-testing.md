@@ -26,7 +26,8 @@ Per run:
 - A running stack. From the `stack/` directory:
 
     ```bash
-    podman compose up -d --wait
+    podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
+      up -d --wait --build --scale pg-admin=0 --scale mcpdoc-server=0
     ```
 
     The first start builds all images and can take several minutes; `--wait` blocks until all health checks pass (typically 1–3 minutes afterwards). The suite does not start the stack itself.
@@ -43,6 +44,24 @@ npm run show-report  # open the HTML report of the last run
 ```
 
 Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/`, overridable via `E2E_BASE_URL`). Credentials default to the stack's demo admin and can be overridden with `E2E_USERNAME` / `E2E_PASSWORD`.
+
+## LLM mocking
+
+The suite runs against the same override that CI will use, and it never calls a real LLM: the compose override mounts an E2E core configuration whose model provider is the `fake-llm` service (`e2e/stack/mock-llm/`), an OpenAI-compatible mock inside the compose network. **Only this outbound LLM endpoint is mocked** — frontend, gateway, core, assistant service, databases and the Keycloak login flow all run for real, and the AG-UI stream the frontend renders is produced by the real core agent. The fake is also usable outside tests: `curl http://localhost:9000/admin/scenarios` lists the registered scenarios.
+
+Tests do not talk to the mock directly. The `llm` fixture (`e2e/tests/fixtures.ts`) hides it behind a small interface:
+
+```ts
+import { test, expect } from "./fixtures";
+
+test("assistant answers a chat message", async ({ page, llm }) => {
+    await llm.ask(page, "Wie viele Einwohner hat München?", "München hat etwa 1,5 Millionen Einwohner.");
+    await expect(page.getByText("München hat etwa 1,5 Millionen Einwohner.")).toBeVisible();
+});
+```
+
+- `ask`/`send`/`expectReply` register an answer for a chat turn; the answer is keyed by a random UUID that the fixture embeds into the sent message, so parallel tests cannot influence each other even with identical wording.
+- Background model calls (title generation, compliance checks, assistant drafts) are answered by request shape and need no registration; `expectTitle` overrides the canned chat title when a test wants to assert on it.
 
 ## Debugging
 

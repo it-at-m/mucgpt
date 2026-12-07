@@ -27,7 +27,9 @@ from database.session import create_engine_and_session_factory
 logger = getLogger()
 
 
-def _create_connection_args(settings: Settings) -> dict[str, Any]:
+def _create_connection_args(
+    settings: Settings, application_name: str = "mucgpt"
+) -> dict[str, Any]:
     """Create PostgreSQL connection parameters from settings."""
     db = settings.db
     return {
@@ -41,6 +43,8 @@ def _create_connection_args(settings: Settings) -> dict[str, Any]:
         # Bound one connect attempt so a pool worker cannot hang forever and
         # silently shrink the pool while operations queue behind it.
         "connect_timeout": max(1, round(db.connect_timeout)),
+        # Attribute this pool's sessions in pg_stat_activity.
+        "application_name": application_name,
         # Detect a peer that vanished instead of leaving a leased connection and
         # its transaction blocked forever. A server-side statement timeout cannot
         # fire when the connection itself is gone, so TCP keepalives are what end
@@ -130,13 +134,16 @@ class PersistanceHelpers:
             return
         pool = AsyncConnectionPool[AsyncConnection[dict[str, Any]]](
             conninfo="",
-            max_size=20,
+            min_size=settings.db.pool_min_size,
+            max_size=settings.db.pool_max_size,
             timeout=settings.db.pool_timeout,
             open=False,
             check=AsyncConnectionPool[AsyncConnection[dict[str, Any]]].check_connection,
-            kwargs=_create_connection_args(settings),
+            kwargs=_create_connection_args(settings, "mucgpt-conversations"),
         )
-        engine, session_factory = create_engine_and_session_factory(settings)
+        engine, session_factory = create_engine_and_session_factory(
+            settings, application_name="mucgpt-chats"
+        )
         try:
             await pool.open()
             checkpointer = FencedPostgresSaver(conn=pool)

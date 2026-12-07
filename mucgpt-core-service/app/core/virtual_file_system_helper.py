@@ -422,11 +422,12 @@ class FileStoreManager:
 
         pool = AsyncConnectionPool(
             conninfo="",
-            max_size=20,
+            min_size=settings.db.pool_min_size,
+            max_size=settings.db.pool_max_size,
             timeout=settings.db.pool_timeout,
             open=False,
             check=AsyncConnectionPool.check_connection,
-            kwargs=_create_connection_args(settings),
+            kwargs=_create_connection_args(settings, "mucgpt-document-store"),
         )
         try:
             await pool.open()

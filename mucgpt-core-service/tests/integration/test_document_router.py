@@ -466,7 +466,7 @@ def test_edit_while_dimension_is_disabled_invalidates_final_classification(
         f"/api/v1/documents/{document_id}/review/text",
         json={"revision": rereview["revision"], "text": "New names in text"},
     ).json()
-    monkeypatch.setattr(services, "get_settings", Settings)
+    monkeypatch.setattr(services, "get_settings", lambda: Settings(classifications={}))
     confirmed_without_catalog = client.post(
         f"/api/v1/documents/{document_id}/review/confirm",
         json={"revision": edited["revision"]},
@@ -692,7 +692,7 @@ def test_preserved_final_classification_is_only_kept_with_its_snapshot(
             session.commit()
 
     rereview = client.post(f"/api/v1/documents/{document_id}/review").json()
-    monkeypatch.setattr(services, "get_settings", Settings)
+    monkeypatch.setattr(services, "get_settings", lambda: Settings(classifications={}))
     confirmed = client.post(
         f"/api/v1/documents/{document_id}/review/confirm",
         json={"revision": rereview["revision"]},

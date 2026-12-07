@@ -41,6 +41,7 @@ import {
 import { type AdminTag, type AssistantAuditEvent, type AssistantResponse, type AssistantState, type OwnerDetailsResponse } from "../../api/models";
 import { ApiError } from "../../api/fetch-utils";
 import { AssistantDetailsSidebar, type AssistantCardData } from "../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
+import { AssistantInfoLinkButton } from "../../components/AssistantInfoLink";
 import { getPrimaryOwnerDetails, OwnerMetadataLink } from "../../components/OwnerMetadataLink/OwnerMetadataLink";
 import DepartmentTreeDropdown from "../../components/DepartmentTreeDropdown/DepartmentTreeDropdown";
 import { UserContext } from "../layout/UserContextProvider";
@@ -526,6 +527,13 @@ const AdminAssistants = () => {
                                                                     >
                                                                         {version.name}
                                                                     </button>
+                                                                    {version.info_link && (
+                                                                        <AssistantInfoLinkButton
+                                                                            href={version.info_link}
+                                                                            assistantName={version.name}
+                                                                            tooltipContent={version.info_link}
+                                                                        />
+                                                                    )}
                                                                 </h3>
                                                                 <Body2 className={styles.description}>
                                                                     {version.description || t("admin.assistants.no_description")}

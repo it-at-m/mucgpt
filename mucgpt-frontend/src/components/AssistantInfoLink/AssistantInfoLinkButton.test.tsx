@@ -65,6 +65,21 @@ describe("AssistantInfoLinkButton", () => {
         const { container } = renderButton("javascript:alert(1)");
         expect(container).toBeEmptyDOMElement();
     });
+
+    it("shows a custom tooltip on focus, e.g. the raw URL in the admin view", async () => {
+        render(
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: [] }}>
+                <AssistantInfoLinkButton
+                    href="https://trusted.example.com/info"
+                    assistantName="My Assistant"
+                    tooltipContent="https://trusted.example.com/info"
+                />
+            </ConfigContext.Provider>
+        );
+        fireEvent.focus(screen.getByRole("link"));
+        const tooltip = await screen.findByRole("tooltip");
+        expect(tooltip.textContent).toBe("https://trusted.example.com/info");
+    });
 });
 
 const useExternalLinkRequestSnapshot = (): string | null => {

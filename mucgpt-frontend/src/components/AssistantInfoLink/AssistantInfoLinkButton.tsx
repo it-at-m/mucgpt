@@ -19,6 +19,8 @@ interface AssistantInfoLinkButtonProps {
     href: string;
     /** Assistant display name used for the accessible label. */
     assistantName: string;
+    /** Optional tooltip override, e.g. the raw URL in surfaces where hovering should reveal the destination. */
+    tooltipContent?: string;
 }
 
 /**
@@ -29,7 +31,7 @@ interface AssistantInfoLinkButtonProps {
  * links in chat answers and on the canvas). Blocked destinations are not
  * rendered at all.
  */
-export const AssistantInfoLinkButton = ({ href, assistantName }: AssistantInfoLinkButtonProps) => {
+export const AssistantInfoLinkButton = ({ href, assistantName, tooltipContent }: AssistantInfoLinkButtonProps) => {
     const { t } = useTranslation();
     const classes = useStyles();
     const { allowed_link_domains: allowedDomains } = useConfigContext();
@@ -51,7 +53,7 @@ export const AssistantInfoLinkButton = ({ href, assistantName }: AssistantInfoLi
     };
 
     return (
-        <Tooltip content={label} relationship="label">
+        <Tooltip content={tooltipContent ?? label} relationship="label">
             <Link as="a" className={classes.link} href={target} target="_blank" rel="noopener noreferrer" aria-label={label} onClick={guardedActivation}>
                 <Info16Regular aria-hidden="true" className={styles.icon} />
             </Link>

@@ -97,17 +97,21 @@ class DocumentRecoveryService:
         # Rotate the bounded batch so a row whose cleanup keeps failing cannot
         # occupy every sweep's window and starve newer stale rows.
         self._cursor: tuple[datetime, str] | None = None
+        self._pass_cutoff: datetime | None = None
 
     async def reconcile_once(
         self, *, now: datetime | None = None
     ) -> DocumentRecoveryReport:
         """Run one bounded sweep and report what happened."""
-        cutoff = (now or datetime.now(UTC)) - timedelta(
-            seconds=self.settings.recovery_stale_after_seconds
-        )
+        # Freeze eligibility for a pass: otherwise newly stale rows can keep
+        # every batch full indefinitely and prevent retries behind the cursor.
+        if self._pass_cutoff is None:
+            self._pass_cutoff = (now or datetime.now(UTC)) - timedelta(
+                seconds=self.settings.recovery_stale_after_seconds
+            )
         async with self.session_factory() as session:
             stale = await DocumentRepository(session).list_stale_lifecycle_rows(
-                cutoff, self.settings.recovery_batch_size, self._cursor
+                self._pass_cutoff, self.settings.recovery_batch_size, self._cursor
             )
         recovered = busy = failed = 0
         for document_id, user_id, _created_at in stale:
@@ -125,6 +129,7 @@ class DocumentRecoveryService:
             # Wrap around to retry failed or busy rows and newly eligible rows
             # that sort before the cursor.
             self._cursor = None
+            self._pass_cutoff = None
         else:
             document_id, _, created_at = stale[-1]
             self._cursor = (created_at, document_id)

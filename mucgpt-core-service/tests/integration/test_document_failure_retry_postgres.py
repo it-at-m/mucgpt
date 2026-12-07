@@ -3,6 +3,7 @@
 import asyncio
 import io
 import os
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from fastapi import UploadFile
 from langgraph.store.base import PutOp
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from psycopg_pool import PoolTimeout
 from sqlalchemy import text, update
 from starlette.datastructures import Headers
 from tests.integration.postgres_http_harness import postgres_http_harness
@@ -78,22 +80,38 @@ async def _wait_for_blocked_lifecycle_update() -> None:
     raise AssertionError("the lifecycle update never blocked on the row lock")
 
 
-async def _defer_commit_with_sleep(harness, table: str, seconds: float) -> None:
-    """Make every commit that touches one table sleep in a deferred trigger."""
-    function = f"slow_{table}_commit"
+@asynccontextmanager
+async def _gate_commits(harness, table: str, *, audit: bool = False):
+    """Hold deferred COMMIT triggers until the test releases an advisory lock."""
+    function = f"gate_{table}_commit"
+    lock_id = 15710001
     async with await psycopg.AsyncConnection.connect(
         make_conninfo(**harness.database.connection_args, dbname=harness.database.name),
         autocommit=True,
     ) as connection:
-        await connection.execute(
-            sql.SQL(
-                "CREATE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql AS "
-                "$$ BEGIN PERFORM pg_sleep({}); RETURN NULL; END $$"
-            ).format(sql.Identifier(function), sql.Literal(seconds))
+        await connection.execute("SELECT pg_advisory_lock(%s)", (lock_id,))
+        if audit:
+            await connection.execute(
+                "CREATE TABLE document_commit_audit ("
+                "id bigserial PRIMARY KEY, op text NOT NULL, "
+                "old_status text, new_status text)"
+            )
+        audit_sql = (
+            "INSERT INTO document_commit_audit(op, old_status, new_status) VALUES ("
+            "TG_OP, CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.status END, "
+            "CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.status END); "
+            if audit
+            else ""
         )
         await connection.execute(
             sql.SQL(
-                "CREATE CONSTRAINT TRIGGER {} AFTER INSERT OR UPDATE ON {} "
+                "CREATE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql AS "
+                "$$ BEGIN {}PERFORM pg_advisory_xact_lock({}); RETURN NULL; END $$"
+            ).format(sql.Identifier(function), sql.SQL(audit_sql), sql.Literal(lock_id))
+        )
+        await connection.execute(
+            sql.SQL(
+                "CREATE CONSTRAINT TRIGGER {} AFTER INSERT OR UPDATE OR DELETE ON {} "
                 "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {}()"
             ).format(
                 sql.Identifier(function),
@@ -101,6 +119,11 @@ async def _defer_commit_with_sleep(harness, table: str, seconds: float) -> None:
                 sql.Identifier(function),
             )
         )
+
+        async def release():
+            await connection.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
+
+        yield release
 
 
 async def _committing_session_pid() -> int | None:
@@ -112,39 +135,27 @@ async def _committing_session_pid() -> int | None:
                 "WHERE datname = current_database() "
                 "AND pid <> pg_backend_pid() "
                 "AND state = 'active' AND query LIKE 'COMMIT%' "
+                "AND wait_event_type = 'Lock' "
                 "LIMIT 1"
             )
         )
 
 
-async def _audit_and_delay_document_commits(harness, seconds: float) -> None:
-    """Record every documents change at commit time and slow that commit down."""
-    async with await psycopg.AsyncConnection.connect(
-        make_conninfo(**harness.database.connection_args, dbname=harness.database.name),
-        autocommit=True,
-    ) as connection:
-        await connection.execute(
-            "CREATE TABLE document_commit_audit ("
-            "id bigserial PRIMARY KEY, op text NOT NULL, "
-            "old_status text, new_status text)"
-        )
-        await connection.execute(
-            sql.SQL(
-                "CREATE FUNCTION audit_document_commit() RETURNS trigger "
-                "LANGUAGE plpgsql AS $$ BEGIN "
-                "INSERT INTO document_commit_audit(op, old_status, new_status) VALUES ("
-                "TG_OP, "
-                "CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.status END, "
-                "CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.status END); "
-                "PERFORM pg_sleep({}); RETURN NULL; END $$"
-            ).format(sql.Literal(seconds))
-        )
-        await connection.execute(
-            "CREATE CONSTRAINT TRIGGER audit_document_commit "
-            "AFTER INSERT OR UPDATE OR DELETE ON documents "
-            "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
-            "EXECUTE FUNCTION audit_document_commit()"
-        )
+async def _wait_for_commit() -> int:
+    with anyio.fail_after(10):
+        while (pid := await _committing_session_pid()) is None:
+            await anyio.sleep(0.01)
+        return pid
+
+
+async def _expire_scopes(*scopes: anyio.CancelScope) -> None:
+    """Start a short deadline only after COMMIT is observed, and await expiry."""
+    deadline = anyio.current_time() + 0.05
+    for scope in scopes:
+        scope.deadline = deadline
+    with anyio.fail_after(5):
+        while not all(scope.cancel_called for scope in scopes):
+            await anyio.sleep(0.01)
 
 
 async def _assert_lock_released(document_id: str) -> None:
@@ -652,14 +663,75 @@ async def test_stalled_fenced_write_ends_itself_at_its_deadline(
 
 
 @pytest.mark.asyncio
+async def test_fenced_checkout_health_check_deadline_recovers_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stalled checkout check cannot retain the writer or deplete the pool."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        document_id = str(UUID(int=10))
+        storage_key = get_document_storage_key(document_id)
+        async with DocumentCatalogManager.get_session_factory().begin() as session:
+            await DocumentRepository(session).reserve_document(
+                harness.owner.user_id,
+                filename="checkout.txt",
+                mime_type="text/plain",
+                original_size=1,
+                document_id=document_id,
+            )
+
+        check_started = anyio.Event()
+        original_execute = psycopg.AsyncConnection.execute
+
+        async def stalled_check(connection, query, *args, **kwargs):
+            if query == "":
+                check_started.set()
+                await anyio.sleep_forever()
+            return await original_execute(connection, query, *args, **kwargs)
+
+        monkeypatch.setattr(psycopg.AsyncConnection, "execute", stalled_check)
+        writer = asyncio.create_task(
+            virtual_file_system_helper.document_store_write(
+                harness.owner.user_id,
+                document_id,
+                storage_key,
+                "body",
+                deadline=monotonic() + 2,
+            )
+        )
+        try:
+            with anyio.fail_after(5):
+                await check_started.wait()
+                with pytest.raises((TimeoutError, PoolTimeout)):
+                    await writer
+        finally:
+            if not writer.done():
+                writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+
+        monkeypatch.setattr(psycopg.AsyncConnection, "execute", original_execute)
+        row = await _catalog_document(harness.owner.user_id, document_id)
+        assert row is not None and row.status == "processing"
+        assert not await _body_exists(harness.owner.user_id, document_id)
+        with anyio.fail_after(5):
+            result = await virtual_file_system_helper.document_store_write(
+                harness.owner.user_id,
+                document_id,
+                storage_key,
+                "body",
+                deadline=monotonic() + 5,
+            )
+        assert not result.error
+        assert await _body_exists(harness.owner.user_id, document_id)
+
+
+@pytest.mark.asyncio
 async def test_stalled_catalog_commit_compensates_and_releases_the_work_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A COMMIT the server finishes after the deadline still leaves no row behind."""
     async with postgres_http_harness(monkeypatch) as harness:
-        await _audit_and_delay_document_commits(harness, 0.3)
         settings = DocumentConfig(
-            ingestion_timeout=0.05, cleanup_timeout=5, deletion_timeout=5
+            ingestion_timeout=30, cleanup_timeout=5, deletion_timeout=5
         )
         monkeypatch.setattr(
             document_service,
@@ -675,10 +747,49 @@ async def test_stalled_catalog_commit_compensates_and_releases_the_work_lock(
             headers=Headers({"content-type": "text/plain"}),
         )
 
-        with pytest.raises(
-            document_service.DocumentOperationTimeoutError, match="ingestion"
-        ):
-            await service.ingest_document(harness.owner, upload)
+        operation_scopes: list[anyio.CancelScope] = []
+        shield_scopes: list[anyio.CancelScope] = []
+        real_cancel_scope = document_service.CancelScope
+
+        @contextmanager
+        def capture_deadline(timeout):
+            with anyio.fail_after(timeout) as scope:
+                if timeout == settings.ingestion_timeout:
+                    operation_scopes.append(scope)
+                yield scope
+
+        def capture_shield(*args, **kwargs):
+            scope = real_cancel_scope(*args, **kwargs)
+            if kwargs.get("shield") and "deadline" in kwargs:
+                shield_scopes.append(scope)
+            return scope
+
+        with monkeypatch.context() as patch:
+            patch.setattr(document_service, "fail_after", capture_deadline)
+            patch.setattr(document_service, "CancelScope", capture_shield)
+            async with _gate_commits(harness, "documents", audit=True) as release:
+                task = asyncio.create_task(
+                    service.ingest_document(harness.owner, upload)
+                )
+                released = False
+                try:
+                    await _wait_for_commit()
+                    assert len(operation_scopes) == len(shield_scopes) == 1
+                    await _expire_scopes(operation_scopes[0], shield_scopes[0])
+                    await release()
+                    released = True
+                    with anyio.fail_after(10):
+                        with pytest.raises(
+                            document_service.DocumentOperationTimeoutError,
+                            match="ingestion",
+                        ):
+                            await task
+                finally:
+                    if not released:
+                        await release()
+                    if not task.done():
+                        task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
 
         # The audit is written at commit time, so it proves the reservation
         # COMMIT was reached and that compensation then saw the committed
@@ -716,7 +827,6 @@ async def test_writer_commit_stop_keeps_the_slot_and_recovers_the_pool(
 ) -> None:
     """Ending the fenced writer inside COMMIT leaves a consistent row and pool."""
     async with postgres_http_harness(monkeypatch) as harness:
-        await _defer_commit_with_sleep(harness, "store", 1.0)
         document_id = str(UUID(int=8))
         storage_key = get_document_storage_key(document_id)
         async with DocumentCatalogManager.get_session_factory().begin() as session:
@@ -728,35 +838,51 @@ async def test_writer_commit_stop_keeps_the_slot_and_recovers_the_pool(
                 document_id=document_id,
             )
 
-        deadline = monotonic() + 0.2 if stop == "deadline" else None
-        writer = asyncio.create_task(
-            virtual_file_system_helper.document_store_write(
-                harness.owner.user_id,
-                document_id,
-                storage_key,
-                "cancelled body",
-                deadline=deadline,
-            )
-        )
         pid: int | None = None
-        try:
-            with anyio.fail_after(5):
-                while pid is None:
-                    pid = await _committing_session_pid()
-                    if pid is None:
-                        await anyio.sleep(0.01)
-            if stop == "cancel":
-                writer.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await writer
-            else:
-                with anyio.fail_after(10):
-                    with pytest.raises(TimeoutError):
-                        await writer
-        finally:
-            if not writer.done():
-                writer.cancel()
-            await asyncio.gather(writer, return_exceptions=True)
+        writer_scopes: list[anyio.CancelScope] = []
+
+        @contextmanager
+        def capture_writer_deadline(timeout):
+            with anyio.fail_after(timeout) as scope:
+                writer_scopes.append(scope)
+                yield scope
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                virtual_file_system_helper, "fail_after", capture_writer_deadline
+            )
+            async with _gate_commits(harness, "store") as release:
+                deadline = monotonic() + 30 if stop == "deadline" else None
+                writer = asyncio.create_task(
+                    virtual_file_system_helper.document_store_write(
+                        harness.owner.user_id,
+                        document_id,
+                        storage_key,
+                        "cancelled body",
+                        deadline=deadline,
+                    )
+                )
+                released = False
+                try:
+                    pid = await _wait_for_commit()
+                    assert writer_scopes
+                    if stop == "cancel":
+                        writer.cancel()
+                    else:
+                        await _expire_scopes(writer_scopes[-1])
+                    await release()
+                    released = True
+                    with anyio.fail_after(10):
+                        with pytest.raises(
+                            asyncio.CancelledError if stop == "cancel" else TimeoutError
+                        ):
+                            await writer
+                finally:
+                    if not released:
+                        await release()
+                    if not writer.done():
+                        writer.cancel()
+                    await asyncio.gather(writer, return_exceptions=True)
 
         # The cancelled connection must be discarded (session gone) or recovered
         # (idle, not left inside a transaction) before the pools close. Each poll

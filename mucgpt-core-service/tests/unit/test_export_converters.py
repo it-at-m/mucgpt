@@ -1,4 +1,7 @@
 import base64
+import sys
+from types import ModuleType
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -20,6 +23,16 @@ HTML_DOC = """
   <tr><td>a</td></tr>
 </table>
 """
+
+
+@pytest.fixture
+def mock_pdf_converter(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Test dispatch without importing WeasyPrint's native libraries."""
+    converter = MagicMock(return_value=b"pdf")
+    module = ModuleType("export.pdf_converter")
+    module.__dict__["convert_pdf"] = converter
+    monkeypatch.setitem(sys.modules, "export.pdf_converter", module)
+    return converter
 
 
 @pytest.mark.unit
@@ -166,33 +179,23 @@ def test_normalize_export_html_enforces_link_schemes() -> None:
 
 @pytest.mark.unit
 def test_convert_export_normalizes_html_before_dispatch(
-    monkeypatch: pytest.MonkeyPatch,
+    mock_pdf_converter: MagicMock,
 ) -> None:
-    import export.pdf_converter as pdf_converter
-
-    received: dict[str, str] = {}
-    monkeypatch.setattr(
-        pdf_converter, "convert_pdf", lambda html: received.update(html=html) or b"pdf"
-    )
-
     request = ExportRequest(
         html='<p>a</p><script>evil()</script><span data-canvas-image-src="https://www.muenchen.de/i.png" data-canvas-image-alt="L"></span><a href="javascript:alert(1)">x</a>',
         target="pdf",
     )
     convert_export(request)
-    assert (
-        received["html"]
-        == '<p>a</p><img alt="L" src="https://www.muenchen.de/i.png"/><a>x</a>'
+    mock_pdf_converter.assert_called_once_with(
+        '<p>a</p><img alt="L" src="https://www.muenchen.de/i.png"/><a>x</a>'
     )
 
 
 @pytest.mark.unit
 def test_dispatch_returns_mimetype_and_filename(
     monkeypatch: pytest.MonkeyPatch,
+    mock_pdf_converter: MagicMock,
 ) -> None:
-    import export.pdf_converter as pdf_converter
-
-    monkeypatch.setattr(pdf_converter, "convert_pdf", lambda html: b"pdf")
     monkeypatch.setattr("export.converter.convert_docx", lambda md: b"docx")
     monkeypatch.setattr("export.converter.convert_xlsx", lambda html: b"xlsx")
 
@@ -201,6 +204,7 @@ def test_dispatch_returns_mimetype_and_filename(
     assert data == b"pdf"
     assert mimetype == "application/pdf"
     assert filename == "canvas.pdf"
+    mock_pdf_converter.assert_called_once_with("h")
 
     request.target = "docx"
     data, mimetype, filename = convert_export(request)

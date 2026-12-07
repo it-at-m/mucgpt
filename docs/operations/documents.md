@@ -53,7 +53,8 @@ one deadline per operation:
   finalizing, and the separate compensation budget can each extend it.
 
 An ingestion body write and its catalog-state check share one PostgreSQL
-transaction. Its pool checkout is capped at the remaining time, and after
+transaction. Its pool checkout, including its connection health check, is capped
+at the remaining time, and after
 leasing its connection the writer bounds the write by the smaller of
 `ingestion_timeout` and its remaining budget: the write task cancels itself at
 that point, so a stall between statements cannot outlive it, and each statement
@@ -95,7 +96,7 @@ The core service sweeps for such rows and finishes them:
 
 A sweep reclaims a row only after acquiring that document's advisory lock, so a
 live upload or deletion is never interrupted; a busy row is skipped and retried
-on the next sweep. Each row is reclaimed under `deletion_timeout`, so a stalled
+on a later pass. Each row is reclaimed under `deletion_timeout`, so a stalled
 store delete releases the lock instead of blocking the rest of the sweep. Stale `processing` rows are first moved to `deleting` and then
 cleaned like a failed upload. The catalog row lock also fences a write that has
 already outlived its request's advisory lock. Recovery deletes only keys that
@@ -105,8 +106,10 @@ persistent store failure keeps the row and leaves the next attempt to a later
 sweep.
 
 The sweep window rotates: it still examines at most `recovery_batch_size` rows,
-but the starting point advances between sweeps. A row whose cleanup keeps failing
-therefore cannot occupy the batch forever and starve newer stale rows.
+but the starting point advances between sweeps. Eligibility is fixed at the
+start of each pass, so newly stale rows cannot indefinitely postpone retries of
+earlier busy or failing rows. A row whose cleanup keeps failing cannot occupy
+the batch forever and starve newer stale rows.
 
 Sweeps log a summary when they examined any row, and per-row failures log the
 document ID and the exception. Recovery does not need the parser, so it also

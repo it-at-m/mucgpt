@@ -46,7 +46,7 @@ async def test_failed_initialization_cleans_up_and_can_retry(
         max_size=settings.db.pool_max_size,
         timeout=settings.db.pool_timeout,
         open=False,
-        check=vfs.AsyncConnectionPool.check_connection,
+        check=vfs._check_document_store_connection,
         kwargs=vfs._create_connection_args(settings, "mucgpt-document-store"),
     )
     # The monkeypatched constructors are MagicMocks at runtime; the module
@@ -98,6 +98,38 @@ async def test_fenced_write_caps_pool_checkout_at_the_remaining_budget(monkeypat
         )
     checkout_timeout = pool.connection.call_args.kwargs["timeout"]
     assert 0 < checkout_timeout <= 5
+
+
+@pytest.mark.asyncio
+async def test_fenced_checkout_bounds_health_check_and_resets_context(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    started = asyncio.Event()
+
+    async def stalled_check(_connection):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(vfs.AsyncConnectionPool, "check_connection", stalled_check)
+
+    @asynccontextmanager
+    async def checkout(*, timeout):
+        await vfs._check_document_store_connection(MagicMock())
+        yield MagicMock()
+
+    pool = MagicMock(timeout=30.0, connection=checkout)
+    monkeypatch.setattr(vfs.FileStoreManager, "_pool", pool)
+    document_id = str(UUID(int=1))
+    with pytest.raises(TimeoutError):
+        await vfs.document_store_write(
+            "user",
+            document_id,
+            vfs.get_document_storage_key(document_id),
+            "text",
+            deadline=monotonic() + 0.05,
+        )
+    assert started.is_set()
+    assert vfs._store_checkout_deadline.get() is None
 
 
 @pytest.mark.asyncio

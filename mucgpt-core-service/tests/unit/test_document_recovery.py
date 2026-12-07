@@ -497,3 +497,38 @@ async def test_busy_and_earlier_rows_are_revisited_after_wraparound(recovery):
     assert {row.id for row in sessions.rows()} == {busy_id}
     assert (await service.reconcile_once()).recovered == 1
     assert sessions.rows() == []
+
+
+@pytest.mark.asyncio
+async def test_continuously_eligible_rows_do_not_prevent_a_pass_from_wrapping(recovery):
+    service, sessions, _store, engine = recovery
+    service.settings = DocumentConfig(recovery_batch_size=1)
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(seconds=service.settings.recovery_stale_after_seconds)
+    busy_id = add_row(
+        engine, status="deleting", created_at=cutoff - timedelta(seconds=3)
+    )
+    later_id = add_row(
+        engine, status="deleting", created_at=cutoff - timedelta(seconds=2), slot=1
+    )
+    sessions.locked_ids.add(busy_id)
+
+    assert (await service.reconcile_once(now=now)).busy == 1
+    # These rows become eligible between sweeps. Without a fixed pass cutoff,
+    # each would fill the next batch and the busy row would never be retried.
+    first_new = add_row(
+        engine, status="deleting", created_at=cutoff + timedelta(seconds=1), slot=2
+    )
+    assert (await service.reconcile_once(now=now + timedelta(seconds=2))).recovered == 1
+    assert later_id not in {row.id for row in sessions.rows()}
+    second_new = add_row(
+        engine, status="deleting", created_at=cutoff + timedelta(seconds=3), slot=1
+    )
+    assert (await service.reconcile_once(now=now + timedelta(seconds=4))).scanned == 0
+    sessions.locked_ids.remove(busy_id)
+    assert (await service.reconcile_once(now=now + timedelta(seconds=4))).recovered == 1
+    assert busy_id not in {row.id for row in sessions.rows()}
+    assert (await service.reconcile_once(now=now + timedelta(seconds=4))).recovered == 1
+    assert (await service.reconcile_once(now=now + timedelta(seconds=4))).recovered == 1
+    assert first_new not in {row.id for row in sessions.rows()}
+    assert second_new not in {row.id for row in sessions.rows()}

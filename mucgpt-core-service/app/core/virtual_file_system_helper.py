@@ -4,6 +4,7 @@ import asyncio
 import re
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import AsyncExitStack, asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
@@ -35,6 +36,46 @@ if TYPE_CHECKING:
     from core.document_service import SelectedDocument
 
 logger = getLogger()
+
+_store_checkout_deadline: ContextVar[float | None] = ContextVar(
+    "store_checkout_deadline", default=None
+)
+
+
+async def _check_document_store_connection(connection: AsyncConnection) -> None:
+    """Apply the fenced writer's checkout budget to the pool's health check.
+
+    The pool catches check errors and returns the connection before retrying.
+    Convert deadline cancellation to TimeoutError *inside* the callback so pool
+    cleanup runs outside the cancelled scope.
+    """
+    deadline = _store_checkout_deadline.get()
+    if deadline is None:
+        await AsyncConnectionPool.check_connection(connection)
+    else:
+        with fail_after(max(0.0, deadline - monotonic())):
+            await AsyncConnectionPool.check_connection(connection)
+
+
+@asynccontextmanager
+async def _fenced_store_connection(
+    pool: AsyncConnectionPool, timeout: float | None, deadline: float | None
+) -> AsyncGenerator[AsyncConnection]:
+    check_deadline = (
+        min(deadline, monotonic() + timeout)
+        if deadline is not None and timeout is not None
+        else deadline
+    )
+    token = _store_checkout_deadline.set(check_deadline)
+    try:
+        async with pool.connection(timeout=timeout) as connection:
+            _store_checkout_deadline.reset(token)
+            token = None
+            yield connection
+    finally:
+        if token is not None:
+            _store_checkout_deadline.reset(token)
+
 
 DOCUMENTS_ROUTE = "/documents/"
 _SAFE_USER_ID = re.compile(r"[A-Za-z0-9\-_.@+:~]+")
@@ -197,8 +238,8 @@ async def document_store_write(
     The body write and lifecycle check then commit or roll back together.
 
     ``deadline`` is the caller's absolute monotonic deadline, or ``None`` when
-    the operation is unbounded. The checkout wait is capped at the time left, so
-    a saturated pool cannot queue past the operation. After the connection is
+    the operation is unbounded. The checkout wait and health check are capped
+    at the time left. After the connection is
     leased, the write is bounded by the smaller of ``ingestion_timeout`` and the
     time left: the task runs outside the caller's cancel scope and cancels
     itself at that point, so a stall between statements cannot outlive it
@@ -218,7 +259,9 @@ async def document_store_write(
             raise TimeoutError("Document write deadline expired before checkout")
         checkout_timeout = min(pool.timeout, remaining)
     async with store_operation("write document body"):
-        async with pool.connection(timeout=checkout_timeout) as connection:
+        async with _fenced_store_connection(
+            pool, checkout_timeout, deadline
+        ) as connection:
             # The pool is configured with dict_row; its unparameterized type
             # cannot express that row factory to the store's generic signature.
             connection = cast("AsyncConnection[dict[str, Any]]", connection)
@@ -426,7 +469,7 @@ class FileStoreManager:
             max_size=settings.db.pool_max_size,
             timeout=settings.db.pool_timeout,
             open=False,
-            check=AsyncConnectionPool.check_connection,
+            check=_check_document_store_connection,
             kwargs=_create_connection_args(settings, "mucgpt-document-store"),
         )
         try:

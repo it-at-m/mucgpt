@@ -115,6 +115,14 @@ der Prüfung ändern. Die besitzende Person ist dafür verantwortlich, dass die
 endgültige Klassifizierung zum geprüften Text passt. Der automatische Scan ist
 unvollständig und kann die Entfernung personenbezogener Daten nicht beweisen.
 
+Jedes Dokument speichert die Snapshots der Ausgangs- und der endgültigen
+Klassifizierung. Ausgangs-Snapshots werden je Dimension geführt: Eine
+Ersatzstufe für die Vertraulichkeit interpretiert eine unveränderte
+personenbezogene Bewertung nicht neu, und eine erst nach dem Upload
+konfigurierte Dimension wird dem Katalog zugeordnet, der sie bewertet hat. Wurden
+beide Dimensionen unter demselben Snapshot erfasst, trägt das Dokument zusätzlich
+diesen gemeinsamen Verweis.
+
 Das Entfernen, Außerbetriebsetzen oder Umrangieren einer Stufe macht die
 Dokumente unanhängbar, deren endgültige Klassifizierung sie verwendet: Sie
 bleiben gespeichert und sichtbar, und der Service ersetzt die Stufe nie selbst.

@@ -22,6 +22,7 @@ from config.settings import DocumentConfig, Settings, SSOSettings, get_sso_setti
 from core import document_service as services
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
+from core.classification_policy import ClassificationCatalog
 from core.virtual_file_system_helper import (
     FileStoreManager,
     create_document_backend,
@@ -174,6 +175,23 @@ def reclassifiable_settings():
             },
         },
     )
+
+
+def catalogs(monkeypatch, configs, active):
+    """Serve stored catalogs by version instead of the unregistered test settings."""
+    catalog = ClassificationCatalog(
+        version_id=active,
+        fingerprint=f"test-{active}",
+        config=configs[active].classifications,
+    )
+    monkeypatch.setattr(services, "current_catalog", lambda _settings: catalog)
+    monkeypatch.setattr(services, "get_settings", lambda: configs[active])
+
+    async def snapshot(_factory, version_id):
+        return None if version_id is None else configs[version_id].classifications
+
+    monkeypatch.setattr(services, "get_policy_version_config", snapshot)
+    return catalog
 
 
 def select_documents(owner, row):
@@ -526,6 +544,188 @@ def test_reranked_final_personal_data_level_blocks_attachment(upload_api, monkey
 
     with pytest.raises(services.DocumentUnavailableError):
         anyio.run(select_documents(owner, rows(engine)[0]))
+
+
+def test_personal_data_assessed_after_upload_keeps_its_own_snapshot(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, _, _ = upload_api
+    confidentiality_only = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {"id": "confidential", "value": 2, "title": "Confidential"},
+                ]
+            }
+        }
+    )
+    catalogs(monkeypatch, {1: confidentiality_only}, active=1)
+    uploaded = post_document(
+        client, data={"source_confidentiality_level_id": "confidential"}
+    )
+    assert uploaded.status_code == 202
+    document_id = uploaded.json()["id"]
+
+    with_personal_data = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {"id": "confidential", "value": 2, "title": "Confidential"},
+                ]
+            },
+            "personal_data": {
+                "levels": [
+                    {"id": "none", "value": 0, "title": "None"},
+                    {"id": "personal", "value": 1, "title": "Personal"},
+                ]
+            },
+        }
+    )
+    catalogs(monkeypatch, {1: confidentiality_only, 2: with_personal_data}, active=2)
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    confirmed = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": review["revision"],
+            "source_personal_data_level_id": "personal",
+            "confidentiality_level_id": "confidential",
+            "personal_data_level_id": "personal",
+        },
+    )
+    assert confirmed.status_code == 200
+    row = rows(engine)[0]
+    # The first personal-data assessment belongs to the catalog that made it,
+    # not to the snapshot that recorded the confidentiality assessment.
+    assert row.source_confidentiality_policy_version_id == 1
+    assert row.source_personal_data_policy_version_id == 2
+    assert row.source_policy_version_id is None
+
+
+def test_confidentiality_replacement_keeps_personal_data_provenance(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, _, _ = upload_api
+    original = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {"id": "secret", "value": 2, "title": "Secret"},
+                ]
+            },
+            "personal_data": {
+                "levels": [
+                    {"id": "none", "value": 0, "title": "None"},
+                    {"id": "customer", "value": 4, "title": "Customer data"},
+                ]
+            },
+        }
+    )
+    catalogs(monkeypatch, {1: original}, active=1)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "secret",
+            "source_personal_data_level_id": "customer",
+        },
+    )
+    assert uploaded.status_code == 202
+    document_id = uploaded.json()["id"]
+
+    drifted = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [{"id": "internal", "value": 1, "title": "Internal"}]
+            },
+            "personal_data": {
+                "levels": [
+                    {"id": "none", "value": 0, "title": "None"},
+                    {"id": "customer", "value": 2, "title": "Customer data"},
+                ]
+            },
+        }
+    )
+    catalogs(monkeypatch, {1: original, 2: drifted}, active=2)
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    confirmed = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": review["revision"],
+            "source_confidentiality_level_id": "internal",
+            "confidentiality_level_id": "internal",
+            "personal_data_level_id": "customer",
+        },
+    )
+    assert confirmed.status_code == 200
+    row = rows(engine)[0]
+    # Only confidentiality was reclassified. The unchanged personal-data
+    # assessment keeps the snapshot in which it meant rank 4, not the active
+    # catalog that now ranks the same id 2.
+    assert row.source_confidentiality_level_id == "internal"
+    assert row.source_confidentiality_policy_version_id == 2
+    assert row.source_personal_data_level_id == "customer"
+    assert row.source_personal_data_policy_version_id == 1
+
+
+def test_confidentiality_replacement_survives_a_deleted_other_source_level(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, _, _ = upload_api
+    original = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {"id": "secret", "value": 2, "title": "Secret"},
+                ]
+            },
+            "personal_data": {
+                "levels": [
+                    {"id": "none", "value": 0, "title": "None"},
+                    {"id": "customer", "value": 1, "title": "Customer data"},
+                ]
+            },
+        }
+    )
+    catalogs(monkeypatch, {1: original}, active=1)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "secret",
+            "source_personal_data_level_id": "customer",
+        },
+    )
+    assert uploaded.status_code == 202
+    document_id = uploaded.json()["id"]
+
+    drifted = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [{"id": "internal", "value": 1, "title": "Internal"}]
+            },
+            "personal_data": {"levels": [{"id": "none", "value": 0, "title": "None"}]},
+        }
+    )
+    catalogs(monkeypatch, {1: original, 2: drifted}, active=2)
+    review = client.post(f"/api/v1/documents/{document_id}/review").json()
+    confirmed = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={
+            "revision": review["revision"],
+            "source_confidentiality_level_id": "internal",
+            "confidentiality_level_id": "internal",
+            "personal_data_level_id": "none",
+        },
+    )
+    # The deleted personal-data source level keeps its recorded snapshot, so it
+    # does not block the confidentiality replacement.
+    assert confirmed.status_code == 200
+    row = rows(engine)[0]
+    assert row.source_personal_data_level_id == "customer"
+    assert row.source_personal_data_policy_version_id == 1
+    assert row.source_confidentiality_policy_version_id == 2
 
 
 def test_unusable_source_confidentiality_requires_an_owner_replacement(

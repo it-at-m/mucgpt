@@ -120,6 +120,15 @@ class Document(Base):
     source_policy_version_id: Mapped[int | None] = mapped_column(
         ForeignKey("classification_policy_versions.id"), nullable=True
     )
+    # Each source dimension keeps the snapshot that gave its level meaning.
+    # ``source_policy_version_id`` stays as the shared snapshot for rows written
+    # before the split and as a compatibility field.
+    source_confidentiality_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
+    source_personal_data_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
     confidentiality_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
     personal_data_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
     final_policy_version_id: Mapped[int | None] = mapped_column(

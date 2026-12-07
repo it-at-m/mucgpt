@@ -27,10 +27,11 @@ Per run:
 
     ```bash
     podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
-      up -d --wait --build --scale pg-admin=0 --scale mcpdoc-server=0
+      up -d --wait --build --force-recreate --renew-anon-volumes \
+      --scale pg-admin=0 --scale mcpdoc-server=0
     ```
 
-    The first start builds all images and can take several minutes; `--wait` blocks until all health checks pass (typically 1–3 minutes afterwards). The suite does not start the stack itself.
+    The first start builds all images and can take several minutes; `--wait` blocks until all health checks pass (typically 1–3 minutes afterwards). The suite does not start the stack itself. The `--force-recreate --renew-anon-volumes` flags give every run disposable, empty databases (see [LLM mocking](#llm-mocking)); the stack's real data volumes are never mounted during E2E runs, so your own chats and assistants are untouched.
 
 ## Running the tests
 
@@ -48,6 +49,8 @@ Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/
 ## LLM mocking
 
 The suite runs against the same override that CI will use, and it never calls a real LLM: the compose override mounts an E2E core configuration whose model provider is the `fake-llm` service (`e2e/stack/mock-llm/`), an OpenAI-compatible mock inside the compose network. **Only this outbound LLM endpoint is mocked** — frontend, gateway, core, assistant service, databases and the Keycloak login flow all run for real, and the AG-UI stream the frontend renders is produced by the real core agent. The fake is also usable outside tests: `curl http://localhost:9000/admin/scenarios` lists the registered scenarios.
+
+The databases are disposable the same way: the override mounts anonymous volumes over the database services and the run command recreates all containers on every start (`--force-recreate --renew-anon-volumes`), so each run begins with empty databases and freshly applied migrations — isolated from the real stack data and from previous test runs.
 
 Tests do not talk to the mock directly. The `llm` fixture (`e2e/tests/fixtures.ts`) hides it behind a small interface:
 

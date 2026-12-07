@@ -1,17 +1,21 @@
 # Override for E2E test runs of the docker compose stack.
 #
-# Adds the fake-llm mock provider and mounts the E2E core configuration
-# (which points the model provider at fake-llm). Everything else — gateway,
-# Keycloak, frontend, core, assistant service, databases — is the real stack.
+# Adds the fake-llm mock provider, mounts the E2E core configuration (which
+# points the model provider at fake-llm) and gives both database services
+# disposable anonymous volumes, so the stack's real data volumes
+# (postgres-data, checkpoint-postgres-data) are never mounted during E2E
+# runs. Combined with --force-recreate --renew-anon-volumes every run starts
+# with empty databases and freshly applied migrations. Everything else —
+# gateway, Keycloak, frontend, core, assistant service — is the real stack.
 #
 # Usage (from the stack/ directory):
-#   docker compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
-#     up -d --wait --build --scale pg-admin=0 --scale mcpdoc-server=0
+#   podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
+#     up -d --wait --build --force-recreate --renew-anon-volumes \
+#     --scale pg-admin=0 --scale mcpdoc-server=0
 #
-# The two --scale flags skip pg-admin and mcpdoc-server, which the tests do
-# not use (the E2E core config contains no MCP sources either). Relative
-# paths are resolved against the project directory (the first -f file's
-# directory, i.e. stack/).
+# The --scale flags skip pg-admin and mcpdoc-server, which the tests do not
+# use. Relative paths are resolved against the project directory (the first
+# -f file's directory, i.e. stack/).
 services:
   fake-llm:
     build:
@@ -29,3 +33,11 @@ services:
   core-migrations:
     volumes:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
+
+  postgres:
+    volumes:
+      - /var/lib/postgresql/data
+
+  checkpoint-postgres:
+    volumes:
+      - /var/lib/postgresql/data

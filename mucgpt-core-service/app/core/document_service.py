@@ -416,23 +416,94 @@ def _classification_levels(dimension: str, config: ClassificationsConfig | None 
     return levels if isinstance(levels, list) else []
 
 
+def _find_classification_level(
+    dimension: str,
+    level_id: str | None,
+    config: ClassificationsConfig | None = None,
+):
+    """Return the configured level or ``None`` without raising."""
+    if not level_id:
+        return None
+    return next(
+        (
+            item
+            for item in _classification_levels(dimension, config)
+            if item.id == level_id
+        ),
+        None,
+    )
+
+
 def _classification_level(
     dimension: str,
     level_id: str | None,
     config: ClassificationsConfig | None = None,
 ):
     """Resolve a configured level, enforcing that unconfigured dimensions stay unset."""
-    levels = _classification_levels(dimension, config)
-    if not levels:
+    if not _classification_levels(dimension, config):
         return None
     if not level_id:
         raise DocumentClassificationError(f"A {dimension} classification is required.")
-    level = next((item for item in levels if item.id == level_id), None)
+    level = _find_classification_level(dimension, level_id, config)
     if level is None:
         raise DocumentClassificationError(
             f"The selected {dimension} classification is unknown."
         )
     return level
+
+
+def _recorded_source_confidentiality_is_usable(
+    level_id: str,
+    *,
+    config: ClassificationsConfig | None,
+    source_config: ClassificationsConfig | None,
+) -> bool:
+    """Whether a recorded source confidentiality level still means the same thing.
+
+    A level the active catalog no longer offers, has retired, or has re-ranked
+    can no longer be confirmed again: the owner must reclassify the document.
+    """
+    current = _find_classification_level("confidentiality", level_id, config)
+    if current is None or not current.supported:
+        return False
+    recorded = _find_classification_level("confidentiality", level_id, source_config)
+    return recorded is None or recorded.value == current.value
+
+
+def _replacement_source_confidentiality(
+    *,
+    recorded_level_id: str,
+    requested_level_id: str | None,
+    config: ClassificationsConfig | None,
+) -> str:
+    """Resolve the owner-chosen replacement for an unusable source level.
+
+    The owner must choose the replacement explicitly; the service never selects
+    one. A level that the active catalog still contains must not be lowered.
+    """
+    if requested_level_id is None:
+        raise DocumentClassificationError(
+            "The recorded confidentiality classification is no longer available. "
+            "Select a supported confidentiality classification again."
+        )
+    replacement = _find_classification_level(
+        "confidentiality", requested_level_id, config
+    )
+    if replacement is None:
+        raise DocumentClassificationError(
+            "The selected confidentiality classification is unknown."
+        )
+    if not replacement.supported:
+        raise DocumentClassificationError(
+            "The replacement confidentiality classification is not supported."
+        )
+    recorded = _find_classification_level("confidentiality", recorded_level_id, config)
+    if recorded is not None and replacement.value < recorded.value:
+        raise DocumentClassificationError(
+            "The replacement confidentiality classification cannot be lower than the "
+            "recorded confidentiality level."
+        )
+    return replacement.id
 
 
 def _validate_source_classifications(
@@ -477,9 +548,18 @@ def _validate_final_classifications(
     allow_retired_source: bool = False,
     config: ClassificationsConfig | None = None,
     source_config: ClassificationsConfig | None = None,
+    source_confidentiality_config: ClassificationsConfig | None = None,
 ) -> tuple[str | None, str | None, str | None, str | None]:
-    """Validate the source snapshot and supported final levels under active policy."""
-    source_confidentiality_config = source_config or config
+    """Validate the source snapshot and supported final levels under active policy.
+
+    ``source_confidentiality_config`` overrides the snapshot that gives the
+    source confidentiality level meaning. Reclassifying an unusable level
+    records it under the active catalog, while the personal-data source keeps
+    its historical snapshot.
+    """
+    source_confidentiality_config = (
+        source_confidentiality_config or source_config or config
+    )
     source_personal_data_config = source_config or config
     if not _classification_levels(
         "confidentiality", source_confidentiality_config
@@ -497,7 +577,7 @@ def _validate_final_classifications(
         personal_data_config=source_personal_data_config,
     )
     confidentiality_levels = _classification_levels("confidentiality", config)
-    confidentiality = _classification_level(
+    confidentiality = _find_classification_level(
         "confidentiality", confidentiality_level_id, config
     )
     if confidentiality is not None:
@@ -518,24 +598,32 @@ def _validate_final_classifications(
             )
         if confidentiality.value != source.value:
             raise DocumentClassificationError(
-                "The source confidentiality level changed meaning; administrative "
-                "resolution is required before this document can be published."
+                "The source confidentiality level changed meaning; classify the "
+                "document again before it can be published."
             )
     elif confidentiality_levels:
+        if confidentiality_level_id is not None:
+            raise DocumentClassificationError(
+                "The selected confidentiality classification is unknown."
+            )
         raise DocumentClassificationError(
             "A final confidentiality classification is required."
         )
 
-    personal_data = _classification_level(
+    personal_data = _find_classification_level(
         "personal_data", personal_data_level_id, config
     )
-    if _classification_levels("personal_data", config) and personal_data is None:
-        raise DocumentClassificationError(
-            "A final personal-data classification is required."
-        )
     if personal_data is not None and not personal_data.supported:
         raise DocumentClassificationError(
             "The final personal-data classification is not supported."
+        )
+    if _classification_levels("personal_data", config) and personal_data is None:
+        if personal_data_level_id is not None:
+            raise DocumentClassificationError(
+                "The selected personal-data classification is unknown."
+            )
+        raise DocumentClassificationError(
+            "A final personal-data classification is required."
         )
     return (
         source_confidentiality,
@@ -1647,6 +1735,12 @@ class DocumentReviewService:
             if row.status != "pending_review" or not row.review_state:
                 raise DocumentReviewUnavailableError("Document has no pending review.")
             state = dict(row.review_state or {})
+            confidentiality_configured = bool(
+                _classification_levels("confidentiality", policy.config)
+            )
+            personal_data_configured = bool(
+                _classification_levels("personal_data", policy.config)
+            )
             confirmed_source_policy_version_id = (
                 row.source_policy_version_id or state.get("source_policy_version_id")
             )
@@ -1660,6 +1754,17 @@ class DocumentReviewService:
                 if row.source_personal_data_level_id is not None
                 else source_personal_data_level_id
             )
+            # Snapshot that gives the source confidentiality level meaning.
+            # Reclassifying an unusable level records it under the active one.
+            source_confidentiality_config = source_policy_config
+            if (
+                row.source_personal_data_level_id is not None
+                and source_personal_data_level_id is not None
+                and source_personal_data_level_id != row.source_personal_data_level_id
+            ):
+                raise DocumentClassificationError(
+                    "Source classifications cannot be changed during review."
+                )
             if (
                 row.source_confidentiality_level_id is None
                 and row.source_personal_data_level_id is None
@@ -1671,15 +1776,34 @@ class DocumentReviewService:
                 # Legacy/unclassified documents receive their source assessment
                 # under the active policy at the point the owner classifies them.
                 confirmed_source_policy_version_id = policy.version_id
-            if (
+            elif (
+                confidentiality_configured
+                and row.source_confidentiality_level_id is not None
+                and not _recorded_source_confidentiality_is_usable(
+                    row.source_confidentiality_level_id,
+                    config=policy.config,
+                    source_config=source_policy_config,
+                )
+            ):
+                # A removed, retired or re-ranked level cannot stay authoritative.
+                # The owner selects a supported replacement; the service never
+                # substitutes one on its own.
+                source_confidentiality = _replacement_source_confidentiality(
+                    recorded_level_id=row.source_confidentiality_level_id,
+                    requested_level_id=source_confidentiality_level_id,
+                    config=policy.config,
+                )
+                source_confidentiality_config = policy.config
+                confirmed_source_policy_version_id = policy.version_id
+                if confidentiality_level_id is None:
+                    # The confirmed final level must equal the source, so the
+                    # replacement also decides it.
+                    confidentiality_level_id = source_confidentiality
+            elif (
                 row.source_confidentiality_level_id is not None
                 and source_confidentiality_level_id is not None
                 and source_confidentiality_level_id
                 != row.source_confidentiality_level_id
-            ) or (
-                row.source_personal_data_level_id is not None
-                and source_personal_data_level_id is not None
-                and source_personal_data_level_id != row.source_personal_data_level_id
             ):
                 raise DocumentClassificationError(
                     "Source classifications cannot be changed during review."
@@ -1692,12 +1816,6 @@ class DocumentReviewService:
             text_changed = (
                 state.get("mode") == "manual"
                 and snapshot.text != snapshot.original_text
-            )
-            confidentiality_configured = bool(
-                _classification_levels("confidentiality", policy.config)
-            )
-            personal_data_configured = bool(
-                _classification_levels("personal_data", policy.config)
             )
             (
                 source_confidentiality,
@@ -1724,6 +1842,7 @@ class DocumentReviewService:
                 allow_retired_source=(row.source_confidentiality_level_id is not None),
                 config=policy.config,
                 source_config=source_policy_config,
+                source_confidentiality_config=source_confidentiality_config,
             )
             if not confidentiality_configured:
                 source_confidentiality = (

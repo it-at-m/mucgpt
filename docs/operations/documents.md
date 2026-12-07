@@ -218,14 +218,28 @@ review; the personal-data level may change after redaction and owner review.
 Classifications are checked again when publishing and whenever a document is
 attached. Each document retains source and final policy-version references, and
 the database keeps immutable policy snapshots. Cosmetic changes and added
-levels do not invalidate documents. Removing or retiring a level blocks
-documents whose final classification uses it; the service never silently
-substitutes another level. Confidentiality cannot be changed during review;
-personal-data classification can change after review. Existing documents remain
-unclassified after migration and must be reviewed when a relevant catalog is
-enabled. If a dimension is disabled and its document text is edited during
-review, that final classification is cleared so re-enabling the dimension
-requires a fresh classification.
+levels do not invalidate documents. Existing documents remain unclassified after
+migration and must be reviewed when a relevant catalog is enabled. If a
+dimension is disabled and its document text is edited during review, that final
+classification is cleared so re-enabling the dimension requires a fresh
+classification.
+
+Removing, retiring or re-ranking a level blocks the documents whose final
+classification uses it: they stay stored and discoverable but cannot be
+attached, and the service never substitutes another level. The owner restores
+access by starting a new review and selecting a supported replacement
+confidentiality level; after a rank change, confirming the same level again
+under the new rank is enough. The replacement must not be lower than the recorded
+level when the catalog still lists it; when the level was removed entirely,
+any supported level is accepted because the ranks are no longer comparable. The
+replacement is recorded together with the active catalog snapshot, and omitting
+the final confidentiality level in that confirmation selects the replacement
+automatically because both values must match. A pending upload whose recorded
+source confidentiality level became unavailable cannot be published until the
+owner selects a replacement the same way, or cancels the upload. Personal-data
+levels need no explicit reclassification request: the final personal-data level
+may differ from the source, so any supported level can be chosen at the next
+review.
 
 See [Data protection policies](./data-protection-policies.md#catalog-snapshots-and-change-handling)
 for how catalog snapshots, level removal and change impact rules work.

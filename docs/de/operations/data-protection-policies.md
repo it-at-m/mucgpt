@@ -173,6 +173,14 @@ damit die besitzende Person die Daten entfernen kann. Parser und temporärer
 Prüfspeicher müssen für alle konfigurierten personenbezogenen Ausgangsstufen
 freigegeben sein; siehe [Dokumentklassifizierung](./documents.md#dokumentklassifizierung).
 
+Entfernen, Umrangieren oder Außerbetriebsetzen einer Vertraulichkeitsstufe macht
+betroffene Dokumente bis zur Neuklassifizierung durch die besitzende Person
+unanhängbar. Die Neuklassifizierung erfolgt über eine neue Prüfung mit einer
+unterstützten Ersatzstufe; ein administrativer Override existiert nicht, und ein
+nicht anhängbares Dokument ist kein Datenverlust. Bereiten Sie solche
+Katalogänderungen daher vor und prüfen Sie vorab, welche Dokumente betroffen
+sind; siehe [Dokumentklassifizierung](./documents.md#dokumentklassifizierung).
+
 ## Assistant-Service
 
 Der Assistant-Service nutzt die Stufen noch nicht. Wenn er sie nutzt, soll

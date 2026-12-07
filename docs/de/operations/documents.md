@@ -115,6 +115,24 @@ der Prüfung ändern. Die besitzende Person ist dafür verantwortlich, dass die
 endgültige Klassifizierung zum geprüften Text passt. Der automatische Scan ist
 unvollständig und kann die Entfernung personenbezogener Daten nicht beweisen.
 
+Das Entfernen, Außerbetriebsetzen oder Umrangieren einer Stufe macht die
+Dokumente unanhängbar, deren endgültige Klassifizierung sie verwendet: Sie
+bleiben gespeichert und sichtbar, und der Service ersetzt die Stufe nie selbst.
+Die besitzende Person stellt den Zugriff über eine neue Prüfung wieder her und
+wählt dabei eine unterstützte Vertraulichkeitsstufe. Ist die Stufe im Katalog
+noch vorhanden, darf die Ersatzstufe nicht niedriger sein; wurde sie
+vollständig entfernt, ist jede unterstützte Stufe zulässig, weil die Ränge
+nicht mehr vergleichbar sind. Nach einer Rangänderung genügt es, dieselbe
+Stufe unter dem neuen Rang erneut zu bestätigen. Die Ersatzstufe wird zusammen
+mit dem aktiven Katalog-Snapshot gespeichert; wird die endgültige
+Vertraulichkeitsstufe weggelassen, übernimmt sie die Ausgangsstufe, da beide
+übereinstimmen müssen.
+Ein ausstehender Upload, dessen Ausgangsstufe nicht mehr verfügbar ist, kann
+erst nach Auswahl einer Ersatzstufe veröffentlicht werden – oder muss
+abgebrochen werden. Stufen personenbezogener Daten benötigen keine gesonderte
+Neuklassifizierung: Die endgültige Stufe darf von der Ausgangsstufe abweichen,
+daher lässt sich bei der nächsten Prüfung jede unterstützte Stufe wählen.
+
 Für jeden aktuellen Fund kann die besitzende Person entscheiden, ihn beizubehalten oder aus dem extrahierten Text zu schwärzen. Nach einer Schwärzung wird erneut gescannt und eine neue Bestätigung verlangt. Erst der geprüfte und bestätigte Text wird für Chats verfügbar. Beim Abbrechen eines neuen Uploads wird das ausstehende Dokument gelöscht; beim Abbrechen einer erneuten Prüfung wird die zuvor veröffentlichte Fassung wiederhergestellt. Bei einem Fehler des Scanners liefert der Service HTTP 503 zurück; die aktuelle Fassung kann nicht veröffentlicht werden. Führen Sie die Core-Datenbankmigrationen aus, bevor Sie Service und Frontend ausrollen.
 
 Konfigurieren Sie den dokumentlokalen Guardrail unter `documents.guardrails.sensitive_content`:

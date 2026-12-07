@@ -92,9 +92,13 @@ Stufe, die Änderung ihres Rangs oder das Außerbetriebsetzen ändert die Bedeut
 gespeicherter Zuordnungen. Diese Fälle werden beim Start protokolliert, und
 Consumer müssen solche Zuordnungen als nicht konfiguriert bzw. nicht verfügbar
 behandeln, bis die betroffenen Daten erneut klassifiziert sind. `supported: false`
-ist dem Löschen vorzuziehen: bestehende Zuordnungen bleiben lesbar und nur neue
-Zuordnungen werden blockiert. Eine Stufen-ID erst löschen, wenn keine
-gespeicherte Zuordnung sie mehr referenziert.
+ist dem Löschen vorzuziehen: bestehende Zuordnungen bleiben lesbar und behalten
+ihre Bedeutung, und nur neue Zuordnungen werden blockiert. Das Außerbetriebsetzen
+erhält jedoch nicht die Anhängbarkeit: Ein Dokument, dessen **endgültige**
+Klassifizierung eine außer Betrieb gesetzte Stufe verwendet, wird bis zur
+Neuklassifizierung durch die besitzende Person unanhängbar. Prüfen Sie daher vor
+dem Außerbetriebsetzen einer Stufe die betroffenen Dokumente. Eine Stufen-ID erst
+löschen, wenn keine gespeicherte Zuordnung sie mehr referenziert.
 
 ## Eigenschaften einer Stufe
 

@@ -97,9 +97,12 @@ change before rolling it out: check which documents a removal, retirement or
 rank change affects, because they need an owner review afterwards. The service
 offers no administrative override, and an unattachable document must not be
 mistaken for data loss. Prefer `supported: false` over deleting a level:
-existing assignments stay readable and only new assignments are blocked, so a
-retirement can be rolled out without invalidating anything. Delete the level id
-only once no stored assignment references it.
+existing assignments stay readable and keep their meaning, and only new
+assignments are blocked. Retirement does not preserve attachment eligibility: a
+document whose **final** classification uses a retired level becomes
+unattachable until its owner reclassifies it, so check affected documents before
+retiring a level. Delete the level id only once no stored assignment references
+it.
 
 ## Level properties
 

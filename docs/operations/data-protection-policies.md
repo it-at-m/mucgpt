@@ -64,6 +64,26 @@ section: `{}` keeps every configured level, and a dimension key replaces only
 that dimension's `levels` list. To clear both dimensions, set both lists to
 empty. Individual list entries cannot be overridden separately.
 
+### Versioning and rollout
+
+The core service persists every activated classification catalog as an immutable
+policy version. Set `classification_policy_generation` in the core YAML and
+increment it for **every** catalog edit, including label-only edits. Replicas
+with a generation older than the database's active generation fail startup;
+replicas with the same generation but different catalog contents also fail
+startup. Rollbacks use the desired catalog under a new, higher generation.
+
+Activation is serialized through PostgreSQL and shared across replicas. `/config`
+reports the active database policy rather than a potentially stale local copy.
+Policy versions retain the complete catalog snapshot and a generic change
+summary. The core also supports staging a policy without activating it, allowing
+future administrative workflows to preview impacts and migrate consumers first.
+
+Presentation-only edits and additions do not invalidate existing assignments.
+Removing or retiring a level is recorded as an impact; consumers decide how
+affected records are handled. Never change the meaning/rank of an existing
+level ID; create a new ID instead.
+
 ## Level properties
 
 | Field         | Required | Description                                                                                                                                                                  |

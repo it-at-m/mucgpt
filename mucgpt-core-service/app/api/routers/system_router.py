@@ -14,7 +14,9 @@ from config.settings import (
 )
 from config.transcription_models import KNOWN_TRANSCRIPTION_MODEL_IDS
 from core.auth import authenticate_user
+from core.classification_policy import get_active_policy
 from core.logtools import getLogger
+from database.document_catalog import DocumentCatalogManager
 
 router = APIRouter()
 settings = get_settings()
@@ -105,6 +107,17 @@ async def get_config(user_info=Depends(authenticate_user)) -> ConfigResponse:
             "frontend's transcription model list; transcription is disabled. "
             "Set transcription_model to a known id.",
         )
+    policy = None
+    try:
+        policy = await get_active_policy(
+            DocumentCatalogManager.get_session_factory(), settings
+        )
+    except RuntimeError:
+        # Isolated router tests do not run application startup.
+        pass
+    active_classifications = (
+        settings.classifications if policy is None else policy.config
+    )
     response = ConfigResponse(
         env_name=settings.env_name,
         alternative_logo=settings.alternative_logo,
@@ -125,12 +138,21 @@ async def get_config(user_info=Depends(authenticate_user)) -> ConfigResponse:
         ai_act_compliance_check_enabled=settings.ai_act_compliance_check_enabled,
         classifications=ClassificationsDTO(
             confidentiality=_classification_scheme_dto(
-                settings.classifications.confidentiality.levels
+                active_classifications.confidentiality.levels
             ),
             personal_data=_classification_scheme_dto(
-                settings.classifications.personal_data.levels
+                active_classifications.personal_data.levels
             ),
         ),
+        classification_policy_version_id=(
+            None if policy is None else policy.version_id
+        ),
+        classification_policy_generation=(
+            settings.classification_policy_generation
+            if policy is None
+            else policy.generation
+        ),
+        classification_policy_impact={} if policy is None else policy.impact,
         footer_link_url=settings.footer_link_url,
         footer_label=settings.footer_label,
         faq_url=settings.faq_url,

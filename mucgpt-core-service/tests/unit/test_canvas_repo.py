@@ -33,7 +33,7 @@ async def test_upsert_canvas_overwrites_content_only() -> None:
 
     await repository.upsert_canvas("conversation", "# Title", "owner")
 
-    sql = _compiled(session.execute.await_args.args[0])
+    sql = _compiled(session.execute.await_args_list[1].args[0])
     # the content upsert must never touch the client-owned revision rings
     assert "revisions" not in sql
     assert "content = excluded.content" in sql
@@ -49,14 +49,14 @@ async def test_upsert_canvas_revisions_overwrites_rings_wholesale() -> None:
         "conversation", {"auto": [], "manual": [{"revision": 1}]}, "owner"
     )
 
-    sql = _compiled(session.execute.await_args.args[0], literal_binds=False)
+    sql = _compiled(session.execute.await_args_list[1].args[0], literal_binds=False)
     assert "revisions = excluded.revisions" in sql
     assert "content = excluded.content" not in sql
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_canvas_writes_share_lock_the_live_chat_row() -> None:
+async def test_canvas_writes_lock_the_live_chat_row() -> None:
     """Canvas writes must conflict with erase_conversation's FOR UPDATE and be
     skipped when the conversation is retired or owned by someone else, so a
     canvas row can never (re)appear for an erased conversation."""
@@ -67,9 +67,9 @@ async def test_canvas_writes_share_lock_the_live_chat_row() -> None:
     await repository.upsert_canvas_revisions("conversation", {"auto": []}, "owner")
 
     executed = session.execute.await_args_list
-    assert len(executed) == 4  # two claims + two upserts
+    assert len(executed) == 6  # two claims, two upserts, two activity updates
     claim_sql = _compiled(executed[0].args[0], literal_binds=False)
-    assert "FOR SHARE" in claim_sql
+    assert "FOR UPDATE" in claim_sql
     assert "chats" in claim_sql
     assert "deleted_at" in claim_sql
 

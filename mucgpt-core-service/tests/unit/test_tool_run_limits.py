@@ -30,7 +30,7 @@ def tool_calls(*ids: str, name: str = "search") -> AIMessage:
     )
 
 
-def make_graph(monkeypatch, responses, *, approval=False):
+def make_graph(monkeypatch, responses, *, approval=False, info_run_limit=None):
     called = []
 
     @tool
@@ -46,6 +46,8 @@ def make_graph(monkeypatch, responses, *, approval=False):
         return "Server information"
 
     search.metadata = {**approval_metadata(approval, "public"), "run_limit": 2}
+    if info_run_limit is not None:
+        info.metadata = {"run_limit": info_run_limit}
     model = ToolCallingModel(messages=iter(responses))
     monkeypatch.setattr("agent.middleware.ModelRegistry.get_model", lambda *_a: model)
     monkeypatch.setattr(
@@ -121,6 +123,35 @@ async def test_parallel_limit_blocks_excess_calls_and_resets_next_turn(monkeypat
     assert [m.tool_call_id for m in blocked] == ["three"]
     await run(graph, config)
     assert sorted(called) == ["info", "search", "search", "search"]
+
+
+@pytest.mark.asyncio
+async def test_each_tool_keeps_its_own_budget_in_a_parallel_batch_and_next_turn(
+    monkeypatch,
+):
+    batch = tool_calls("search-one", "search-two", "search-three")
+    batch.tool_calls.extend(tool_calls("info-one", "info-two", name="info").tool_calls)
+    next_batch = tool_calls("search-next")
+    next_batch.tool_calls.extend(tool_calls("info-next", name="info").tool_calls)
+    graph, config, called, saver = make_graph(
+        monkeypatch,
+        [batch, AIMessage("done"), next_batch, AIMessage("done again")],
+        info_run_limit=1,
+    )
+
+    await run(graph, config)
+
+    assert sorted(called) == ["info", "search", "search"]
+    first_turn_messages = await tool_messages(saver, config)
+    assert {
+        message.tool_call_id
+        for message in first_turn_messages
+        if message.status == "error"
+    } == {"search-three", "info-two"}
+
+    await run(graph, config)
+
+    assert sorted(called) == ["info", "info", "search", "search", "search"]
 
 
 @pytest.mark.asyncio

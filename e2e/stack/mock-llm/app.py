@@ -8,9 +8,11 @@ Dispatch (first match wins):
 1. Non-streaming request with `response_format` (langchain structured-output
    JSON mode, e.g. chat-title, compliance) -> the parsed JSON object in
    message.content; args come from the token found in the messages, else
-   from the schema name, else a canned "new_title" decision.
+   from the schema name, else the phase default: "keep_title" for title
+   regeneration requests (they embed "Current chat title:"), "new_title"
+   with a canned title for first title generations.
 2. Non-streaming request with `tools` (function-calling protocol) -> the
-   args from the token, else the canned "new_title" decision.
+   args from the token, else the same phase default.
 3. Any message containing a registered token -> the token's scripted steps
    (optional tool call, then text), consumed in order; the last step repeats
    when exhausted.
@@ -19,9 +21,11 @@ Dispatch (first match wins):
 
 Tests register scenarios at runtime via POST /admin/scenarios, keyed by a
 random UUID that the test embeds in its chat message; UUIDs make parallel
-tests collision-proof even with identical wording. Schema-name-keyed
-structured responses ("structured" under a "name") serve background calls
-that carry no token, e.g. compliance checks.
+tests collision-proof even with identical wording. When several tokens
+appear in one message (title prompts compose previous turns first, current
+turn last), the rightmost occurrence wins. Schema-name-keyed structured
+responses ("structured" under a "name") serve background calls that carry no
+token, e.g. compliance checks.
 """
 
 import json
@@ -40,7 +44,6 @@ app = FastAPI()
 
 DEFAULT_CHAT_TEXT = "Dies ist eine Mock-Antwort des E2E-Test-LLM."
 DEFAULT_DRAFT_TEXT = "# Mock-Assistent\n\nErsetzt die echte Modellantwort in E2E-Tests."
-DEFAULT_TITLE_ARGS = {"decision": "new_title", "title": "Mock-Titel"}
 
 # token -> deque of steps; a step is {"text": str} and/or {"toolCall": {...}}
 scenarios: dict[str, deque[dict[str, Any]]] = {}
@@ -51,6 +54,27 @@ structured_by_token: dict[str, dict[str, Any]] = {}
 # (e.g. compliance checks); langchain sends the schema name inside
 # response_format.json_schema.name
 structured_by_name: dict[str, dict[str, Any]] = {}
+
+# Defaults for unregistered structured title requests, by phase:
+# first title generation gets the canned rename (a test that never registers
+# notices the miss); a regeneration request (it embeds "Current chat title:")
+# keeps the current title, because silently renaming a chat a test did not
+# register breaks the chat-list assertions of parallel tests — stable by
+# default.
+DEFAULT_TITLE_ARGS = {"decision": "new_title", "title": "Mock-Titel"}
+KEEP_TITLE_ARGS = {"decision": "keep_title", "title": None}
+
+# The core's title-regeneration prompt embeds the current title under this
+# heading; a first title generation has no such section.
+REGENERATION_MARKER = "Current chat title:"
+
+
+def _title_default(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    return (
+        KEEP_TITLE_ARGS
+        if any(REGENERATION_MARKER in part for part in _content_strings(messages))
+        else DEFAULT_TITLE_ARGS
+    )
 
 
 def _content_strings(messages: list[dict[str, Any]]) -> list[str]:
@@ -71,11 +95,19 @@ def _find_token(messages: list[dict[str, Any]]) -> str | None:
     # token in its history, so the newest user message must decide the turn.
     # Tool continuations have no newer user message and still resolve to the
     # original question's token.
+    # Within one message, the token with the rightmost occurrence wins: the
+    # title prompt composes previous turns first and the current turn last,
+    # so the current turn's token must beat earlier ones regardless of
+    # registration order.
     for message in reversed(messages):
         contents = "\n".join(_content_strings([message]))
-        for token in list(scenarios) + list(structured_by_token):
-            if token and token in contents:
-                return token
+        candidates = [
+            token
+            for token in list(scenarios) + list(structured_by_token)
+            if token and token in contents
+        ]
+        if candidates:
+            return max(candidates, key=contents.rfind)
     return None
 
 
@@ -225,7 +257,7 @@ async def chat_completions(request: Request) -> Response:
         args = (
             structured_by_token.get(token)
             or structured_by_name.get(schema_name)
-            or DEFAULT_TITLE_ARGS
+            or _title_default(messages)
         )
         logger.info(
             "json structured output (token=%s, schema=%s)",
@@ -241,9 +273,9 @@ async def chat_completions(request: Request) -> Response:
         tool_name = tools[0].get("function", {}).get("name", "")
         token = _find_token(messages)
         args = (
-            structured_by_token.get(token, DEFAULT_TITLE_ARGS)
-            if token
-            else DEFAULT_TITLE_ARGS
+            structured_by_token[token]
+            if token in structured_by_token
+            else _title_default(messages)
         )
         logger.info(
             "structured output for %s (token=%s)",

@@ -306,6 +306,98 @@ assert_eq(
     "atomic turn structured args",
 )
 
+# regeneration title decision: the prompt embeds the previous turn first and
+# the current turn last, so the CURRENT token must win (rightmost occurrence),
+# not registration order
+PREV_TOKEN = "00000000-0000-0000-0000-000000000005"
+CURR_TOKEN = "00000000-0000-0000-0000-000000000006"
+client.post(
+    "/admin/scenarios",
+    json={
+        "token": PREV_TOKEN,
+        "steps": [{"text": "Vorherige Antwort."}],
+        "structured": {"decision": "new_title", "title": "Alter Titel"},
+    },
+)
+client.post(
+    "/admin/scenarios",
+    json={
+        "token": CURR_TOKEN,
+        "steps": [{"text": "Neue Antwort."}],
+        "structured": {"decision": "new_title", "title": "Neuer Titel"},
+    },
+)
+regeneration_messages = [
+    {
+        "role": "user",
+        "content": (
+            "User message:\n"
+            f"Vorherige Frage ({PREV_TOKEN})\n\n"
+            "Assistant answer:\nVorherige Antwort.\n\n"
+            "Current chat title:\nAlter Titel\n\n"
+            "Decide whether the current title still fits.\n\n"
+            "User message:\n"
+            f"Neue Frage ({CURR_TOKEN})\n\n"
+            "Assistant answer:\nNeue Antwort.\n"
+        ),
+    }
+]
+response = post_chat(
+    {
+        "model": "m",
+        "messages": regeneration_messages,
+        "tools": [{"function": {"name": "_ChatTitleDecision", "parameters": {}}}],
+    }
+)
+assert_eq(
+    json.loads(
+        response["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
+    ),
+    {"decision": "new_title", "title": "Neuer Titel"},
+    "regeneration prefers the current turn's token",
+)
+
+# unregistered regeneration request keeps the current title (stable by
+# default), while an unregistered first title generation still proposes the
+# canned rename
+response = post_chat(
+    {
+        "model": "m",
+        "messages": [
+            {
+                "role": "user",
+                "content": "User message:\nFrage (keine-token)\n\nCurrent chat title:\nAlter Titel",
+            }
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "_ChatTitleDecision", "schema": {}},
+        },
+    }
+)
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    {"decision": "keep_title", "title": None},
+    "unregistered regeneration keeps title",
+)
+response = post_chat(
+    {
+        "model": "m",
+        "messages": [
+            {"role": "user", "content": "Frage ganz ohne Titel-Vergangenheit"}
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "_ChatTitleDecision", "schema": {}},
+        },
+    }
+)
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    DEFAULT_TITLE_ARGS,
+    "unregistered first title proposes rename",
+)
+
 # admin listing + delete
 listing = client.get("/admin/scenarios").json()
 assert token in listing["tokens"], "listing tokens"

@@ -51,19 +51,23 @@ class FakeLLM {
 
   /**
    * Registers the chat turn with an atomic token: answer steps and the next
-   * generated title land under the same UUID, so the title always matches
-   * the sent message even with double registrations for the same question.
-   * Returns the unique title for chat-list assertions.
+   * generated title land under the same UUID, so a title always applies to
+   * exactly the turn that sent its message. Without a `title`, the turn
+   * keeps the current chat title (an explicit decision that also prevents
+   * the next unregistered title turn from replaying this turn's steps).
+   * Returns the unique title for chat-list assertions when one was requested.
    */
-  async expectChatTurn(question: string, turn: { answer: MockAnswer; title: string }): Promise<string> {
+  async expectChatTurn(question: string, turn: { answer: MockAnswer; title?: string | null }): Promise<string | undefined> {
     const token = crypto.randomUUID();
     this.#tokens.set(question, token);
     // Short UUID prefix first: even a truncated chat-list entry stays unique.
-    const uniqueTitle = `${token.slice(0, 8)} · ${turn.title}`;
+    const uniqueTitle = turn.title ? `${token.slice(0, 8)} · ${turn.title}` : undefined;
     await this.#register({
       token,
       steps: toSteps(turn.answer),
-      structured: { decision: "new_title", title: uniqueTitle },
+      structured: uniqueTitle
+        ? { decision: "new_title", title: uniqueTitle }
+        : { decision: "keep_title", title: null },
     });
     return uniqueTitle;
   }

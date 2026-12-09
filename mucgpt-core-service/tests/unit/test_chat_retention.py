@@ -1,10 +1,12 @@
 """Unit coverage for retention cutoffs, batching, and safe command defaults."""
 
+import logging
 import unittest
 from datetime import UTC, datetime
+from io import StringIO
 from unittest.mock import AsyncMock, call, patch
 
-from chat_retention.cli import build_parser, main
+from chat_retention.cli import build_parser, configure_retention_logging, main
 from chat_retention.job import (
     RetentionCounts,
     retention_cutoff,
@@ -63,6 +65,37 @@ class RetentionCommandTests(unittest.TestCase):
         with patch.dict("os.environ", {"CHAT_RETENTION_MONTHS": "0"}):
             with self.assertRaises(SystemExit):
                 build_parser()
+
+    def test_logging_configures_shared_logger_and_preserves_its_handler(self):
+        logger = logging.getLogger("mucgpt-core.retention")
+        original_handlers = logger.handlers[:]
+        original_level = logger.level
+        original_propagate = logger.propagate
+        stream = StringIO()
+        handler = logging.StreamHandler(stream)
+        logger.handlers = [handler]
+        logger.setLevel(logging.ERROR)
+        logger.propagate = False
+        try:
+            with (
+                patch.dict("os.environ", {"CHAT_RETENTION_LOG_LEVEL": "INFO"}),
+                patch("core.logtools.getLogger", return_value=logger) as get_logger,
+                patch("chat_retention.cli.logging.basicConfig") as basic_config,
+            ):
+                configured = configure_retention_logging()
+                configured.info("Chat retention complete: candidates=1 would_delete=1")
+
+            get_logger.assert_called_once_with("mucgpt-core.retention")
+            basic_config.assert_not_called()
+            self.assertIs(configured, logger)
+            self.assertEqual(logger.level, logging.INFO)
+            self.assertEqual(logger.handlers, [handler])
+            self.assertIn("candidates=1 would_delete=1", stream.getvalue())
+        finally:
+            logger.handlers = original_handlers
+            logger.setLevel(original_level)
+            logger.propagate = original_propagate
+            handler.close()
 
     def test_main_maps_job_failures_to_nonzero_status(self):
         counts = RetentionCounts()

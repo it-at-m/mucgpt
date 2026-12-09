@@ -67,14 +67,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def configure_retention_logging() -> logging.Logger:
+    """Load the shared JSON logging config and set the retention log level."""
+    level_name = os.getenv("CHAT_RETENTION_LOG_LEVEL", "INFO").upper()
+    level = getattr(logging, level_name, None)
+    if not isinstance(level, int):
+        raise ValueError("CHAT_RETENTION_LOG_LEVEL must be a valid logging level")
+
+    from core.logtools import getLogger
+
+    logger = getLogger("mucgpt-core.retention")
+    logger.setLevel(level)
+    return logger
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run once and return a process status suitable for a CronJob."""
     parser = build_parser()
     args = parser.parse_args(argv)
-    logging.basicConfig(
-        level=os.getenv("CHAT_RETENTION_LOG_LEVEL", "INFO").upper(),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    logger = configure_retention_logging()
     try:
         counts = asyncio.run(
             run_with_core_resources(
@@ -84,7 +95,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
     except Exception as error:
-        logging.getLogger(__name__).error(
+        logger.error(
             "Chat retention initialization or execution failed (error=%s)",
             type(error).__name__,
         )

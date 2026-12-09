@@ -11,7 +11,7 @@ from redis.exceptions import LockError
 
 from core.conversation_run_lock import create_conversation_run_lock
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("mucgpt-core.retention")
 
 
 @dataclass

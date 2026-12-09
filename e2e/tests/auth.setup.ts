@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, Page, test } from "@playwright/test";
 
+// Defaults must stay in sync with stack/keycloak/migration/04_add-users.yml.
 const USERNAME = process.env.E2E_USERNAME ?? "demo-admin";
 const PASSWORD = process.env.E2E_PASSWORD ?? "mucgpt";
 const STORAGE_STATE_PATH = ".auth/logged_in.json";

@@ -11,7 +11,7 @@ The `e2e/` directory at the repository root contains a [Playwright](https://play
 One-time setup:
 
 - Node >= 24.
-- A `keycloak` entry in your hosts file (see the stack README) and the stack configuration in `stack/`: copies of `.env.example` → `.env` and the `*.config.yaml.example` files, plus the provider API key in `.env` (see [Getting started](../getting-started.md)).
+- A `keycloak` entry in your hosts file (see the stack README) and two files in `stack/` that compose requires: `stack/.env` (a copy of `.env.example` is enough — several services declare `env_file: ./.env`) and `stack/assistant.config.yaml` (copy of, or symlink to, `assistant.config.yaml.example`). No provider API key is needed: the E2E override mounts an E2E core config whose model provider is the mock (see [LLM mocking](#llm-mocking)) with a non-secret dummy key baked in, and the real `stack/core.config.yaml` is not even referenced.
 
 Per run:
 
@@ -44,7 +44,7 @@ npm run test:ui      # Playwright UI mode
 npm run show-report  # open the HTML report of the last run
 ```
 
-Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/`, overridable via `E2E_BASE_URL`). Credentials default to the stack's demo admin and can be overridden with `E2E_USERNAME` / `E2E_PASSWORD`.
+Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/`, overridable via `E2E_BASE_URL`). Credentials default to the stack's demo admin and can be overridden with `E2E_USERNAME` / `E2E_PASSWORD`; defaults must stay in sync with `stack/keycloak/migration/04_add-users.yml`.
 
 ## LLM mocking
 

@@ -137,11 +137,10 @@ npm run test
 ### End-to-end tests (Playwright)
 
 The `e2e/` directory at the repository root holds a Playwright suite that runs
-against the full local Compose stack (gateway, Keycloak login, frontend,
-backend services). It does not start the stack itself — bring it up with
-`podman compose up -d --wait` from `stack/` first. Prerequisites, commands,
-and the login browser-state mechanism are described in the
-[E2E testing guide](e2e-testing.md).
+against the local Compose stack with a mocked LLM provider (`fake-llm`), so no
+real model endpoint is needed. It does not start the stack itself — bring-up
+command, prerequisites, and the login browser-state mechanism are described in
+the [E2E testing guide](e2e-testing.md).
 
 ## Analyze a Langfuse trace
 

@@ -15,12 +15,27 @@ function resolveComposer(target: SendTarget): Locator {
 type MockStep = { text?: string; toolCall?: { name: string; args: object } };
 type MockAnswer = string | { reply?: string; toolCall?: { name: string; args: object } };
 
+type StructuredDecision = { decision: "new_title" | "keep_title"; title: string | null };
+
 function toSteps(answer: MockAnswer): MockStep[] {
   if (typeof answer === "string") return [{ text: answer }];
   const steps: MockStep[] = [];
   if (answer.toolCall) steps.push({ toolCall: answer.toolCall });
   steps.push({ text: answer.reply ?? "" });
   return steps;
+}
+
+/**
+ * Builds a title that passes the core's validation (max 4 words, 48 chars):
+ * the short ID first, then at most the first 2 words of the requested title.
+ * The short ID is the identifier tests assert on; trailing title text may be
+ * truncated or normalized by the core.
+ */
+function buildTitle(shortId: string, title: string): StructuredDecision {
+  return {
+    decision: "new_title",
+    title: [shortId, ...title.split(/\s+/).slice(0, 2)].join(" "),
+  };
 }
 
 /**
@@ -45,8 +60,8 @@ class FakeLLM {
 
   async expectReply(question: string, answer: MockAnswer): Promise<void> {
     const token = crypto.randomUUID();
-    this.#tokens.set(question, token);
     await this.#register({ token, steps: toSteps(answer) });
+    this.#tokens.set(question, token);
   }
 
   /**
@@ -55,39 +70,36 @@ class FakeLLM {
    * exactly the turn that sent its message. Without a `title`, the turn
    * keeps the current chat title (an explicit decision that also prevents
    * the next unregistered title turn from replaying this turn's steps).
-   * Returns the unique title for chat-list assertions when one was requested.
+   * Returns the turn's short ID for chat-list assertions.
    */
   async expectChatTurn(question: string, turn: { answer: MockAnswer; title?: string | null }): Promise<string | undefined> {
     const token = crypto.randomUUID();
-    this.#tokens.set(question, token);
-    // Short UUID prefix first: even a truncated chat-list entry stays unique.
-    const uniqueTitle = turn.title ? `${token.slice(0, 8)} · ${turn.title}` : undefined;
+    const shortId = token.slice(0, 8);
+    const decision: StructuredDecision = turn.title
+      ? buildTitle(shortId, turn.title)
+      : { decision: "keep_title", title: null };
     await this.#register({
       token,
       steps: toSteps(turn.answer),
-      structured: uniqueTitle
-        ? { decision: "new_title", title: uniqueTitle }
-        : { decision: "keep_title", title: null },
+      structured: decision,
     });
-    return uniqueTitle;
+    this.#tokens.set(question, token);
+    return turn.title ? shortId : undefined;
   }
 
   async expectChatTitle(question: string, title: string): Promise<string> {
     const token = this.#tokens.get(question);
     if (!token) throw new Error(`no chat turn registered for question: ${question} (call expectReply first)`);
-    // Short UUID prefix first: even a truncated chat-list entry stays unique.
-    const uniqueTitle = `${token.slice(0, 8)} · ${title}`;
-    await this.#register({
-      token,
-      structured: { decision: "new_title", title: uniqueTitle },
-    });
-    return uniqueTitle;
+    await this.#register({ token, structured: buildTitle(token.slice(0, 8), title) });
+    return token.slice(0, 8);
   }
 
   /**
    * Registers the parsed JSON for a tokenless structured-output call keyed
    * by the langchain schema name (e.g. compliance checks from the assistant
    * editor). Any structured call whose schema matches gets these args.
+   * Registrations are global to the mock server, so register and use them
+   * within a single test.
    */
   async expectStructured(schemaName: string, args: object): Promise<void> {
     await this.#register({ name: schemaName, structured: args });
@@ -97,7 +109,9 @@ class FakeLLM {
     const token = this.#tokens.get(question);
     if (!token) throw new Error(`no answer registered for question: ${question}`);
     const composer = resolveComposer(target);
-    await composer.fill(`${question} (mock: ${token})`);
+    // The token goes first: the title prompt truncates the question after
+    // 2000 characters and would cut a trailing token off a long question.
+    await composer.fill(`(mock: ${token}) ${question}`);
     await composer.press("Enter");
   }
 

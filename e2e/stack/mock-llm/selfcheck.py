@@ -1,5 +1,6 @@
 """Self-check for the mock LLM: uv run --with fastapi==0.162.2 --with httpx==0.28.1 python selfcheck.py"""
 
+import ast
 import json
 from pathlib import Path
 
@@ -12,7 +13,9 @@ client = TestClient(app)
 def check_regeneration_marker_contract() -> None:
     """The mock keys its keep-title default on a string that the core's
     chat-title prompt must compose; drift on either side would silently rename
-    chats a test never registered. Verify the marker textually."""
+    chats a test never registered. Verify the marker inside the prompt
+    builder's own source (a file-wide search would survive a change that only
+    leaves the marker in a stray comment)."""
     router_path = (
         Path(__file__).resolve().parents[3]
         / "mucgpt-core-service"
@@ -29,13 +32,30 @@ def check_regeneration_marker_contract() -> None:
             "core chat-title prompt."
         )
         return
-    if REGENERATION_MARKER not in router_path.read_text(encoding="utf-8"):
-        raise AssertionError(
-            f"{router_path} no longer contains the title-regeneration marker "
-            f"{REGENERATION_MARKER!r}: update REGENERATION_MARKER in "
-            "e2e/stack/mock-llm/app.py or the 'Current chat title' section header in "
-            "generation_router.py::_build_chat_title_user_content, then rerun this selfcheck."
-        )
+    tree = ast.parse(router_path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name == "_build_chat_title_user_content"
+        ):
+            body = (
+                ast.get_source_segment(router_path.read_text(encoding="utf-8"), node)
+                or ""
+            )
+            if REGENERATION_MARKER in body:
+                return
+            raise AssertionError(
+                f"generation_router.py::_build_chat_title_user_content no longer "
+                f"composes the title-regeneration marker {REGENERATION_MARKER!r}: "
+                "update REGENERATION_MARKER in e2e/stack/mock-llm/app.py or the "
+                "'Current chat title' section header in "
+                "generation_router.py::_build_chat_title_user_content, then rerun "
+                "this selfcheck."
+            )
+    raise AssertionError(
+        "generation_router.py no longer defines _build_chat_title_user_content; "
+        "the mock's title-regeneration handling needs re-adaptation."
+    )
 
 
 check_regeneration_marker_contract()
@@ -164,8 +184,8 @@ client.post(
 client.post(
     "/admin/scenarios",
     json={
-        "name": "MigrationAsylumBorderCheck",
-        "structured": {"high_risk": False},
+        "name": "_ComplianceVerdictResponse",
+        "structured": {"verdict": "passed"},
     },
 )
 
@@ -190,17 +210,17 @@ assert_eq(
 assert_eq(response["choices"][0]["finish_reason"], "stop", "json mode finish")
 
 response = post_chat(
-    json_mode_request("Prüfe diesen Bescheid", "MigrationAsylumBorderCheck")
+    json_mode_request("Prüfe diesen Bescheid", "_ComplianceVerdictResponse")
 )
 assert_eq(
     json.loads(response["choices"][0]["message"]["content"]),
-    {"high_risk": False},
+    {"verdict": "passed"},
     "json mode name args",
 )
 
 response = post_chat(
     json_mode_request(
-        f"Titel ({token}) with compliance context", "MigrationAsylumBorderCheck"
+        f"Titel ({token}) with compliance context", "_ComplianceVerdictResponse"
     )
 )
 assert_eq(
@@ -429,6 +449,66 @@ assert_eq(
     json.loads(response["choices"][0]["message"]["content"]),
     DEFAULT_TITLE_ARGS,
     "unregistered first title proposes rename",
+)
+
+# unregistered second chat turn: only the newest user message decides, so the
+# turn-1 registration must not replay for an unregistered follow-up question
+stream = client.post(
+    "/v1/chat/completions",
+    json={
+        "model": "m",
+        "stream": True,
+        "messages": [
+            {"role": "user", "content": f"Erste Frage ({token})"},
+            {"role": "assistant", "content": "Fertig zusammengefasst."},
+            {"role": "user", "content": "Unregistrierte Folgefrage"},
+        ],
+    },
+)
+streamed = "".join(
+    chunk["choices"][0]["delta"].get("content", "")
+    for line in stream.text.splitlines()
+    if line.startswith('data: {"')
+    for chunk in [json.loads(line[len("data: ") :])]
+    if chunk["choices"]
+)
+assert "Fertig zusammengefasst." not in streamed, (
+    f"unregistered turn replayed: {streamed!r}"
+)
+assert "Mock-Antwort des E2E-Test-LLM" in streamed, (
+    f"unregistered turn default: {streamed!r}"
+)
+
+# structured scoping: a regeneration prompt composed from an older turn only
+# (current turn unregistered) must not rename with the old registration
+regeneration_only_prev = [
+    {
+        "role": "user",
+        "content": (
+            "User message:\n"
+            f"Erste Frage ({token})\n\n"
+            "Assistant answer:\nFertig zusammengefasst.\n\n"
+            "Current chat title:\nAlter Titel\n\n"
+            "Decide whether the current title still fits.\n\n"
+            "User message:\n"
+            "Neue Frage ohne Token\n\n"
+            "Assistant answer:\nNeue Antwort.\n"
+        ),
+    }
+]
+response = post_chat(
+    {
+        "model": "m",
+        "messages": regeneration_only_prev,
+        "tools": [{"function": {"name": "_ChatTitleDecision", "parameters": {}}}],
+    }
+)
+assert_eq(
+    json.loads(
+        response["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
+    ),
+    {"decision": "keep_title", "title": None},
+    "structured scoping: old token's args not replayed",
 )
 
 # admin listing + delete

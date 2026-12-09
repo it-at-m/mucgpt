@@ -7,15 +7,17 @@ outbound model endpoint is faked.
 Dispatch (first match wins):
 1. Non-streaming request with `response_format` (langchain structured-output
    JSON mode, e.g. chat-title, compliance) -> the parsed JSON object in
-   message.content; args come from the token found in the messages, else
-   from the schema name, else the phase default: "keep_title" for title
-   regeneration requests (they embed "Current chat title:"), "new_title"
-   with a canned title for first title generations.
-2. Non-streaming request with `tools` (function-calling protocol) -> the
-   args from the token, else the same phase default.
-3. Any message containing a registered token -> the token's scripted steps
-   (optional tool call, then text), consumed in order; the last step repeats
-   when exhausted.
+   message.content; args come from the current turn's token (the prompt
+   region of the last "User message:" section), else from the schema name,
+   else the phase default: "keep_title" for title regeneration requests
+   (they embed "Current chat title:"), "new_title" with a canned title for
+   first title generations.
+2. Non-streaming request with `tools` (function-calling protocol) -> same
+   precedence as 1, the tool function name takes the schema name's place.
+3. Chat requests: the newest user message selects the turn (an unregistered
+   follow-up question gets the default answer, it never replays an older
+   turn's registration); the token's scripted steps are consumed in order
+   (optional tool call, then text); the last step repeats when exhausted.
 4. Streaming without token -> default chat text.
 5. Non-streaming without token -> default markdown (assistant drafts).
 
@@ -25,7 +27,8 @@ tests collision-proof even with identical wording. When several tokens
 appear in one message (title prompts compose previous turns first, current
 turn last), the rightmost occurrence wins. Schema-name-keyed structured
 responses ("structured" under a "name") serve background calls that carry no
-token, e.g. compliance checks.
+token, e.g. compliance checks; those registrations are global, so register
+and use them within a single test.
 """
 
 import json
@@ -93,31 +96,69 @@ def _content_strings(messages: list[dict[str, Any]]) -> list[str]:
     return parts
 
 
-def _find_token(messages: list[dict[str, Any]]) -> str | None:
-    # Newest message first: a multi-turn conversation carries every turn's
-    # token in its history, so the newest user message must decide the turn.
-    # Tool continuations have no newer user message and still resolve to the
-    # original question's token.
-    # Within one message, the token with the rightmost occurrence wins: the
-    # title prompt composes previous turns first and the current turn last,
-    # so the current turn's token must beat earlier ones regardless of
-    # registration order.
+def _find_chat_token(messages: list[dict[str, Any]]) -> str | None:
+    # Only the newest user message decides the chat turn: a multi-turn
+    # conversation carries every turn's token in its history, so an
+    # unregistered follow-up question must not replay an older turn's
+    # registration. Tool continuations have no newer user message and still
+    # resolve to that turn's token.
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        return _find_token_in("\n".join(_content_strings([message])))
+    return None
+
+
+def _current_turn_region(text: str) -> str:
+    # Title prompts compose previous turns first and the current turn last,
+    # each introduced by "User message:"; only the last such section decides.
+    return text.rsplit("\n\nUser message:\n", 1)[-1]
+
+
+def _find_title_token(messages: list[dict[str, Any]]) -> str | None:
+    # Same within one composed prompt: the current turn's chunk wins; the
+    # rightmost occurrence beats earlier ones regardless of registration
+    # order.
     for message in reversed(messages):
         contents = "\n".join(_content_strings([message]))
+        region = _current_turn_region(contents)
         candidates = [
             token
             for token in list(scenarios) + list(structured_by_token)
-            if token and token in contents
+            if token and token in region
         ]
         if candidates:
-            return max(candidates, key=contents.rfind)
+            return max(candidates, key=region.rfind)
     return None
+
+
+def _find_token_in(text: str) -> str | None:
+    candidates = [
+        token
+        for token in list(scenarios) + list(structured_by_token)
+        if token and token in text
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=text.rfind)
 
 
 def _schema_name(response_format: dict[str, Any]) -> str | None:
     if schema := response_format.get("json_schema"):
         return schema.get("name")
     return response_format.get("name")
+
+
+def _structured_args(
+    messages: list[dict[str, Any]], token: str | None, schema_name: str | None
+) -> dict[str, Any]:
+    # Key presence instead of truthiness: an explicitly registered {} must be
+    # served as configured; only an absent registration falls back.
+    if token is not None and token in structured_by_token:
+        return structured_by_token[token]
+    if schema_name is not None and schema_name in structured_by_name:
+        return structured_by_name[schema_name]
+    return _title_default(messages)
 
 
 def _usage(completion_tokens: int) -> dict[str, int]:
@@ -255,13 +296,9 @@ async def chat_completions(request: Request) -> Response:
     #    args object goes into message.content as JSON; token-keyed wins
     #    over schema-name-keyed
     if response_format and not stream:
-        token = _find_token(messages)
+        token = _find_title_token(messages)
         schema_name = _schema_name(response_format)
-        args = (
-            structured_by_token.get(token)
-            or structured_by_name.get(schema_name)
-            or _title_default(messages)
-        )
+        args = _structured_args(messages, token, schema_name)
         logger.info(
             "json structured output (token=%s, schema=%s)",
             token[:8] if token else "-",
@@ -271,15 +308,12 @@ async def chat_completions(request: Request) -> Response:
             _text_completion(model, json.dumps(args, ensure_ascii=False))
         )
 
-    # 2) function-calling protocol: same precedence in tool-call form
+    # 2) function-calling protocol: same precedence, the tool function name
+    #    takes the schema name's place
     if tools and not stream:
         tool_name = tools[0].get("function", {}).get("name", "")
-        token = _find_token(messages)
-        args = (
-            structured_by_token[token]
-            if token in structured_by_token
-            else _title_default(messages)
-        )
+        token = _find_title_token(messages)
+        args = _structured_args(messages, token, tool_name)
         logger.info(
             "structured output for %s (token=%s)",
             tool_name,
@@ -287,8 +321,9 @@ async def chat_completions(request: Request) -> Response:
         )
         return JSONResponse(_tool_call_completion(model, tool_name, args))
 
-    # 2) token-registered scripted turn
-    token = _find_token(messages)
+    # 3) token-registered scripted turn (newest user message decides; see
+    #    _find_chat_token for the multi-turn rationale)
+    token = _find_chat_token(messages)
     if token is not None:
         step = _next_step(token)
         logger.info("scenario %s (stream=%s)", token[:8], stream)
@@ -325,22 +360,40 @@ async def model_info() -> dict[str, Any]:
 
 @app.post("/admin/scenarios")
 async def register_scenario(body: dict[str, Any]) -> dict[str, bool]:
-    if structured_args := body.get("structured"):
-        if body.get("token"):
-            structured_by_token[body["token"]] = structured_args
-        elif name := body.get("name"):
-            structured_by_name[name] = structured_args
+    # Validate the whole payload before mutating either registry: a failed
+    # combined update must not leave structured args next to old steps.
+    token = body.get("token")
+    name = body.get("name")
+    structured_args = body.get("structured")
+    steps = body.get("steps")
+
+    if structured_args is not None and not isinstance(structured_args, dict):
+        raise HTTPException(status_code=400, detail="structured must be an object")
+    if steps is not None and not isinstance(steps, list):
+        raise HTTPException(status_code=400, detail="steps must be a list")
+    if token is not None and not isinstance(token, str):
+        raise HTTPException(status_code=400, detail="token must be a string")
+    if name is not None and not isinstance(name, str):
+        raise HTTPException(status_code=400, detail="name must be a string")
+    if token is not None and name is not None:
+        raise HTTPException(
+            status_code=400, detail="token and name are mutually exclusive"
+        )
+    if token is None and structured_args is None:
+        raise HTTPException(status_code=400, detail="token or structured is required")
+    if name is not None and structured_args is None:
+        raise HTTPException(status_code=400, detail="name requires structured")
+
+    if structured_args is not None:
+        if token is not None:
+            structured_by_token[token] = structured_args
         else:
-            raise HTTPException(
-                status_code=400, detail="structured requires a token or a schema name"
-            )
-    if token := body.get("token"):
-        if "steps" in body:
-            scenarios[token] = deque(body["steps"])
+            structured_by_name[name] = structured_args
+    if token is not None:
+        if steps is not None:
+            scenarios[token] = deque(steps)
         else:
             scenarios.setdefault(token, deque())
-    if "structured" not in body and "token" not in body:
-        raise HTTPException(status_code=400, detail="token or structured is required")
     return {"ok": True}
 
 

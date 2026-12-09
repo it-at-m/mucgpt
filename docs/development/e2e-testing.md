@@ -33,6 +33,8 @@ Per run:
 
     The first start builds all images and can take several minutes; `--wait` blocks until all health checks pass (typically 1–3 minutes afterwards). The suite does not start the stack itself. The `--force-recreate --renew-anon-volumes` flags give every run disposable, empty databases (see [LLM mocking](#llm-mocking)); the stack's real data volumes are never mounted during E2E runs, so your own chats and assistants are untouched.
 
+    This is the same compose project as your regular stack (`mucgpt-stack`): the command replaces any running regular stack with the E2E configuration and empty databases. Stop regular work before starting, and restore the regular stack afterwards with the normal `podman compose up`.
+
 ## Running the tests
 
 From `e2e/`:
@@ -50,7 +52,7 @@ Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/
 
 The suite runs against the same override that CI will use, and it never calls a real LLM: the compose override mounts an E2E core configuration whose model provider is the `fake-llm` service (`e2e/stack/mock-llm/`), an OpenAI-compatible mock inside the compose network. **Only this outbound LLM endpoint is mocked** — frontend, gateway, core, assistant service, databases and the Keycloak login flow all run for real, and the AG-UI stream the frontend renders is produced by the real core agent. The fake is also usable outside tests: `curl http://localhost:9000/admin/scenarios` lists the registered scenarios.
 
-The databases are disposable the same way: the override mounts anonymous volumes over the database services and the run command recreates all containers on every start (`--force-recreate --renew-anon-volumes`), so each run begins with empty databases and freshly applied migrations — isolated from the real stack data and from previous test runs.
+    The databases are disposable the same way: the override mounts anonymous volumes over the database services and the run command recreates all containers on every start (`--force-recreate --renew-anon-volumes`), so each run begins with empty databases and freshly applied migrations — isolated from the real stack data and from previous test runs. Only the database volumes are isolated this way; the Xberg document cache (`cache-data`) remains shared with the regular stack.
 
 Tests do not talk to the mock directly. The `llm` fixture (`e2e/tests/fixtures.ts`) hides it behind a small interface:
 
@@ -58,18 +60,22 @@ Tests do not talk to the mock directly. The `llm` fixture (`e2e/tests/fixtures.t
 import { test, expect } from "./fixtures";
 
 test("chat from the start page", async ({ page, llm }) => {
-    const title = await llm.expectChatTurn("Wie viele Einwohner hat München?", {
+    const shortId = await llm.expectChatTurn("Wie viele Einwohner hat München?", {
         answer: "München hat etwa 1,5 Millionen Einwohner.",
-        title: "München Einwohner",
+        title: "München Einwohner"
     });
-    // … send the question from the page …
+    await page.goto("/");
+    await llm.send(page, "Wie viele Einwohner hat München?");
     await expect(page.getByText("München hat etwa 1,5 Millionen Einwohner.")).toBeVisible();
-    await expect(page.getByText(title)).toBeVisible();
+    // Every generated title starts with the turn's short ID, so identifiers
+    // distinguish parallel tests and stay assertion-safe across title edits.
+    await expect(page.getByRole("button", { name: shortId })).toBeVisible();
 });
 ```
 
-- `ask`/`send`/`expectReply` register an answer for a chat turn; the answer is keyed by a random UUID that the fixture embeds into the sent message, so parallel tests cannot influence each other even with identical wording. Tokens live in a per-question map, so register at most one chat turn per question.
-- Background model calls (assistant drafts) are answered by request shape and need no registration. `expectStructured(schemaName, args)` registers the parsed JSON for schema-named structured-output calls (e.g. compliance checks) that would otherwise fall back to a canned chat-title decision. `expectChatTurn(question, { answer, title })` registers the turn's answer and the generated chat title atomically under one token and returns the title with a short unique-ID prefix, so the new chat stays identifiable in the chat list alongside older chats; with `title` omitted the turn is registered with an explicit "keep the current title" decision instead. Titles regenerate on completed turns 1, 2, 4, 8, … — register every turn (`title` set where the test navigates by title, omitted elsewhere) and the mock never renames a chat a test did not register: unregistered regeneration requests keep the current title, unregistered first-title requests still propose the canned "Mock-Titel". The lower-level `expectReply` + `expectChatTitle` pair does the same in two calls; mixing it with a second `expectReply`/`ask` for the same question overwrites the token and leaves the registered title orphaned (the chat silently falls back to the canned "Mock-Titel").
+- `expectReply`/`expectChatTurn` register an answer for a chat turn; `send` dispatches a registered question (it sends nothing and throws without a prior registration); `ask` does both. Answers are keyed by a random UUID that the fixture embeds into the sent message, so parallel tests cannot influence each other even with identical wording. Tokens live in a per-question map, so register at most one chat turn per question.
+- Generated titles start with the turn's short ID and are capped to at most 4 words (short ID plus the first 2 words of `title`) so they pass core's title validation; assert on the returned short ID, not on exact title text.
+- Background model calls (assistant drafts) are answered by request shape and need no registration. `expectStructured(schemaName, args)` registers the parsed JSON for schema-named structured-output calls that would otherwise fall back to the phase default. These registrations are global to the mock server: register and use them within a single test, without concurrent siblings expecting a different answer for the same schema. `expectChatTurn(question, { answer, title })` registers the turn's answer and the generated chat title atomically under one token; with `title` omitted the turn is registered with an explicit "keep the current title" decision instead. Titles regenerate on completed turns 1, 2, 4, 8, … — register every turn (`title` set where the test navigates by title, omitted elsewhere) and the mock never renames a chat a test did not register: unregistered regeneration requests keep the current title, unregistered first-title requests still propose the canned "Mock-Titel". The lower-level `expectReply` + `expectChatTitle` pair does the same in two calls; mixing it with a second `expectReply`/`ask` for the same question overwrites the token and leaves the registered title orphaned (the chat silently falls back to the canned "Mock-Titel").
 
 ## Debugging
 
@@ -92,7 +98,7 @@ Tear the E2E stack down with the same override files it was started with; compos
 podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml down   # No `-v`!
 ```
 
-This removes the containers and networks. The disposable databases are anonymous volumes; leftovers are inert and `docker volume prune` cleans them. Never add `-v`/`--volumes`: the merged compose file still declares the real named volumes (`postgres-data`, `checkpoint-postgres-data`), so it would delete your real stack data. After the teardown, the next normal `podman compose up` from any checkout starts the regular stack again.
+This removes the containers and networks. The disposable databases are anonymous volumes; leftovers are inert. To remove them, inspect `podman volume ls` and delete individual volumes only — never run an unscoped `volume prune`: it would also remove unused *named* volumes, such as your real stack's database volumes. Never add `-v`/`--volumes` to the `down` command either: the merged compose file still declares the real named volumes (`postgres-data`, `checkpoint-postgres-data`), so it would delete your real stack data. After the teardown, the next normal `podman compose up` from any checkout starts the regular stack again.
 
 ## Artifacts
 

@@ -11,7 +11,10 @@
 # The environment pins below make the disposable databases and caches
 # deterministic even when stack/.env carries nested overrides (env vars beat
 # the mounted config; environment beats env_file) — without them an E2E run
-# could migrate and write a developer database or cache.
+# could migrate and write a developer database or cache. The providers/models
+# JSON pins mirror the E2E core config unconditionally: an inherited
+# MUCGPT_CORE_PROVIDERS / MUCGPT_CORE_MODELS from stack/.env would otherwise
+# route E2E chats to a real provider through env_file.
 #
 # Usage (from the stack/ directory):
 #   podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
@@ -35,6 +38,8 @@ services:
     volumes:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
     environment:
+      - 'MUCGPT_CORE_PROVIDERS={"fake_llm":{"type":"openai","endpoint":"http://fake-llm:9000/v1","api_key":"dummy-key-not-a-secret"}}'
+      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
       - MUCGPT_CORE_DB__HOST=checkpoint-postgres
       - MUCGPT_CORE_DB__PORT=5432
       - MUCGPT_CORE_DB__NAME=checkpoints
@@ -49,6 +54,8 @@ services:
     volumes:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
     environment:
+      - 'MUCGPT_CORE_PROVIDERS={"fake_llm":{"type":"openai","endpoint":"http://fake-llm:9000/v1","api_key":"dummy-key-not-a-secret"}}'
+      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
       - MUCGPT_CORE_DB__HOST=checkpoint-postgres
       - MUCGPT_CORE_DB__PORT=5432
       - MUCGPT_CORE_DB__NAME=checkpoints

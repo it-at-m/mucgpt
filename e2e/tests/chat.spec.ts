@@ -4,8 +4,7 @@ test("asking from the start page creates a titled chat", async ({ page, llm }) =
   const question = "Wie viele Einwohner hat München?";
   const answer = "München hat etwa 1,5 Millionen Einwohner.";
 
-  await llm.expectReply(question, answer);
-  const uniqueTitle = await llm.expectChatTitle(question, "München Einwohner");
+  const uniqueTitle = await llm.expectChatTurn(question, { answer, title: "München Einwohner" });
 
   await page.goto("/");
   await llm.send(page, question);

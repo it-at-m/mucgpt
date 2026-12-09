@@ -275,6 +275,37 @@ streamed = "".join(
 )
 assert "Fertig zusammengefasst." in streamed, f"tool continuation token: {streamed!r}"
 
+# one-shot atomic registration: token + steps + structured in a single POST
+# (the expectChatTurn fixture path)
+turn_token = "00000000-0000-0000-0000-000000000004"
+TURN_STEPS = [{"text": "Einmalige Registrierung."}]
+TURN_TITLE = {"decision": "new_title", "title": "Atomic-Turn"}
+client.post(
+    "/admin/scenarios",
+    json={"token": turn_token, "steps": TURN_STEPS, "structured": TURN_TITLE},
+)
+response = post_chat(
+    {"model": "m", "messages": [{"role": "user", "content": f"Frage ({turn_token})"}]}
+)
+assert_eq(
+    response["choices"][0]["message"]["content"],
+    "Einmalige Registrierung.",
+    "atomic turn steps",
+)
+structured_request_turn = {
+    "model": "m",
+    "messages": [{"role": "user", "content": f"Titel für ({turn_token})"}],
+    "tools": [{"function": {"name": "_ChatTitleDecision", "parameters": {}}}],
+}
+response = post_chat(structured_request_turn)
+assert_eq(
+    json.loads(
+        response["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
+    ),
+    TURN_TITLE,
+    "atomic turn structured args",
+)
+
 # admin listing + delete
 listing = client.get("/admin/scenarios").json()
 assert token in listing["tokens"], "listing tokens"

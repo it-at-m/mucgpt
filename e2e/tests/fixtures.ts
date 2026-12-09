@@ -29,7 +29,7 @@ function toSteps(answer: MockAnswer): MockStep[] {
  * message, so parallel tests cannot influence each other. Background model
  * calls (compliance checks, drafts) are answered by request shape and need
  * no registration; chat titles are keyed to the chat turn's token via
- * expectChatTitle.
+ * expectChatTurn or expectChatTitle.
  */
 class FakeLLM {
   readonly #tokens = new Map<string, string>();
@@ -47,6 +47,25 @@ class FakeLLM {
     const token = crypto.randomUUID();
     this.#tokens.set(question, token);
     await this.#register({ token, steps: toSteps(answer) });
+  }
+
+  /**
+   * Registers the chat turn with an atomic token: answer steps and the next
+   * generated title land under the same UUID, so the title always matches
+   * the sent message even with double registrations for the same question.
+   * Returns the unique title for chat-list assertions.
+   */
+  async expectChatTurn(question: string, turn: { answer: MockAnswer; title: string }): Promise<string> {
+    const token = crypto.randomUUID();
+    this.#tokens.set(question, token);
+    // Short UUID prefix first: even a truncated chat-list entry stays unique.
+    const uniqueTitle = `${token.slice(0, 8)} · ${turn.title}`;
+    await this.#register({
+      token,
+      steps: toSteps(turn.answer),
+      structured: { decision: "new_title", title: uniqueTitle },
+    });
+    return uniqueTitle;
   }
 
   async expectChatTitle(question: string, title: string): Promise<string> {

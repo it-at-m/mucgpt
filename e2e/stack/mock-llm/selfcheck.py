@@ -223,6 +223,58 @@ streamed = "".join(
 )
 assert "Fertig zusammengefasst." in streamed, f"stream token text: {streamed!r}"
 
+# multi-turn: the newest user message decides the turn's token
+second_token = "00000000-0000-0000-0000-000000000003"
+client.post(
+    "/admin/scenarios",
+    json={"token": second_token, "steps": [{"text": "Zweite Antwort."}]},
+)
+conversation = [
+    {"role": "user", "content": f"Erste Frage ({token})"},
+    {"role": "assistant", "content": "Fertig zusammengefasst."},
+    {"role": "user", "content": f"Zweite Frage ({second_token})"},
+]
+stream = client.post(
+    "/v1/chat/completions",
+    json={"model": "m", "stream": True, "messages": conversation},
+)
+streamed = "".join(
+    chunk["choices"][0]["delta"].get("content", "")
+    for line in stream.text.splitlines()
+    if line.startswith('data: {"')
+    for chunk in [json.loads(line[len("data: ") :])]
+    if chunk["choices"]
+)
+assert "Zweite Antwort." in streamed, f"multi-turn newest token: {streamed!r}"
+
+# tool continuation: no newer user message, the original token still applies
+continuation = [
+    {"role": "user", "content": f"Erste Frage ({token})"},
+    {
+        "role": "assistant",
+        "tool_calls": [
+            {
+                "id": "call_mock",
+                "type": "function",
+                "function": {"name": "summarize", "arguments": "{}"},
+            }
+        ],
+    },
+    {"role": "tool", "content": "tool output"},
+]
+stream = client.post(
+    "/v1/chat/completions",
+    json={"model": "m", "stream": True, "messages": continuation},
+)
+streamed = "".join(
+    chunk["choices"][0]["delta"].get("content", "")
+    for line in stream.text.splitlines()
+    if line.startswith('data: {"')
+    for chunk in [json.loads(line[len("data: ") :])]
+    if chunk["choices"]
+)
+assert "Fertig zusammengefasst." in streamed, f"tool continuation token: {streamed!r}"
+
 # admin listing + delete
 listing = client.get("/admin/scenarios").json()
 assert token in listing["tokens"], "listing tokens"

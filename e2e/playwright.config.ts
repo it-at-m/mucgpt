@@ -17,6 +17,7 @@ export default defineConfig({
   fullyParallel: true,
   retries: 0,
   timeout: 60_000,
+  reporter: [["html", { open: "never" }], ["list"]],
   use: {
     baseURL: BASE_URL,
     viewport: { width: 1920, height: 1080 },

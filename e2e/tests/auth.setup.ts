@@ -39,7 +39,9 @@ test("authenticate and store browser state", async ({ page }: { page: Page }) =>
   // 6) The first consent of the day opens the 'Was gibt's Neues?' release
   //    notes page; close it via its dismiss button when it appeared.
   const whatsNewHeading = page.getByRole("heading", { name: "Was gibt's Neues?" });
-  const greeting = page.getByText("Hallo Demo");
+  // The greeting follows the account's first name, so match it
+  // account-independently.
+  const greeting = page.getByText(/^Hallo /);
   await expect(whatsNewHeading.or(greeting).first()).toBeVisible();
   if (await whatsNewHeading.isVisible()) {
     const closeButton = page.getByRole("button", { name: "Schließen", exact: true });

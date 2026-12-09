@@ -67,10 +67,15 @@ def _content_strings(messages: list[dict[str, Any]]) -> list[str]:
 
 
 def _find_token(messages: list[dict[str, Any]]) -> str | None:
-    contents = "\n".join(_content_strings(messages))
-    for token in list(scenarios) + list(structured_by_token):
-        if token in contents:
-            return token
+    # Newest message first: a multi-turn conversation carries every turn's
+    # token in its history, so the newest user message must decide the turn.
+    # Tool continuations have no newer user message and still resolve to the
+    # original question's token.
+    for message in reversed(messages):
+        contents = "\n".join(_content_strings([message]))
+        for token in list(scenarios) + list(structured_by_token):
+            if token and token in contents:
+                return token
     return None
 
 

@@ -8,6 +8,11 @@
 # with empty databases and freshly applied migrations. Everything else —
 # gateway, Keycloak, frontend, core, assistant service — is the real stack.
 #
+# The environment pins below make the disposable databases and caches
+# deterministic even when stack/.env carries nested overrides (env vars beat
+# the mounted config; environment beats env_file) — without them an E2E run
+# could migrate and write a developer database or cache.
+#
 # Usage (from the stack/ directory):
 #   podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
 #     up -d --wait --build --force-recreate --renew-anon-volumes \
@@ -29,10 +34,46 @@ services:
   core-service:
     volumes:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
+    environment:
+      - MUCGPT_CORE_DB__HOST=checkpoint-postgres
+      - MUCGPT_CORE_DB__PORT=5432
+      - MUCGPT_CORE_DB__NAME=checkpoints
+      - MUCGPT_CORE_DB__USER=admin
+      - MUCGPT_CORE_DB__PASSWORD=admin
+      - MUCGPT_CORE_REDIS__HOST=valkey
+      - MUCGPT_CORE_REDIS__PORT=6379
+      - MUCGPT_CORE_REDIS__USERNAME=default
+      - MUCGPT_CORE_REDIS__PASSWORD=password
 
   core-migrations:
     volumes:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
+    environment:
+      - MUCGPT_CORE_DB__HOST=checkpoint-postgres
+      - MUCGPT_CORE_DB__PORT=5432
+      - MUCGPT_CORE_DB__NAME=checkpoints
+      - MUCGPT_CORE_DB__USER=admin
+      - MUCGPT_CORE_DB__PASSWORD=admin
+
+  assistant-service:
+    environment:
+      - MUCGPT_ASSISTANT_DB__HOST=postgres
+      - MUCGPT_ASSISTANT_DB__PORT=5432
+      - MUCGPT_ASSISTANT_DB__NAME=assistants
+      - MUCGPT_ASSISTANT_DB__USER=admin
+      - MUCGPT_ASSISTANT_DB__PASSWORD=admin
+      - MUCGPT_ASSISTANT_REDIS__HOST=valkey
+      - MUCGPT_ASSISTANT_REDIS__PORT=6379
+      - MUCGPT_ASSISTANT_REDIS__USERNAME=default
+      - MUCGPT_ASSISTANT_REDIS__PASSWORD=password
+
+  assistant-migrations:
+    environment:
+      - MUCGPT_ASSISTANT_DB__HOST=postgres
+      - MUCGPT_ASSISTANT_DB__PORT=5432
+      - MUCGPT_ASSISTANT_DB__NAME=assistants
+      - MUCGPT_ASSISTANT_DB__USER=admin
+      - MUCGPT_ASSISTANT_DB__PASSWORD=admin
 
   postgres:
     volumes:

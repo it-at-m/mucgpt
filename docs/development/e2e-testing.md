@@ -82,6 +82,16 @@ Defaults are tuned for fast failure feedback: actions and assertions time out af
 
 A setup test (`tests/auth.setup.ts`) creates an authenticated browser state that all other tests reuse; how it works is documented in the test itself.
 
+## Stopping the stack
+
+Tear the E2E stack down with the same override files it was started with; compose only manages the services its `-f` files declare, so a plain `down` from `stack/` would leave the `fake-llm` container running as an orphan.
+
+```bash
+podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml down   # No `-v`!
+```
+
+This removes the containers and networks. The disposable databases are anonymous volumes; leftovers are inert and `docker volume prune` cleans them. Never add `-v`/`--volumes`: the merged compose file still declares the real named volumes (`postgres-data`, `checkpoint-postgres-data`), so it would delete your real stack data. After the teardown, the next normal `podman compose up` from any checkout starts the regular stack again.
+
 ## Artifacts
 
 All generated artifacts are gitignored: `e2e/.auth/` (browser state), `e2e/test-results/` (traces and failure artifacts), and `e2e/playwright-report/` (HTML report).

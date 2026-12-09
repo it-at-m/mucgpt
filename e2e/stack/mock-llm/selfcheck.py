@@ -1,11 +1,44 @@
 """Self-check for the mock LLM: uv run --with fastapi==0.162.2 --with httpx==0.28.1 python selfcheck.py"""
 
 import json
+from pathlib import Path
 
-from app import DEFAULT_TITLE_ARGS, app
+from app import DEFAULT_TITLE_ARGS, REGENERATION_MARKER, app
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
+
+
+def check_regeneration_marker_contract() -> None:
+    """The mock keys its keep-title default on a string that the core's
+    chat-title prompt must compose; drift on either side would silently rename
+    chats a test never registered. Verify the marker textually."""
+    router_path = (
+        Path(__file__).resolve().parents[3]
+        / "mucgpt-core-service"
+        / "app"
+        / "api"
+        / "routers"
+        / "generation_router.py"
+    )
+    if not router_path.is_file():
+        print(
+            f"WARNING: {router_path} not found (moved, renamed, or this script runs "
+            "outside a repo checkout). The title-regeneration marker contract check "
+            f"was skipped; the mock's keep-title default may silently drift from the "
+            "core chat-title prompt."
+        )
+        return
+    if REGENERATION_MARKER not in router_path.read_text(encoding="utf-8"):
+        raise AssertionError(
+            f"{router_path} no longer contains the title-regeneration marker "
+            f"{REGENERATION_MARKER!r}: update REGENERATION_MARKER in "
+            "e2e/stack/mock-llm/app.py or the 'Current chat title' section header in "
+            "generation_router.py::_build_chat_title_user_content, then rerun this selfcheck."
+        )
+
+
+check_regeneration_marker_contract()
 
 
 def post_chat(body: dict) -> dict:

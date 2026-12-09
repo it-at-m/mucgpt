@@ -65,7 +65,10 @@ DEFAULT_TITLE_ARGS = {"decision": "new_title", "title": "Mock-Titel"}
 KEEP_TITLE_ARGS = {"decision": "keep_title", "title": None}
 
 # The core's title-regeneration prompt embeds the current title under this
-# heading; a first title generation has no such section.
+# heading; a first title generation has no such section. The heading is
+# composed in mucgpt-core-service/app/api/routers/generation_router.py
+# (_build_chat_title_user_content) — selfcheck.py verifies that this marker
+# still matches that prompt text.
 REGENERATION_MARKER = "Current chat title:"
 
 

@@ -127,10 +127,29 @@ export class FakeLLM {
     const token = this.#tokens.get(question);
     if (!token) throw new Error(`no answer registered for question: ${question}`);
     const composer = resolveComposer(target);
+    const page = "goto" in target ? target : target.page();
     // The token goes first: the title prompt truncates the question after
     // 2000 characters and would cut a trailing token off a long question.
-    await composer.fill(`(mock: ${token}) ${question}`);
-    await composer.press("Enter");
+    const text = `(mock: ${token}) ${question}`;
+    // The chat input component remounts while a settling page loads its
+    // settings; a fill racing that remount is silently lost and Enter would
+    // submit an empty composer. Retrying the whole attempt until the
+    // submitted message shows up in the answer list keeps send() deterministic
+    // under that race.
+    let lastError: unknown = new Error(`no send attempt succeeded for: ${question}`);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        await composer.fill(text);
+        await expect(composer).toHaveValue(text, { timeout: 2_000 });
+        await composer.press("Enter");
+        // the echoed user message proves the submit survived the remount
+        await expect(page.getByText(text)).toBeVisible({ timeout: 3_000 });
+        return;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw new Error(`chat composer did not accept the message after 5 attempts: ${lastError}`);
   }
 
   async ask(target: SendTarget, question: string, answer: MockAnswer): Promise<void> {

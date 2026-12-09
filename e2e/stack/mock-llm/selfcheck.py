@@ -531,6 +531,20 @@ assert_eq(
     "token-keyed compliance verdict",
 )
 
+# registration guard: structured without token or schema name is rejected,
+# and a rejected update leaves both registries untouched
+before = client.get("/admin/scenarios").json()
+response = client.post(
+    "/admin/scenarios",
+    json={"structured": {"verdict": "passed"}},
+)
+assert_eq(response.status_code, 400, "structured without key rejected")
+assert_eq(
+    client.get("/admin/scenarios").json(),
+    before,
+    "rejected registration changes nothing",
+)
+
 # admin listing + delete
 listing = client.get("/admin/scenarios").json()
 assert token in listing["tokens"], "listing tokens"

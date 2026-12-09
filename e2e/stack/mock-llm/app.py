@@ -379,6 +379,10 @@ async def register_scenario(body: dict[str, Any]) -> dict[str, bool]:
         raise HTTPException(
             status_code=400, detail="token and name are mutually exclusive"
         )
+    if structured_args is not None and token is None and name is None:
+        raise HTTPException(
+            status_code=400, detail="structured requires a token or a schema name"
+        )
     if token is None and structured_args is None:
         raise HTTPException(status_code=400, detail="token or structured is required")
     if name is not None and structured_args is None:

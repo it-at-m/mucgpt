@@ -105,6 +105,21 @@ class FakeLLM {
     await this.#register({ name: schemaName, structured: args });
   }
 
+  /**
+   * Prepares a compliance-screened prompt: the returned string embeds a
+   * turn token, and the mock answers every structured compliance call whose
+   * messages contain that token with the given decision (keyed like chat
+   * titles, so parallel tests stay isolated). The test places the returned
+   * string into the relevant UI field (e.g. the assistant's system prompt)
+   * and triggers the check itself; the helper knows nothing about the flow
+   * around it.
+   */
+  async expectCompliance(description: string, decision: "passed" | "high_risk_detected"): Promise<string> {
+    const token = crypto.randomUUID();
+    await this.#register({ token, structured: { verdict: decision } });
+    return `${description} (mock: ${token})`;
+  }
+
   async send(target: SendTarget, question: string): Promise<void> {
     const token = this.#tokens.get(question);
     if (!token) throw new Error(`no answer registered for question: ${question}`);

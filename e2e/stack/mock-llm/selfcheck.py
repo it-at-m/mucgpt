@@ -511,6 +511,26 @@ assert_eq(
     "structured scoping: old token's args not replayed",
 )
 
+# token-keyed compliance decisions (the expectCompliance fixture contract):
+# every structured compliance call whose messages contain the token gets the
+# registered verdict, regardless of schema
+compliance_token = "00000000-0000-0000-0000-000000000007"
+client.post(
+    "/admin/scenarios",
+    json={"token": compliance_token, "structured": {"verdict": "passed"}},
+)
+response = post_chat(
+    json_mode_request(
+        f"Here is the system prompt to be evaluated:\nBEGIN ASSISTANT SYSTEM PROMPT\n[Bescheidhilfe (mock: {compliance_token})]\nEND ASSISTANT SYSTEM PROMPT",
+        "_ComplianceVerdictResponse",
+    )
+)
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    {"verdict": "passed"},
+    "token-keyed compliance verdict",
+)
+
 # admin listing + delete
 listing = client.get("/admin/scenarios").json()
 assert token in listing["tokens"], "listing tokens"

@@ -2,7 +2,7 @@ import { test as base, expect, type Locator, type Page } from "@playwright/test"
 
 const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? "http://localhost:9000";
 
-const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument hoch";
+export const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument hoch";
 
 type SendTarget = Page | Locator;
 
@@ -13,13 +13,16 @@ function resolveComposer(target: SendTarget): Locator {
 }
 
 type MockStep = { text?: string; toolCall?: { name: string; args: object } };
-type MockAnswer = string | { reply?: string; toolCall?: { name: string; args: object } };
+type MockAnswer =
+  | string
+  | { reply?: string; toolCall?: { name: string; args: object }; toolCalls?: Array<{ name: string; args: object }> };
 
 type StructuredDecision = { decision: "new_title" | "keep_title"; title: string | null };
 
 function toSteps(answer: MockAnswer): MockStep[] {
   if (typeof answer === "string") return [{ text: answer }];
   const steps: MockStep[] = [];
+  for (const toolCall of answer.toolCalls ?? []) steps.push({ toolCall });
   if (answer.toolCall) steps.push({ toolCall: answer.toolCall });
   steps.push({ text: answer.reply ?? "" });
   return steps;
@@ -46,7 +49,7 @@ function buildTitle(shortId: string, title: string): StructuredDecision {
  * no registration; chat titles are keyed to the chat turn's token via
  * expectChatTurn or expectChatTitle.
  */
-class FakeLLM {
+export class FakeLLM {
   readonly #tokens = new Map<string, string>();
 
   async #register(body: object): Promise<void> {

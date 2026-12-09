@@ -76,10 +76,21 @@ REGENERATION_MARKER = "Current chat title:"
 
 
 def _title_default(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    # The marker counts only as a section header: the core composes
+    # "Current chat title:\n<old title>" as its own "\n\n"-separated
+    # paragraph. An ordinary question merely mentioning the phrase stays a
+    # first-title request.
     return (
-        KEEP_TITLE_ARGS
-        if any(REGENERATION_MARKER in part for part in _content_strings(messages))
-        else DEFAULT_TITLE_ARGS
+        KEEP_TITLE_ARGS if _has_regeneration_section(messages) else DEFAULT_TITLE_ARGS
+    )
+
+
+def _has_regeneration_section(messages: list[dict[str, Any]]) -> bool:
+    return any(
+        any(
+            segment.startswith(REGENERATION_MARKER) for segment in content.split("\n\n")
+        )
+        for content in _content_strings(messages)
     )
 
 

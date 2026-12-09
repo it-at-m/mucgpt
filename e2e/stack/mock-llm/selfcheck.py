@@ -451,6 +451,29 @@ assert_eq(
     "unregistered first title proposes rename",
 )
 
+# the marker counts only as a section header: a first question merely
+# mentioning the phrase stays on the first-title path
+response = post_chat(
+    {
+        "model": "m",
+        "messages": [
+            {
+                "role": "user",
+                "content": "Erkläre mir den Abschnitt Current chat title: aus der E2E-Doku",
+            }
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "_ChatTitleDecision", "schema": {}},
+        },
+    }
+)
+assert_eq(
+    json.loads(response["choices"][0]["message"]["content"]),
+    DEFAULT_TITLE_ARGS,
+    "inline marker mention stays first-title",
+)
+
 # unregistered second chat turn: only the newest user message decides, so the
 # turn-1 registration must not replay for an unregistered follow-up question
 stream = client.post(

@@ -9,7 +9,7 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent.deep_agent import _ConfiguredLangChainDeepAgentGraph
-from agent.tool_limits import tool_run_limit_middleware
+from agent.tool_limits import MultiToolRunLimitMiddleware, tool_run_limit_middleware
 from agent.tools.approval import approval_metadata
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import ResolvedPrompt
@@ -233,3 +233,30 @@ def test_explicit_unlimited_tool_has_no_limiter():
 
     search.metadata = {"run_limit": None}
     assert tool_run_limit_middleware([search]) == {}
+
+
+def test_multi_tool_limiter_tracks_independent_budgets_and_approval_decisions():
+    limiter = MultiToolRunLimitMiddleware(
+        {"search": 2, "info": 1},
+        middleware_name="BuiltinToolRunLimitsMiddleware",
+    )
+    batch = tool_calls("search-one", "search-two", "search-three")
+    batch.tool_calls.extend(tool_calls("info-one", "info-two", name="info").tool_calls)
+    state = {
+        "messages": [batch],
+        "thread_tool_call_count": {},
+        "run_tool_call_count": {},
+    }
+
+    updates = limiter.after_model(state, runtime=None)
+
+    assert updates is not None
+    assert updates["thread_tool_call_count"] == {"search": 2, "info": 1}
+    assert updates["run_tool_call_count"] == {"search": 3, "info": 2}
+    assert {message.tool_call_id for message in updates["messages"]} == {
+        "search-three",
+        "info-two",
+    }
+    assert limiter.allows(state, batch.tool_calls[0])
+    assert not limiter.allows(state, batch.tool_calls[2])
+    assert not limiter.allows(state, batch.tool_calls[4])

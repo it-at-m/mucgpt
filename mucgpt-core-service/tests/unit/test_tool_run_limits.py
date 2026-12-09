@@ -46,8 +46,9 @@ def make_graph(monkeypatch, responses, *, approval=False, info_run_limit=None):
         return "Server information"
 
     search.metadata = {**approval_metadata(approval, "public"), "run_limit": 2}
+    info.metadata = approval_metadata(approval, "public")
     if info_run_limit is not None:
-        info.metadata = {"run_limit": info_run_limit}
+        info.metadata["run_limit"] = info_run_limit
     model = ToolCallingModel(messages=iter(responses))
     monkeypatch.setattr("agent.middleware.ModelRegistry.get_model", lambda *_a: model)
     monkeypatch.setattr(
@@ -197,6 +198,31 @@ async def test_rejected_calls_count_and_blocked_calls_skip_approval(monkeypatch)
     assert sorted(ids) == ["one", "three", "two"]
 
 
+@pytest.mark.asyncio
+async def test_approval_skips_over_budget_calls_per_tool(monkeypatch):
+    batch = tool_calls("search-one", "search-two", "search-three")
+    batch.tool_calls.extend(tool_calls("info-one", "info-two", name="info").tool_calls)
+    graph, config, called, _saver = make_graph(
+        monkeypatch,
+        [batch, AIMessage("done")],
+        approval=True,
+        info_run_limit=1,
+    )
+
+    await run(graph, config)
+
+    pending = await graph.get_pending_approvals(config)
+    assert [(approval.tool_name, approval.tool_call_id) for approval in pending] == [
+        ("search", "search-one"),
+        ("search", "search-two"),
+        ("info", "info-one"),
+    ]
+    await run(graph, config, resume=True, decisions=[{"type": "approve"}] * 3)
+
+    assert sorted(called) == ["info", "search", "search"]
+    assert await graph.get_pending_approvals(config) == []
+
+
 def test_tools_sharing_a_name_share_the_strictest_limit():
     @tool
     def search() -> str:
@@ -210,9 +236,10 @@ def test_tools_sharing_a_name_share_the_strictest_limit():
 
     search.metadata = {"run_limit": 4}
     other_search.metadata = {"run_limit": 2}
-    limiters = tool_run_limit_middleware([search, other_search])
-    assert list(limiters) == ["search"]
-    assert limiters["search"].run_limit == 2
+    limiter = tool_run_limit_middleware([search, other_search])
+    assert isinstance(limiter, MultiToolRunLimitMiddleware)
+    assert limiter.tool_limits == {"search": 2}
+    assert limiter.name == "ConfiguredToolRunLimitsMiddleware"
 
 
 def test_unconfigured_tools_use_the_shared_default_limit():
@@ -221,8 +248,9 @@ def test_unconfigured_tools_use_the_shared_default_limit():
         """Search documents."""
         return ""
 
-    limiters = tool_run_limit_middleware([search])
-    assert limiters["search"].run_limit == 10
+    limiter = tool_run_limit_middleware([search])
+    assert isinstance(limiter, MultiToolRunLimitMiddleware)
+    assert limiter.tool_limits == {"search": 10}
 
 
 def test_explicit_unlimited_tool_has_no_limiter():
@@ -232,7 +260,7 @@ def test_explicit_unlimited_tool_has_no_limiter():
         return ""
 
     search.metadata = {"run_limit": None}
-    assert tool_run_limit_middleware([search]) == {}
+    assert tool_run_limit_middleware([search]) is None
 
 
 def test_multi_tool_limiter_tracks_independent_budgets_and_approval_decisions():
@@ -260,3 +288,30 @@ def test_multi_tool_limiter_tracks_independent_budgets_and_approval_decisions():
     assert limiter.allows(state, batch.tool_calls[0])
     assert not limiter.allows(state, batch.tool_calls[2])
     assert not limiter.allows(state, batch.tool_calls[4])
+
+
+def test_builtin_and_configured_limiters_can_share_agent_state():
+    builtin_limiter = MultiToolRunLimitMiddleware(
+        {"grep": 2}, middleware_name="BuiltinToolRunLimitsMiddleware"
+    )
+    configured_limiter = MultiToolRunLimitMiddleware(
+        {"search": 1}, middleware_name="ConfiguredToolRunLimitsMiddleware"
+    )
+    batch = tool_calls("grep-one", "grep-two", name="grep")
+    batch.tool_calls.extend(tool_calls("search-one", name="search").tool_calls)
+    state = {
+        "messages": [batch],
+        "thread_tool_call_count": {},
+        "run_tool_call_count": {},
+    }
+
+    builtin_updates = builtin_limiter.after_model(state, runtime=None)
+    assert builtin_updates is not None
+    state.update(builtin_updates)
+    configured_updates = configured_limiter.after_model(state, runtime=None)
+
+    assert configured_updates is not None
+    state.update(configured_updates)
+    assert state["thread_tool_call_count"] == {"grep": 2, "search": 1}
+    assert state["run_tool_call_count"] == {"grep": 2, "search": 1}
+    assert builtin_limiter.name != configured_limiter.name

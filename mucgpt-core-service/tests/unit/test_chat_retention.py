@@ -37,8 +37,11 @@ class RetentionCutoffTests(unittest.TestCase):
 
 class RetentionCommandTests(unittest.TestCase):
     def test_command_defaults_to_dry_run_and_accepts_apply(self):
-        parser = build_parser()
-        defaults = parser.parse_args([])
+        with patch.dict("os.environ", {}, clear=False) as environment:
+            environment.pop("CHAT_RETENTION_MONTHS", None)
+            environment.pop("CHAT_RETENTION_BATCH_SIZE", None)
+            parser = build_parser()
+            defaults = parser.parse_args([])
         self.assertEqual(defaults.months, 6)
         self.assertEqual(defaults.batch_size, 100)
         self.assertTrue(defaults.dry_run)

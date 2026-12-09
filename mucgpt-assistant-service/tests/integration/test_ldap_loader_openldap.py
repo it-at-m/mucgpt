@@ -179,10 +179,19 @@ def _ensure_seeded(
             if not connection.bind():
                 last_error = connection.last_error or "bind failed"
             else:
+                add_failures: dict[str, dict] = {}
                 for dn, attributes in SEED_ENTRIES:
                     # Re-adding is harmless: a retry only has to complete the
                     # tree, the search below is the actual readiness check.
-                    connection.add(dn, attributes=attributes)
+                    if not connection.add(dn, attributes=attributes):
+                        # ldap3 types `result` loosely; snapshot only the
+                        # fields the failure message needs.
+                        result = connection.result or {}
+                        add_failures[dn] = {
+                            "description": result.get("description"),
+                            "result": result.get("result"),
+                            "message": result.get("message", ""),
+                        }
                 connection.search(
                     _SEARCH_BASE,
                     "(objectClass=organizationalUnit)",
@@ -192,7 +201,16 @@ def _ensure_seeded(
                 found_dns = {entry.entry_dn for entry in connection.entries}
                 if expected_dns <= found_dns:
                     return
-                last_error = f"missing entries: {sorted(expected_dns - found_dns)}"
+                missing = sorted(expected_dns - found_dns)
+                reasons = "; ".join(
+                    f"{dn}: {result.get('description') or result.get('result', '?')}"
+                    f" ({result.get('message', '')})"
+                    for dn in missing
+                    if (result := add_failures.get(dn))
+                )
+                last_error = f"missing entries: {missing}" + (
+                    f" — add: {reasons}" if reasons else ""
+                )
         except Exception as exc:  # noqa: BLE001 — server may still be starting
             last_error = exc
         finally:

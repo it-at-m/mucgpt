@@ -3,6 +3,14 @@ from abc import ABC, abstractmethod
 from fastapi import UploadFile
 
 
+class ParserResponseError(RuntimeError):
+    """The parser returned a response the backend cannot use.
+
+    Separate from upload and extraction-size errors so routes can report an
+    upstream parsing failure instead of a storage failure.
+    """
+
+
 class ParserBackend(ABC):
     """Abstract base class for file parsing backends."""
 

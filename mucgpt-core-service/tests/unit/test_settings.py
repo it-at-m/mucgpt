@@ -9,6 +9,8 @@ import pytest
 from pydantic import ValidationError
 
 from config.settings import (
+    DBConfig,
+    DocumentConfig,
     MCPTransport,
     ModelsConfig,
     ParserBackendType,
@@ -138,6 +140,59 @@ class TestSettings:
             settings = Settings()
             assert len(settings.models) == 0
             assert settings.unauthorized_user_redirect_url == ""
+
+    def test_document_timeout_defaults_and_fractional_seconds(self):
+        defaults = DocumentConfig()
+        assert defaults.ingestion_timeout == 300.0
+        assert defaults.deletion_timeout == 90.0
+        assert defaults.cleanup_timeout == 60.0
+        assert DocumentConfig(cleanup_timeout=0.25).cleanup_timeout == 0.25
+
+    def test_db_statement_timeout_must_fit_postgres(self):
+        # PostgreSQL stores the value in a signed 32-bit millisecond field.
+        assert DBConfig(statement_timeout=0.25)
+        assert DBConfig(statement_timeout=2_147_483.647)
+        with pytest.raises(ValidationError, match="statement_timeout"):
+            DBConfig(statement_timeout=2_147_484)
+
+    def test_document_recovery_defaults_bound_the_sweep(self):
+        defaults = DocumentConfig()
+        assert defaults.recovery_enabled is True
+        assert defaults.recovery_interval_seconds == 300.0
+        assert defaults.recovery_stale_after_seconds == 900.0
+        assert defaults.recovery_batch_size == 50
+        # A row must stay untouched while a queued store write may still settle.
+        assert defaults.recovery_stale_after_seconds > defaults.cleanup_timeout
+
+    def test_db_pool_settings_bound_each_process_pool(self):
+        defaults = DBConfig()
+        assert (defaults.pool_min_size, defaults.pool_max_size) == (4, 20)
+        assert defaults.pool_timeout == 30.0
+        assert defaults.connect_timeout == 10.0
+        assert defaults.statement_timeout == 60.0
+        sized = DBConfig(pool_max_size=8, pool_timeout=5, connect_timeout=2.5)
+        assert (sized.pool_max_size, sized.pool_timeout) == (8, 5.0)
+        assert sized.connect_timeout == 2.5
+
+    def test_db_pool_size_range_is_rejected_at_load(self):
+        assert DBConfig(pool_min_size=4, pool_max_size=4)
+        with pytest.raises(ValidationError, match="pool_min_size"):
+            DBConfig(pool_min_size=5, pool_max_size=4)
+
+    @pytest.mark.parametrize(
+        "field_name",
+        [
+            "ingestion_timeout",
+            "deletion_timeout",
+            "cleanup_timeout",
+        ],
+    )
+    @pytest.mark.parametrize("invalid_value", [float("nan"), float("inf"), 0.0])
+    def test_document_timeouts_reject_non_finite_and_non_positive_values(
+        self, field_name, invalid_value
+    ):
+        with pytest.raises(ValidationError):
+            DocumentConfig(**{field_name: invalid_value})
 
     def test_sso_role_defaults_are_unset(self):
         """Test SSO role defaults remain open unless explicitly configured."""

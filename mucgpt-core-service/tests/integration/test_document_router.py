@@ -6,6 +6,7 @@ from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
+import anyio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -23,10 +24,12 @@ from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
     FileStoreManager,
+    create_document_backend,
     get_document_namespace,
 )
 from database.database_models import Base, Document
 from database.document_repo import DOCUMENT_LIMIT, DocumentRepository
+from parsing.base import ParserResponseError
 
 pytestmark = pytest.mark.integration
 
@@ -68,6 +71,17 @@ def upload_api(monkeypatch):
     service = services.DocumentIngestionService(
         session_factory, DocumentConfig(preview_max_chars=10)
     )
+
+    async def fake_fenced_store_write(user_id, document_id, storage_key, text, **_):
+        async with session_factory() as session:
+            row = await DocumentRepository(session).get_document(user_id, document_id)
+        if row is None or row.status != "processing":
+            raise services.DocumentStorageError(
+                "Document is no longer accepting an ingestion write"
+            )
+        return await create_document_backend(user_id).awrite(storage_key, text)
+
+    monkeypatch.setattr(services, "document_store_write", fake_fenced_store_write)
     factory = MagicMock(return_value=service)
     monkeypatch.setattr(document_router, "DocumentIngestionService", factory)
     monkeypatch.setattr(
@@ -266,6 +280,7 @@ def test_parser_http_error_mapping_compensates_and_hides_payload(upload_api, sta
         (httpx.ReadTimeout("secret timeout"), 504),
         (httpx.ConnectError("secret connection"), 502),
         (httpx.RemoteProtocolError("secret protocol"), 502),
+        (ParserResponseError("Xberg response exceeds the byte limit"), 502),
         (RuntimeError("secret internal failure"), 500),
     ],
 )
@@ -279,12 +294,33 @@ def test_parser_failures_compensate_and_hide_internals(upload_api, error, expect
     assert store.search(get_document_namespace(owner.user_id)) == []
 
 
+def test_document_operation_timeout_returns_a_sanitized_gateway_timeout(upload_api):
+    client, service, parser, engine, store, owner, _ = upload_api
+    service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=1)
+
+    reached_parser = anyio.Event()
+
+    async def parse(_):
+        reached_parser.set()
+        await anyio.sleep_forever()
+
+    parser.parse.side_effect = parse
+    response = post_document(client)
+    # Without this the deadline could expire before parsing and the test would
+    # still see the expected 504.
+    assert reached_parser.is_set()
+    assert response.status_code == 504
+    assert response.json() == {"detail": "Document processing timed out."}
+    assert rows(engine) == []
+    assert store.search(get_document_namespace(owner.user_id)) == []
+
+
 def test_failed_storage_returns_safe_error_and_releases_slot(upload_api, monkeypatch):
     client, _, _, engine, store, owner, _ = upload_api
     monkeypatch.setattr(
         services,
-        "create_document_backend",
-        lambda _: MagicMock(awrite=AsyncMock(return_value=MagicMock(error="secret"))),
+        "document_store_write",
+        AsyncMock(return_value=MagicMock(error="secret")),
     )
     response = post_document(client)
     assert response.status_code == 500

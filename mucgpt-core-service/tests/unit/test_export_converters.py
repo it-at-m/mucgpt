@@ -188,7 +188,8 @@ def test_convert_export_normalizes_html_before_dispatch(
     )
     convert_export(request)
     mock_pdf_converter.assert_called_once_with(
-        '<p>a</p><img alt="L" src="https://www.muenchen.de/i.png"/><a>x</a>'
+        '<p>a</p><img alt="L" src="https://www.muenchen.de/i.png"/><a>x</a>',
+        {"forbidden": 0, "unsupported": 0, "too_large": 0, "error": 0},
     )
 
 
@@ -197,18 +198,26 @@ def test_dispatch_returns_mimetype_and_filename(
     monkeypatch: pytest.MonkeyPatch,
     mock_pdf_converter: MagicMock,
 ) -> None:
-    monkeypatch.setattr("export.converter.convert_docx", lambda md: b"docx")
+    monkeypatch.setattr("export.converter.convert_docx", lambda *args: b"docx")
     monkeypatch.setattr("export.converter.convert_xlsx", lambda html: b"xlsx")
 
     request = ExportRequest(html="h", target="pdf")
-    data, mimetype, filename = convert_export(request)
+    data, mimetype, filename, image_failures = convert_export(request)
     assert data == b"pdf"
     assert mimetype == "application/pdf"
     assert filename == "canvas.pdf"
-    mock_pdf_converter.assert_called_once_with("h")
+    assert image_failures == {
+        "forbidden": 0,
+        "unsupported": 0,
+        "too_large": 0,
+        "error": 0,
+    }
+    mock_pdf_converter.assert_called_once_with(
+        "h", {"forbidden": 0, "unsupported": 0, "too_large": 0, "error": 0}
+    )
 
     request.target = "docx"
-    data, mimetype, filename = convert_export(request)
+    data, mimetype, filename, image_failures = convert_export(request)
     assert data == b"docx"
     assert (
         mimetype
@@ -217,7 +226,7 @@ def test_dispatch_returns_mimetype_and_filename(
     assert filename == "canvas.docx"
 
     request.target = "xlsx"
-    data, mimetype, filename = convert_export(request)
+    data, mimetype, filename, image_failures = convert_export(request)
     assert data == b"xlsx"
     assert (
         mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -426,17 +435,18 @@ def test_pdf_url_fetcher_serves_data_uris_and_allowlisted_hosts_only(
 ) -> None:
     from unittest.mock import patch
 
-    from export.pdf_converter import _url_fetcher
+    from export.pdf_converter import ExportURLFetcher
 
+    fetcher = ExportURLFetcher()
     with patch(
         "export.pdf_converter.fetch_allowed_image",
         lambda url: (b"\xff\xd8png", "image/png"),
     ):
-        response = _url_fetcher.fetch("https://www.muenchen.de/img.jpg")
+        response = fetcher.fetch("https://www.muenchen.de/img.jpg")
         assert response.read() == b"\xff\xd8png"
         assert response.content_type == "image/png"
 
-    _url_fetcher.fetch("data:image/png;base64,iVBORw0KGgo=")
+    fetcher.fetch("data:image/png;base64,iVBORw0KGgo=")
     for url in (
         "data:text/plain,hello",
         "data:text/html,<b>x</b>",
@@ -446,7 +456,7 @@ def test_pdf_url_fetcher_serves_data_uris_and_allowlisted_hosts_only(
         "https://evil.example.com/img.jpg",
     ):
         with pytest.raises(ValueError):
-            _url_fetcher.fetch(url)
+            fetcher.fetch(url)
 
 
 @pytest.mark.unit
@@ -474,7 +484,7 @@ def test_pdf_conversion_uses_the_restricted_fetcher(
     """Pin the wiring: the restricted fetcher and the link stylesheet must be
     passed on the convert_pdf render path itself, not only in a side render."""
     import export.pdf_converter as pdf_converter
-    from export.pdf_converter import _url_fetcher, convert_pdf
+    from export.pdf_converter import convert_pdf
 
     rendered: dict[str, object] = {"url_fetcher": None}
 
@@ -489,10 +499,12 @@ def test_pdf_conversion_uses_the_restricted_fetcher(
     monkeypatch.setattr(pdf_converter, "HTML", SpyHTML)
 
     assert convert_pdf("<p>text</p>") == b"%PDF-"
-    assert rendered["url_fetcher"] is _url_fetcher
+    assert isinstance(rendered["url_fetcher"], pdf_converter.ExportURLFetcher)
     stylesheets = rendered["stylesheets"]
+    assert isinstance(stylesheets, list)
     assert len(stylesheets) == 1
     assert "0563C1" in pdf_converter._BASE_CSS
+    assert "max-width: 100%" in pdf_converter._BASE_CSS
 
 
 @pytest.mark.integration
@@ -502,7 +514,7 @@ def test_pdf_conversion_uses_the_restricted_fetcher(
 def test_pdf_conversion_ignores_external_resources(tmp_path) -> None:
     from weasyprint import HTML
 
-    from export.pdf_converter import _url_fetcher, convert_pdf
+    from export.pdf_converter import ExportURLFetcher, convert_pdf
 
     leak_css = tmp_path / "leak.css"
     leak_css.write_text("@page { size: 100mm 200mm }")
@@ -514,7 +526,7 @@ def test_pdf_conversion_ignores_external_resources(tmp_path) -> None:
     data = convert_pdf(html)
     assert data[:5] == b"%PDF-"
 
-    page = HTML(string=html, url_fetcher=_url_fetcher).render().pages[0]
+    page = HTML(string=html, url_fetcher=ExportURLFetcher()).render().pages[0]
     assert page.height > 1000
 
 
@@ -720,7 +732,7 @@ def test_image_fetcher_fetches_allowlisted_image(
 
     from PIL import Image
 
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     buffer = _io.BytesIO()
     Image.new("RGB", (5, 5), (9, 9, 9)).save(buffer, format="JPEG", quality=70)
@@ -731,14 +743,14 @@ def test_image_fetcher_fetches_allowlisted_image(
         "https://www.muenchen.de/img1.jpg", transport=transport
     )
 
-    assert result is not None
+    assert not isinstance(result, FetchFailure)
     assert result[0] == png_bytes
     assert result[1] == "image/jpeg"
 
 
 @pytest.mark.unit
 def test_image_fetcher_rejects_non_allowlisted_sources(allowlisted_settings) -> None:
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     for url in (
         "https://evil.example.com/img.jpg",
@@ -746,14 +758,14 @@ def test_image_fetcher_rejects_non_allowlisted_sources(allowlisted_settings) -> 
         "https://www.muenchen.de:8443/img.jpg",
         "https://user@www.muenchen.de/img.jpg",
     ):
-        assert fetch_allowed_image(url) is None
+        assert fetch_allowed_image(url) == FetchFailure(reason="error")
 
 
 @pytest.mark.unit
 def test_image_fetcher_matches_glob_subdomain_but_not_lookalikes(
     glob_allowlisted_settings,
 ) -> None:
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     transport = _mock_image_transport(200, b"\xff\xd8jpeg", "image/jpeg")
     allowed = fetch_allowed_image(
@@ -767,21 +779,20 @@ def test_image_fetcher_matches_glob_subdomain_but_not_lookalikes(
         "https://company-de.example.com/img.jpg",
         "https://company.de.evil.example.com/img.jpg",
     ):
-        assert fetch_allowed_image(url) is None
+        assert fetch_allowed_image(url) == FetchFailure(reason="error")
 
 
 @pytest.mark.unit
 def test_image_fetcher_rejects_cross_domain_redirects(
     allowlisted_settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     transport = _mock_image_transport(302, b"https://evil.example.com/next.jpg")
 
-    assert (
-        fetch_allowed_image("https://www.muenchen.de/img1.jpg", transport=transport)
-        is None
-    )
+    assert fetch_allowed_image(
+        "https://www.muenchen.de/img1.jpg", transport=transport
+    ) == FetchFailure(reason="error")
 
 
 @pytest.mark.unit
@@ -790,7 +801,7 @@ def test_image_fetcher_follows_allowlisted_redirects(
 ) -> None:
     import httpx
 
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/first":
@@ -802,7 +813,7 @@ def test_image_fetcher_follows_allowlisted_redirects(
     result = fetch_allowed_image(
         "https://www.muenchen.de/first", transport=httpx.MockTransport(handler)
     )
-    assert result is not None
+    assert not isinstance(result, FetchFailure)
     assert result[0] == b"\xff\xd8"
 
 
@@ -811,25 +822,33 @@ def test_image_fetcher_rejects_non_image_and_oversized(
     allowlisted_settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from export import image_fetcher
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     transport_text = _mock_image_transport(200, b"not an image", "text/html")
-    assert (
-        fetch_allowed_image("https://www.muenchen.de/img.jpg", transport=transport_text)
-        is None
-    )
+    assert fetch_allowed_image(
+        "https://www.muenchen.de/img.jpg", transport=transport_text
+    ) == FetchFailure(reason="unsupported")
 
     monkeypatch.setattr(image_fetcher, "_MAX_IMAGE_BYTES", 4)
     transport_big = _mock_image_transport(200, b"123456", "image/png")
-    assert (
-        fetch_allowed_image("https://www.muenchen.de/img.png", transport=transport_big)
-        is None
-    )
+    assert fetch_allowed_image(
+        "https://www.muenchen.de/img.png", transport=transport_big
+    ) == FetchFailure(reason="too_large")
+
+    transport_forbidden = _mock_image_transport(403, b"", "text/html")
+    assert fetch_allowed_image(
+        "https://www.muenchen.de/img.png", transport=transport_forbidden
+    ) == FetchFailure(reason="forbidden")
+
+    transport_not_found = _mock_image_transport(404, b"", "text/html")
+    assert fetch_allowed_image(
+        "https://www.muenchen.de/img.png", transport=transport_not_found
+    ) == FetchFailure(reason="error")
 
 
 @pytest.mark.unit
 def test_image_fetcher_rejects_malformed_urls(allowlisted_settings) -> None:
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     for url in (
         "https://www.muenchen.de:bad/logo.png",
@@ -838,7 +857,7 @@ def test_image_fetcher_rejects_malformed_urls(allowlisted_settings) -> None:
         # 65,536-character URL limit
         "https://www.muenchen.de/" + "x" * 70_000 + ".png",
     ):
-        assert fetch_allowed_image(url) is None
+        assert fetch_allowed_image(url) == FetchFailure(reason="error")
 
 
 @pytest.mark.unit
@@ -846,16 +865,13 @@ def test_image_fetcher_stops_at_the_total_deadline(
     allowlisted_settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from export import image_fetcher
-    from export.image_fetcher import fetch_allowed_image
+    from export.image_fetcher import FetchFailure, fetch_allowed_image
 
     monkeypatch.setattr(image_fetcher, "_FETCH_TIMEOUT_SECONDS", -1.0)
-    assert (
-        fetch_allowed_image(
-            "https://www.muenchen.de/img.jpg",
-            transport=_mock_image_transport(200, b"\xff\xd8", "image/png"),
-        )
-        is None
-    )
+    assert fetch_allowed_image(
+        "https://www.muenchen.de/img.jpg",
+        transport=_mock_image_transport(200, b"\xff\xd8", "image/png"),
+    ) == FetchFailure(reason="error")
 
 
 @pytest.mark.unit
@@ -876,9 +892,19 @@ def test_docx_embeds_allowlisted_host_images(
 def test_docx_degrades_unfetchable_allowlisted_images(
     allowlisted_settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("export.docx_converter.fetch_allowed_image", lambda url: None)
+    from export.image_fetcher import FetchFailure
+
+    monkeypatch.setattr(
+        "export.docx_converter.fetch_allowed_image",
+        lambda url: FetchFailure(reason="forbidden"),
+    )
+    image_failures: dict[str, int] = {}
     document = _load_docx(
-        convert_docx('<p><img src="https://www.muenchen.de/logo.png" alt="Logo"></p>')
+        convert_docx(
+            '<p><img src="https://www.muenchen.de/logo.png" alt="Logo"></p>',
+            image_failures,
+        )
     )
     assert len(document.inline_shapes) == 0
     assert _run_by_text(document, "Logo")
+    assert image_failures == {"forbidden": 1}

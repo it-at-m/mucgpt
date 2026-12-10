@@ -57,8 +57,65 @@ type ReviewTask = {
 };
 
 type ReviewDecision = "accept" | "redact";
-const REDACTION_TEXT = "[REDACTED]";
-const REDACTION_TEXT_LENGTH = REDACTION_TEXT.length;
+type RedactionGroup = { start: number; end: number; categories: Set<string> };
+const GENERIC_REDACTION_TEXT = "[REDACTED]";
+
+function getRedactionGroups(snapshot: DocumentReviewSnapshot, decisions: Record<number, ReviewDecision>, mergeAdjacent = false) {
+    const groups: RedactionGroup[] = snapshot.occurrences
+        .flatMap((occurrence, index) => {
+            if (decisions[index] !== "redact") return [];
+            return [{ start: occurrence.start, end: occurrence.end, categories: new Set<string>([occurrence.category]) }];
+        })
+        .sort((left, right) => left.start - right.start || left.end - right.end)
+        .reduce<RedactionGroup[]>((merged, span) => {
+            const previous = merged.at(-1);
+            const overlaps = previous && span.start < previous.end;
+            const adjacentLegacySpan = previous && mergeAdjacent && span.start === previous.end;
+            if (previous && (overlaps || adjacentLegacySpan)) {
+                previous.end = Math.max(previous.end, span.end);
+                span.categories.forEach(category => previous.categories.add(category));
+            } else {
+                merged.push(span);
+            }
+            return merged;
+        }, []);
+
+    const orderedOccurrences = [...snapshot.occurrences].sort((left, right) => left.start - right.start || left.end - right.end);
+    let occurrenceIndex = 0;
+    for (const group of groups) {
+        while (occurrenceIndex < orderedOccurrences.length && orderedOccurrences[occurrenceIndex].end <= group.start) {
+            occurrenceIndex += 1;
+        }
+        for (let candidateIndex = occurrenceIndex; candidateIndex < orderedOccurrences.length; candidateIndex += 1) {
+            const occurrence = orderedOccurrences[candidateIndex];
+            if (occurrence.start >= group.end) break;
+            if (group.start < occurrence.end && group.end > occurrence.start) {
+                group.categories.add(occurrence.category);
+            }
+        }
+    }
+    return groups;
+}
+
+function redactionMarker(categories: Set<string>) {
+    const label = [...categories]
+        .sort()
+        .map(category => category.toUpperCase())
+        .join(", ");
+    return label ? `[REDACTED: ${label}]` : GENERIC_REDACTION_TEXT;
+}
+
+function applyRedactionGroups(characters: string[], groups: RedactionGroup[], typed: boolean) {
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const group of groups) {
+        parts.push(characters.slice(cursor, group.start).join(""));
+        parts.push(typed ? redactionMarker(group.categories) : GENERIC_REDACTION_TEXT);
+        cursor = group.end;
+    }
+    parts.push(characters.slice(cursor).join(""));
+    return parts.join("");
+}
 
 const getOccurrenceText = (characters: string[], occurrence: SensitiveContentOccurrence) => characters.slice(occurrence.start, occurrence.end).join("");
 
@@ -123,23 +180,28 @@ export function shouldUseReviewEditorSeed(
 export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next: DocumentReviewSnapshot, decisions: Record<number, ReviewDecision>) => {
     const previousCharacters = Array.from(previous.text);
     const nextCharacters = Array.from(next.text);
-    const redactedSpans = previous.occurrences
-        .filter((_, index) => decisions[index] === "redact")
-        .map(occurrence => [occurrence.start, occurrence.end] as const)
-        .sort(([leftStart], [rightStart]) => leftStart - rightStart)
-        .reduce<Array<[number, number]>>((merged, [start, end]) => {
-            const previousSpan = merged.at(-1);
-            if (previousSpan && start <= previousSpan[1]) previousSpan[1] = Math.max(previousSpan[1], end);
-            else merged.push([start, end]);
-            return merged;
-        }, []);
+    const redactionGroups = getRedactionGroups(previous, decisions);
+    const legacyRedactionGroups = getRedactionGroups(previous, decisions, true);
+    const typedText = applyRedactionGroups(previousCharacters, redactionGroups, true);
+    const genericText = applyRedactionGroups(previousCharacters, legacyRedactionGroups, false);
+    const typedMarkers = next.text.startsWith(typedText);
+    const genericMarkers = !typedMarkers && next.text.startsWith(genericText);
+    // An unexpected text change means we cannot reliably translate old offsets.
+    // In that case, make the user review the findings again instead of keeping
+    // potentially incorrect accept decisions.
+    if (!typedMarkers && !genericMarkers) return {};
+    const appliedGroups = typedMarkers ? redactionGroups : legacyRedactionGroups;
+
     const acceptedCounts = new Map<string, number>();
     previous.occurrences.forEach((occurrence, index) => {
         if (decisions[index] !== "accept") return;
         let adjustedStart = occurrence.start;
-        for (const [start, end] of redactedSpans) {
-            if (start < occurrence.end && end > occurrence.start) return;
-            if (end <= occurrence.start) adjustedStart += REDACTION_TEXT_LENGTH - (end - start);
+        for (const group of appliedGroups) {
+            if (group.start < occurrence.end && group.end > occurrence.start) return;
+            if (group.end <= occurrence.start) {
+                const markerLength = genericMarkers ? GENERIC_REDACTION_TEXT.length : redactionMarker(group.categories).length;
+                adjustedStart += markerLength - (group.end - group.start);
+            }
         }
         const key = `${adjustedStart}:${getOccurrenceKey(previousCharacters, occurrence)}`;
         acceptedCounts.set(key, (acceptedCounts.get(key) ?? 0) + 1);

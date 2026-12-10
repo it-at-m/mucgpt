@@ -68,7 +68,7 @@ it("redacts multiple findings in one code-point pass", async () => {
 
     expect(submitted.status).toBe(200);
     const updated = (await submitted.json()) as DocumentReviewSnapshot;
-    expect(updated.text).toBe("🙂 mail [REDACTED]; [REDACTED]");
+    expect(updated.text).toBe("🙂 mail [REDACTED: EMAIL]; [REDACTED: CREDENTIAL_ASSIGNMENT]");
     expect(updated.occurrences).toEqual([]);
 });
 

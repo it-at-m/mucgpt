@@ -118,7 +118,7 @@ it("preserves only explicitly accepted matching findings after a redacted rescan
         result[index] = acceptedIndices.has(index) ? "accept" : "redact";
         return result;
     }, {});
-    const redactedText = values.map((value, index) => `Phone ${acceptedIndices.has(index) ? value : "[REDACTED]"}`).join("\n");
+    const redactedText = values.map((value, index) => `Phone ${acceptedIndices.has(index) ? value : "[REDACTED: PHONE]"}`).join("\n");
     const remainingOccurrences = values
         .filter((_, index) => acceptedIndices.has(index))
         .map(value => {
@@ -145,6 +145,49 @@ it("preserves only explicitly accepted matching findings after a redacted rescan
     };
 
     expect(preserveAcceptedDecisions(previous, next, decisions)).toEqual({ 0: "accept", 1: "accept", 2: "accept", 3: "accept", 4: "accept" });
+});
+
+it("preserves accepted findings when an older backend returns generic redaction markers", () => {
+    const text = "11112222abc3333";
+    const occurrences = [
+        { ...reviewSnapshot().occurrences[0], start: 0, end: 4 },
+        { ...reviewSnapshot().occurrences[0], start: 4, end: 8 },
+        { ...reviewSnapshot().occurrences[0], category: "email" as const, start: 11, end: 15 }
+    ];
+    const previous = { ...reviewSnapshot(), text, occurrences };
+    const nextText = "[REDACTED]abc3333";
+    const nextStart = nextText.indexOf("3333");
+    const next = {
+        ...previous,
+        text: nextText,
+        occurrences: [{ ...occurrences[2], start: nextStart, end: nextStart + 4 }],
+        revision: "legacy-revision"
+    };
+
+    expect(preserveAcceptedDecisions(previous, next, { 0: "redact", 1: "redact", 2: "accept" })).toEqual({ 0: "accept" });
+});
+
+it("matches combined typed markers for overlapping selected and accepted findings", () => {
+    const text = "overlapping-value then 555-1234";
+    const firstValueEnd = "overlapping-value".length;
+    const laterStart = text.indexOf("555-1234");
+    const occurrences = [
+        { ...reviewSnapshot().occurrences[0], category: "email" as const, start: 0, end: firstValueEnd },
+        { ...reviewSnapshot().occurrences[0], start: 5, end: firstValueEnd },
+        { ...reviewSnapshot().occurrences[0], start: laterStart, end: laterStart + 8 }
+    ];
+    const previous = { ...reviewSnapshot(), text, occurrences };
+    const marker = "[REDACTED: EMAIL, PHONE]";
+    const nextText = `${marker}${text.slice(firstValueEnd)}`;
+    const nextStart = nextText.indexOf("555-1234");
+    const next = {
+        ...previous,
+        text: nextText,
+        occurrences: [{ ...occurrences[2], start: nextStart, end: nextStart + 8 }],
+        revision: "combined-marker-revision"
+    };
+
+    expect(preserveAcceptedDecisions(previous, next, { 0: "redact", 1: "accept", 2: "accept" })).toEqual({ 0: "accept" });
 });
 
 it("preserves accepted occurrences using code-point offsets after emoji", () => {

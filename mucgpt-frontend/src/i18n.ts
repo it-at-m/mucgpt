@@ -272,8 +272,17 @@ i18n
                             export_started: "Export erstellt – die Datei wurde in deine Downloads gespeichert.",
                             export_failed_message: "Der Export nach {{target}} ist fehlgeschlagen. Bitte versuche es erneut.",
                             export_images_failed_title: "Einige Bilder fehlen im Export",
-                            export_images_failed_message:
-                                "Diese Bilder konnten nicht heruntergeladen werden, deshalb erscheinen sie im Export nur als Link: {{urls}}",
+                            export_images_failed_intro: "Sie erscheinen im Export nur als Link:",
+                            export_images_failure_forbidden_one: "1 Bild durfte nicht automatisch heruntergeladen werden",
+                            export_images_failure_forbidden_other: "{{count}} Bilder durften nicht automatisch heruntergeladen werden",
+                            export_images_failure_unsupported_one: "1 Bild hat einen in diesem Export nicht unterstützten Dateityp",
+                            export_images_failure_unsupported_other: "{{count}} Bilder haben einen in diesem Export nicht unterstützten Dateityp",
+                            export_images_failure_too_large_one: "1 Bild ist für den Export zu groß",
+                            export_images_failure_too_large_other: "{{count}} Bilder sind für den Export zu groß",
+                            export_images_failure_error_one: "1 Bild-URL konnte wegen eines Fehlers nicht heruntergeladen werden",
+                            export_images_failure_error_other: "{{count}} Bild-URLs konnten wegen eines Fehlers nicht heruntergeladen werden",
+                            export_images_failure_load_failed_one: "1 Bild-URL konnte nicht geladen werden",
+                            export_images_failure_load_failed_other: "{{count}} Bild-URLs konnten nicht geladen werden",
                             close: "Canvas schließen"
                         },
                         fragment: {
@@ -1310,7 +1319,17 @@ i18n
                             export_started: "Export created – the file was saved to your downloads.",
                             export_failed_message: "Exporting to {{target}} failed. Please try again.",
                             export_images_failed_title: "Some images are missing in the export",
-                            export_images_failed_message: "These images could not be downloaded, so they appear in the export as links only: {{urls}}",
+                            export_images_failed_intro: "They appear in the export as links only:",
+                            export_images_failure_forbidden_one: "1 image was not allowed to be downloaded automatically",
+                            export_images_failure_forbidden_other: "{{count}} images were not allowed to be downloaded automatically",
+                            export_images_failure_unsupported_one: "1 image has a file type not supported by this export",
+                            export_images_failure_unsupported_other: "{{count}} images have a file type not supported by this export",
+                            export_images_failure_too_large_one: "1 image is too large for the export",
+                            export_images_failure_too_large_other: "{{count}} images are too large for the export",
+                            export_images_failure_error_one: "1 image URL could not be downloaded due to an error",
+                            export_images_failure_error_other: "{{count}} image URLs could not be downloaded due to an error",
+                            export_images_failure_load_failed_one: "1 image URL could not be loaded",
+                            export_images_failure_load_failed_other: "{{count}} image URLs could not be loaded",
                             close: "Close canvas"
                         },
                         fragment: {
@@ -2376,8 +2395,17 @@ i18n
                             export_started: "Export erstellt – d'Datei is in deine Downloads gspeichert worn.",
                             export_failed_message: "Da Export noch {{target}} is feigschlogn. Bitte versuach's no amoi.",
                             export_images_failed_title: "Einige Bilder fejn im Export",
-                            export_images_failed_message:
-                                "Dene Bilder konnt'n ned automatisch obalada worn, deshalb wern's im Export nua ois Link ozoagt: {{urls}}",
+                            export_images_failed_intro: "Sei wern im Export nua ois Link ozoagt:",
+                            export_images_failure_forbidden_one: "1 Bild derf ned automatisch obalada worn",
+                            export_images_failure_forbidden_other: "{{count}} Bilder derf'n ned automatisch obalada worn",
+                            export_images_failure_unsupported_one: "1 Bild hot an Dateityp, den da Export ned understitzt",
+                            export_images_failure_unsupported_other: "{{count}} Bilder ham an Dateityp, den da Export ned understitzt",
+                            export_images_failure_too_large_one: "1 Bild is for'n Export zu grouß",
+                            export_images_failure_too_large_other: "{{count}} Bilder san for'n Export zu grouß",
+                            export_images_failure_error_one: "1 Bild-URL konnt wega am Fehla ned obalada worn",
+                            export_images_failure_error_other: "{{count}} Bild-URLs konnt'n wega am Fehla ned obalada worn",
+                            export_images_failure_load_failed_one: "1 Bild-URL konnt ned glodn worn",
+                            export_images_failure_load_failed_other: "{{count}} Bild-URLs konnt'n ned glodn worn",
                             close: "Canvas schließn"
                         },
                         fragment: {
@@ -3321,8 +3349,17 @@ i18n
                             export_started: "Export créé – le fichier a été enregistré dans vos téléchargements.",
                             export_failed_message: "L'export vers {{target}} a échoué. Veuillez réessayer.",
                             export_images_failed_title: "Certaines images manquent dans l'export",
-                            export_images_failed_message:
-                                "Ces images n'ont pas pu être téléchargées, elles apparaissent donc dans l'export uniquement sous forme de lien : {{urls}}",
+                            export_images_failed_intro: "Elles apparaissent dans l'export uniquement sous forme de lien :",
+                            export_images_failure_forbidden_one: "1 image n'a pas pu être téléchargée automatiquement",
+                            export_images_failure_forbidden_other: "{{count}} images n'ont pas pu être téléchargées automatiquement",
+                            export_images_failure_unsupported_one: "1 image a un type de fichier non pris en charge par cet export",
+                            export_images_failure_unsupported_other: "{{count}} images ont un type de fichier non pris en charge par cet export",
+                            export_images_failure_too_large_one: "1 image est trop volumineuse pour l'export",
+                            export_images_failure_too_large_other: "{{count}} images sont trop volumineuses pour l'export",
+                            export_images_failure_error_one: "1 URL d'image n'a pas pu être téléchargée en raison d'une erreur",
+                            export_images_failure_error_other: "{{count}} URL d'images n'ont pas pu être téléchargées en raison d'une erreur",
+                            export_images_failure_load_failed_one: "1 URL d'image n'a pas pu être chargée",
+                            export_images_failure_load_failed_other: "{{count}} URL d'images n'ont pas pu être chargées",
                             close: "Fermer le canvas"
                         },
                         fragment: {
@@ -4329,8 +4366,17 @@ i18n
                             export_started: "Експорт створено – файл збережено у ваших завантаженнях.",
                             export_failed_message: "Не вдалося експортувати в {{target}}. Спробуйте ще раз.",
                             export_images_failed_title: "Деякі зображення відсутні в експорті",
-                            export_images_failed_message:
-                                "Ці зображення не вдалося завантажити, тому в експорті вони відображаються лише як посилання: {{urls}}",
+                            export_images_failed_intro: "В експорті вони відображаються лише як посилання:",
+                            export_images_failure_forbidden_one: "1 зображення не вдалося завантажити автоматично",
+                            export_images_failure_forbidden_other: "{{count}} зображень не вдалося завантажити автоматично",
+                            export_images_failure_unsupported_one: "1 зображення має тип файлу, який не підтримується цим експортом",
+                            export_images_failure_unsupported_other: "{{count}} зображень мають тип файлу, який не підтримується цим експортом",
+                            export_images_failure_too_large_one: "1 зображення завелике для експорту",
+                            export_images_failure_too_large_other: "{{count}} зображень завеликі для експорту",
+                            export_images_failure_error_one: "1 URL зображення не вдалося завантажити через помилку",
+                            export_images_failure_error_other: "{{count}} URL зображень не вдалося завантажити через помилку",
+                            export_images_failure_load_failed_one: "1 URL зображення не вдалося завантажити",
+                            export_images_failure_load_failed_other: "{{count}} URL зображень не вдалося завантажити",
                             close: "Закрити canvas"
                         },
                         fragment: {

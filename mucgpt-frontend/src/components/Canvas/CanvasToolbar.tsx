@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { Button, makeStyles, mergeClasses, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, tokens, Tooltip } from "@fluentui/react-components";
 import {
@@ -71,12 +72,23 @@ const useActiveStyles = makeStyles({
     }
 });
 
+// The failure-reason <ul> inside a toast message: default list margins would
+// spread the bullet list away from its intro sentence.
+const useFailureListStyles = makeStyles({
+    list: {
+        marginTop: 0,
+        marginBottom: 0,
+        paddingLeft: tokens.spacingHorizontalL
+    }
+});
+
 export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: Props) => {
     const { t } = useTranslation();
     const { allowed_link_domains: allowedDomains } = useConfigContext();
     const { showError, showSuccess, showWarning } = useGlobalToastContext();
     const headingStyles = useHeadingStyles();
     const activeStyles = useActiveStyles();
+    const failureListStyles = useFailureListStyles();
     const activeClass = activeStyles.active;
     const [isExporting, setIsExporting] = useState<ExportTarget | null>(null);
 
@@ -123,19 +135,36 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
         setIsExporting(target);
         try {
             const { html, failedImages } = await inlineApprovedImages(editor.getHTML(), target, allowedDomains);
-            const blob = await exportCanvasApi(html, target);
+            const { blob, imageFailures } = await exportCanvasApi(html, target);
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
             anchor.href = url;
             anchor.download = `canvas.${EXPORT_FILE_EXTENSIONS[target]}`;
             anchor.click();
             URL.revokeObjectURL(url);
-            const uniqueFailed = [...new Set(failedImages)];
-            if (uniqueFailed.length > 0) {
-                showWarning(
-                    t("canvas.toolbar.export_images_failed_title"),
-                    t("canvas.toolbar.export_images_failed_message", { urls: uniqueFailed.join(", ") })
+            const failureCounts: Array<[string, number]> = [
+                ["forbidden", imageFailures.forbidden],
+                ["unsupported", imageFailures.unsupported],
+                ["too_large", imageFailures.tooLarge],
+                ["error", imageFailures.error],
+                // the frontend is the source of truth for images it could not
+                // read itself (e.g. CORS-restricted hosts); it degrades them
+                // before the request, so they are invisible to the backend
+                ["load_failed", [...new Set(failedImages)].length]
+            ];
+            const counted = failureCounts.filter(([, count]) => count > 0);
+            if (counted.length > 0) {
+                const message: ReactNode = (
+                    <>
+                        <div>{t("canvas.toolbar.export_images_failed_intro")}</div>
+                        <ul className={failureListStyles.list}>
+                            {counted.map(([reason, count]) => (
+                                <li key={reason}>{t(`canvas.toolbar.export_images_failure_${reason}`, { count })}</li>
+                            ))}
+                        </ul>
+                    </>
                 );
+                showWarning(t("canvas.toolbar.export_images_failed_title"), message);
             } else {
                 showSuccess(t("canvas.toolbar.export_started"));
             }

@@ -22,6 +22,8 @@ type Props = {
 type ValidationOptions = {
     replaceSourceConfidentiality?: boolean;
     recordedSourceConfidentialityId?: string | null;
+    /** True when the personal-data source was recorded by the server and must remain valid even if removed/retired from the active catalog. */
+    recordedSourcePersonalData?: boolean;
 };
 
 const valueKey = (dimension: ClassificationDimension, source: boolean) =>
@@ -63,9 +65,7 @@ const ClassificationChoice = ({
         ? supportedClassificationLevels(config, dimension).filter(level => !recordedLevel || level.value >= recordedLevel.value)
         : source
           ? configuredLevels
-          : supportedClassificationLevels(config, dimension).filter(
-                level => dimension !== "confidentiality" || !sourceLevel || level.value >= sourceLevel.value
-            );
+          : supportedClassificationLevels(config, dimension).filter(level => dimension !== "confidentiality" || !sourceLevel || level.id === sourceLevel.id);
 
     if (source && locked && value && configuredLevels.length > 0) {
         const selected = configuredLevels.find(level => level.id === value);
@@ -173,6 +173,10 @@ export const hasRequiredClassifications = (config: ApplicationConfig, values: Do
             // When replacing an unusable source level, the backend adopts the replacement automatically if final confidentiality is omitted.
             return true;
         }
+        if (source && dimension === "personal_data" && options?.recordedSourcePersonalData && values.source_personal_data_level_id) {
+            // A recorded personal-data source remains valid under its historical snapshot even if absent or retired from the active catalog.
+            return true;
+        }
         const selected = levels.find(level => level.id === values[valueKey(dimension, source)]);
         if (!selected) return false;
         if (source) {
@@ -186,7 +190,7 @@ export const hasRequiredClassifications = (config: ApplicationConfig, values: Do
         if (!selected.supported) return false;
         if (dimension === "confidentiality") {
             const sourceLevel = levels.find(level => level.id === values.source_confidentiality_level_id);
-            return !sourceLevel || selected.value >= sourceLevel.value;
+            return !sourceLevel || selected.id === sourceLevel.id;
         }
         return true;
     });
@@ -201,7 +205,7 @@ export const documentIsClassified = (document: DocumentClassifications, config: 
         const source = levels.find(level => level.id === sourceId);
         const final = levels.find(level => level.id === finalId);
         if (!source || !final || !final.supported) return false;
-        if (dimension === "confidentiality") return final.value >= source.value;
+        if (dimension === "confidentiality") return final.id === source.id;
         return source.supported || trusted.has(source.id);
     });
 };

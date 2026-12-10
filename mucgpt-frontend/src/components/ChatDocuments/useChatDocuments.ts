@@ -35,6 +35,7 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
     const { t } = useTranslation();
     const { announce } = useAnnounce();
     const [duplicateUploads, setDuplicateUploads] = useState<DuplicateUpload[]>([]);
+    const [pendingDuplicateChecks, setPendingDuplicateChecks] = useState(0);
     const { reviewDocument, dialog: reviewDialog, isOpen: isReviewOpen } = useDocumentReview(conversationKey);
 
     const handleDialogItemFinished = useCallback(
@@ -71,11 +72,12 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
 
     useEffect(() => {
         conversationGenerationRef.current += 1;
+        setPendingDuplicateChecks(0);
         setDuplicateUploads(current => (current.length === 0 ? current : []));
     }, [conversationKey]);
 
     const hasUnavailableDocuments = documents.some(document => document.status === "unavailable");
-    const isSendBlocked = isSendBlockedByDocuments(documents);
+    const isSendBlocked = isSendBlockedByDocuments(documents) || pendingDuplicateChecks > 0;
 
     const upload = useCallback(
         (pending: UploadingChatDocument, controller: AbortController) => {
@@ -138,10 +140,15 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
             if (classificationRequired) {
                 let library: DocumentLibraryEntry[] = [];
                 if (!skipDuplicateCheck) {
+                    setPendingDuplicateChecks(count => count + 1);
                     try {
                         library = await listDocumentsApi();
                     } catch (error) {
                         console.error("Failed to check the library for duplicates:", error);
+                    } finally {
+                        if (generation === conversationGenerationRef.current) {
+                            setPendingDuplicateChecks(count => Math.max(0, count - 1));
+                        }
                     }
                 }
                 if (generation !== conversationGenerationRef.current) return;

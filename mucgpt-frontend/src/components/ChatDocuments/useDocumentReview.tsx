@@ -156,10 +156,14 @@ export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next
     return preserved;
 };
 
-export function useDocumentReview(scope?: string) {
+export function useDocumentReview(scope?: string, onReviewCancelled?: (documentId: string) => void) {
     const { t } = useTranslation();
     const config = useConfigContext();
     const queue = useRef<ReviewTask[]>([]);
+    const onReviewCancelledRef = useRef(onReviewCancelled);
+    useEffect(() => {
+        onReviewCancelledRef.current = onReviewCancelled;
+    }, [onReviewCancelled]);
     const [active, setActive] = useState<ReviewTask>();
     const [decisions, setDecisions] = useState<Record<number, ReviewDecision>>({});
     const [classifications, setClassifications] = useState<DocumentClassifications>({});
@@ -207,14 +211,44 @@ export function useDocumentReview(scope?: string) {
         [active?.snapshot.source_confidentiality_level_id, active?.snapshot.source_personal_data_level_id, replaceSourceConfidentiality]
     );
 
+    const previousReviewRef = useRef<{
+        resolve: ReviewTask["resolve"];
+        text: string;
+        sourceConfidentiality: string | null | undefined;
+        sourcePersonalData: string | null | undefined;
+        sourceConfidentialityUsable: boolean | undefined;
+    } | null>(null);
+
     useEffect(() => {
         setActiveFindingIndex(0);
         setTextDraft(active?.snapshot.text ?? "");
         const needsReplacement = Boolean(active?.snapshot.source_confidentiality_level_id) && active?.snapshot.source_confidentiality_usable === false;
-        setClassifications({
-            source_confidentiality_level_id: needsReplacement ? undefined : (active?.snapshot.source_confidentiality_level_id ?? undefined),
-            source_personal_data_level_id: active?.snapshot.source_personal_data_level_id ?? undefined
-        });
+        const previous = previousReviewRef.current;
+        const sameReviewContext =
+            Boolean(active) &&
+            previous !== null &&
+            previous.resolve === active!.resolve &&
+            previous.text === active!.snapshot.text &&
+            previous.sourceConfidentiality === active!.snapshot.source_confidentiality_level_id &&
+            previous.sourcePersonalData === active!.snapshot.source_personal_data_level_id &&
+            previous.sourceConfidentialityUsable === active!.snapshot.source_confidentiality_usable;
+
+        previousReviewRef.current = active
+            ? {
+                  resolve: active.resolve,
+                  text: active.snapshot.text,
+                  sourceConfidentiality: active.snapshot.source_confidentiality_level_id,
+                  sourcePersonalData: active.snapshot.source_personal_data_level_id,
+                  sourceConfidentialityUsable: active.snapshot.source_confidentiality_usable
+              }
+            : null;
+
+        if (!sameReviewContext) {
+            setClassifications({
+                source_confidentiality_level_id: needsReplacement ? undefined : (active?.snapshot.source_confidentiality_level_id ?? undefined),
+                source_personal_data_level_id: active?.snapshot.source_personal_data_level_id ?? undefined
+            });
+        }
         setEditBlocked(false);
         setDiscardConfirmationOpen(false);
         setErrorMessageKey(undefined);
@@ -274,7 +308,11 @@ export function useDocumentReview(scope?: string) {
         const snapshot = await startDocumentReviewApi(documentId);
         return new Promise(resolve => {
             if (generation !== scopeGeneration.current || signal?.aborted) {
-                if (signal?.aborted) void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
+                if (signal?.aborted) {
+                    void cancelDocumentReviewApi(documentId)
+                        .then(() => onReviewCancelledRef.current?.(documentId))
+                        .catch(error => console.error("Failed to cancel document review:", error));
+                }
                 resolve(null);
                 return;
             }
@@ -291,13 +329,16 @@ export function useDocumentReview(scope?: string) {
                         setDecisions({});
                         setSubmittedRevision(undefined);
                         setError(false);
+                        setErrorMessageKey(undefined);
                         setDocumentBusy(false);
                         setRevisionConflict(false);
                         setConflictedDraft(undefined);
                         setEditorSeed(undefined);
                     }
                     if (index === 0) setBusy(false);
-                    void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
+                    void cancelDocumentReviewApi(documentId)
+                        .then(() => onReviewCancelledRef.current?.(documentId))
+                        .catch(error => console.error("Failed to cancel document review:", error));
                     resolve(null);
                 };
                 signal.addEventListener("abort", task.abortHandler, { once: true });
@@ -309,6 +350,7 @@ export function useDocumentReview(scope?: string) {
                 setDecisions({});
                 setSubmittedRevision(undefined);
                 setError(false);
+                setErrorMessageKey(undefined);
                 setDocumentBusy(false);
                 setRevisionConflict(false);
                 setConflictedDraft(undefined);
@@ -348,6 +390,7 @@ export function useDocumentReview(scope?: string) {
         }));
         setBusy(true);
         setError(false);
+        setErrorMessageKey(undefined);
         try {
             const next = await submitDocumentReviewDecisionsApi(task.snapshot.id, task.snapshot.revision, reviewDecisions);
             if (queue.current[0]?.resolve !== task.resolve) return;
@@ -395,6 +438,7 @@ export function useDocumentReview(scope?: string) {
         if (!active) return;
         const task = active;
         setBusy(true);
+        setErrorMessageKey(undefined);
         try {
             const snapshot = await getDocumentReviewApi(task.snapshot.id);
             if (queue.current[0]?.resolve !== task.resolve) return;
@@ -416,6 +460,7 @@ export function useDocumentReview(scope?: string) {
         const task = active;
         setBusy(true);
         setError(false);
+        setErrorMessageKey(undefined);
         setDocumentBusy(false);
         setRevisionConflict(false);
         try {
@@ -448,6 +493,7 @@ export function useDocumentReview(scope?: string) {
         setTextDraft(conflictedDraft);
         setConflictedDraft(undefined);
         setError(false);
+        setErrorMessageKey(undefined);
         setRevisionConflict(false);
     };
 
@@ -459,7 +505,8 @@ export function useDocumentReview(scope?: string) {
     const allDecisionsMade = Boolean(active) && active!.snapshot.occurrences.every((_, index) => decisions[index] !== undefined);
     const classificationValidationOptions = {
         replaceSourceConfidentiality,
-        recordedSourceConfidentialityId: active?.snapshot.source_confidentiality_level_id
+        recordedSourceConfidentialityId: active?.snapshot.source_confidentiality_level_id,
+        recordedSourcePersonalData: lockedSource.personal_data
     };
     const canConfirm =
         Boolean(active) &&

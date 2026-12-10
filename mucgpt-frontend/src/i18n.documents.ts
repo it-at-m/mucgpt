@@ -73,6 +73,7 @@ export const documentLibraryTranslations = {
         upload_checking: "Dokument wird hochgeladen und geprüft…",
         upload_failed_title: "Upload fehlgeschlagen",
         upload_retry: "Erneut versuchen",
+        classification_change: "Stufe ändern",
         classification_scan_warning:
             "Automatische Prüfungen erkennen nicht alle personenbezogenen Daten. Prüfe den Inhalt selbst; ein Scan beweist nicht, dass alle Daten entfernt wurden.",
         classification_upload: "Hochladen",
@@ -248,6 +249,7 @@ export const documentLibraryTranslations = {
         upload_checking: "Uploading and checking document…",
         upload_failed_title: "Upload failed",
         upload_retry: "Try again",
+        classification_change: "Change level",
         classification_scan_warning:
             "Automated checks do not detect all personal data. Review the content yourself; a scan does not prove that all data has been removed.",
         classification_upload: "Upload",
@@ -422,6 +424,7 @@ export const documentLibraryTranslations = {
         upload_checking: "Dokument werd hochglodn und geprüft…",
         upload_failed_title: "Upload hat ned klappt",
         upload_retry: "Nomoi probiern",
+        classification_change: "Stufe ändern",
         classification_scan_warning:
             "Automatische Prüfungen finden nicht alle personenbezogenen Daten. Schau den Inhalt selbst durch; ein Scan beweist nicht, dass alle Daten entfernt sind.",
         classification_upload: "Hochladen",
@@ -598,6 +601,7 @@ export const documentLibraryTranslations = {
         upload_checking: "Envoi et vérification du document…",
         upload_failed_title: "Échec de l’envoi",
         upload_retry: "Réessayer",
+        classification_change: "Modifier le niveau",
         classification_scan_warning:
             "Les contrôles automatiques ne détectent pas toutes les données personnelles. Vérifiez le contenu vous-même ; un scan ne prouve pas que toutes les données ont été supprimées.",
         classification_upload: "Envoyer",
@@ -773,6 +777,7 @@ export const documentLibraryTranslations = {
         upload_checking: "Завантаження та перевірка документа…",
         upload_failed_title: "Помилка завантаження",
         upload_retry: "Спробувати ще раз",
+        classification_change: "Змінити рівень",
         classification_scan_warning:
             "Автоматична перевірка виявляє не всі персональні дані. Перевірте вміст самостійно; сканування не доводить, що всі дані видалено.",
         classification_upload: "Завантажити",

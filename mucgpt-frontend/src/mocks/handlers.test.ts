@@ -85,11 +85,24 @@ it("does not let stale review requests confirm or submit against a newer review"
 
     const initialReviewResponse = await startMockDocumentReview(document.id);
     const initialReview = (await initialReviewResponse.json()) as DocumentReviewSnapshot;
-    const confirmed = await confirmMockDocumentReview({
+    const missingFinal = await confirmMockDocumentReview({
         request: new Request("http://mucgpt.test", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ revision: initialReview.revision })
+        }),
+        params: { documentId: document.id }
+    });
+    expect(missingFinal.status).toBe(422);
+    const confirmed = await confirmMockDocumentReview({
+        request: new Request("http://mucgpt.test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                revision: initialReview.revision,
+                confidentiality_level_id: "level-2",
+                personal_data_level_id: "none"
+            })
         }),
         params: { documentId: document.id }
     });
@@ -197,7 +210,11 @@ it("accepts retries only for the revision that was published", async () => {
         request: new Request("http://mucgpt.test", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ revision: publishedRevision })
+            body: JSON.stringify({
+                revision: publishedRevision,
+                confidentiality_level_id: "level-2",
+                personal_data_level_id: "none"
+            })
         }),
         params: { documentId: id }
     });

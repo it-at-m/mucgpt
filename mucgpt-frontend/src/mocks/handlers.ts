@@ -1058,10 +1058,46 @@ export async function confirmMockDocumentReview({ request, params }: { request: 
     if (review.snapshot.occurrences.length && review.decisionsRevision !== body.revision)
         return HttpResponse.json({ detail: "Resolve each finding before confirming the document." }, { status: 422 });
     const document = mockDocuments.find(item => item.id === documentId)!;
-    document.source_confidentiality_level_id = body.source_confidentiality_level_id ?? document.source_confidentiality_level_id ?? null;
-    document.source_personal_data_level_id = body.source_personal_data_level_id ?? document.source_personal_data_level_id ?? null;
-    document.confidentiality_level_id = body.confidentiality_level_id ?? document.source_confidentiality_level_id ?? null;
-    document.personal_data_level_id = body.personal_data_level_id ?? null;
+    const nextSourceConfidentiality = body.source_confidentiality_level_id ?? document.source_confidentiality_level_id ?? null;
+    const nextSourcePersonalData = body.source_personal_data_level_id ?? document.source_personal_data_level_id ?? null;
+    const nextFinalConfidentiality = body.confidentiality_level_id ?? nextSourceConfidentiality;
+    const nextFinalPersonalData = body.personal_data_level_id ?? null;
+
+    const confidentialityLevels = CONFIG_RESPONSE.classifications?.confidentiality.levels ?? [];
+    if (confidentialityLevels.length > 0) {
+        if (!nextFinalConfidentiality) {
+            return HttpResponse.json({ detail: { message: "A final confidentiality classification is required.", reason: "unclassified" } }, { status: 422 });
+        }
+        const finalConf = confidentialityLevels.find(level => level.id === nextFinalConfidentiality);
+        if (!finalConf) {
+            return HttpResponse.json({ detail: { message: "The selected confidentiality classification is unknown.", reason: "removed" } }, { status: 422 });
+        }
+        if (!finalConf.supported) {
+            return HttpResponse.json({ detail: { message: "The final confidentiality classification is not supported.", reason: "retired" } }, { status: 422 });
+        }
+        if (nextSourceConfidentiality && finalConf.id !== nextSourceConfidentiality) {
+            return HttpResponse.json({ detail: { message: "Confidentiality cannot be changed during document review." } }, { status: 422 });
+        }
+    }
+
+    const personalDataLevels = CONFIG_RESPONSE.classifications?.personal_data.levels ?? [];
+    if (personalDataLevels.length > 0) {
+        if (!nextFinalPersonalData) {
+            return HttpResponse.json({ detail: { message: "A final personal-data classification is required.", reason: "unclassified" } }, { status: 422 });
+        }
+        const finalPd = personalDataLevels.find(level => level.id === nextFinalPersonalData);
+        if (!finalPd) {
+            return HttpResponse.json({ detail: { message: "The selected personal-data classification is unknown.", reason: "removed" } }, { status: 422 });
+        }
+        if (!finalPd.supported) {
+            return HttpResponse.json({ detail: { message: "The final personal-data classification is not supported.", reason: "retired" } }, { status: 422 });
+        }
+    }
+
+    document.source_confidentiality_level_id = nextSourceConfidentiality;
+    document.source_personal_data_level_id = nextSourcePersonalData;
+    document.confidentiality_level_id = nextFinalConfidentiality;
+    document.personal_data_level_id = nextFinalPersonalData;
     document.status = "ready";
     document.attachable = true;
     document.classification_issue = null;

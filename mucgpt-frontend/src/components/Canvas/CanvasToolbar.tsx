@@ -30,6 +30,7 @@ import { exportCanvasApi, type ExportTarget } from "../../api/core-client";
 import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 import { EdelweissSpinner } from "../EdelweissSpinner";
 import type { CanvasController } from "../../hooks/useCanvasController";
+import { useCanvasLimits } from "./canvasLimits";
 import { inlineApprovedImages, markdownForExport } from "./canvasImageExport";
 import { useConfigContext } from "../../context/ConfigContext";
 import styles from "./CanvasToolbar.module.css";
@@ -85,6 +86,7 @@ const useFailureListStyles = makeStyles({
 export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: Props) => {
     const { t } = useTranslation();
     const { allowed_link_domains: allowedDomains } = useConfigContext();
+    const limits = useCanvasLimits();
     const { showError, showSuccess, showWarning } = useGlobalToastContext();
     const headingStyles = useHeadingStyles();
     const activeStyles = useActiveStyles();
@@ -134,7 +136,12 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
         if (!editor) return;
         setIsExporting(target);
         try {
-            const { html, failedImages } = await inlineApprovedImages(editor.getHTML(), target, allowedDomains);
+            const { html, rejectedImages, failedImages, oversizedImages } = await inlineApprovedImages(
+                editor.getHTML(),
+                target,
+                allowedDomains,
+                limits.exportImageMaxBytes
+            );
             const { blob, imageFailures } = await exportCanvasApi(html, target);
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
@@ -142,14 +149,14 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
             anchor.download = `canvas.${EXPORT_FILE_EXTENSIONS[target]}`;
             anchor.click();
             URL.revokeObjectURL(url);
+            // Backend counts plus frontend-only failures; the sets are
+            // disjoint because frontend-degraded images degrade before
+            // submission and stay invisible to the backend.
             const failureCounts: Array<[string, number]> = [
-                ["forbidden", imageFailures.forbidden],
+                ["forbidden", imageFailures.forbidden + [...new Set(rejectedImages)].length],
                 ["unsupported", imageFailures.unsupported],
-                ["too_large", imageFailures.tooLarge],
+                ["too_large", imageFailures.tooLarge + [...new Set(oversizedImages)].length],
                 ["error", imageFailures.error],
-                // the frontend is the source of truth for images it could not
-                // read itself (e.g. CORS-restricted hosts); it degrades them
-                // before the request, so they are invisible to the backend
                 ["load_failed", [...new Set(failedImages)].length]
             ];
             const counted = failureCounts.filter(([, count]) => count > 0);

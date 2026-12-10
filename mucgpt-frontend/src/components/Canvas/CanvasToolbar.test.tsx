@@ -9,7 +9,10 @@ import type { CanvasController } from "../../hooks/useCanvasController";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { canvasExtensions } from "./canvasExtensions";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+    /* count messages must be assertable: append the interpolation params */
+    useTranslation: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key) })
+}));
 vi.mock("../GlobalToastHandler/GlobalToastContext", () => ({
     useGlobalToastContext: () => ({
         showError: vi.fn(),
@@ -114,16 +117,6 @@ describe("CanvasToolbar heading buttons", () => {
 });
 
 describe("CanvasToolbar export failure toast", () => {
-    beforeEach(() => {
-        showWarningMock.mockClear();
-        inlineApprovedImagesMock.mockReset();
-        inlineApprovedImagesMock.mockResolvedValue({ html: "<p>Text</p>", failedImages: [] });
-    });
-
-    afterEach(() => {
-        cleanup();
-    });
-
     const user = userEvent.setup();
 
     const exportPdf = async () => {
@@ -133,46 +126,98 @@ describe("CanvasToolbar export failure toast", () => {
             await user.click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
             await user.click(screen.getByRole("menuitem", { name: "canvas.toolbar.export_pdf" }));
             await waitFor(() => expect(showWarningMock).toHaveBeenCalled());
-            return (showWarningMock.mock.lastCall?.[1] ?? null) as ReactNode;
         } finally {
             editor.destroy();
         }
     };
 
+    const assertWarned = async (): Promise<unknown[]> => {
+        await exportPdf();
+        expect(showWarningMock.mock.calls).toHaveLength(1);
+        return showWarningMock.mock.calls[0];
+    };
+
+    const capturedMessage = async (): Promise<{ container: HTMLElement }> => {
+        const [, message] = await assertWarned();
+        return render(message as ReactNode);
+    };
+
+    const bullets = (container: HTMLElement): string[] => [...container.querySelectorAll("li")].map(li => li.textContent ?? "");
+
+    beforeEach(() => {
+        showWarningMock.mockClear();
+        inlineApprovedImagesMock.mockReset();
+        inlineApprovedImagesMock.mockResolvedValue({ html: "<p>Text</p>", rejectedImages: [], failedImages: [], oversizedImages: [] });
+    });
+
+    afterEach(() => {
+        cleanup();
+    });
+
     it("warns with one bullet per non-zero failure reason", async () => {
         exportCanvasApiMock.mockResolvedValue({
             blob: new Blob([], { type: "application/pdf" }),
-            imageFailures: { forbidden: 3, unsupported: 0, tooLarge: 1, error: 0 }
+            imageFailures: { forbidden: 3, unsupported: 2, tooLarge: 1, error: 0 }
         });
 
-        const message = await exportPdf();
+        const { container } = await capturedMessage();
 
-        const { container } = render(message);
         expect(container.textContent).toContain("canvas.toolbar.export_images_failed_intro");
-        const items = [...container.querySelectorAll("li")].map(li => li.textContent);
-        expect(items).toEqual(["canvas.toolbar.export_images_failure_forbidden", "canvas.toolbar.export_images_failure_too_large"]);
+        expect(bullets(container)).toStrictEqual([
+            'canvas.toolbar.export_images_failure_forbidden {"count":3}',
+            'canvas.toolbar.export_images_failure_unsupported {"count":2}',
+            'canvas.toolbar.export_images_failure_too_large {"count":1}'
+        ]);
     });
 
-    it("adds the browser-side load failures as their own bullet", async () => {
+    it("merges the browser-refused images into the forbidden count", async () => {
+        exportCanvasApiMock.mockResolvedValue({
+            blob: new Blob([], { type: "application/pdf" }),
+            imageFailures: { forbidden: 3, unsupported: 0, tooLarge: 0, error: 0 }
+        });
+        inlineApprovedImagesMock.mockResolvedValue({
+            html: "<p>Text</p>",
+            rejectedImages: ["https://example.com/a.png", "https://example.com/a.png", "https://example.com/b.png"],
+            failedImages: [],
+            oversizedImages: []
+        });
+
+        const { container } = await capturedMessage();
+
+        expect(bullets(container)).toStrictEqual(['canvas.toolbar.export_images_failure_forbidden {"count":5}']);
+    });
+
+    it("merges the oversized images into the too-large count", async () => {
+        exportCanvasApiMock.mockResolvedValue({
+            blob: new Blob([], { type: "application/pdf" }),
+            imageFailures: { forbidden: 0, unsupported: 0, tooLarge: 1, error: 0 }
+        });
+        inlineApprovedImagesMock.mockResolvedValue({
+            html: "<p>Text</p>",
+            rejectedImages: [],
+            failedImages: [],
+            oversizedImages: ["https://example.com/x.png", "https://example.com/y.png"]
+        });
+
+        const { container } = await capturedMessage();
+
+        expect(bullets(container)).toStrictEqual(['canvas.toolbar.export_images_failure_too_large {"count":3}']);
+    });
+
+    it("adds broken browser-side images as their own bullet", async () => {
         exportCanvasApiMock.mockResolvedValue({
             blob: new Blob([], { type: "application/pdf" }),
             imageFailures: { forbidden: 0, unsupported: 0, tooLarge: 0, error: 0 }
         });
         inlineApprovedImagesMock.mockResolvedValue({
             html: "<p>Text</p>",
-            failedImages: ["https://example.com/blocked.png"]
+            rejectedImages: [],
+            failedImages: ["https://example.com/blocked.png"],
+            oversizedImages: []
         });
-        const editor = editorFor("Text");
-        try {
-            renderToolbar(editor);
-            await user.click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
-            await user.click(screen.getByRole("menuitem", { name: "canvas.toolbar.export_pdf" }));
-            const [title, message] = showWarningMock.mock.lastCall ?? [];
-            expect(title).toBe("canvas.toolbar.export_images_failed_title");
-            const { container } = render(message as ReactNode);
-            expect([...container.querySelectorAll("li")].map(li => li.textContent)).toEqual(["canvas.toolbar.export_images_failure_load_failed"]);
-        } finally {
-            editor.destroy();
-        }
+
+        const [title, message] = await assertWarned();
+        expect(title).toBe("canvas.toolbar.export_images_failed_title");
+        expect(bullets(render(message as ReactNode).container)).toStrictEqual(['canvas.toolbar.export_images_failure_load_failed {"count":1}']);
     });
 });

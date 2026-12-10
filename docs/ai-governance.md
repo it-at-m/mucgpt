@@ -122,8 +122,9 @@ stateDiagram-v2
 
 An administrator decision appends another immutable version rather than
 mutating the reviewed version. The review queue is available through the admin
-API at `GET /api/assistant/admin/assistant/review`, and decisions are recorded
-with `PATCH /api/assistant/admin/assistant/{assistant_id}/state`.
+API at `GET /api/admin/assistant/review`, and decisions are recorded with
+`PATCH /api/admin/assistant/{assistant_id}/state`. The Compose gateway routes
+`/api/admin/**` to the assistant service without rewriting the path.
 
 ### Unchanged Prompts
 
@@ -196,7 +197,8 @@ updates.
   deactivate it. Approval is a governance decision, not an automatic model
   conclusion.
 - **Service operators**: keep the internal task model, Langfuse prompts, cache,
-  and observability configuration available and monitored.
+  and [observability configuration](./operations/observability.md) available and
+  monitored.
 - **Prompt maintainers**: evaluate category-prompt changes against the compliance
   dataset before deploying them.
 
@@ -234,3 +236,4 @@ in use.
 - [Getting Started: configuration setup](operations/configuration.md)
 - [Compliance experiment and evaluation workflow](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md)
 - [User-facing feature overview](features.md)
+- [Settings overview: every operator setting](operations/feature-overview.md)

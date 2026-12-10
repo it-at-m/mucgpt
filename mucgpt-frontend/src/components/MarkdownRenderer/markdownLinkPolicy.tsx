@@ -1,9 +1,10 @@
-import { isValidElement, type ReactNode } from "react";
+import { useEffect, isValidElement, useState, type ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import type { Components } from "react-markdown";
 import { useTranslation } from "react-i18next";
 import { collectVerbatimRanges } from "../../utils/canvasHtmlWhitelist";
 import { useConfigContext } from "../../context/ConfigContext";
+import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 import { getApprovedImageUrls, useImageApprovals } from "./imageApprovals";
 import { isAllowedForSession, paramsWereStripped, requestExternalLink } from "./externalLinkGuard";
 import styles from "./MarkdownRenderer.module.css";
@@ -237,7 +238,13 @@ const ImageApprovalPlaceholder = ({ label, url }: { label: string; url: string }
 export const PolicyImage = ({ src, alt }: { src: string; alt: string }) => {
     const { allowed_link_domains: allowedDomains } = useConfigContext();
     const approvals = useImageApprovals();
+    const { showWarning } = useGlobalToastContext();
+    const { t } = useTranslation();
     const raw = src.trim();
+    const [displayFailed, setDisplayFailed] = useState(false);
+    // reset when a different address flows in: the fresh <img> attempts its
+    // own load
+    useEffect(() => setDisplayFailed(false), [raw]);
     if (!raw) return null;
     const { kind, url } = classifyImageUrl(raw, allowedDomains);
     if (kind === "blocked") {
@@ -245,7 +252,29 @@ export const PolicyImage = ({ src, alt }: { src: string; alt: string }) => {
         return text ? <span className={styles.linkUrl}>{text}</span> : null;
     }
     if (kind === "allowed" || approvals.isApproved(url)) {
-        return <img src={url} alt={alt || url} className={styles.markdownImage} loading="lazy" />;
+        if (displayFailed) {
+            // The browser reported the load failure on the same <img> the
+            // approval flow rendered; the visible address text makes the
+            // broken image findable and deletable.
+            const text = describeLinkText(alt.trim(), url);
+            return text ? (
+                <span className={styles.linkUrl}>
+                    {text} {t("chat.image_load_failed")}
+                </span>
+            ) : null;
+        }
+        return (
+            <img
+                src={url}
+                alt={alt || url}
+                className={styles.markdownImage}
+                loading="lazy"
+                onError={() => {
+                    setDisplayFailed(true);
+                    showWarning(t("chat.image_load_failed"));
+                }}
+            />
+        );
     }
     return <ImageApprovalPlaceholder label={alt} url={url} />;
 };

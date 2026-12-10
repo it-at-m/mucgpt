@@ -30,6 +30,11 @@ vi.mock("../../api/conversations-client", () => ({
     putApprovedImagesApi: putApprovedImagesMock
 }));
 
+const showWarningMock = vi.hoisted(() => vi.fn());
+vi.mock("../GlobalToastHandler/GlobalToastContext", () => ({
+    useGlobalToastContext: () => ({ showWarning: showWarningMock })
+}));
+
 const renderMarkdown = (markdown: string): string =>
     renderToStaticMarkup(
         <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
@@ -138,6 +143,7 @@ describe("classifyImageUrl", () => {
 describe("markdownLinkPolicy", () => {
     beforeEach(() => {
         configureImageApprovals(null, []);
+        showWarningMock.mockClear();
         putApprovedImagesMock.mockClear();
         putApprovedImagesMock.mockResolvedValue(undefined);
     });
@@ -303,6 +309,45 @@ describe("markdownLinkPolicy", () => {
         expect(screen.getByRole("img")).toBeTruthy();
         expect(screen.queryByRole("button", { name: "chat.image_show" })).toBeNull();
         expect(screen.queryByRole("button", { name: "chat.image_hide" })).toBeNull();
+    });
+
+    it("replaces a failed approved image with its link text and warns", () => {
+        render(
+            <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                ![pixel](https://evil.example.com/pixel.png)
+            </Markdown>
+        );
+        fireEvent.click(screen.getByRole("button", { name: "chat.image_show" }));
+        fireEvent.error(screen.getByRole("img"));
+
+        expect(screen.queryByRole("img")).toBeNull();
+        expect(screen.getByText(/pixel \(https:\/\/evil\.example\.com\/pixel\.png\)/)).toBeTruthy();
+        expect(screen.getByText(/chat\.image_load_failed/)).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        expect(showWarningMock).toHaveBeenCalledWith("chat.image_load_failed");
+    });
+
+    it("rewarns on a fresh mount that fails again and resets on address change", () => {
+        const configProvider = (address: string) => (
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                    {`![bild](${address})`}
+                </Markdown>
+            </ConfigContext.Provider>
+        );
+        const view = render(configProvider("https://www.muenchen.de/broken"));
+        fireEvent.error(screen.getByRole("img"));
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole("img")).toBeNull();
+
+        // a plain re-render keeps the fallback and toasts nothing
+        view.rerender(configProvider("https://www.muenchen.de/broken"));
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole("img")).toBeNull();
+
+        // a different address re-mounts a fresh <img>
+        view.rerender(configProvider("https://www.muenchen.de/broken2"));
+        expect(screen.getByRole("img")).toBeTruthy();
     });
 
     it("rejection renders dead text without buttons", () => {

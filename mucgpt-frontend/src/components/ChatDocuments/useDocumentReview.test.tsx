@@ -576,6 +576,16 @@ it("selects all findings for redaction, allows individual changes, and waits for
     redactChoices.forEach(choice => expect(choice).toBeChecked());
     expect(submitDocumentReviewDecisionsApi).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_unselect_all" }));
+    expect(screen.getAllByRole("radio")).toHaveLength(snapshot.occurrences.length * 2);
+    screen.getAllByRole("radio").forEach(choice => expect(choice).not.toBeChecked());
+    expect(screen.getByRole("button", { name: "document_library.review_select_all_to_redact" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_apply_decisions" })).toBeDisabled();
+
+    const selectAllAgain = screen.getByRole("button", { name: "document_library.review_select_all_to_redact" });
+    fireEvent.click(selectAllAgain);
+    screen.getAllByRole("radio", { name: "document_library.review_redact" }).forEach(choice => expect(choice).toBeChecked());
+
     fireEvent.click(screen.getAllByRole("radio", { name: "document_library.review_accept" })[1]);
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
 
@@ -584,7 +594,7 @@ it("selects all findings for redaction, allows individual changes, and waits for
         { occurrence_index: 1, decision: "accept" },
         { occurrence_index: 2, decision: "redact" }
     ]);
-    expect(selectAll).toBeDisabled();
+    expect(selectAllAgain).toBeDisabled();
 
     await act(async () =>
         finishSubmission({

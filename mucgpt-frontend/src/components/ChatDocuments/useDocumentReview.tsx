@@ -378,13 +378,21 @@ export function useDocumentReview(scope?: string) {
         setSubmittedRevision(undefined);
     };
 
-    const selectAllForRedaction = () => {
+    const allFindingsSelectedForRedaction = Boolean(
+        active && active.snapshot.occurrences.length > 0 && active.snapshot.occurrences.every((_, index) => decisions[index] === "redact")
+    );
+
+    const toggleAllRedactionDecisions = () => {
         if (!active || dirty || busy) return;
-        const allRedacted: Record<number, ReviewDecision> = {};
-        active.snapshot.occurrences.forEach((_, index) => {
-            allRedacted[index] = "redact";
-        });
-        setDecisions(allRedacted);
+        if (allFindingsSelectedForRedaction) {
+            setDecisions({});
+        } else {
+            const allRedacted: Record<number, ReviewDecision> = {};
+            active.snapshot.occurrences.forEach((_, index) => {
+                allRedacted[index] = "redact";
+            });
+            setDecisions(allRedacted);
+        }
         setSubmittedRevision(undefined);
     };
 
@@ -655,9 +663,13 @@ export function useDocumentReview(scope?: string) {
                                                             size="small"
                                                             className={styles.findingAction}
                                                             disabled={dirty || busy}
-                                                            onClick={selectAllForRedaction}
+                                                            onClick={toggleAllRedactionDecisions}
                                                         >
-                                                            {t("document_library.review_select_all_to_redact")}
+                                                            {t(
+                                                                allFindingsSelectedForRedaction
+                                                                    ? "document_library.review_unselect_all"
+                                                                    : "document_library.review_select_all_to_redact"
+                                                            )}
                                                         </FluentButton>
                                                     </div>
                                                 )}

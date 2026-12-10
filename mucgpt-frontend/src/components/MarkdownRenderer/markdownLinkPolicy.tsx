@@ -237,6 +237,9 @@ const ImageApprovalPlaceholder = ({ label, url }: { label: string; url: string }
     );
 };
 
+/** An image smaller than this (1×1 anti-hotlink placeholders) cannot produce a visible display. */
+const TINY_IMAGE_PX = 2;
+
 /**
  * The image policy view: allowlisted or approved URLs render as <img>,
  * everything else as a placeholder whose URL is never fetched without an
@@ -290,9 +293,20 @@ export const PolicyImage = ({ src, alt, canvas = false }: { src: string; alt: st
                 alt={alt || url}
                 className={styles.markdownImage}
                 loading="lazy"
-                // self-healing: a once-failed address that later displays
-                // returns to the image view
-                onLoad={() => removeUnviewableImageUrl(url)}
+                // Anti-hotlink placeholders serve invisible 1×1 "images" with
+                // HTTP 200: a successfully loaded image that small is still
+                // effectively unviewable (a real URL-content change heals on
+                // the next reload).
+                onLoad={event => {
+                    const image = event.currentTarget;
+                    if (image.naturalWidth <= TINY_IMAGE_PX && image.naturalHeight <= TINY_IMAGE_PX) {
+                        addUnviewableImageUrl(url);
+                        setDisplayFailed(true);
+                        if (consumeImageFailureReport(url)) showWarning(t("chat.image_load_too_small"));
+                        return;
+                    }
+                    removeUnviewableImageUrl(url);
+                }}
                 onError={() => {
                     addUnviewableImageUrl(url);
                     setDisplayFailed(true);

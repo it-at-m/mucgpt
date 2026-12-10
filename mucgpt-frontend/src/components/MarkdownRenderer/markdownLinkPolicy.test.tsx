@@ -331,6 +331,72 @@ describe("markdownLinkPolicy", () => {
         expect(showWarningMock).toHaveBeenCalledWith("chat.image_load_failed");
     });
 
+    it("re-arms a once-failed address on repaste, mounting a fresh <img> that warns again", () => {
+        const url = "https://www.muenchen.de/image-rerun.jpg";
+        const markdown = (
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>{`![image-rerun.jpg](${url})`}</Markdown>
+            </ConfigContext.Provider>
+        );
+
+        // first paste: arm fires at paste time; failure consumes it (toast #1)
+        armImageFailureReport(url);
+        const view = render(markdown);
+        fireEvent.error(screen.getByRole("img"));
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        view.unmount();
+
+        // repaste of the same address: paste-time arming must clear the
+        // unviewable entry so a real <img> mounts again and can consume
+        armImageFailureReport(url);
+        render(markdown);
+        expect(screen.getByRole("img")).toBeTruthy();
+        fireEvent.error(screen.getByRole("img"));
+
+        expect(screen.getByRole("link", { name: url })).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(2);
+        expect(showWarningMock).toHaveBeenLastCalledWith("chat.image_load_failed");
+    });
+
+    it("replaces tiny successfully loaded images with the fallback and the too-small note", () => {
+        const url = "https://www.muenchen.de/pixel.gif";
+        // the paste-time arm (whitelisted) makes the too-small failure toast
+        armImageFailureReport(url);
+        render(
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                    {`![pixel](${url})`}
+                </Markdown>
+            </ConfigContext.Provider>
+        );
+        const image = screen.getByRole("img");
+        Object.defineProperty(image, "naturalWidth", { value: 1, configurable: true });
+        Object.defineProperty(image, "naturalHeight", { value: 1, configurable: true });
+        fireEvent.load(image);
+
+        expect(screen.queryByRole("img")).toBeNull();
+        expect(screen.getByRole("link", { name: url })).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        expect(showWarningMock).toHaveBeenCalledWith("chat.image_load_too_small");
+    });
+
+    it("keeps a successfully loaded meaningful image displayed", () => {
+        render(
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                    ![logo](https://www.muenchen.de/logo.png)
+                </Markdown>
+            </ConfigContext.Provider>
+        );
+        const image = screen.getByRole("img");
+        Object.defineProperty(image, "naturalWidth", { value: 800, configurable: true });
+        Object.defineProperty(image, "naturalHeight", { value: 60, configurable: true });
+        fireEvent.load(image);
+
+        expect(screen.getByRole("img")).toBeTruthy();
+        expect(screen.queryByRole("link")).toBeNull();
+    });
+
     it("stays silent and keeps the fallback for remounts of an unviewable address", () => {
         const approved = (
             <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>

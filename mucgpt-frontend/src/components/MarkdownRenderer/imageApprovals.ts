@@ -137,6 +137,11 @@ export const isImageUnviewable = (url: string): boolean => unviewableUrls.has(ur
 const armedImageFailureReports = new Map<string, number>();
 
 export const armImageFailureReport = (url: string): void => {
+    // an armed address is being re-introduced or re-accepted by a user
+    // action: without this, a known-unviewable entry would render the
+    // fallback immediately (no <img>, no error event) and the arm could
+    // never fire
+    unviewableUrls.delete(url);
     armedImageFailureReports.set(url, Date.now());
 };
 

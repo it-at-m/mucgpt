@@ -170,6 +170,7 @@ i18n
                         image_hide: "Nicht anzeigen",
                         image_load_failed:
                             "Das Bild konnte nicht angezeigt werden. Die Bild-Adresse ist möglicherweise aus Sicherheitsgründen gekürzt oder das Bild existiert dort nicht mehr.",
+                        image_load_too_small: "Das Bild ist zu klein, um angezeigt zu werden.",
                         activity_failed_count: "{{count}} fehlgeschlagen",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "Werte die Ergebnisse aus",
@@ -1221,6 +1222,7 @@ i18n
                         image_hide: "Don't show",
                         image_load_failed:
                             "The image could not be displayed. Its address may have been shortened for security reasons, or the image no longer exists there.",
+                        image_load_too_small: "The image is too small to be displayed.",
                         activity_failed_count: "{{count}} failed",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "Reviewing the results",
@@ -2238,6 +2240,7 @@ i18n
                         image_hide: "Ned zoagn",
                         image_load_failed:
                             "Des Bild konnt ned ozoagt worn. D'Bild-Adress is vielleicht aus Sicherheitsgrindn gekirzt oda des Bild existeiat do nimma.",
+                        image_load_too_small: "Des Bild is zu klean, dammas ozoagt.",
                         activity_failed_count: "{{count}} ned highaut",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "I schau ma de Ergebnisse o",
@@ -3253,6 +3256,7 @@ i18n
                         image_hide: "Ne pas afficher",
                         image_load_failed:
                             "L'image n'a pas pu être affichée. Son adresse a peut-être été raccourcie pour des raisons de sécurité, ou l'image n'existe plus à cet endroit.",
+                        image_load_too_small: "L'image est trop petite pour être affichée.",
                         activity_failed_count: "{{count}} en échec",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "J'analyse les résultats",
@@ -4273,6 +4277,7 @@ i18n
                         image_hide: "Не показувати",
                         image_load_failed:
                             "Зображення не вдалося відобразити. Можливо, адресу заради безпеки було скорочено, або зображення більше не існує за нею.",
+                        image_load_too_small: "Зображення занадто мале для відображення.",
                         activity_failed_count: "{{count}} з помилкою",
                         activity_duration: "{{seconds}} с",
                         activity_evaluating: "Аналізую результати",

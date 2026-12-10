@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import monotonic
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import UUID, uuid4
 
 from anyio import (
@@ -55,9 +55,11 @@ from guardrails.sensitive_content import (
     SensitiveContentReport,
     scan_text,
 )
+from guardrails.sensitive_content.models import SensitiveContentCategory
 from parsing.factory import get_parser
 
 logger = getLogger()
+_SENSITIVE_CONTENT_CATEGORIES = frozenset(get_args(SensitiveContentCategory))
 
 # Keep references to queued storage writes and their cleanup tasks until settled.
 _background_tasks: set[asyncio.Task[None]] = set()
@@ -757,7 +759,7 @@ def document_classification_issue(
 def _redact_occurrences(
     text: str, occurrences: list[dict[str, Any]], indices: set[int]
 ) -> str:
-    spans = []
+    spans: list[tuple[int, int, set[str]]] = []
     for index in sorted(indices):
         occurrence = occurrences[index]
         start, end = occurrence["start"], occurrence["end"]
@@ -765,17 +767,71 @@ def _redact_occurrences(
             0 <= start < end <= len(text)
         ):
             raise DocumentReviewConflictError("Review locations are no longer valid.")
-        spans.append((start, end))
-    merged: list[list[int]] = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
+        category = occurrence.get("category")
+        categories = (
+            {category}
+            if isinstance(category, str) and category in _SENSITIVE_CONTENT_CATEGORIES
+            else set()
+        )
+        spans.append((start, end, categories))
+    merged: list[tuple[int, int, set[str]]] = []
+    for start, end, categories in sorted(spans, key=lambda span: (span[0], span[1])):
+        if merged and start < merged[-1][1]:
+            previous_start, previous_end, previous_categories = merged[-1]
+            merged[-1] = (
+                previous_start,
+                max(previous_end, end),
+                previous_categories | categories,
+            )
         else:
-            merged.append([start, end])
+            merged.append((start, end, categories))
+
+    # A selected span can overlap another finding that the user did not select.
+    # The overlapping text is still removed, so retain all entity types in the
+    # marker rather than implying that only one kind of value was redacted.
+    ordered_occurrences = sorted(
+        (
+            occurrence
+            for occurrence in occurrences
+            if isinstance(occurrence.get("start"), int)
+            and isinstance(occurrence.get("end"), int)
+        ),
+        key=lambda occurrence: (occurrence["start"], occurrence["end"]),
+    )
+    occurrence_index = 0
+    for group_index, (start, end, categories) in enumerate(merged):
+        combined_categories = set(categories)
+        while (
+            occurrence_index < len(ordered_occurrences)
+            and ordered_occurrences[occurrence_index]["end"] <= start
+        ):
+            occurrence_index += 1
+        candidate_index = occurrence_index
+        while (
+            candidate_index < len(ordered_occurrences)
+            and ordered_occurrences[candidate_index]["start"] < end
+        ):
+            occurrence = ordered_occurrences[candidate_index]
+            other_start, other_end = occurrence.get("start"), occurrence.get("end")
+            category = occurrence.get("category")
+            if (
+                isinstance(other_start, int)
+                and isinstance(other_end, int)
+                and start < other_end
+                and end > other_start
+                and isinstance(category, str)
+                and category in _SENSITIVE_CONTENT_CATEGORIES
+            ):
+                combined_categories.add(category)
+            candidate_index += 1
+        merged[group_index] = (start, end, combined_categories)
+
     parts: list[str] = []
     cursor = 0
-    for start, end in merged:
-        parts.extend((text[cursor:start], "[REDACTED]"))
+    for start, end, categories in merged:
+        label = ", ".join(category.upper() for category in sorted(categories))
+        marker = f"[REDACTED: {label}]" if label else "[REDACTED]"
+        parts.extend((text[cursor:start], marker))
         cursor = end
     parts.append(text[cursor:])
     return "".join(parts)

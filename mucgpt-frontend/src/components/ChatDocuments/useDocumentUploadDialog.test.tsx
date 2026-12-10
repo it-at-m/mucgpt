@@ -61,13 +61,15 @@ type HarnessProps = {
     files: File[];
     reviewDocument: ReviewFn;
     isReviewOpen?: boolean;
+    onItemFinished?: (outcome: UploadDialogOutcome) => void | Promise<void>;
 };
 
-const Harness = ({ files, reviewDocument, isReviewOpen = false }: HarnessProps) => {
+const Harness = ({ files, reviewDocument, isReviewOpen = false, onItemFinished }: HarnessProps) => {
     const [outcomes, setOutcomes] = useState<UploadDialogOutcome[] | null>(null);
     const { uploadFilesWithDialog, uploadDialog } = useDocumentUploadDialog({
         reviewDocument,
-        isReviewOpen
+        isReviewOpen,
+        onItemFinished
     });
 
     useEffect(() => {
@@ -326,5 +328,69 @@ describe("useDocumentUploadDialog", () => {
             source_confidentiality_level_id: "internal",
             source_personal_data_level_id: "none"
         });
+    });
+
+    it("lets users return to classification after a 422 classification error", async () => {
+        vi.mocked(uploadDocumentApi)
+            .mockRejectedValueOnce(new ApiError("Retired level", 422, undefined, undefined, "retired"))
+            .mockResolvedValueOnce(readyDocument("doc-ok", "report.pdf"));
+        const reviewDocument = vi.fn<ReviewFn>();
+        const files = [new File(["hello"], "report.pdf")];
+
+        render(
+            <ConfigContext.Provider value={config}>
+                <Harness files={files} reviewDocument={reviewDocument} />
+            </ConfigContext.Provider>
+        );
+
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("radio", { name: /^Internal/ }));
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+
+        expect(await within(dialog).findByText("document_library.upload_error_classification")).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_change" }));
+
+        fireEvent.click(within(dialog).getByRole("radio", { name: /^Public/ }));
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+
+        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("report.pdf:ready"));
+        expect(uploadDocumentApi).toHaveBeenLastCalledWith(files[0], expect.any(AbortSignal), {
+            source_confidentiality_level_id: "public"
+        });
+    });
+
+    it("ignores Skip while an already-finished item is awaiting onItemFinished", async () => {
+        vi.mocked(uploadDocumentApi).mockResolvedValueOnce(readyDocument("doc-1", "first.pdf")).mockResolvedValueOnce(readyDocument("doc-2", "second.pdf"));
+        let finishFirstCallback!: () => void;
+        const onItemFinished = vi.fn<NonNullable<HarnessProps["onItemFinished"]>>().mockImplementationOnce(
+            () =>
+                new Promise<void>(resolve => {
+                    finishFirstCallback = resolve;
+                })
+        );
+        const reviewDocument = vi.fn<ReviewFn>();
+        const files = [new File(["one"], "first.pdf"), new File(["two"], "second.pdf")];
+
+        render(
+            <ConfigContext.Provider value={config}>
+                <Harness files={files} reviewDocument={reviewDocument} onItemFinished={onItemFinished} />
+            </ConfigContext.Provider>
+        );
+
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("radio", { name: /^Public/ }));
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+        await waitFor(() => expect(onItemFinished).toHaveBeenCalledTimes(1));
+
+        // Clicking Skip while onItemFinished for first.pdf is pending must not double-advance or skip second.pdf.
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_skip" }));
+        expect(onItemFinished).toHaveBeenCalledTimes(1);
+
+        finishFirstCallback();
+        expect(await within(dialog).findByText("second.pdf")).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole("radio", { name: /^Public/ }));
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+
+        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("first.pdf:ready,second.pdf:ready"));
     });
 });

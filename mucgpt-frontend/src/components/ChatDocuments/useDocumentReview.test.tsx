@@ -644,3 +644,18 @@ it("lets the owner pick a replacement confidentiality level when the recorded so
         })
     );
 });
+
+it("clears a prior classification error message when a subsequent reload fails", async () => {
+    const cleanSnapshot: DocumentReviewSnapshot = { ...snapshot, occurrences: [], findings: [] };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(cleanSnapshot);
+    vi.mocked(confirmDocumentReviewApi).mockRejectedValueOnce(new ApiError("Retired level", 422, undefined, undefined, "retired"));
+    vi.mocked(getDocumentReviewApi).mockRejectedValueOnce(new Error("network down"));
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
+    await waitFor(() => expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.classification_issue_retired"));
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_reload" }));
+    await waitFor(() => expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.review_error"));
+});

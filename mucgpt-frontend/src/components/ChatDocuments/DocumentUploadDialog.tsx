@@ -45,6 +45,7 @@ type Props = {
     onSelectionChange: (selection: DocumentClassifications) => void;
     onUpload: () => void;
     onRetry: () => void;
+    onChangeClassification?: () => void;
     onSkip: () => void;
     onCancel: () => void;
 };
@@ -208,6 +209,7 @@ export const DocumentUploadDialog = ({
     onSelectionChange,
     onUpload,
     onRetry,
+    onChangeClassification,
     onSkip,
     onCancel
 }: Props) => {
@@ -295,7 +297,10 @@ export const DocumentUploadDialog = ({
                 if (!data.open) onCancel();
             }}
         >
-            <DialogSurface className={mergeClasses(fluentStyles.surface, phase === "classify" && useSplitColumns && fluentStyles.surfaceWide)}>
+            <DialogSurface
+                aria-labelledby={titleId}
+                className={mergeClasses(fluentStyles.surface, phase === "classify" && useSplitColumns && fluentStyles.surfaceWide)}
+            >
                 <DialogBody className={fluentStyles.body}>
                     <DialogTitle id={titleId}>{t(titleKey)}</DialogTitle>
 
@@ -418,9 +423,15 @@ export const DocumentUploadDialog = ({
                                         <Button appearance="secondary" onClick={hasMore ? onSkip : onCancel}>
                                             {t(hasMore ? "document_library.classification_skip" : "common.close")}
                                         </Button>
-                                        <Button appearance="primary" onClick={onRetry}>
-                                            {t("document_library.upload_retry")}
-                                        </Button>
+                                        {onChangeClassification ? (
+                                            <Button appearance="primary" onClick={onChangeClassification}>
+                                                {t("document_library.classification_change")}
+                                            </Button>
+                                        ) : (
+                                            <Button appearance="primary" onClick={onRetry}>
+                                                {t("document_library.upload_retry")}
+                                            </Button>
+                                        )}
                                     </>
                                 )}
                             </div>

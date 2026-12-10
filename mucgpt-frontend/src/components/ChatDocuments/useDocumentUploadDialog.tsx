@@ -50,6 +50,7 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
 
     const sessionsRef = useRef<Session[]>([]);
     const activeControllerRef = useRef<AbortController | null>(null);
+    const advancingItemRef = useRef<UploadDialogItem | null>(null);
     const generationRef = useRef(0);
     const onItemFinishedRef = useRef(onItemFinished);
 
@@ -61,6 +62,7 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
     const [phase, setPhase] = useState<UploadDialogPhase>("classify");
     const [selection, setSelection] = useState<DocumentClassifications>({});
     const [errorMessage, setErrorMessage] = useState<string>();
+    const [canChangeClassification, setCanChangeClassification] = useState(false);
     const [pendingReviewDocumentId, setPendingReviewDocumentId] = useState<string>();
     // Keeps the upload dialog hidden during the single commit between review closing and the review promise settling.
     const [reviewEntered, setReviewEntered] = useState(false);
@@ -78,6 +80,7 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
             setPhase("classify");
             setSelection({});
             setErrorMessage(undefined);
+            setCanChangeClassification(false);
             setPendingReviewDocumentId(undefined);
             setReviewEntered(false);
             return;
@@ -87,6 +90,7 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
         setPhase("classify");
         setSelection({});
         setErrorMessage(undefined);
+        setCanChangeClassification(false);
         setPendingReviewDocumentId(undefined);
         setReviewEntered(false);
     }, []);
@@ -98,35 +102,44 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
             generationRef.current += 1;
             activeControllerRef.current?.abort();
             activeControllerRef.current = null;
+            advancingItemRef.current = null;
             sessionsRef.current.splice(0).forEach(session => {
-                const remaining = session.items.slice(session.index).map(item => ({ status: "cancelled" as const, file: item.file }));
+                const remaining = session.items.slice(session.outcomes.length).map(item => ({ status: "cancelled" as const, file: item.file }));
                 session.resolve([...session.outcomes, ...remaining]);
             });
             setActiveFile(null);
             setPhase("classify");
             setSelection({});
             setErrorMessage(undefined);
+            setCanChangeClassification(false);
             setPendingReviewDocumentId(undefined);
             setReviewEntered(false);
         };
     }, [scope]);
 
     const advanceCurrentItem = useCallback(
-        async (outcome: UploadDialogOutcome) => {
+        async (outcome: UploadDialogOutcome, expectedSession?: Session, expectedItem?: UploadDialogItem) => {
             const session = sessionsRef.current[0];
-            if (!session) return;
-            session.outcomes.push(outcome);
-            await onItemFinishedRef.current?.(outcome);
-            if (sessionsRef.current[0] !== session) return;
+            if (!session || (expectedSession && session !== expectedSession)) return;
+            const item = session.items[session.index];
+            if (!item || (expectedItem && item !== expectedItem) || advancingItemRef.current === item) return;
+            advancingItemRef.current = item;
+            try {
+                session.outcomes.push(outcome);
+                await onItemFinishedRef.current?.(outcome);
+                if (sessionsRef.current[0] !== session || session.items[session.index] !== item) return;
 
-            if (session.index + 1 < session.items.length) {
-                session.index += 1;
+                if (session.index + 1 < session.items.length) {
+                    session.index += 1;
+                    syncCurrentView();
+                    return;
+                }
+                sessionsRef.current.shift();
+                session.resolve(session.outcomes);
                 syncCurrentView();
-                return;
+            } finally {
+                if (advancingItemRef.current === item) advancingItemRef.current = null;
             }
-            sessionsRef.current.shift();
-            session.resolve(session.outcomes);
-            syncCurrentView();
         },
         [syncCurrentView]
     );
@@ -144,6 +157,7 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
 
             setPhase("uploading");
             setErrorMessage(undefined);
+            setCanChangeClassification(false);
             setReviewEntered(false);
 
             void (async () => {
@@ -167,22 +181,24 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
                     activeControllerRef.current = null;
 
                     if (!result) {
-                        await advanceCurrentItem({ status: "cancelled", file: item.file });
+                        await advanceCurrentItem({ status: "cancelled", file: item.file }, session, item);
                     } else if (isPendingDocumentReviewReference(result)) {
-                        await advanceCurrentItem({ status: "deferred", file: item.file, document: result });
+                        await advanceCurrentItem({ status: "deferred", file: item.file, document: result }, session, item);
                     } else {
-                        await advanceCurrentItem({ status: "ready", file: item.file, document: result });
+                        await advanceCurrentItem({ status: "ready", file: item.file, document: result }, session, item);
                     }
                 } catch (error) {
                     if (controller.signal.aborted || generation !== generationRef.current || activeControllerRef.current !== controller) return;
                     activeControllerRef.current = null;
                     if (error instanceof DOMException && error.name === "AbortError") {
-                        await advanceCurrentItem({ status: "cancelled", file: item.file });
+                        await advanceCurrentItem({ status: "cancelled", file: item.file }, session, item);
                         return;
                     }
                     console.error("Failed to upload document:", error);
+                    const errorKey = getUploadErrorKey(error);
                     setPendingReviewDocumentId(stagedReviewId);
-                    setErrorMessage(t(getUploadErrorKey(error)));
+                    setErrorMessage(t(errorKey));
+                    setCanChangeClassification(!stagedReviewId && errorKey === "document_library.upload_error_classification");
                     setReviewEntered(false);
                     setPhase("error");
                 }
@@ -203,13 +219,20 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
         [syncCurrentView]
     );
 
+    const handleChangeClassification = useCallback(() => {
+        setPhase("classify");
+        setErrorMessage(undefined);
+        setCanChangeClassification(false);
+    }, []);
+
     const handleSkip = useCallback(() => {
         const session = sessionsRef.current[0];
         if (!session) return;
+        const item = session.items[session.index];
+        if (!item || advancingItemRef.current === item) return;
         activeControllerRef.current?.abort();
         activeControllerRef.current = null;
-        const item = session.items[session.index];
-        void advanceCurrentItem({ status: "skipped", file: item.file });
+        void advanceCurrentItem({ status: "skipped", file: item.file }, session, item);
     }, [advanceCurrentItem]);
 
     const handleCancel = useCallback(() => {
@@ -217,7 +240,8 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
         if (!session) return;
         activeControllerRef.current?.abort();
         activeControllerRef.current = null;
-        const remaining = session.items.slice(session.index).map(item => ({ status: "cancelled" as const, file: item.file }));
+        advancingItemRef.current = null;
+        const remaining = session.items.slice(session.outcomes.length).map(item => ({ status: "cancelled" as const, file: item.file }));
         session.resolve([...session.outcomes, ...remaining]);
         syncCurrentView();
     }, [syncCurrentView]);
@@ -233,6 +257,7 @@ export const useDocumentUploadDialog = ({ scope, reviewDocument, isReviewOpen, o
             onSelectionChange={setSelection}
             onUpload={() => runCurrentUpload(selection, pendingReviewDocumentId)}
             onRetry={() => runCurrentUpload(selection, pendingReviewDocumentId)}
+            onChangeClassification={canChangeClassification ? handleChangeClassification : undefined}
             onSkip={handleSkip}
             onCancel={handleCancel}
         />

@@ -45,7 +45,7 @@ describe("document classification gates", () => {
         expect(documentIsClassified(document, config)).toBe(true);
     });
 
-    it("does not allow a confidentiality downgrade or unsupported final level", () => {
+    it("does not allow changing confidentiality or using an unsupported final level", () => {
         const document: DocumentClassifications = {
             source_confidentiality_level_id: "confidential",
             source_personal_data_level_id: "personal",
@@ -55,8 +55,32 @@ describe("document classification gates", () => {
         expect(hasRequiredClassifications(config, document, false)).toBe(false);
         expect(documentIsClassified(document, config)).toBe(false);
 
+        // Changing confidentiality upwards during normal review is also rejected by the backend.
+        const upgraded: DocumentClassifications = {
+            source_confidentiality_level_id: "internal",
+            source_personal_data_level_id: "personal",
+            confidentiality_level_id: "confidential",
+            personal_data_level_id: "none"
+        };
+        expect(hasRequiredClassifications(config, upgraded, false)).toBe(false);
+        expect(documentIsClassified(upgraded, config)).toBe(false);
+
         document.confidentiality_level_id = "retired-secret";
         expect(hasRequiredClassifications(config, document, false)).toBe(false);
+    });
+
+    it("preserves a recorded personal-data source absent from the active catalog while still validating the final level", () => {
+        const removedPersonalData: DocumentClassifications = {
+            source_confidentiality_level_id: "internal",
+            source_personal_data_level_id: "removed-pd-level",
+            confidentiality_level_id: "internal",
+            personal_data_level_id: "none"
+        };
+        expect(hasRequiredClassifications(config, removedPersonalData, true, { recordedSourcePersonalData: true })).toBe(true);
+        expect(hasRequiredClassifications(config, removedPersonalData, false, { recordedSourcePersonalData: true })).toBe(true);
+        expect(
+            hasRequiredClassifications(config, { ...removedPersonalData, personal_data_level_id: "special" }, false, { recordedSourcePersonalData: true })
+        ).toBe(false);
     });
 
     it("blocks unsupported source levels unless they are approved for remediation", () => {

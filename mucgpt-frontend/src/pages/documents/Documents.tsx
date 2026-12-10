@@ -34,6 +34,7 @@ import { useDocumentUploadDialog, type UploadDialogOutcome } from "../../compone
 import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import { useConfigContext } from "../../context/ConfigContext";
 import {
+    clearStoredParsedDocumentPendingReviewId,
     getStoredParsedDocuments,
     removeStoredParsedDocument,
     setStoredParsedDocumentPendingReviewId,
@@ -47,7 +48,6 @@ import styles from "./Documents.module.css";
 const DocumentsContent = () => {
     const { t, i18n } = useTranslation();
     const { announce } = useAnnounce();
-    const { reviewDocument, dialog, isOpen: isReviewOpen } = useDocumentReview();
     const navigate = useNavigate();
     const { document_processing_enabled: isDocumentProcessingEnabled } = useConfigContext();
     const [documents, setDocuments] = useState<DocumentLibraryEntry[] | null>(null);
@@ -65,17 +65,6 @@ const DocumentsContent = () => {
     const uploadButtonRef = useRef<HTMLButtonElement>(null);
     const restoreFocusRef = useRef(false);
 
-    useEffect(() => {
-        if (!restoreFocusRef.current || isReviewOpen) return;
-        restoreFocusRef.current = false;
-        if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
-        else document.getElementById("document-library-title")?.focus();
-    }, [isReviewOpen, uploads]);
-
-    const restoreUploadFocusIfNeeded = useCallback((id: string) => {
-        if (document.activeElement?.closest("[data-upload-id]")?.getAttribute("data-upload-id") === id) restoreFocusRef.current = true;
-    }, []);
-
     // Parallel uploads each reload the list; only the latest request reflects every finished upload.
     const loadDocuments = useCallback(async () => {
         const requestId = ++loadRequestIdRef.current;
@@ -90,6 +79,29 @@ const DocumentsContent = () => {
             console.error("Failed to load the document library:", error);
             setHasLoadError(true);
         }
+    }, []);
+
+    const handleReviewCancelled = useCallback(
+        (documentId: string) => {
+            if (clearStoredParsedDocumentPendingReviewId(documentId)) {
+                setLegacyDocuments(getStoredParsedDocuments());
+            }
+            void loadDocuments();
+        },
+        [loadDocuments]
+    );
+
+    const { reviewDocument, dialog, isOpen: isReviewOpen } = useDocumentReview(undefined, handleReviewCancelled);
+
+    useEffect(() => {
+        if (!restoreFocusRef.current || isReviewOpen) return;
+        restoreFocusRef.current = false;
+        if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
+        else document.getElementById("document-library-title")?.focus();
+    }, [isReviewOpen, uploads]);
+
+    const restoreUploadFocusIfNeeded = useCallback((id: string) => {
+        if (document.activeElement?.closest("[data-upload-id]")?.getAttribute("data-upload-id") === id) restoreFocusRef.current = true;
     }, []);
 
     useEffect(() => {

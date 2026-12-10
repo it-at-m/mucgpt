@@ -1,5 +1,12 @@
 import { ApiError, deleteConfig, getConfig, handleApiRequest, handleRedirect, postConfig, postFormDataConfig, putConfig } from "./fetch-utils";
-import type { DocumentLibraryEntry, DocumentMetadata, DocumentReviewDecision, DocumentReviewSnapshot, PendingDocumentReviewReference } from "./models";
+import type {
+    DocumentClassifications,
+    DocumentLibraryEntry,
+    DocumentMetadata,
+    DocumentReviewDecision,
+    DocumentReviewSnapshot,
+    PendingDocumentReviewReference
+} from "./models";
 
 const DOCUMENTS_URL = "/api/backend/v1/documents";
 
@@ -11,9 +18,15 @@ export function isPendingDocumentReviewReference(result: DocumentMetadata | Pend
     return "status" in result && result.status === "pending_review";
 }
 
-export async function uploadDocumentApi(file: File, signal?: AbortSignal): Promise<DocumentMetadata | PendingDocumentReviewReference> {
+export async function uploadDocumentApi(
+    file: File,
+    signal?: AbortSignal,
+    classifications: DocumentClassifications = {}
+): Promise<DocumentMetadata | PendingDocumentReviewReference> {
     const body = new FormData();
     body.append("file", file);
+    if (classifications.source_confidentiality_level_id) body.append("source_confidentiality_level_id", classifications.source_confidentiality_level_id);
+    if (classifications.source_personal_data_level_id) body.append("source_personal_data_level_id", classifications.source_personal_data_level_id);
     try {
         signal?.throwIfAborted();
         const response = await fetch(DOCUMENTS_URL, { ...postFormDataConfig(body), signal });
@@ -55,8 +68,8 @@ export async function saveDocumentReviewTextApi(documentId: string, revision: st
     return handleApiRequest(() => Promise.resolve(response), "Failed to save edited document text");
 }
 
-export async function confirmDocumentReviewApi(documentId: string, revision: string): Promise<DocumentMetadata> {
-    const response = await fetch(`${DOCUMENTS_URL}/${encodeURIComponent(documentId)}/review/confirm`, postConfig({ revision }));
+export async function confirmDocumentReviewApi(documentId: string, revision: string, classifications: DocumentClassifications = {}): Promise<DocumentMetadata> {
+    const response = await fetch(`${DOCUMENTS_URL}/${encodeURIComponent(documentId)}/review/confirm`, postConfig({ revision, ...classifications }));
     return handleApiRequest(() => Promise.resolve(response), "Failed to publish document");
 }
 

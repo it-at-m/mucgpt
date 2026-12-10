@@ -203,6 +203,7 @@ const QuestionInputContent = ({
             )}
 
             {chatDocuments.dialog}
+            {allowFileUpload && chatDocuments.uploadDialog}
 
             <div className={mergeClasses(styles.composer, isDragActive && styles.dragActive)} onClick={focusInputOnBackgroundClick} {...dropZoneProps}>
                 {allowFileUpload && (

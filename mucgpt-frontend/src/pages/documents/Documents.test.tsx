@@ -684,3 +684,61 @@ it("keeps a deferred legacy document and resumes its pending upload without dupl
     expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "Flagged.txt");
     expect(confirmDocumentReviewApi).toHaveBeenCalledOnce();
 });
+
+it("opens the upload classification dialog when migrating a legacy document with classifications configured", async () => {
+    const user = userEvent.setup();
+    const key = "MUCGPT_PARSED_DOCUMENTS_V1";
+    localStorage.setItem(
+        key,
+        JSON.stringify([
+            {
+                id: "old",
+                name: "Alt.txt",
+                content: "text",
+                size: 4,
+                mimeType: "text/plain",
+                lastModified: 0,
+                fileSignature: "old",
+                parsedAt: "2026-09-14"
+            }
+        ])
+    );
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({
+        ...entry({ id: "migrated", filename: "Alt.txt" }),
+        text_length: 4,
+        preview: "text",
+        preview_kind: "initial_excerpt"
+    });
+    render(
+        <ConfigContext.Provider
+            value={{
+                ...DEFAULT_APP_CONFIG,
+                document_processing_enabled: true,
+                classifications: {
+                    confidentiality: {
+                        levels: [{ id: "internal", value: 1, title: "Intern", supported: true }]
+                    },
+                    personal_data: { levels: [] }
+                }
+            }}
+        >
+            <MemoryRouter>
+                <Documents />
+            </MemoryRouter>
+        </ConfigContext.Provider>
+    );
+
+    await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Alt.txt")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("radio", { name: /^Intern/ }));
+    await user.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+
+    await waitFor(() =>
+        expect(uploadDocumentApi).toHaveBeenCalledWith(expect.any(File), expect.any(AbortSignal), {
+            source_confidentiality_level_id: "internal"
+        })
+    );
+});

@@ -16,10 +16,37 @@ function deferredJsonRequest<T>() {
     return { request: { json: () => json } as unknown as Request, resolve };
 }
 
+it("rejects uploads whose original level is missing or not allowed", async () => {
+    const cases = [
+        [undefined, "none", "unclassified"],
+        ["level-3", "none", "retired"],
+        ["level-2", undefined, "unclassified"],
+        ["level-2", "personal", "retired"]
+    ] as const;
+    const responses = await Promise.all(
+        cases.map(([confidentiality, personalData]) => {
+            const form = new FormData();
+            form.append("file", new File(["Body"], "secret.txt", { type: "text/plain" }));
+            if (confidentiality) form.append("source_confidentiality_level_id", confidentiality);
+            if (personalData) form.append("source_personal_data_level_id", personalData);
+            return uploadDocumentHandler({ request: new Request("http://mucgpt.test", { method: "POST", body: form }) });
+        })
+    );
+
+    for (const [index, upload] of responses.entries()) {
+        expect(upload.status).toBe(422);
+        const body = (await upload.json()) as { detail: { message: string; reason: string } };
+        expect(body.detail.reason).toBe(cases[index][2]);
+        expect(body.detail.message).toBeTruthy();
+    }
+});
+
 it("redacts multiple findings in one code-point pass", async () => {
     const text = "🙂 mail a@example.com; password=secret123";
     const form = new FormData();
     form.append("file", new File([text], "flagged.txt", { type: "text/plain" }));
+    form.append("source_confidentiality_level_id", "level-2");
+    form.append("source_personal_data_level_id", "none");
 
     const upload = await uploadDocumentHandler({
         request: new Request("http://mucgpt.test", { method: "POST", body: form })
@@ -48,6 +75,8 @@ it("redacts multiple findings in one code-point pass", async () => {
 it("does not let stale review requests confirm or submit against a newer review", async () => {
     const form = new FormData();
     form.append("file", new File(["Safe document body"], "safe.txt", { type: "text/plain" }));
+    form.append("source_confidentiality_level_id", "level-2");
+    form.append("source_personal_data_level_id", "none");
     const upload = await uploadDocumentHandler({
         request: new Request("http://mucgpt.test", { method: "POST", body: form })
     });
@@ -103,6 +132,8 @@ it("does not let stale review requests confirm or submit against a newer review"
 it("rejects malformed Unicode and keeps an unchanged review revision", async () => {
     const form = new FormData();
     form.append("file", new File(["Safe document body"], "safe-unicode.txt", { type: "text/plain" }));
+    form.append("source_confidentiality_level_id", "level-2");
+    form.append("source_personal_data_level_id", "none");
     const upload = await uploadDocumentHandler({
         request: new Request("http://mucgpt.test", { method: "POST", body: form })
     });
@@ -145,6 +176,8 @@ it("rejects malformed Unicode and keeps an unchanged review revision", async () 
 it("accepts retries only for the revision that was published", async () => {
     const form = new FormData();
     form.append("file", new File(["Safe document body"], "revision.txt", { type: "text/plain" }));
+    form.append("source_confidentiality_level_id", "level-2");
+    form.append("source_personal_data_level_id", "none");
     const upload = await uploadDocumentHandler({
         request: new Request("http://mucgpt.test", { method: "POST", body: form })
     });

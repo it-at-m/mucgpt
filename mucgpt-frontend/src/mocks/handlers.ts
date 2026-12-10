@@ -17,6 +17,7 @@ import { buildAssistantCreateResponse, buildOwnersDetailedFromOwnerIds, buildCha
 import { CREATIVITY_HIGH, CREATIVITY_MEDIUM } from "../constants";
 import type {
     AssistantAuditEvent,
+    DocumentClassificationIssue,
     DocumentLibraryEntry,
     DocumentReviewDecision,
     DocumentReviewSnapshot,
@@ -154,24 +155,34 @@ const CONFIG_RESPONSE: ApplicationConfig = {
         confidentiality: {
             levels: [
                 {
-                    id: "public",
+                    id: "level-1",
                     value: 0,
-                    title: "Öffentlich",
-                    description: "Daten, die für die Veröffentlichung freigegeben sind.",
-                    info_url: "https://intranet.example.org/datenklassifikation#oeffentlich",
+                    title: "Beispielstufe 1",
+                    description: "Frei zugängliche Inhalte.",
+                    info_url: "https://example.org/classification-example#level-1",
                     icon: "globe",
                     color: "neutral",
                     supported: true
                 },
                 {
-                    id: "internal",
+                    id: "level-2",
                     value: 1,
-                    title: "Intern",
-                    description: "Daten für den internen Dienstgebrauch.",
-                    info_url: "https://intranet.example.org/datenklassifikation#intern",
+                    title: "Beispielstufe 2",
+                    description: "Teaminterne Inhalte.",
+                    info_url: "https://example.org/classification-example#level-2",
                     icon: "shield",
                     color: "info",
                     supported: true
+                },
+                {
+                    id: "level-3",
+                    value: 2,
+                    title: "Beispielstufe 3",
+                    description: "Eingeschränkte Inhalte.",
+                    info_url: "https://example.org/classification-example#level-3",
+                    icon: "lock-closed",
+                    color: "warning",
+                    supported: false
                 }
             ]
         },
@@ -180,9 +191,9 @@ const CONFIG_RESPONSE: ApplicationConfig = {
                 {
                     id: "none",
                     value: 0,
-                    title: "Keine personenbezogenen Daten",
-                    description: "Inhalte ohne Bezug zu einer natürlichen Person.",
-                    info_url: "https://intranet.example.org/datenschutz#keine",
+                    title: "Keine enthalten",
+                    description: "Beispieloption ohne Personenbezug.",
+                    info_url: "https://example.org/privacy-example#none",
                     icon: "person",
                     color: "neutral",
                     supported: true
@@ -190,12 +201,12 @@ const CONFIG_RESPONSE: ApplicationConfig = {
                 {
                     id: "personal",
                     value: 1,
-                    title: "Personenbezogene Daten",
-                    description: "Inhalte mit Bezug zu einer natürlichen Person.",
-                    info_url: "https://intranet.example.org/datenschutz#personenbezogen",
-                    icon: "person",
+                    title: "Enthalten",
+                    description: "Beispieloption mit Personenbezug.",
+                    info_url: "https://example.org/privacy-example#personal",
+                    icon: "lock-closed",
                     color: "warning",
-                    supported: true
+                    supported: false
                 }
             ]
         }
@@ -809,6 +820,25 @@ const mockFindings = (occurrences: SensitiveContentOccurrence[]): SensitiveConte
             .values()
     );
 
+/** Mirrors the backend's source classification gate, which runs before any parsing. */
+function mockSourceClassificationError(formData: FormData): { message: string; reason: DocumentClassificationIssue } | null {
+    const dimensions = [
+        ["confidentiality", "source_confidentiality_level_id"],
+        ["personal_data", "source_personal_data_level_id"]
+    ] as const;
+    for (const [dimension, field] of dimensions) {
+        const levels = CONFIG_RESPONSE.classifications?.[dimension].levels ?? [];
+        if (levels.length === 0) continue;
+        const levelId = String(formData.get(field) || "");
+        if (!levelId) return { message: `A ${dimension} classification is required.`, reason: "unclassified" };
+        const level = levels.find(candidate => candidate.id === levelId);
+        if (!level) return { message: `The selected ${dimension} classification is unknown.`, reason: "removed" };
+        const trusted = dimension === "personal_data" && (CONFIG_RESPONSE.trusted_document_remediation_personal_data_levels ?? []).includes(level.id);
+        if (!level.supported && !trusted) return { message: `The source ${dimension} classification is not supported.`, reason: "retired" };
+    }
+    return null;
+}
+
 /** Mocked document library upload: mirrors the backend's quota, size and format rejections. */
 export async function uploadDocumentHandler({ request }: { request: Request }) {
     await delay(1500);
@@ -817,6 +847,10 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
     const file = formData.get("file");
     if (!(file instanceof File)) {
         return HttpResponse.json({ detail: "No file provided" }, { status: 422 });
+    }
+    const classificationError = mockSourceClassificationError(formData);
+    if (classificationError) {
+        return HttpResponse.json({ detail: classificationError }, { status: 422 });
     }
     if (mockDocuments.length >= MOCK_DOCUMENT_LIMIT) {
         return HttpResponse.json({ detail: "Document library limit of 10 reached" }, { status: 409 });
@@ -847,6 +881,12 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
         path: `/documents/${id}.txt`,
         created_at: new Date().toISOString(),
         status: "pending_review",
+        source_confidentiality_level_id: String(formData.get("source_confidentiality_level_id") || "") || null,
+        source_personal_data_level_id: String(formData.get("source_personal_data_level_id") || "") || null,
+        confidentiality_level_id: null,
+        personal_data_level_id: null,
+        attachable: null,
+        classification_issue: null,
         guardrails: {
             sensitive_content: {
                 findings,
@@ -873,6 +913,10 @@ function makeMockReview(
     editedAt: string | null = null
 ): DocumentReviewSnapshot {
     mockReviewRevision += 1;
+    const confidentialityLevels = CONFIG_RESPONSE.classifications?.confidentiality.levels ?? [];
+    const sourceConfidentialityUsable =
+        !document.source_confidentiality_level_id ||
+        confidentialityLevels.some(level => level.id === document.source_confidentiality_level_id && level.supported);
     return {
         id: document.id,
         filename: document.filename,
@@ -884,7 +928,10 @@ function makeMockReview(
         redacted,
         edited,
         edited_by: editedBy,
-        edited_at: editedAt
+        edited_at: editedAt,
+        source_confidentiality_level_id: document.source_confidentiality_level_id ?? null,
+        source_personal_data_level_id: document.source_personal_data_level_id ?? null,
+        source_confidentiality_usable: sourceConfidentialityUsable
     };
 }
 
@@ -902,6 +949,8 @@ export async function startMockDocumentReview(documentId: string) {
     document.text_length = null;
     document.preview = null;
     document.preview_kind = null;
+    document.attachable = null;
+    document.classification_issue = null;
     mockReviews.set(documentId, { snapshot, mode: "manual", previous, decisionsRevision: occurrences.length ? undefined : snapshot.revision });
     return HttpResponse.json(snapshot);
 }
@@ -991,7 +1040,13 @@ export async function submitMockDocumentReview({ request, params }: { request: R
 
 export async function confirmMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
     const documentId = params.documentId as string;
-    const body = (await request.json()) as { revision: string };
+    const body = (await request.json()) as {
+        revision: string;
+        source_confidentiality_level_id?: string;
+        source_personal_data_level_id?: string;
+        confidentiality_level_id?: string;
+        personal_data_level_id?: string;
+    };
     const review = mockReviews.get(documentId);
     if (!review) {
         const ready = mockDocuments.find(item => item.id === documentId);
@@ -1003,7 +1058,13 @@ export async function confirmMockDocumentReview({ request, params }: { request: 
     if (review.snapshot.occurrences.length && review.decisionsRevision !== body.revision)
         return HttpResponse.json({ detail: "Resolve each finding before confirming the document." }, { status: 422 });
     const document = mockDocuments.find(item => item.id === documentId)!;
+    document.source_confidentiality_level_id = body.source_confidentiality_level_id ?? document.source_confidentiality_level_id ?? null;
+    document.source_personal_data_level_id = body.source_personal_data_level_id ?? document.source_personal_data_level_id ?? null;
+    document.confidentiality_level_id = body.confidentiality_level_id ?? document.source_confidentiality_level_id ?? null;
+    document.personal_data_level_id = body.personal_data_level_id ?? null;
     document.status = "ready";
+    document.attachable = true;
+    document.classification_issue = null;
     document.text_length = review.snapshot.text.length;
     document.preview = review.snapshot.text.slice(0, 200);
     document.preview_kind = "initial_excerpt";

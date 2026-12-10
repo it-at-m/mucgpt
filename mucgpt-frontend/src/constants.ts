@@ -47,6 +47,7 @@ export const DEFAULT_APP_CONFIG: ApplicationConfig = {
         confidentiality: { levels: [] },
         personal_data: { levels: [] }
     },
+    trusted_document_remediation_personal_data_levels: [],
     canvas_content_max_chars: 256 * 1024,
     canvas_editor_max_chars: 512 * 1024,
     canvas_allowed_html_tags: ["u"],

@@ -22,11 +22,6 @@ from core.logtools import getLogger
 
 logger = getLogger(__name__)
 
-_MAX_IMAGE_BYTES = 5 * 1024 * 1024
-_MAX_REDIRECTS = 3
-_FETCH_TIMEOUT_SECONDS = 10.0
-_STREAM_CHUNK_BYTES = 64 * 1024
-
 # Image formats the export converters decode natively (python-docx header
 # parsers / Pillow); data URIs and served content types outside this set
 # degrade to alt text or are re-encoded. Mirrored by DOCX_DECODABLE_MIMES in
@@ -52,6 +47,11 @@ class FetchFailure(NamedTuple):
     """Why an image was not fetched; reason ∈ IMAGE_EMBED_REASONS."""
 
     reason: str
+
+
+_MAX_REDIRECTS = 3
+_FETCH_TIMEOUT_SECONDS = 10.0
+_STREAM_CHUNK_BYTES = 64 * 1024
 
 
 @lru_cache(maxsize=1)
@@ -130,7 +130,7 @@ def fetch_allowed_image(
                     data = bytearray()
                     for chunk in response.iter_bytes(chunk_size=_STREAM_CHUNK_BYTES):
                         data.extend(chunk)
-                        if len(data) > _MAX_IMAGE_BYTES:
+                        if len(data) > get_settings().canvas_export_image_max_bytes:
                             return FetchFailure(reason="too_large")
                         if monotonic() > deadline:
                             return FetchFailure(reason="error")

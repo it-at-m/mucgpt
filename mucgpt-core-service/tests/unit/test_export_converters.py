@@ -460,6 +460,19 @@ def test_pdf_url_fetcher_serves_data_uris_and_allowlisted_hosts_only(
 
 
 @pytest.mark.unit
+def test_export_image_cap_parity_with_the_frontend() -> None:
+    """Pin canvas_export_image_max_bytes against the frontend fallback
+    (constants.ts DEFAULT_APP_CONFIG.canvas_export_image_max_bytes) — both
+    sides must degrade oversized images at the same threshold."""
+    from config.settings import Settings
+
+    assert (
+        Settings.model_fields["canvas_export_image_max_bytes"].default
+        == 5 * 1024 * 1024
+    )
+
+
+@pytest.mark.unit
 def test_data_image_re_covers_the_shared_mime_set() -> None:
     """Pin _DATA_IMAGE_RE against IMAGE_DATA_MIMES (the frontend's
     DOCX_DECODABLE_MIMES mirrors the same set; keep both sides in sync)."""
@@ -693,7 +706,10 @@ def allowlisted_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
     from export import image_fetcher
 
-    fake_settings = types.SimpleNamespace(allowed_link_domains=["www.muenchen.de"])
+    fake_settings = types.SimpleNamespace(
+        allowed_link_domains=["www.muenchen.de"],
+        canvas_export_image_max_bytes=5 * 1024 * 1024,
+    )
     monkeypatch.setattr(image_fetcher, "get_settings", lambda: fake_settings)
 
 
@@ -703,7 +719,10 @@ def glob_allowlisted_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
     from export import image_fetcher
 
-    fake_settings = types.SimpleNamespace(allowed_link_domains=["*.company.de"])
+    fake_settings = types.SimpleNamespace(
+        allowed_link_domains=["*.company.de"],
+        canvas_export_image_max_bytes=5 * 1024 * 1024,
+    )
     monkeypatch.setattr(image_fetcher, "get_settings", lambda: fake_settings)
 
 
@@ -829,7 +848,10 @@ def test_image_fetcher_rejects_non_image_and_oversized(
         "https://www.muenchen.de/img.jpg", transport=transport_text
     ) == FetchFailure(reason="unsupported")
 
-    monkeypatch.setattr(image_fetcher, "_MAX_IMAGE_BYTES", 4)
+    # the size cap is configurable (canvas_export_image_max_bytes, mirrored by
+    # the frontend's fallback in constants.ts)
+    fetcher_settings = image_fetcher.get_settings()
+    monkeypatch.setattr(fetcher_settings, "canvas_export_image_max_bytes", 4)
     transport_big = _mock_image_transport(200, b"123456", "image/png")
     assert fetch_allowed_image(
         "https://www.muenchen.de/img.png", transport=transport_big

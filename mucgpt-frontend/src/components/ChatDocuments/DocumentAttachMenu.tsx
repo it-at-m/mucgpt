@@ -5,11 +5,14 @@ import { useTranslation } from "react-i18next";
 
 import { listDocumentsApi } from "../../api/documents-client";
 import type { DocumentLibraryEntry } from "../../api/models";
+import { useConfigContext } from "../../context/ConfigContext";
 import { getStoredParsedDocuments } from "../../service/parsedDocumentStorage";
 import { Button } from "../../ui/Button";
 import { MenuItem, MenuItemCheckbox, MenuItemLink } from "../../ui/MenuItem";
 import styles from "./DocumentAttachMenu.module.css";
 import { DocumentTypeIcon } from "./DocumentTypeIcon";
+import { documentIsAttachable, getDocumentClassificationSummary } from "./DocumentClassificationFields";
+import { getClassificationIssueKey } from "./uploadErrors";
 import { describeFindings, getSensitiveFindings } from "./sensitiveContent";
 import { DOCUMENT_LIBRARY_LIMIT, getLibraryStatusKey, isLibraryDocument, type ChatDocument } from "./documentSelection";
 import { useFilePicker } from "./useFilePicker";
@@ -48,6 +51,7 @@ const getStatusNoteKey = (library: LibraryState, hasBrowserDocuments: boolean) =
 
 export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocument, onUploadFiles, disabled = false }: Props) => {
     const { t } = useTranslation();
+    const config = useConfigContext();
     const classes = useStyles();
     const { openFilePicker, inputProps } = useFilePicker(onUploadFiles);
     const [open, setOpen] = useState(false);
@@ -141,18 +145,27 @@ export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocum
                                     {documents.map(document => {
                                         const statusKey = getLibraryStatusKey(document.status);
                                         const findings = getSensitiveFindings(document.guardrails.sensitive_content);
-                                        const subText = statusKey
-                                            ? t(statusKey)
-                                            : findings.length > 0
-                                              ? t("document_library.guardrails_menu_hint", { findings: describeFindings(findings, t) })
-                                              : undefined;
+                                        const attachable = documentIsAttachable(document, config);
+                                        const subText =
+                                            [
+                                                statusKey ? t(statusKey) : undefined,
+                                                document.status === "ready" && !attachable
+                                                    ? t(getClassificationIssueKey(document.classification_issue))
+                                                    : undefined,
+                                                getDocumentClassificationSummary(document, config),
+                                                findings.length > 0
+                                                    ? t("document_library.guardrails_menu_hint", { findings: describeFindings(findings, t) })
+                                                    : undefined
+                                            ]
+                                                .filter(Boolean)
+                                                .join(" · ") || undefined;
                                         return (
                                             <MenuItemCheckbox
                                                 key={document.id}
                                                 name={DOCUMENTS_GROUP}
                                                 icon={<DocumentTypeIcon filename={document.filename} size={20} />}
                                                 value={document.id}
-                                                disabled={document.status !== "ready" && !attachedIds.includes(document.id)}
+                                                disabled={(document.status !== "ready" || !attachable) && !attachedIds.includes(document.id)}
                                                 content={{ className: classes.documentContent }}
                                                 subText={subText ? { children: subText, className: classes.subText } : undefined}
                                             >

@@ -14,10 +14,13 @@ import type { DocumentLibraryEntry } from "../../api/models";
 import { DocumentTypeIcon } from "../../components/ChatDocuments/DocumentTypeIcon";
 import { SensitiveContentBadge } from "../../components/ChatDocuments/SensitiveContentBadge";
 import { getSensitiveFindings } from "../../components/ChatDocuments/sensitiveContent";
+import { documentIsAttachable, getDocumentClassificationSummary } from "../../components/ChatDocuments/DocumentClassificationFields";
+import { getClassificationIssueKey } from "../../components/ChatDocuments/uploadErrors";
 import { formatFileSize, getLibraryStatusKey } from "../../components/ChatDocuments/documentSelection";
 import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import type { StoredParsedDocument } from "../../service/parsedDocumentStorage";
 import { Button } from "../../ui/Button";
+import { useConfigContext } from "../../context/ConfigContext";
 import styles from "./Documents.module.css";
 
 export interface PendingUpload {
@@ -111,7 +114,11 @@ interface LibraryDocumentRowProps {
 
 export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, onReview, onDelete }: LibraryDocumentRowProps) => {
     const { t } = useTranslation();
+    const config = useConfigContext();
     const statusKey = getLibraryStatusKey(document.status);
+    const classifications = getDocumentClassificationSummary(document, config);
+    const attachable = documentIsAttachable(document, config);
+    const classificationIssueText = document.status === "ready" && !attachable ? t(getClassificationIssueKey(document.classification_issue)) : undefined;
 
     return (
         <DocumentRow
@@ -125,7 +132,13 @@ export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, 
                     />
                 )
             }
-            meta={joinMeta([formatDate(document.created_at), formatFileSize(document.original_size), statusKey && t(statusKey)])}
+            meta={joinMeta([
+                formatDate(document.created_at),
+                formatFileSize(document.original_size),
+                statusKey && t(statusKey),
+                classificationIssueText,
+                classifications
+            ])}
             actions={
                 <>
                     {(document.status === "ready" || document.status === "pending_review") && (
@@ -138,6 +151,8 @@ export const LibraryDocumentRow = ({ document, isBusy, formatDate, onStartChat, 
                             appearance="subtle"
                             icon={<ChatAdd16Regular />}
                             aria-label={t("document_library.new_chat_aria", { name: document.filename })}
+                            disabled={!attachable}
+                            title={classificationIssueText}
                             onClick={onStartChat}
                         >
                             {t("document_library.new_chat")}

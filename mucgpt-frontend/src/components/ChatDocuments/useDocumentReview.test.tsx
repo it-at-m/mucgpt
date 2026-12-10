@@ -464,6 +464,7 @@ it("requires rechecking edits even when the previous scan had no findings", asyn
     render(<ReviewHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(screen.queryByRole("button", { name: "document_library.review_select_all_to_redact" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
     fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
     expect(screen.queryByRole("button", { name: "document_library.review_confirm" })).not.toBeInTheDocument();
@@ -553,6 +554,61 @@ it("invalidates submitted decisions when editing the final review", async () => 
     expect(screen.queryByRole("button", { name: "document_library.review_apply_decisions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "document_library.review_confirm" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "document_library.review_save_edits" })).toBeEnabled();
+});
+
+it("selects all findings for redaction, allows individual changes, and waits for Apply decisions", async () => {
+    let finishSubmission!: (value: DocumentReviewSnapshot) => void;
+    vi.mocked(submitDocumentReviewDecisionsApi).mockReturnValue(
+        new Promise(resolve => {
+            finishSubmission = resolve;
+        })
+    );
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+
+    fireEvent.click(screen.getAllByRole("radio", { name: "document_library.review_accept" })[0]);
+    const selectAll = screen.getByRole("button", { name: "document_library.review_select_all_to_redact" });
+    fireEvent.click(selectAll);
+
+    const redactChoices = screen.getAllByRole("radio", { name: "document_library.review_redact" });
+    expect(redactChoices).toHaveLength(snapshot.occurrences.length);
+    redactChoices.forEach(choice => expect(choice).toBeChecked());
+    expect(submitDocumentReviewDecisionsApi).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole("radio", { name: "document_library.review_accept" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
+
+    expect(submitDocumentReviewDecisionsApi).toHaveBeenCalledWith("review-1", "revision-1", [
+        { occurrence_index: 0, decision: "redact" },
+        { occurrence_index: 1, decision: "accept" },
+        { occurrence_index: 2, decision: "redact" }
+    ]);
+    expect(selectAll).toBeDisabled();
+
+    await act(async () =>
+        finishSubmission({
+            ...snapshot,
+            text: "[REDACTED: EMAIL, PHONE] [REDACTED: PHONE]",
+            occurrences: [],
+            findings: [],
+            revision: "revision-2",
+            redacted: true
+        })
+    );
+
+    expect(screen.queryByRole("button", { name: "document_library.review_select_all_to_redact" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
+});
+
+it("disables select-all for redaction while text edits need a rescan", async () => {
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+
+    fireEvent.paste(editor, { clipboardData: { getData: () => "edited " } });
+
+    expect(screen.getByRole("button", { name: "document_library.review_select_all_to_redact" })).toBeDisabled();
 });
 
 it("ignores a confirmation completion after its queued task loses ownership", async () => {

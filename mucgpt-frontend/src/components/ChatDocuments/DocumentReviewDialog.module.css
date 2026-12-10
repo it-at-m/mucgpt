@@ -110,6 +110,15 @@
     flex-shrink: 0;
 }
 
+.findingsActions {
+    display: flex;
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--spacingVerticalXS) var(--spacingHorizontalS);
+}
+
 .findingList {
     display: flex;
     min-height: 0;

@@ -378,6 +378,16 @@ export function useDocumentReview(scope?: string) {
         setSubmittedRevision(undefined);
     };
 
+    const selectAllForRedaction = () => {
+        if (!active || dirty || busy) return;
+        const allRedacted: Record<number, ReviewDecision> = {};
+        active.snapshot.occurrences.forEach((_, index) => {
+            allRedacted[index] = "redact";
+        });
+        setDecisions(allRedacted);
+        setSubmittedRevision(undefined);
+    };
+
     const submitDecisions = async () => {
         if (!active || textDraft !== active.snapshot.text) return;
         const task = active;
@@ -630,15 +640,25 @@ export function useDocumentReview(scope?: string) {
                                                     </Subtitle2>
                                                 </div>
                                                 {active.snapshot.occurrences.length > 0 && (
-                                                    <FluentButton
-                                                        appearance="secondary"
-                                                        size="small"
-                                                        className={styles.nextUnreviewed}
-                                                        disabled={dirty || reviewedCount === active.snapshot.occurrences.length}
-                                                        onClick={focusNextUnreviewedFinding}
-                                                    >
-                                                        {t("document_library.review_next_unreviewed")}
-                                                    </FluentButton>
+                                                    <div className={styles.findingsActions}>
+                                                        <FluentButton
+                                                            appearance="secondary"
+                                                            size="small"
+                                                            className={styles.nextUnreviewed}
+                                                            disabled={dirty || reviewedCount === active.snapshot.occurrences.length}
+                                                            onClick={focusNextUnreviewedFinding}
+                                                        >
+                                                            {t("document_library.review_next_unreviewed")}
+                                                        </FluentButton>
+                                                        <FluentButton
+                                                            appearance="secondary"
+                                                            size="small"
+                                                            disabled={dirty || busy}
+                                                            onClick={selectAllForRedaction}
+                                                        >
+                                                            {t("document_library.review_select_all_to_redact")}
+                                                        </FluentButton>
+                                                    </div>
                                                 )}
                                             </div>
                                             <div className={styles.findingList} ref={findingListRegion}>

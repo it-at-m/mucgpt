@@ -5,7 +5,14 @@ import { useTranslation } from "react-i18next";
 import { collectVerbatimRanges } from "../../utils/canvasHtmlWhitelist";
 import { useConfigContext } from "../../context/ConfigContext";
 import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
-import { getApprovedImageUrls, useImageApprovals } from "./imageApprovals";
+import {
+    addUnviewableImageUrl,
+    consumeImageFailureReport,
+    getApprovedImageUrls,
+    isImageUnviewable,
+    removeUnviewableImageUrl,
+    useImageApprovals
+} from "./imageApprovals";
 import { isAllowedForSession, paramsWereStripped, requestExternalLink } from "./externalLinkGuard";
 import styles from "./MarkdownRenderer.module.css";
 
@@ -234,8 +241,12 @@ const ImageApprovalPlaceholder = ({ label, url }: { label: string; url: string }
  * The image policy view: allowlisted or approved URLs render as <img>,
  * everything else as a placeholder whose URL is never fetched without an
  * explicit approval. Shared by chat answers and the canvas image node view.
+ *
+ * `canvas` renders the fallback URL as a plain anchor (the canvas click
+ * guard intercepts anchors); without it the chat's SafeMarkdownLink renders
+ * the link with its own guard.
  */
-export const PolicyImage = ({ src, alt }: { src: string; alt: string }) => {
+export const PolicyImage = ({ src, alt, canvas = false }: { src: string; alt: string; canvas?: boolean }) => {
     const { allowed_link_domains: allowedDomains } = useConfigContext();
     const approvals = useImageApprovals();
     const { showWarning } = useGlobalToastContext();
@@ -252,26 +263,40 @@ export const PolicyImage = ({ src, alt }: { src: string; alt: string }) => {
         return text ? <span className={styles.linkUrl}>{text}</span> : null;
     }
     if (kind === "allowed" || approvals.isApproved(url)) {
-        if (displayFailed) {
+        const fallback = () => {
             // The browser reported the load failure on the same <img> the
-            // approval flow rendered; the visible address text makes the
-            // broken image findable and deletable.
-            const text = describeLinkText(alt.trim(), url);
-            return text ? (
+            // approval flow rendered; the clickable address text makes the
+            // broken image findable, deletable and keeps the link policy.
+            const label = alt.trim();
+            const urlView = canvas ? (
+                <a href={url} className={styles.linkUrl}>
+                    {url}
+                </a>
+            ) : (
+                <SafeMarkdownLink href={url}>{url}</SafeMarkdownLink>
+            );
+            return (
                 <span className={styles.linkUrl}>
-                    {text} {t("chat.image_load_failed")}
+                    {label ? `${label} (` : ""}
+                    {urlView}
+                    {label ? ")" : ""}
                 </span>
-            ) : null;
-        }
+            );
+        };
+        if (displayFailed || isImageUnviewable(url)) return fallback();
         return (
             <img
                 src={url}
                 alt={alt || url}
                 className={styles.markdownImage}
                 loading="lazy"
+                // self-healing: a once-failed address that later displays
+                // returns to the image view
+                onLoad={() => removeUnviewableImageUrl(url)}
                 onError={() => {
+                    addUnviewableImageUrl(url);
                     setDisplayFailed(true);
-                    showWarning(t("chat.image_load_failed"));
+                    if (consumeImageFailureReport(url)) showWarning(t("chat.image_load_failed"));
                 }}
             />
         );

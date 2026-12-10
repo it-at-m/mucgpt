@@ -9,7 +9,7 @@ import { markdownImageDestination } from "./canvasLinkNeutralization";
 
 const CanvasImageView = ({ node }: NodeViewProps) => (
     <NodeViewWrapper as="span">
-        <PolicyImage src={String(node.attrs.src ?? "")} alt={String(node.attrs.alt ?? "")} />
+        <PolicyImage src={String(node.attrs.src ?? "")} alt={String(node.attrs.alt ?? "")} canvas />
     </NodeViewWrapper>
 );
 

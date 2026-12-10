@@ -1,3 +1,4 @@
+import { armImageFailureReport } from "../MarkdownRenderer/imageApprovals";
 import { INLINE_IMAGE_SHAPE_RE, classifyImageUrl, describeLinkText, destinationOf, linkTextRedundant } from "../MarkdownRenderer/markdownLinkPolicy";
 
 /**
@@ -60,6 +61,9 @@ const pasteReadyImages = (html: string, allowedDomains: readonly string[]): stri
             image.replaceWith(doc.createTextNode(describeLinkText(image.getAttribute("alt") ?? "", url)));
             return;
         }
+        // the paste is the user action for whitelisted images; a load failure
+        // right after it is worth a toast, later remounts stay silent
+        if (kind === "allowed") armImageFailureReport(url);
         image.setAttribute("src", url);
         image.setAttribute("alt", image.getAttribute("alt") ?? "");
         ["srcset", "sizes", "loading", "width", "height", "style", "class", "id"].forEach(attribute => image.removeAttribute(attribute));
@@ -95,12 +99,15 @@ export const imagePasteMarkdown = (text: string, allowedDomains: readonly string
     if (markdownMatch) {
         const { kind, url } = classifyImageUrl(destinationOf(markdownMatch[2]), allowedDomains);
         if (kind === "blocked") return null;
+        // paste = the user action for whitelisted images (see pasteReadyImages)
+        if (kind === "allowed") armImageFailureReport(url);
         return `![${markdownMatch[1]}](${markdownImageDestination(url)})`;
     }
     const bare = trimmed.match(BARE_URL_RE);
     if (!bare) return null;
     const { kind, url } = classifyImageUrl(bare[1], allowedDomains);
     if (kind === "blocked") return null;
+    if (kind === "allowed") armImageFailureReport(url);
     const pathPortion = url.split(/[?#]/)[0];
     if (!pathPortion.match(IMAGE_PATH_EXTENSIONS)) return null;
     const file = pathPortion.split("/").pop() ?? "";

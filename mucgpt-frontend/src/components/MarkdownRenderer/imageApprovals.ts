@@ -68,6 +68,9 @@ let suspendStateReplaced = false;
 /** Reset the store when another conversation is opened; called from loadConversation. */
 export const configureImageApprovals = (conversationId: string | null, approvedImages: string[], rejectedImages: string[] = []): void => {
     if (suspended !== null) suspendStateReplaced = true;
+    // a fresh approval state also drops armed failure reports so tests and
+    // conversation switches never inherit a stale arm
+    armedImageFailureReports.clear();
     state = { conversationId, approved: [...approvedImages], rejected: [...rejectedImages] };
     emit();
 };
@@ -106,6 +109,43 @@ export const resumeImageApprovals = (): void => {
 
 /** Non-reactive read for non-component flows (export preparation). */
 export const getApprovedImageUrls = (): string[] => state.approved;
+/*
+ * Session-only display-failure bookkeeping (`unviewableUrls`) and one-shot
+ * failure reports (`armedImageFailureReports`). Both never persist and never
+ * store anything beyond a URL: the set makes the "description (url)" fallback
+ * stable across editor remounts, and an arm expires short (15 s) so only
+ * failures directly following a user action (approval, paste of a whitelisted
+ * image) turn into a toast — reloaded, restored or re-rendered content stays
+ * silent.
+ */
+
+const ARMED_FAILURE_REPORT_WINDOW_MS = 15_000;
+
+const unviewableUrls = new Set<string>();
+
+export const addUnviewableImageUrl = (url: string): void => {
+    unviewableUrls.add(url);
+};
+
+export const removeUnviewableImageUrl = (url: string): void => {
+    unviewableUrls.delete(url);
+};
+
+/** Non-reactive mount-time read: remounts of a failed address skip straight to the link-text fallback. */
+export const isImageUnviewable = (url: string): boolean => unviewableUrls.has(url);
+
+const armedImageFailureReports = new Map<string, number>();
+
+export const armImageFailureReport = (url: string): void => {
+    armedImageFailureReports.set(url, Date.now());
+};
+
+/** Delivers the arm if the address fails within its window; else silent. */
+export const consumeImageFailureReport = (url: string): boolean => {
+    const armedAt = armedImageFailureReports.get(url);
+    armedImageFailureReports.delete(url);
+    return armedAt !== undefined && Date.now() - armedAt <= ARMED_FAILURE_REPORT_WINDOW_MS;
+};
 
 const withinBackendLimits = (url: string, entries: number): boolean => url.length <= MAX_DECISION_URL_CHARS && entries < MAX_DECISION_ENTRIES;
 
@@ -115,6 +155,9 @@ export const approveImageUrl = (url: string): void => {
         console.warn("Image approval dropped: the backend decision limit is reached or the URL is too long");
         return;
     }
+    // the approval renders the image immediately; a load failure right after
+    // the click is worth a toast, later remounts stay silent
+    armImageFailureReport(url);
     state = { ...state, approved: [...state.approved, url], rejected: state.rejected.filter(rejected => rejected !== url) };
     emit();
     persist();

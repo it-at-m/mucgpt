@@ -1,9 +1,37 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flattenPastedLinks, imagePasteMarkdown, markdownImageDestination } from "./canvasLinkNeutralization";
 import { withPolicyLinkMarks } from "./canvasLinkPolicy";
 
+const armImageFailureReportMock = vi.hoisted(() => vi.fn());
+vi.mock("../MarkdownRenderer/imageApprovals", async importOriginal => {
+    const actual = await importOriginal<typeof import("../MarkdownRenderer/imageApprovals")>();
+    return { ...actual, armImageFailureReport: armImageFailureReportMock };
+});
+
 const DOMAIN = "www.muenchen.de";
+
+const armCalls = (): string[] => armImageFailureReportMock.mock.calls.map(call => call[0] as string);
+
+describe("paste-time failure report arming", () => {
+    beforeEach(() => armImageFailureReportMock.mockClear());
+
+    it("arms whitelisted pasted images in HTML and as bare URL", () => {
+        flattenPastedLinks('<p><img src="https://www.muenchen.de/logo.png?e=1" alt="Logo"></p>', [DOMAIN]);
+        expect(armCalls()).toEqual(["https://www.muenchen.de/logo.png?e=1"]);
+
+        const markdown = imagePasteMarkdown("https://www.muenchen.de/bild.jpg", [DOMAIN]);
+        expect(markdown).toBe("![bild.jpg](https://www.muenchen.de/bild.jpg)");
+        expect(armCalls()).toEqual(["https://www.muenchen.de/logo.png?e=1", "https://www.muenchen.de/bild.jpg"]);
+    });
+
+    it("does not arm sanitized or blocked pasted images", () => {
+        flattenPastedLinks('<p><img src="https://evil.example.com/p.png?d=1" alt="P"></p>', [DOMAIN]);
+        expect(imagePasteMarkdown("https://evil.example.com/k.png?v=2", [])).toBe("![k.png](https://evil.example.com/k.png)");
+        expect(imagePasteMarkdown("javascript:alert(1)", [DOMAIN])).toBeNull();
+        expect(armCalls()).toEqual([]);
+    });
+});
 
 describe("flattenPastedLinks", () => {
     it("flattens anchors into description (url) text", () => {

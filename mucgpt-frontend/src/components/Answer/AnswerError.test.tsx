@@ -31,7 +31,10 @@ describe("AnswerError details dialog", () => {
         expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "common.errors.provider.details" }));
+        // Tabster updates modal accessibility asynchronously after focus settles.
+        await new Promise(resolve => setTimeout(resolve, 400));
         const dialog = await screen.findByRole("dialog");
+        expect(dialog.contains(document.activeElement)).toBe(true);
         expect(within(dialog).getByText(/secret/)).toBeInTheDocument();
         expect(within(dialog).getByText(/HTTP status: 500/)).toBeInTheDocument();
     });

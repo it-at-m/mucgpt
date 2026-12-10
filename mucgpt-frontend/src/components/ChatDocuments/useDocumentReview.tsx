@@ -644,7 +644,7 @@ export function useDocumentReview(scope?: string) {
                                                         <FluentButton
                                                             appearance="secondary"
                                                             size="small"
-                                                            className={styles.nextUnreviewed}
+                                                            className={styles.findingAction}
                                                             disabled={dirty || reviewedCount === active.snapshot.occurrences.length}
                                                             onClick={focusNextUnreviewedFinding}
                                                         >
@@ -653,6 +653,7 @@ export function useDocumentReview(scope?: string) {
                                                         <FluentButton
                                                             appearance="secondary"
                                                             size="small"
+                                                            className={styles.findingAction}
                                                             disabled={dirty || busy}
                                                             onClick={selectAllForRedaction}
                                                         >

@@ -9,16 +9,15 @@ import { describeFindings } from "./sensitiveContent";
 
 interface Props {
     findings: SensitiveContentFinding[] | undefined;
-    confirmed?: boolean;
     size?: "small" | "medium";
     shape?: "circular" | "rounded";
 }
 
-/** Lasting marker for documents with likely personal data or secrets. Renders nothing for clean or unscanned documents. */
-export const SensitiveContentBadge = ({ findings, confirmed = false, size = "small", shape = "circular" }: Props) => {
+/** Marker for documents with unconfirmed likely personal data or secrets. Renders nothing for clean or unscanned documents. */
+export const SensitiveContentBadge = ({ findings, size = "small", shape = "circular" }: Props) => {
     const { t } = useTranslation();
     if (!findings?.length) return null;
-    const description = t(confirmed ? "document_library.guardrails_badge_confirmed" : "document_library.guardrails_badge_hint", {
+    const description = t("document_library.guardrails_badge_hint", {
         findings: describeFindings(findings, t)
     });
 

@@ -3,6 +3,7 @@ import { expect, test } from "../fixtures";
 import {
   TURN_TIMEOUT,
   canvasEditor,
+  canvasPanel,
   expectCanvasOpen,
   newPlainChat,
   reviewBaselineContent,
@@ -64,6 +65,9 @@ test("agent-written canvas survives switching to another chat and back", async (
 
   await page.getByRole("button", { name: plainShortId }).click({ timeout: TURN_TIMEOUT });
   await expect(page.getByText("München hat etwa 1,5 Millionen Einwohner.")).toBeVisible();
+  // chat A never had a canvas: the panel must be gone so the previous chat's
+  // canvas document cannot bleed over into this chat
+  await expect(canvasPanel(page)).toHaveCount(0);
 
   await page.getByRole("button", { name: canvasShortId }).click({ timeout: TURN_TIMEOUT });
   await expectCanvasOpen(page);

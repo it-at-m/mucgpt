@@ -219,8 +219,25 @@ describe("CanvasToolbar export failure toast", () => {
         });
 
         const [title, message] = await assertWarned();
-        expect(title).toBe("canvas.toolbar.export_images_failed_title");
+        expect(title).toBe('canvas.toolbar.export_images_failed_title {"filename":"Canvas.pdf"}');
         expect(bullets(render(message as ReactNode).container)).toStrictEqual(['canvas.toolbar.export_images_failure_load_failed {"count":1}']);
+    });
+
+    it("names the export file in the warning title", async () => {
+        exportCanvasApiMock.mockResolvedValue({
+            blob: new Blob([], { type: "application/pdf" }),
+            imageFailures: { forbidden: 1, unsupported: 0, tooLarge: 0, error: 0 }
+        });
+        const editor = editorFor("Text");
+        try {
+            render(<CanvasToolbar editor={editor} controller={controllerStub} onOpenVersions={vi.fn()} disabled={false} chatTitle="Kita Gebühren" />);
+            await user.click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
+            await user.click(screen.getByRole("menuitem", { name: "canvas.toolbar.export_pdf" }));
+            await waitFor(() => expect(showWarningMock).toHaveBeenCalled());
+            expect(showWarningMock.mock.calls[0][0]).toBe('canvas.toolbar.export_images_failed_title {"filename":"Kita Gebühren.pdf"}');
+        } finally {
+            editor.destroy();
+        }
     });
 });
 
@@ -258,7 +275,7 @@ describe("CanvasToolbar export filename", () => {
 
     it("uses the sanitized chat title as file name and confirms the download", async () => {
         expect(await exportMarkdown({ chatTitle: "Beantragung: Zuschüsse?" })).toBe("Beantragung_ Zuschüsse_.md");
-        expect(showSuccess).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Beantragung_ Zuschüsse_.md"}');
+        expect(showSuccessMock).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Beantragung_ Zuschüsse_.md"}');
     });
 
     it("falls back to Canvas without a chat title and for the unnamed placeholder", async () => {
@@ -283,7 +300,7 @@ describe("CanvasToolbar export filename", () => {
             await userEvent.setup().click(screen.getByRole("button", { name: "canvas.toolbar.export" }));
             await userEvent.setup().click(await screen.findByRole("menuitem", { name: "canvas.toolbar.export_pdf" }));
             await waitFor(() => expect(readDownload()).toBe("Kita Gebühren.pdf"));
-            expect(showSuccess).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Kita Gebühren.pdf"}');
+            expect(showSuccessMock).toHaveBeenCalledWith('canvas.toolbar.export_started {"filename":"Kita Gebühren.pdf"}');
         } finally {
             editor.destroy();
         }

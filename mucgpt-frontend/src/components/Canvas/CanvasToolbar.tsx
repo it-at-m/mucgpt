@@ -186,7 +186,7 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, ch
                         </ul>
                     </>
                 );
-                showWarning(t("canvas.toolbar.export_images_failed_title"), message);
+                showWarning(t("canvas.toolbar.export_images_failed_title", { filename: fileName }), message);
             } else {
                 showSuccess(t("canvas.toolbar.export_started", { filename: fileName }));
             }

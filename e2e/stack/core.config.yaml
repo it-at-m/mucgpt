@@ -1,0 +1,66 @@
+# Core service configuration for E2E test runs; mounted instead of
+# stack/core.config.yaml by e2e/stack/docker-compose.e2e.yml.
+#
+# The model provider is the fake-llm mock service; its api_key is a
+# non-secret dummy (only real secrets belong in environment variables).
+# Model metadata is complete on purpose: with max_input_tokens,
+# max_output_tokens and description set, core boot needs no network call to
+# the model endpoint.
+
+version: "0.0.0"
+log_config: "logconf.yaml"
+
+env_name: "MUCGPT E2E"
+app_version: "0.0.0"
+frontend_version: "0.0.0"
+assistant_version: "0.0.0"
+release_notes:
+  - version: "0.0.0"
+    content: |
+      ## E2E mock stack
+
+      Release notes are mocked for deterministic E2E runs.
+
+ai_act_compliance_check_enabled: true
+
+db:
+  host: "checkpoint-postgres"
+  port: 5432
+  name: "checkpoints"
+  user: "admin"
+  password: "admin"
+
+parser_backend: "xberg"
+xberg_url: "http://xberg-full:8000"
+
+providers:
+  fake_llm:
+    type: "openai"
+    endpoint: "http://fake-llm:9000/v1"
+    api_key: "dummy-key-not-a-secret"
+
+models:
+  - provider: "fake_llm"
+    id: "mock-model"
+    model_info:
+      auto_enrich_from_model_info_endpoint: false
+      max_input_tokens: 128000
+      max_output_tokens: 16384
+      display_name: "Mock-Modell"
+      description: "Deterministic mock model for E2E tests."
+      short_description: "Mock model"
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+      supports_reasoning: false
+
+sso:
+  role: "mucgpt-user"
+  admin_role: "mucgpt-admin"
+  user_id_claim: "user_id"
+  organization_unit_claim: "organization_unit"
+
+redis:
+  host: "valkey"
+  port: 6379
+  username: "default"
+  password: "password"

@@ -8,6 +8,11 @@
 /infra
 *.ipynb
 **/node_modules
+.DS_Store
+/.agents/
+.azure
+.claude
+.coderabbit.yaml
 
 # Local caches and generated build output
 **/__pycache__/
@@ -27,6 +32,9 @@
 
 # Generated license notices (produced inside the build; never build input)
 THIRD_PARTY_LICENSES/
+
+# Not used by any docker build (local Playwright E2E suite)
+/e2e/
 
 # Inherited from the obsolete per-service ignore files (sources, caches and
 # editor data are never shipped; *.md is deliberately NOT ignored because

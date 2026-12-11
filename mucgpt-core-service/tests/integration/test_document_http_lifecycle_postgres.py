@@ -125,7 +125,7 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
             "mime_type": "text/plain",
             "original_size": len(b"source"),
             "text_length": len(extracted_text),
-            "preview": "Council decision\n[REDACTED]",
+            "preview": "Council decision\n[REDACTED: EMAIL]",
             "guardrails": {
                 "sensitive_content": {
                     "findings": review["findings"],

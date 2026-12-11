@@ -52,6 +52,8 @@ Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/
 
 The suite runs against the same override that CI will use, and it never calls a real LLM: the compose override mounts an E2E core configuration whose model provider is the `fake-llm` service (`e2e/stack/mock-llm/`), an OpenAI-compatible mock inside the compose network. **Only this outbound LLM endpoint is mocked** — frontend, gateway, core, assistant service, databases and the Keycloak login flow all run for real, and the AG-UI stream the frontend renders is produced by the real core agent. The fake is also usable outside tests: `curl http://localhost:9000/admin/scenarios` lists the registered scenarios.
 
+The mock's Python code is type-checked with `ty` and tested with `pytest`. From `e2e/stack/mock-llm/`, run `uv sync --all-groups`, `uv run ty check`, and `uv run pytest`. The tests exercise the mock API and verify its chat-title prompt contract with the core service.
+
 The databases are disposable the same way: the override mounts anonymous volumes over the database services and the run command recreates all containers on every start (`--force-recreate --renew-anon-volumes`), so each run begins with empty databases and freshly applied migrations — isolated from the real stack data and from previous test runs. Only the database volumes are isolated this way; the Xberg document cache (`cache-data`) remains shared with the regular stack.
 
 Tests do not talk to the mock directly. The `llm` fixture (`e2e/tests/fixtures.ts`) hides it behind a small interface:

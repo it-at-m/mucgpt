@@ -402,7 +402,7 @@ async def register_scenario(body: dict[str, Any]) -> dict[str, bool]:
     if structured_args is not None:
         if token is not None:
             structured_by_token[token] = structured_args
-        else:
+        elif name is not None:
             structured_by_name[name] = structured_args
     if token is not None:
         if steps is not None:

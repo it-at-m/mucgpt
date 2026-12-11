@@ -58,6 +58,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^mucgpt-assistant-service/(.*\.py|pyproject\.toml|uv\.lock)$
+      - id: ty-e2e-mock-llm
+        name: Type check E2E mock LLM
+        entry: uv --directory e2e/stack/mock-llm run ty check
+        language: system
+        pass_filenames: false
+        files: ^e2e/stack/mock-llm/(.*\.py|pyproject\.toml|uv\.lock)$
       - id: prettier
         name: Run frontend fix
         entry: npm --prefix mucgpt-frontend run fix

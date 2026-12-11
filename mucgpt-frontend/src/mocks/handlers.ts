@@ -751,8 +751,125 @@ async function parseUploadHandler({ request }: { request: Request }) {
 const MOCK_DOCUMENT_LIMIT = 10;
 const MOCK_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 const MOCK_UNSUPPORTED_DOCUMENT_EXTENSIONS = [".exe", ".zip", ".mp4"];
-const mockDocuments: DocumentLibraryEntry[] = [];
-const mockDocumentText = new Map<string, string>();
+const MOCK_BINARY_DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".odt", ".ods", ".odp"];
+
+const INITIAL_MOCK_TEXTS: Record<string, string> = {
+    "mock-doc-1":
+        "Projektbericht 2026\n\nZusammenfassung:\nAlle Meilensteine im ersten Halbjahr wurden planmäßig erreicht. Die Auswertung der Nutzungszahlen zeigt eine deutliche Entlastung bei wiederkehrenden Routineaufgaben.\n\nNächste Schritte:\n1. Abschluss der Pilotphase\n2. Dokumentation der Ergebnisse\n3. Vorbereitung der nächsten Ausbaustufe",
+    "mock-doc-2":
+        "Stellungnahme zum Entwurf\n\nDie vorgeschlagene Struktur ist nachvollziehbar und deckt alle relevanten Punkte ab. Rückfragen zum Dokument können über team@example.org eingereicht werden.\n\nHinweis: Personenbezogene Angaben wurden vorab geprüft.",
+    "mock-doc-3":
+        "Protokoll der Abstimmung vom 04.12.2026\n\nTOP 1: Aktueller Stand der Dokumentenverwaltung.\nTOP 2: Offene Rückmeldungen aus dem Testbetrieb (Kontakt: kontakt@example.org).\nTOP 3: Zeitplan für die kommenden Releases.",
+    "mock-doc-4": "Altbestand Bericht\n\nÜbersicht der Kennzahlen aus dem Vorjahr.\nBereich A: 124 Vorgänge\nBereich B: 89 Vorgänge\nBereich C: 215 Vorgänge"
+};
+
+const mockDocuments: DocumentLibraryEntry[] = [
+    {
+        id: "mock-doc-1",
+        filename: "Projektbericht_2026.pdf",
+        mime_type: "application/pdf",
+        original_size: 248320,
+        text_length: INITIAL_MOCK_TEXTS["mock-doc-1"].length,
+        preview: INITIAL_MOCK_TEXTS["mock-doc-1"].slice(0, 200),
+        preview_kind: "initial_excerpt",
+        path: "/documents/mock-doc-1.txt",
+        created_at: "2026-12-10T09:15:00.000Z",
+        status: "ready",
+        source_confidentiality_level_id: "level-2",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: "level-2",
+        personal_data_level_id: "none",
+        attachable: true,
+        classification_issue: null,
+        guardrails: {
+            sensitive_content: {
+                findings: [],
+                occurrences: [],
+                confirmed_at: "2026-12-10T09:16:00.000Z",
+                redacted: false
+            }
+        }
+    },
+    {
+        id: "mock-doc-2",
+        filename: "Stellungnahme_Entwurf.docx",
+        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        original_size: 86016,
+        text_length: INITIAL_MOCK_TEXTS["mock-doc-2"].length,
+        preview: INITIAL_MOCK_TEXTS["mock-doc-2"].slice(0, 200),
+        preview_kind: "initial_excerpt",
+        path: "/documents/mock-doc-2.txt",
+        created_at: "2026-12-08T14:30:00.000Z",
+        status: "ready",
+        source_confidentiality_level_id: "level-1",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: "level-1",
+        personal_data_level_id: "none",
+        attachable: true,
+        classification_issue: null,
+        guardrails: {
+            sensitive_content: {
+                findings: [{ category: "email", kind: "pii", confidence: "certain", count: 1 }],
+                occurrences: [],
+                confirmed_at: "2026-12-08T14:32:00.000Z",
+                redacted: false
+            }
+        }
+    },
+    {
+        id: "mock-doc-3",
+        filename: "Protokoll_Abstimmung.pdf",
+        mime_type: "application/pdf",
+        original_size: 1249280,
+        text_length: null,
+        preview: null,
+        preview_kind: null,
+        path: "/documents/mock-doc-3.txt",
+        created_at: "2026-12-04T11:05:00.000Z",
+        status: "pending_review",
+        source_confidentiality_level_id: "level-2",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: null,
+        personal_data_level_id: null,
+        attachable: null,
+        classification_issue: null,
+        guardrails: {
+            sensitive_content: {
+                findings: [{ category: "email", kind: "pii", confidence: "certain", count: 1 }],
+                occurrences: [],
+                confirmed_at: null,
+                redacted: false
+            }
+        }
+    },
+    {
+        id: "mock-doc-4",
+        filename: "Altbestand_Bericht.xlsx",
+        mime_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        original_size: 421888,
+        text_length: INITIAL_MOCK_TEXTS["mock-doc-4"].length,
+        preview: INITIAL_MOCK_TEXTS["mock-doc-4"].slice(0, 200),
+        preview_kind: "initial_excerpt",
+        path: "/documents/mock-doc-4.txt",
+        created_at: "2026-11-18T16:40:00.000Z",
+        status: "ready",
+        source_confidentiality_level_id: "old-level",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: "old-level",
+        personal_data_level_id: "none",
+        attachable: false,
+        classification_issue: "removed",
+        guardrails: {
+            sensitive_content: {
+                findings: [],
+                occurrences: [],
+                confirmed_at: "2026-11-18T16:42:00.000Z",
+                redacted: false
+            }
+        }
+    }
+];
+const mockDocumentText = new Map<string, string>(Object.entries(INITIAL_MOCK_TEXTS));
 const mockPublishedReviewRevisions = new Map<string, string>();
 const mockReviews = new Map<
     string,
@@ -862,7 +979,12 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
         return HttpResponse.json({ detail: "Parser does not support the document format." }, { status: 415 });
     }
 
-    const text = await file.text();
+    const isBinaryExtension = MOCK_BINARY_DOCUMENT_EXTENSIONS.some(extension => file.name.toLowerCase().endsWith(extension));
+    const rawText = await file.text();
+    const looksBinary = isBinaryExtension || rawText.includes("\u0000");
+    const text = looksBinary
+        ? `Beispielhaft extrahierter Text aus „${file.name}“ (Mock-Modus).\n\nAbschnitt 1: Zusammenfassung der wichtigsten Inhalte für die lokale Entwicklung.\nAbschnitt 2: Hinweis auf eine Beispiel-Kontaktadresse: beispiel@example.org.`
+        : rawText;
     if (!text.trim()) {
         return HttpResponse.json({ detail: "Document extraction returned no usable text." }, { status: 422 });
     }
@@ -933,6 +1055,14 @@ function makeMockReview(
         source_personal_data_level_id: document.source_personal_data_level_id ?? null,
         source_confidentiality_usable: sourceConfidentialityUsable
     };
+}
+
+const initialPendingDocument = mockDocuments.find(document => document.id === "mock-doc-3");
+if (initialPendingDocument) {
+    const pendingText = INITIAL_MOCK_TEXTS["mock-doc-3"];
+    const pendingOccurrences = mockScan(pendingText);
+    const pendingSnapshot = makeMockReview(initialPendingDocument, pendingText, pendingOccurrences, false);
+    mockReviews.set("mock-doc-3", { snapshot: pendingSnapshot, mode: "new" });
 }
 
 export async function startMockDocumentReview(documentId: string) {

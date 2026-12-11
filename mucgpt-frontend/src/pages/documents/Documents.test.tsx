@@ -169,15 +169,17 @@ it("allows deleting stale processing documents so a crash cannot block the quota
 });
 
 it("deletes a document only after the confirmation", async () => {
+    const user = userEvent.setup();
     vi.mocked(listDocumentsApi).mockResolvedValue([entry()]);
     vi.mocked(deleteDocumentApi).mockResolvedValue();
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "document_library.delete" }));
+    await user.click(await screen.findByRole("button", { name: "document_library.more_actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "common.delete" }));
     expect(screen.getByText("document_library.delete_confirm_message")).toBeInTheDocument();
     expect(deleteDocumentApi).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.delete_confirm_action" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.delete", hidden: true }));
     await waitFor(() => expect(deleteDocumentApi).toHaveBeenCalledWith("ready"));
 });
 
@@ -436,11 +438,13 @@ it("clears a previous action error when retrying a library review", async () => 
     renderPage();
     await screen.findByText("Policy.txt");
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.more_actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "document_library.review_and_edit" }));
     await screen.findByText("document_library.review_error");
-    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_action" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.more_actions" })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.more_actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "document_library.review_and_edit" }));
     await screen.findByRole("dialog");
 
     expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
@@ -817,4 +821,89 @@ it("clears persisted pendingReviewDocumentId after server cancellation of a lega
 
     await act(async () => resolveCancelReview());
     await waitFor(() => expect(JSON.parse(localStorage.getItem(key) || "[]")[0].pendingReviewDocumentId).toBeUndefined());
+});
+
+it("displays classification badges, contextual reclassify action, and overflow menu actions", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listDocumentsApi).mockResolvedValue([
+        entry({
+            id: "doc-ready",
+            filename: "Report.pdf",
+            source_confidentiality_level_id: "internal",
+            confidentiality_level_id: "internal",
+            source_personal_data_level_id: "none",
+            personal_data_level_id: "none",
+            attachable: true
+        }),
+        entry({
+            id: "doc-retired",
+            filename: "LegacySecret.pdf",
+            source_confidentiality_level_id: "secret",
+            confidentiality_level_id: "secret",
+            source_personal_data_level_id: "none",
+            personal_data_level_id: "none",
+            attachable: false,
+            classification_issue: "retired"
+        })
+    ]);
+    render(
+        <ConfigContext.Provider
+            value={{
+                ...DEFAULT_APP_CONFIG,
+                document_processing_enabled: true,
+                classifications: {
+                    confidentiality: {
+                        levels: [
+                            { id: "internal", value: 1, title: "Intern", icon: "shield", color: "info", supported: true },
+                            { id: "secret", value: 2, title: "Vertraulich", icon: "lock-closed", color: "warning", supported: false }
+                        ]
+                    },
+                    personal_data: {
+                        levels: [{ id: "none", value: 0, title: "Keine enthalten", icon: "person", color: "neutral", supported: true }]
+                    }
+                }
+            }}
+        >
+            <MemoryRouter>
+                <Documents />
+            </MemoryRouter>
+        </ConfigContext.Provider>
+    );
+
+    const readyRow = (await screen.findByText("Report.pdf")).closest("li")!;
+    expect(within(readyRow).getByText("Intern")).toBeInTheDocument();
+    expect(within(readyRow).getByText("Keine enthalten")).toBeInTheDocument();
+    expect(within(readyRow).getByRole("button", { name: "document_library.new_chat_aria" })).toBeEnabled();
+
+    const retiredRow = screen.getByText("LegacySecret.pdf").closest("li")!;
+    expect(within(retiredRow).getByText("document_library.classification_issue_retired")).toBeInTheDocument();
+    expect(within(retiredRow).getByRole("button", { name: "document_library.reclassify_action" })).toBeEnabled();
+    expect(within(retiredRow).queryByRole("button", { name: "document_library.new_chat_aria" })).not.toBeInTheDocument();
+
+    await user.click(within(readyRow).getByRole("button", { name: "document_library.more_actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "document_library.review_and_edit" }));
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("doc-ready"));
+});
+
+it("hides the sensitive content warning once findings are confirmed", async () => {
+    const emailFinding = [{ category: "email" as const, kind: "pii" as const, confidence: "certain" as const, count: 1 }];
+    vi.mocked(listDocumentsApi).mockResolvedValue([
+        entry({
+            id: "confirmed",
+            filename: "Confirmed.docx",
+            guardrails: { sensitive_content: { findings: emailFinding, occurrences: [], confirmed_at: "2026-12-08T14:32:00.000Z", redacted: false } }
+        }),
+        entry({
+            id: "unconfirmed",
+            filename: "Unconfirmed.docx",
+            guardrails: { sensitive_content: { findings: emailFinding, occurrences: [], confirmed_at: null, redacted: false } }
+        })
+    ]);
+    renderPage();
+
+    const confirmedRow = (await screen.findByText("Confirmed.docx")).closest("li")!;
+    expect(within(confirmedRow).queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
+
+    const unconfirmedRow = screen.getByText("Unconfirmed.docx").closest("li")!;
+    expect(within(unconfirmedRow).getByText("document_library.guardrails_badge")).toBeInTheDocument();
 });

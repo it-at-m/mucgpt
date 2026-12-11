@@ -5,6 +5,8 @@ export default defineConfig({
         environment: "node",
         include: ["src/**/*.test.{ts,tsx}"],
         setupFiles: ["./src/test/setup.ts"],
+        // UI interactions can exceed five seconds when coverage runs in parallel.
+        testTimeout: 10000,
         coverage: {
             provider: "v8",
             enabled: true,

@@ -174,6 +174,9 @@ Use `--max-content-chars <n>` to change the default 500-character content
 limit. The v3 option is retained for self-hosted v3 compatibility; v4
 deployments must use `--api-version v4`.
 
+Operators looking for what tracing records, how to enable it, and its data
+protection implications: [Tracing & observability](../operations/observability.md).
+
 ## Linting
 
 ```bash

@@ -23,7 +23,7 @@ The user talks to a Java **API gateway** that handles OpenID Connect login and t
 - **MUCGPT-Core** orchestrates the LLM agent with [LangGraph](https://www.langchain.com/langgraph) and Deep Agents, exposes local and MCP tools, parses uploaded documents (via Xberg), and persists conversations and canvas documents in PostgreSQL.
 - **MUCGPT-Assistants** manages assistant configurations and their sharing scope, using the LDAP department tree for organizational scoping.
 
-The core service connects to any **OpenAI-compatible LLM gateway or provider**, optional **MCP servers** for additional tools, optional **tracing** via [Langfuse](https://langfuse.com/), and an optional **document parsing service** (Xberg). Redis/Valkey serves as the cache layer for MCP tool metadata, the LDAP directory tree, and compliance verifications.
+The core service connects to any **OpenAI-compatible LLM gateway or provider**, optional **MCP servers** for additional tools, optional **tracing** via [Langfuse](https://langfuse.com/) (see [Tracing & observability](./operations/observability.md)), and an optional **document parsing service** (Xberg). Redis/Valkey serves as the cache layer for MCP tool metadata, the LDAP directory tree, and compliance verifications.
 
 ## Deep dive
 

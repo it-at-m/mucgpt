@@ -1,8 +1,8 @@
 ---
-title: Data protection policies
+title: Data protection levels
 ---
 
-# Data protection policies
+# Data protection levels
 
 MUCGPT lets deployments define their data-protection levels centrally in the
 core service. The same levels are exposed to clients through `GET /config` and
@@ -139,3 +139,5 @@ The assistant service does not consume the levels yet. When it does, the same
 configuration shape is intended to be reused; the sharing mechanism (duplicated
 configuration, a shared config file, or a core endpoint) will be decided in that
 change.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

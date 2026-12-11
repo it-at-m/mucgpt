@@ -72,12 +72,31 @@ The demo credentials above are intentionally provided only for the isolated loca
 
 ## Using Docker instead of Podman
 
-The Compose stack targets rootless Podman. Docker (including inside WSL2) needs two adjustments in `docker-compose.yml`:
+The Compose stack targets rootless Podman. Docker (including inside WSL2) needs three adjustments in `docker-compose.yml`:
 
-1. **Postgres volume:** make `postgres-data` a plain named volume (remove `driver_opts`) — Docker rejects the Podman-only option with `missing required option: "device"`.
-2. **Postgres data directory:** postgres 18 images expect the volume at `/var/lib/postgresql` and set `PGDATA` themselves (`/var/lib/postgresql/data` is a symlink now). In the `postgres` service, mount `postgres-data:/var/lib/postgresql` and remove the `PGDATA` line, otherwise the container exits with `mkdir: Permission denied`.
+1. **Postgres volumes:** make `postgres-data` and `checkpoint-postgres-data` plain named volumes (remove the `driver_opts` block from both definitions) — Docker rejects the Podman-only option with `missing required option: "device"`.
+2. **Postgres data directory:** postgres 18 images expect the volume at `/var/lib/postgresql` and set `PGDATA` themselves (`/var/lib/postgresql/data` is a symlink now). In both the `postgres` and `checkpoint-postgres` services, mount the volume there (`postgres-data:/var/lib/postgresql` and `checkpoint-postgres-data:/var/lib/postgresql`) and remove the `PGDATA` line, otherwise the container exits with `mkdir: Permission denied`.
+3. **Recreate both volumes once.** Existing volumes contain data written for the old mount point and cannot be reused at the new one.
 
-After changing the volume config, recreate it once: `docker volume rm mucgpt-stack_postgres-data`.
+> **Warning:** Removing a volume deletes every database it holds once no container is using it, and the volumes of an existing setup are the only copy of that local data. Dump the databases you want to keep **before** removing the volumes.
+
+```bash
+# 1. dump the databases while the old stack is still running
+docker compose exec -T postgres pg_dump -U admin -d assistants > assistants-backup.sql
+docker compose exec -T checkpoint-postgres pg_dump -U admin -d checkpoints > checkpoints-backup.sql
+
+# 2. recreate the volumes with the new layout
+docker compose down
+docker volume rm mucgpt-stack_postgres-data mucgpt-stack_checkpoint-postgres-data
+docker compose up -d postgres checkpoint-postgres
+
+# 3. restore into the fresh volumes, then start the rest of the stack
+docker compose exec -T postgres psql -U admin -d assistants < assistants-backup.sql
+docker compose exec -T checkpoint-postgres psql -U admin -d checkpoints < checkpoints-backup.sql
+docker compose up -d
+```
+
+Dump only the databases your existing volume actually has — an older volume may not contain `assistants` yet. Skip step 1 entirely if you do not need the local data: the volumes are recreated empty and the stack starts with a clean database.
 
 ### WSL2 specifics
 

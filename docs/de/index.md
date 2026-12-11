@@ -9,7 +9,7 @@ hero:
     actions:
         - theme: brand
           text: Erste Schritte
-          link: /de/getting-started
+          link: /de/operations/
         - theme: alt
           text: Funktionen entdecken
           link: /de/features

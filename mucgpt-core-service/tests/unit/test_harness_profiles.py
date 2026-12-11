@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 from deepagents.middleware import SummarizationMiddleware
 
+from agent.tool_limits import MultiToolRunLimitMiddleware
 from config.harness_profiles import (
     DEEP_AGENT_BUILTIN_TOOLS,
     ProfileSummarizationMiddleware,
@@ -107,10 +108,9 @@ def test_disabled_summarization_does_not_construct_or_enable_a_summarizer(
     register_model_harness_profile(model_config)
 
     _, profile = register_profile.call_args.args
-    assert [(m.tool_name, m.run_limit) for m in profile.extra_middleware] == [
-        ("grep", 20),
-        ("read_file", 20),
-    ]
+    limit_middleware = profile.extra_middleware[0]
+    assert isinstance(limit_middleware, MultiToolRunLimitMiddleware)
+    assert limit_middleware.tool_limits == {"grep": 20, "read_file": 20}
     assert profile.excluded_middleware == frozenset({SummarizationMiddleware})
     assert profile.excluded_tools == DEEP_AGENT_BUILTIN_TOOLS - {"read_file", "grep"}
     get_model.assert_not_called()
@@ -131,10 +131,9 @@ def test_builtin_limits_allow_partial_overrides_and_explicit_unlimited(monkeypat
     )
     register_model_harness_profile(model_config)
     _, profile = register_profile.call_args.args
-    assert [(m.tool_name, m.run_limit) for m in profile.extra_middleware] == [
-        ("grep", 20),
-        ("ls", 3),
-    ]
+    limit_middleware = profile.extra_middleware[0]
+    assert isinstance(limit_middleware, MultiToolRunLimitMiddleware)
+    assert limit_middleware.tool_limits == {"grep": 20, "ls": 3}
 
 
 @pytest.mark.parametrize("limit", [0, -1])

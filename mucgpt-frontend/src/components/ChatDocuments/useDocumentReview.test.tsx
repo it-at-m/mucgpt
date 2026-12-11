@@ -539,14 +539,17 @@ it("keeps the active editor read-only while an aborted queued review is removed"
 });
 
 it("invalidates submitted decisions when editing the final review", async () => {
-    vi.mocked(submitDocumentReviewDecisionsApi).mockResolvedValue(snapshot);
+    vi.mocked(submitDocumentReviewDecisionsApi).mockResolvedValue({ ...snapshot, revision: "revision-2" });
     render(<ReviewHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
-    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
     for (const radio of screen.getAllByRole("radio", { name: "document_library.review_accept" })) fireEvent.click(radio);
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_apply_decisions" }));
     await waitFor(() => expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.review_final_intro"));
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    await waitFor(() => expect(editor).toHaveAttribute("aria-readonly", "false"));
     fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    expect(editor).toHaveTextContent("new email phone");
     expect(screen.queryByRole("button", { name: "document_library.review_apply_decisions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "document_library.review_confirm" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "document_library.review_save_edits" })).toBeEnabled();

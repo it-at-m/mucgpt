@@ -34,3 +34,11 @@ jobs:
       - name: Build (includes the dead-link check)
         run: npm run build
         working-directory: docs
+
+      - name: Check internal links and anchors
+        run: npm run check:links
+        working-directory: docs
+
+      - name: Check English/German heading parity
+        run: npm run check:i18n
+        working-directory: docs

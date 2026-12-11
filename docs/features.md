@@ -12,7 +12,7 @@ The chat provides a clear space to work with the underlying language model on al
 - Configure a system instruction to guide responses and adjust temperature to balance factual vs. creative output.
 - Multi-turn conversations are supported. Your chat history is saved to your account, so you can continue past conversations on any device. Favorites are saved with your account and sync across devices.
 - Chats that so far only existed in your browser are uploaded to your account automatically the next time you open MUCGPT. Chats whose answers all failed stay in the browser.
-- Uploaded documents are reviewed before they can be attached. You can correct parsed text, inspect sensitive-content findings, and confirm the exact version that the agent may read; the original upload is unchanged.
+- Uploaded documents are reviewed before they can be attached. You can correct parsed text, inspect sensitive-content findings, and confirm the exact version that the agent may read; the original upload is unchanged. A review can be left and resumed later from your document library — the document is not attached until you confirm it.
 
 ## Canvas
 
@@ -20,7 +20,7 @@ Work side by side with the agent: open a rich-text canvas panel next to any chat
 
 - Toggle the canvas at any time, mid-conversation; on small screens it opens as an overlay so the chat stays usable.
 - The agent can start or edit the canvas while it is closed: the view opens automatically as soon as the agent writes.
-- Large documents are supported up to a size limit: content beyond the warning threshold is greyed out and is not read by the agent; content up to the hard cap is still saved with the conversation, and oversized pastes are clipped to the limit. The export shows progress feedback and confirms completion.
+- Large documents are supported up to a hard content limit. Beyond the warning threshold the editor greys out overflow: a full agent read omits that tail, but a targeted read around the cursor can still access it while the document is within the hard limit. While the document exceeds the hard limit, it is not saved with the conversation and the agent's canvas tools cannot work on it; oversized pastes are clipped to the editor input limit. The export shows progress feedback and confirms completion.
 - Write and format text yourself (headings, lists, tables, underline, undo/redo). The agent can write and edit the canvas directly — the editor locks while the agent works and changes appear live as they are generated, using GFM plus the deployment's whitelisted raw HTML tags (e.g. `<u>` for underline).
 - Links and images follow a sanitization policy: links are shown as `description (url)` with the URL part clickable — links on the deployment's allowlisted domains keep their full URL, all other links lose their query string, fragment and userinfo, and non-allowlisted links ask for confirmation before they open (with an option to remember that for the session). Destinations the policy blocks (e.g. `javascript:`) are not clickable and render as plain text. Images from allowlisted domains load automatically; any other image shows a placeholder with its URL and loads only after you have seen and approved it (approvals are saved with the conversation). Exports embed approved images and images on the deployment's allowlisted domains when their fetch succeeds; failing fetches (size limits, timeouts, unsupported formats) degrade the image to its description. Everything else keeps its `description (url)` text form — in PDF and Word with the URL part clickable, in Excel as plain text. The same policy applies to chat answers, canvas, and assistant descriptions.
 - Select a passage to quote it into the chat or to ask the agent to revise exactly that text.
@@ -79,7 +79,7 @@ Dictate directly into the chat input: a microphone button appears next to the in
 - **Language follows the interface language.** German interface → German transcription, with automatic language detection where the model supports it.
 - **Voice activity detection.** Recording stops automatically after a pause; segments are transcribed live while you speak.
 
-The example configuration uses **NVIDIA Parakeet Ultra** — 25 languages with automatic detection (incl. Ukrainian), punctuation and capitalization, running on CPU/WASM. Deployments select one model; see the [transcription operations guide](operations/transcription.md#available-models) for the full model line-up.
+The example configuration uses **NVIDIA Parakeet Ultra** — 25 languages with automatic detection (incl. Ukrainian), punctuation and capitalization, running on CPU/WASM. Deployments select one model; see the [on-device models guide](operations/transcription.md#available-models) for the full model line-up.
 
 The feature must be enabled per deployment; if the microphone button is missing, your administrator has not activated it yet.
 

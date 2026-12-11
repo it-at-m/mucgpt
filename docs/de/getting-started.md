@@ -1,34 +1,20 @@
-# Erste Schritte
+# Schnellstart
 
-> **Nur für lokale Entwicklung und Demo:** Die Docker-Compose-Anleitungen in diesem Leitfaden sind ausschließlich für isolierte lokale Entwicklung und Demonstrationen gedacht. Verwenden Sie dieses Setup nicht unverändert für Produktions- oder Testsysteme; diese erfordern ein separates, nicht öffentliches und angemessen abgesichertes Bereitstellungsverfahren.
+> **Nur für lokale Entwicklung und Demo:** Das hier beschriebene Docker-Compose-Setup ist ausschließlich für isolierte lokale Entwicklung und Demonstrationen gedacht. Verwenden Sie es nicht unverändert für Produktions- oder Testsysteme; diese erfordern ein separates, nicht öffentliches und angemessen abgesichertes Bereitstellungsverfahren.
 
-- Installieren Sie uv: <https://docs.astral.sh/uv/getting-started/installation/>
-    - [UV während der Entwicklung verwenden](../development/workflow.md#working-with-uv)
-- Installieren Sie [Node.js 22+](https://nodejs.org/en/download/package-manager)
+Diese Seite startet den vollständigen Stack auf einem Rechner. Container-Images, Release-Tags und die Reihenfolge der Datenbankmigrationen finden Sie unter [Bereitstellung](./operations/docker-stack.md).
 
-## ⚙️ Umgebung konfigurieren
+Betreiber finden die vollständige Betriebsdokumentation unter [Betriebsübersicht](./operations/).
 
-Die Konfiguration erfolgt über **YAML-Konfigurationsdateien** (primär) mit optionalen **Overrides über Umgebungsvariablen**.
+## Voraussetzungen
 
-Jeder Dienst liest eine in den Container gemountete `config.yaml`. Umgebungsvariablen können jede YAML-Einstellung überschreiben, und zwar mit einem dienstspezifischen Präfix und `__` (Doppelt-Unterstrich) als Verschachtelungstrennzeichen.
+- Podman oder Docker mit Compose.
+- Ein `keycloak`-Eintrag in Ihrer Hosts-Datei, der auf den Rechner mit dem Stack zeigt (für die Weiterleitung beim Login).
+- Ein API-Schlüssel für einen OpenAI-kompatiblen LLM-Endpunkt.
 
-**YAML-Schlüssel sind kleingeschrieben** (z. B. `models:`, `redis:`, `host:`, `password:`). Namen von Umgebungsvariablen bleiben GROSSGESCHRIEBEN — sie werden unabhängig von Groß-/Kleinschreibung gegen die Einstellungen abgeglichen, sodass bestehende Umgebungsvariablen gültig bleiben.
+Sie bauen die Dienste aus dem Quellcode oder arbeiten am Code? Siehe [Entwicklungsleitfaden](../development/workflow.md).
 
-| Dienst               | YAML-Datei (in `stack/`) | Env-Präfix          |
-| -------------------- | ------------------------ | ------------------- |
-| core-service         | `core.config.yaml`       | `MUCGPT_CORE_`      |
-| assistant-service    | `assistant.config.yaml`  | `MUCGPT_ASSISTANT_` |
-| assistant-migrations | `assistant.config.yaml`  | `MUCGPT_ASSISTANT_` |
-
-> **Migrationshinweise (von älteren Versionen):**
->
-> - **Stellen Sie Ihre `config.yaml`-Schlüssel auf Kleinschreibung um** (z. B. `models:`, `redis:`, `host:`, `password:`). Die meisten älteren YAML-Schlüssel in GROSSSCHREIBUNG werden ignoriert — ein `SSO:`-Abschnitt auf oberster Ebene sowie `ROLE`/`ADMIN_ROLE` unter `sso` **scheitern jedoch an der Startvalidierung** mit einer aussagekräftigen Fehlermeldung, weil stilles Ignorieren die SSO-Rollenprüfung deaktivieren würde. Andere Fehler führen ebenfalls zu einem lauten Startfehler (fehlende erforderliche Datenbankfelder, leere Modellliste).
-> - **Verschieben Sie die Modell-Verbindungseinstellungen in einen `providers`-Abschnitt** und referenzieren Sie ihn von jedem Modell über `provider: <key>` (siehe [Modelle-Konfiguration](./operations/models.md#modellkonfiguration-über-yaml)). Inline `type`/`endpoint`/`api_key`/`api_version` an `models[]`-Einträgen werden beim Start mit einem Verweis auf das neue Schema abgelehnt.
-> - **Ersetzen Sie die Umgebungsvariablen `MUCGPT_CORE_LANGFUSE__*` durch die Standardvariablen `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST`** — die alten Variablen mit Präfix werden stillschweigend ignoriert (siehe [Secrets](./operations/configuration.md#secrets)).
-> - **Ersetzen Sie `MUCGPT_ASSISTANT_DATABASE_URL` durch verschachtelte DB-Einstellungen** wie `MUCGPT_ASSISTANT_DB__HOST`, `__NAME`, `__USER` und `__PASSWORD`. Der Override über die vollständige URL wird nicht mehr unterstützt; fehlende verschachtelte Einstellungen scheitern beim Migrationsstart mit einer aussagekräftigen Fehlermeldung.
-> - **Entfernen Sie `MIGRATION_SHOW_SQL` aus den Assistant-Migrations-Jobs.** Er wird nicht mehr unterstützt und ignoriert.
-
-## 🚀 Erste Einrichtung
+## 1. Umgebung konfigurieren
 
 ```bash
 cd stack
@@ -37,18 +23,55 @@ cp core.config.yaml.example core.config.yaml
 cp assistant.config.yaml.example assistant.config.yaml
 ```
 
-## 📚 Betriebsleitfäden
+Fügen Sie den API-Schlüssel des Providers in `.env` ein. Der Eintrag `providers.my_gateway` in der Beispielkonfiguration enthält keinen API-Schlüssel, daher scheitert die Validierung des Core-Service ohne ihn:
 
-| Leitfaden                                                 | Inhalte                                                                          |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [Konfiguration](./operations/configuration.md)            | Secrets, Konfigurationspriorität, Umgebungsvariablen-Overrides, Datenspeicherung |
-| [Modelle](./operations/models.md)                         | Provider und Modelle (YAML oder Umgebungsvariablen), `model_info`-Felder         |
-| [Prompts](./operations/prompts.md)                        | Langfuse-Prompt-Konfiguration und lokale Fallback-Prompts                        |
-| [Dokumente](./operations/documents.md)                    | Dokumentenparsung, Guardrails für sensible Inhalte, virtuelles Dateisystem       |
-| [Transkription](./operations/transcription.md)            | Browserbasiertes Speech-to-Text (Beta)                                           |
-| [Canvas-HTML-Whitelist](./operations/canvas-whitelist.md) | Zulässige rohe HTML-Tags auf dem Canvas                                          |
-| [LDAP](./operations/ldap.md)                              | Abteilungsbaum für die Veröffentlichung von Assistenten                          |
-| [SSO](./operations/sso.md)                                | OpenID-Connect-Rollen und -Claims                                                |
-| [MCP](./operations/mcp.md)                                | MCP-Tool-Quellen und Budgets für Toolaufrufe                                     |
-| [Docker-Stack](./operations/docker-stack.md)              | Lokaler Compose-Stack, vorgebaute Images, Reihenfolge der Datenbankmigrationen   |
-| [Fehlerbehebung](./operations/troubleshooting.md)         | Häufige Fehlerfälle                                                              |
+```bash
+echo MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY=sk-your-key >> .env
+```
+
+Passen Sie anschließend `core.config.yaml` (Provider, Modelle, MCP-Quellen) und `assistant.config.yaml` (Datenbank, LDAP) an Ihre Umgebung an.
+
+- Konfigurationsdateien, Umgebungsvariablen-Overrides, Secrets und Priorität: [Konfigurationsgrundlagen](./operations/configuration.md).
+- Provider und Modelle einrichten: [Sprachmodelle](./operations/models.md).
+- Bestehende Installation aktualisieren: [Aktualisierung von älteren Versionen](./operations/configuration.md#aktualisierung-von-alteren-versionen).
+
+## 2. Stack starten
+
+Die folgenden Befehle verwenden Podman. Für Docker wenden Sie zuerst die Postgres-Volume-Anpassungen in der [Docker-spezifischen Stack-Anleitung](https://github.com/it-at-m/mucgpt/blob/main/stack/README.md#using-docker-instead-of-podman) an; die Compose-Datei ist ansonsten auf rootless Podman ausgelegt. Ersetzen Sie anschließend in den folgenden Befehlen `podman compose` durch `docker compose` und `podman volume` durch `docker volume`.
+
+```bash
+podman compose up -d
+```
+
+Existiert bereits ein `postgres-data`-Volume aus einem älteren Setup, legt eine Änderung von `POSTGRES_DB` die Datenbank `assistants` nicht an. Erhalten Sie die vorhandenen Daten und legen Sie die fehlende Datenbank einmalig an:
+
+```bash
+podman compose exec postgres psql -U admin -d postgres -c "CREATE DATABASE assistants;"
+podman compose up -d
+```
+
+Alternativ können Sie das Volume für einen frischen Start entfernen — dabei werden alle darin gespeicherten Datenbanken dauerhaft gelöscht:
+
+```bash
+podman compose down
+podman volume rm mucgpt-stack_postgres-data
+podman compose up -d
+```
+
+## 3. MUCGPT öffnen
+
+| Dienst         | URL                     | Zugangsdaten            |
+| -------------- | ----------------------- | ----------------------- |
+| MUCGPT         | `http://localhost:8083` | `demo-user` / `mucgpt`  |
+| MUCGPT (Admin) | `http://localhost:8083` | `demo-admin` / `mucgpt` |
+| Keycloak-Admin | `http://localhost:8100` | `admin` / `admin`       |
+| pgAdmin        | `http://localhost:5050` | `admin` / `admin`       |
+
+Die Demo-Zugangsdaten sind öffentliche Beispielwerte ausschließlich für die isolierte lokale Umgebung. Verwenden Sie sie niemals in einer Test- oder Produktivumgebung.
+
+## Nächste Schritte
+
+- [Bereitstellung](./operations/docker-stack.md) — vorgebaute Images, Release-Tags, Reihenfolge der Datenbankmigrationen.
+- [Einstellungsübersicht](./operations/feature-overview.md) — alle Betriebseinstellungen auf einen Blick.
+- [SSO & Rollen](./operations/sso.md) — Identitätsanbieter und Rollen anbinden.
+- [MCP & Tool-Budgets](./operations/mcp.md) — MCP-Server für zusätzliche Werkzeuge anbinden.

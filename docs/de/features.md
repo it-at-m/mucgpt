@@ -12,6 +12,7 @@ Der Chat bietet einen klaren Arbeitsbereich, um mit dem zugrunde liegenden Sprac
 - Konfigurieren Sie eine Systemanweisung, um die Antworten zu steuern, und passen Sie die Temperatur an, um zwischen sachlicher und kreativer Ausgabe auszubalancieren.
 - Konversationen mit mehreren Runden werden unterstützt. Ihr Chatverlauf wird in Ihrem Konto gespeichert, sodass Sie frühere Konversationen auf jedem Gerät fortsetzen können. Favoriten werden für den schnellen Zugriff im Browser gespeichert.
 - Chats, die bisher nur in Ihrem Browser existierten, werden beim nächsten Öffnen von MUCGPT automatisch in Ihr Konto hochgeladen. Chats, bei denen alle Antworten fehlgeschlagen sind, bleiben im Browser.
+- Hochgeladene Dokumente werden vor dem Anhängen geprüft. Sie können den extrahierten Text korrigieren, markierte Stellen sensibler Inhalte prüfen und genau die Fassung bestätigen, die der Agent lesen darf; die ursprüngliche Datei bleibt unverändert. Eine Prüfung lässt sich verlassen und später in der Dokumentbibliothek fortsetzen — angehängt wird das Dokument erst nach Ihrer Bestätigung.
 
 ## Canvas
 
@@ -19,7 +20,7 @@ Arbeiten Sie Seite an Seite mit dem Agenten: Öffnen Sie ein Rich-Text-Canvas-Pa
 
 - Blenden Sie die Canvas jederzeit ein oder aus, auch mitten in der Konversation; auf kleinen Bildschirmen öffnet sie sich als Overlay, damit der Chat nutzbar bleibt.
 - Der Agent kann die Canvas starten oder bearbeiten, während sie geschlossen ist: Die Ansicht öffnet sich automatisch, sobald der Agent schreibt.
-- Große Dokumente werden bis zu einer Größengrenze unterstützt: Inhalte jenseits der Warnschwelle werden ausgegraut und vom Agenten nicht gelesen; Inhalte bis zur harten Obergrenze werden weiterhin mit der Konversation gespeichert, und überlange eingefügte Inhalte werden auf die Grenze gekürzt. Der Export zeigt einen Fortschritt an und bestätigt den Abschluss.
+- Große Dokumente werden bis zu einer harten Inhaltsgrenze unterstützt. Jenseits der Warnschwelle graut der Editor den Überlauf aus. Liest der Agent das ganze Dokument, lässt er den ausgegrauten Rest aus. Bitten Sie ihn, eine Stelle in der Nähe des Cursors zu prüfen, kann er den dortigen Text trotzdem berücksichtigen – solange das Dokument innerhalb der harten Grenze bleibt. Wird diese Grenze überschritten, wird das Dokument nicht mit der Konversation gespeichert und die Canvas-Werkzeuge des Agenten können damit nicht arbeiten; überlange Einfügevorgänge werden auf die Eingabegrenze des Editors gekürzt. Der Export zeigt einen Fortschritt an und bestätigt den Abschluss.
 - Schreiben und formatieren Sie Text selbst (Überschriften, Listen, Tabellen, Unterstreichung, Rückgängig/Wiederholen). Der Agent kann die Canvas direkt schreiben und bearbeiten — der Editor ist gesperrt, während der Agent arbeitet, und Änderungen erscheinen live, während sie erzeugt werden, mit GFM plus den von der Bereitstellung freigegebenen rohen HTML-Tags (z. B. `<u>` für Unterstreichung).
 - Markieren Sie eine Textstelle, um sie in den Chat zu zitieren oder den Agenten zu bitten, genau diesen Text zu überarbeiten.
 - Speichern Sie Versionen manuell und sehen Sie einen automatischen Verlauf der Agentenbearbeitungen ein. Das Wiederherstellen einer älteren Version ist zerstörungsfrei und lässt sich wie jede Bearbeitung rückgängig machen.
@@ -71,7 +72,7 @@ Diktieren Sie direkt in die Chat-Eingabe: Sobald Speech-to-Text aktiviert ist, e
 - **Die Sprache folgt der Oberflächensprache.** Deutsche Oberfläche → deutsche Transkription, mit automatischer Spracherkennung, wo das Modell sie unterstützt.
 - **Sprachaktivitätserkennung.** Die Aufnahme stoppt automatisch nach einer Pause; Segmente werden transkribiert, während Sie sprechen.
 
-Die Beispielbereitstellung wird mit **NVIDIA Parakeet Ultra** ausgeliefert — 25 Sprachen mit automatischer Erkennung (einschließlich Ukrainisch), Zeichensetzung und Groß-/Kleinschreibung, ausgeführt auf CPU/WASM. Die volle Modellpalette, aus der ein Administrator wählen kann (Whisper, Canary und die anderen Parakeet-Varianten), ist in der [Betriebsanleitung zur Transkription](operations/transcription.md#verfügbare-modelle) dokumentiert.
+Die Beispielbereitstellung wird mit **NVIDIA Parakeet Ultra** ausgeliefert — 25 Sprachen mit automatischer Erkennung (einschließlich Ukrainisch), Zeichensetzung und Groß-/Kleinschreibung, ausgeführt auf CPU/WASM. Die volle Modellpalette, aus der ein Administrator wählen kann (Whisper, Canary und die anderen Parakeet-Varianten), ist im [Leitfaden zu Modellen im Browser](operations/transcription.md#verfugbare-modelle) dokumentiert.
 
 Die Funktion muss pro Bereitstellung aktiviert werden; fehlt die Mikrofonschaltfläche, hat Ihr Administrator sie noch nicht aktiviert.
 

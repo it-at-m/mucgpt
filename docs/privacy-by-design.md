@@ -66,4 +66,4 @@ checks.
 The levels already exist and can be displayed. Configurable policies and
 risk-appropriate safeguards are being rolled out step by step. Administrators
 find the configuration under [Data protection
-policies](/operations/data-protection-policies).
+levels](/operations/data-protection-policies).

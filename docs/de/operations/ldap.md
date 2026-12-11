@@ -49,3 +49,5 @@ export MUCGPT_ASSISTANT_LDAP__IGNORED_OU_SHORTNAME_EXCEPTIONS='["DEPT-EXAMPLE"]'
 - `ignored_ou_shortname_exceptions` erlaubt bestimmten OUs, die Ignore-Regeln zu umgehen, wenn ihr konfiguriertes Kurzname-Attribut einem der gelisteten Werte entspricht (Groß-/Kleinschreibung wird nicht berücksichtigt).
 - Typischer Anwendungsfall: eine fachlich relevante OU wie `_Hidden` behalten, indem ihr Kurzname (zum Beispiel `DEPT-EXAMPLE`) zu `ignored_ou_shortname_exceptions` hinzugefügt wird.
 - Paginierung und Robustheit: `page_size` (Standard 500), `connect_timeout` (Standard 5 s) und `read_timeout` (Standard 10 s).
+
+Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

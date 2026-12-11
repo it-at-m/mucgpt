@@ -1,8 +1,8 @@
 ---
-title: Datenschutzrichtlinien
+title: Datenschutzstufen
 ---
 
-# Datenschutzrichtlinien
+# Datenschutzstufen
 
 MUCGPT ermöglicht es Deployments, ihre Datenschutzstufen zentral im
 Core-Service zu definieren. Dieselben Stufen werden Clients über `GET /config`
@@ -145,3 +145,5 @@ Der Assistant-Service nutzt die Stufen noch nicht. Wenn er sie nutzt, soll
 dieselbe Konfigurationsstruktur wiederverwendet werden; der Mechanismus
 (duplizierte Konfiguration, gemeinsame Konfigurationsdatei oder ein
 Core-Endpunkt) wird in dieser Änderung entschieden.
+
+Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

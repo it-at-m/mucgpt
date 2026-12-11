@@ -4,7 +4,7 @@ const ILLEGAL_FILENAME_CHARS = /[./\\:*?"<>|]/g;
 /** Sanitizes a file base name; returns "" when nothing usable remains. */
 export const sanitizeFilenamePart = (name: string): string => {
     const cleaned = name.replace(ILLEGAL_FILENAME_CHARS, "_").trim();
-    if (!cleaned || /^_+$/.test(cleaned) || !/[a-zA-Z0-9]/.test(cleaned)) {
+    if (!cleaned || /^_+$/.test(cleaned) || !/[\p{L}\p{N}]/u.test(cleaned)) {
         return "";
     }
     return cleaned;

@@ -85,7 +85,7 @@ const Chat = () => {
     const { t } = useTranslation();
     const location = useLocation();
     const navigate = useNavigate();
-    const { refreshHistory: refreshUnifiedHistory } = useUnifiedHistory();
+    const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
     const { user } = useContext(UserContext);
@@ -195,6 +195,19 @@ const Chat = () => {
             return [];
         }
     }, [refreshUnifiedHistory, storageService]);
+
+    // A sidebar rename only bumps refreshVersion; re-read the local cache so
+    // the header and the canvas export follow the new title without a loop.
+    useEffect(() => {
+        if (!refreshVersion) return;
+        let cancelled = false;
+        storageService.getAll().then(chats => {
+            if (!cancelled && chats) dispatch({ type: "SET_ALL_CHATS", payload: chats });
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [refreshVersion, storageService]);
 
     // Load chat by ID
     const loadChat = useCallback(

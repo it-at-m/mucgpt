@@ -242,6 +242,11 @@ describe("CanvasToolbar export failure toast", () => {
 });
 
 describe("CanvasToolbar export filename", () => {
+    beforeEach(() => {
+        inlineApprovedImagesMock.mockReset();
+        inlineApprovedImagesMock.mockResolvedValue({ html: "<p>Inhalt</p>", rejectedImages: [], failedImages: [], oversizedImages: [] });
+    });
+
     afterEach(() => {
         cleanup();
         showSuccessMock.mockClear();

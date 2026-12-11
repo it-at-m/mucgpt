@@ -124,7 +124,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     // Context
     const { LLM, setLLM, availableLLMs } = useContext(LLMContext);
     const { t } = useTranslation();
-    const { refreshHistory: refreshUnifiedHistory } = useUnifiedHistory();
+    const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
 
@@ -591,6 +591,19 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             refreshUnifiedHistory();
         });
     }, [assistantStorageService, assistant_id, refreshUnifiedHistory]);
+
+    // A sidebar rename only bumps refreshVersion; re-read the local cache so
+    // the canvas export follows the new title without a refresh loop.
+    useEffect(() => {
+        if (!refreshVersion) return;
+        let cancelled = false;
+        assistantStorageService.getAllChatForAssistant(assistant_id).then(chats => {
+            if (!cancelled && chats) dispatch({ type: "SET_ALL_CHATS", payload: chats });
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [refreshVersion, assistantStorageService, assistant_id]);
 
     // Starter prompts, follow-ups and regenerate bypass the composer's send button, so they check the attachments here.
     const ensureDocumentsSendable = useCallback(() => {

@@ -146,12 +146,10 @@ describe("QuestionInput sensitive documents", () => {
         dropFiles([new File(["text"], "Antrag.txt")]);
         const dialog = await screen.findByRole("dialog");
         if (confirm) {
-            fireEvent.click(within(dialog).getByRole("radio", { name: "document_library.review_accept" }));
-            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
-            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_confirm" }));
+            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_accept_short" }));
+            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_confirm" }));
         } else {
             fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_later" }));
-            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_later_confirm" }));
         }
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         await waitFor(() => expect(Boolean(screen.queryByText("Antrag.txt"))).toBe(confirm));

@@ -994,7 +994,7 @@ i18n
                             deleted_state_body_continue:
                                 "Wenn Sie mit dieser Konfiguration weiterarbeiten möchten, speichern Sie sie als eigenen Assistenten. Frühere Chats können Sie weiterhin nur lesend ansehen.",
                             discovery_deleted_hint:
-                                "Dieser Community-Assistent wurde vom Ersteller gelöscht. Er ist nicht mehr verfügbar. Die letzte Version liegt nur noch lokal im Browser und kann verloren gehen. Sichern Sie sie jetzt als eigenen Assistenten oder sehen Sie nur den alten Chatverlauf an.",
+                                "Dieser Community-Assistent wurde vom Ersteller gelöscht und ist nicht mehr verfügbar. Den bisherigen Chatverlauf können Sie weiterhin schreibgeschützt ansehen.",
                             deleted_chat_warning: "Dieser Assistent wurde gelöscht. Der Chatverlauf ist schreibgeschützt.",
                             missing_state_title: "Dieser Assistent ist nicht mehr verfügbar",
                             missing_chat_warning:
@@ -2000,7 +2000,7 @@ i18n
                             deleted_state_body_continue:
                                 "If you want to keep using this setup, save it as your own assistant. You can still inspect previous chats in read-only mode.",
                             discovery_deleted_hint:
-                                "This community assistant was deleted by its creator and is no longer available. The last version only exists locally in this browser and may be lost. Save it now as your own assistant, or only view the old chat history.",
+                                "This community assistant was deleted by its creator and is no longer available. You can still view the previous chat history in read-only mode.",
                             deleted_chat_warning: "This assistant was deleted. The chat history is read-only.",
                             missing_state_title: "This assistant is no longer available",
                             missing_chat_warning:
@@ -2985,7 +2985,7 @@ i18n
                             deleted_state_body_continue:
                                 "Wennst mit dera Konfiguration weitermacha mogst, speicherst as ois dein eigenen Assistenten. Fruahere Chats koanst weiterhin nur lesend anschaugn.",
                             discovery_deleted_hint:
-                                "Der Community-Assistent is vom Ersteller glascht worn und nimmer verfuegbar. De letzte Version liegt bloß no lokal im Browser und ko verloren geh. Sicherst as jetz ois eigenen Assistenten oder schaust bloß den oidn Chatverlauf o.",
+                                "Der Community-Assistent is vom Ersteller glascht worn und nimmer verfuegbar. Den oidn Chatverlauf konnst weiterhin schreibgschützt oschaun.",
                             deleted_chat_warning: "Da Assistent is glascht worn. Da Chatverlauf is nur lesend.",
                             missing_state_title: "Da Assistent is nimma verfuegbar",
                             missing_chat_warning:
@@ -3974,7 +3974,7 @@ i18n
                             deleted_state_body_continue:
                                 "Si vous voulez continuer avec cette configuration, enregistrez-la comme votre propre assistant. Vous pouvez encore consulter les anciens chats en lecture seule.",
                             discovery_deleted_hint:
-                                "Cet assistant communautaire a été supprimé par son créateur et n'est plus disponible. La dernière version n'existe plus que localement dans ce navigateur et peut être perdue. Enregistrez-la maintenant comme votre propre assistant, ou consultez seulement l'ancien historique de chat.",
+                                "Cet assistant communautaire a été supprimé par son créateur et n'est plus disponible. Vous pouvez toujours consulter l'ancien historique de chat en lecture seule.",
                             deleted_chat_warning: "Cet assistant a été supprimé. L'historique du chat est en lecture seule.",
                             missing_state_title: "Cet assistant n'est plus disponible",
                             missing_chat_warning:
@@ -4963,7 +4963,7 @@ i18n
                             deleted_state_body_continue:
                                 "Якщо ви хочете й надалі користуватися цією конфігурацією, збережіть її як власного асистента. Попередні чати все ще можна переглядати лише для читання.",
                             discovery_deleted_hint:
-                                "Цей асистент спільноти був видалений автором і більше недоступний. Остання версія зберігається лише локально в цьому браузері й може бути втрачена. Збережіть її зараз як власного асистента або лише перегляньте стару історію чату.",
+                                "Цей асистент спільноти був видалений автором і більше недоступний. Ви й надалі можете переглядати попередню історію чату в режимі лише для читання.",
                             deleted_chat_warning: "Цей асистент було видалено. Історія чату доступна лише для читання.",
                             missing_state_title: "Цей асистент більше недоступний",
                             missing_chat_warning:

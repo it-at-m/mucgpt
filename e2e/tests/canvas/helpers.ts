@@ -46,6 +46,9 @@ export async function newPlainChat(page: Page): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name: "Neuen Chat starten" }).click();
   await page.getByRole("button", { name: "Freien Chat starten" }).click();
+  // The dialog is modal: until it is really gone, it would intercept the next
+  // steps (composer fill, send button, header actions) behind it.
+  await expect(page.getByRole("dialog", { name: "Neuen Chat starten" })).toBeHidden({ timeout: TURN_TIMEOUT });
 }
 
 export interface CanvasTexts {

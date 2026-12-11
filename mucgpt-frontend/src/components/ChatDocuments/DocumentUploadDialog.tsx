@@ -76,9 +76,6 @@ const useFluentStyles = makeStyles({
             paddingRight: tokens.spacingHorizontalL
         }
     },
-    surfaceWide: {
-        width: "min(44rem, calc(100vw - 2rem))"
-    },
     body: {
         minHeight: 0,
         maxHeight: "100%"
@@ -221,7 +218,6 @@ export const DocumentUploadDialog = ({
 
     const dimensions = DIMENSIONS.filter(dimension => classificationLevels(config, dimension).length > 0);
     const isCompactPersonalData = dimensions.length === 2 && classificationLevels(config, "personal_data").length === 2;
-    const useSplitColumns = dimensions.length > 1 && !isCompactPersonalData;
     const helpLink = resolveHelpLink(config, dimensions);
     const isMulti = total > 1;
     const hasMore = step < total;
@@ -297,10 +293,7 @@ export const DocumentUploadDialog = ({
                 if (!data.open) onCancel();
             }}
         >
-            <DialogSurface
-                aria-labelledby={titleId}
-                className={mergeClasses(fluentStyles.surface, phase === "classify" && useSplitColumns && fluentStyles.surfaceWide)}
-            >
+            <DialogSurface aria-labelledby={titleId} className={fluentStyles.surface}>
                 <DialogBody className={fluentStyles.body}>
                     <DialogTitle id={titleId}>{t(titleKey)}</DialogTitle>
 
@@ -323,7 +316,7 @@ export const DocumentUploadDialog = ({
                         </div>
 
                         {phase === "classify" && (
-                            <div className={mergeClasses(styles.dimensions, useSplitColumns && styles.dimensionsSplit)}>
+                            <div className={styles.dimensions}>
                                 {dimensions.map(dimension => {
                                     const value = selection[sourceKey(dimension)] ?? "";
                                     const isRowGroup = isCompactPersonalData && dimension === "personal_data";
@@ -345,7 +338,7 @@ export const DocumentUploadDialog = ({
                                                         value={level.id}
                                                         className={mergeClasses(
                                                             fluentStyles.option,
-                                                            isCompactPersonalData && fluentStyles.optionCompact,
+                                                            dimensions.length > 1 && fluentStyles.optionCompact,
                                                             isSelected && (isBlocked ? fluentStyles.optionBlockedSelected : fluentStyles.optionSelected)
                                                         )}
                                                         indicator={{

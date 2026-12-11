@@ -45,9 +45,9 @@
 }
 
 .dimensions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--spacingVerticalL) var(--spacingHorizontalL);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalL);
 }
 
 .dimensionBlock {
@@ -63,10 +63,6 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--spacingVerticalXXS) var(--spacingHorizontalM);
-}
-
-.dimensionsSplit {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .optionContent {
@@ -131,12 +127,6 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--spacingVerticalS) var(--spacingHorizontalS);
-}
-
-@media (max-width: 640px) {
-    .dimensionsSplit {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 
 @media (max-width: 520px) {

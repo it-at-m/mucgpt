@@ -309,7 +309,7 @@ export const AssistantDetailsSidebar = ({
     }, []);
 
     const primaryOwner = getPrimaryOwnerDetails(rawData);
-    const isOwned = assistant ? ownedAssistantIds.has(assistant.id) : false;
+    const isOwned = assistant ? ownedAssistantIds.has(assistant.id) || assistant.isOwnedAssistant === true : false;
     const isDeletedSnapshot = Boolean(assistant?.isDeletedSnapshot);
     const isLocalAssistant = Boolean(assistant?.isLocalAssistant);
     const isLegacyAssistant = assistant ? /^\d+$/.test(assistant.id) : false;

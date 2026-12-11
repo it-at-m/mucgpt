@@ -51,6 +51,7 @@ function buildTitle(shortId: string, title: string): StructuredDecision {
  */
 export class FakeLLM {
   readonly #tokens = new Map<string, string>();
+  readonly #registeredTokens = new Set<string>();
 
   async #register(body: object): Promise<void> {
     const response = await fetch(`${FAKE_LLM_URL}/admin/scenarios`, {
@@ -59,6 +60,7 @@ export class FakeLLM {
       body: JSON.stringify(body),
     });
     expect(response.ok, `fake-llm scenario registration failed: ${response.status}`).toBe(true);
+    if ("token" in body && typeof body.token === "string") this.#registeredTokens.add(body.token);
   }
 
   async expectReply(question: string, answer: MockAnswer): Promise<void> {
@@ -156,12 +158,77 @@ export class FakeLLM {
     await this.expectReply(question, answer);
     await this.send(target, question);
   }
+
+  /** Removes this test's scenario registrations so long mock sessions stay lean. */
+  async discardScenarios(): Promise<void> {
+    await Promise.all(
+      [...this.#registeredTokens].map(async token => {
+        const response = await fetch(`${FAKE_LLM_URL}/admin/scenarios/${token}`, { method: "DELETE" });
+        if (!response.ok && response.status !== 404) {
+          console.warn(`[chat-cleanup] failed to delete fake-llm scenario ${token.slice(0, 8)}: ${response.status}`);
+        }
+      })
+    );
+  }
 }
 
-export const test = base.extend<{ llm: FakeLLM }>({
+const CONVERSATION_ID_URL = /\/v1\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$)/g;
+
+/**
+ * Deletes each conversation this test drove (its own page's requests all carry
+ * only its own chats) plus the fake-llm scenarios registered by its turns, so
+ * repeated runs start from a flat chat list. Cleanup failures are warnings:
+ * a leak dirties the disposable E2E database but must not turn a green test red.
+ */
+export const test = base.extend<{ llm: FakeLLM; chatCleanup: void }>({
   llm: async ({}, use) => {
     await use(new FakeLLM());
   },
+  chatCleanup: [
+    async ({ page, llm }, use) => {
+      const conversationIds = new Set<string>();
+      const captureUrl = (url: string) => {
+        for (const match of url.matchAll(CONVERSATION_ID_URL)) conversationIds.add(match[1]);
+      };
+      const captureBody = (request: { url(): string; postData(): string | null }) => {
+        if (request.url().includes("/generations/chat-title")) {
+          try {
+            const conversationId = (JSON.parse(request.postData() ?? "{}") as { conversation_id?: string }).conversation_id;
+            if (conversationId) conversationIds.add(conversationId);
+          } catch {
+            // a capture miss is covered by the URL listeners
+          }
+        }
+      };
+      const onRequest = (request: { url(): string; postData(): string | null }) => {
+        captureUrl(request.url());
+        captureBody(request);
+      };
+      page.on("request", onRequest);
+      page.on("requestfailed", onRequest);
+      await use();
+      page.off("request", onRequest);
+      page.off("requestfailed", onRequest);
+      await llm.discardScenarios();
+      // state-changing gateway requests need the CSRF token from the XSRF-TOKEN
+      // cookie (the frontend adds it in fetch-utils); page.request does not
+      const xsrfToken = (await page.context().cookies()).find(cookie => cookie.name === "XSRF-TOKEN")?.value;
+      for (const conversationId of conversationIds) {
+        let deleted = false;
+        for (let attempt = 0; attempt < 3 && !deleted; attempt++) {
+          const response = await page.request.delete(`/api/backend/v1/conversations/${conversationId}`, {
+            headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
+          });
+          if (response.ok() || response.status() === 404) {
+            deleted = true;
+          } else {
+            console.warn(`[chat-cleanup] conversation ${conversationId}: delete ${response.status()}`);
+          }
+        }
+      }
+    },
+    { auto: true }
+  ],
 });
 
 export { expect };

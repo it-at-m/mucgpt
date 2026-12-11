@@ -76,23 +76,27 @@ export const WRITE_TURN_REPLY = "Der Grundtext steht im Canvas.";
 export const reviewEdits = (texts: CanvasTexts): Array<{ oldText: string; newText: string }> =>
   texts.oldWords.map((oldWord, index) => ({ oldText: oldWord, newText: texts.newWords[index] }));
 
-/** Registers and completes the baseline canvas write turn in the current chat. */
+/** Registers and completes the baseline canvas write turn in the current chat; the chat ends up uniquely titled. */
 export async function askCanvasWriteTurn(
   llm: FakeLLM,
   page: Page,
   texts: CanvasTexts = REVIEW_BASELINE
 ): Promise<void> {
-  await llm.ask(page, WRITE_TURN_QUESTION, {
-    toolCall: { name: "canvas_write", args: { content: reviewBaselineContent(texts) } },
-    reply: WRITE_TURN_REPLY
+  await llm.expectChatTurn(WRITE_TURN_QUESTION, {
+    answer: { toolCall: { name: "canvas_write", args: { content: reviewBaselineContent(texts) } }, reply: WRITE_TURN_REPLY },
+    title: "Canvas-Grundtext"
   });
-  await expect(page.getByText(WRITE_TURN_REPLY)).toBeVisible({ timeout: 30_000 });
+  await llm.send(page, WRITE_TURN_QUESTION);
+  await expect(page.getByText(WRITE_TURN_REPLY)).toBeVisible({ timeout: TURN_TIMEOUT });
 }
 
 export async function askCanvasEditTurn(llm: FakeLLM, page: Page, texts: CanvasTexts = REVIEW_BASELINE): Promise<void> {
-  await llm.expectReply(EDIT_TURN_QUESTION, {
-    toolCalls: reviewEdits(texts).map(edit => ({ name: "canvas_edit", args: { old_text: edit.oldText, new_text: edit.newText } })),
-    reply: EDIT_TURN_REPLY
+  await llm.expectChatTurn(EDIT_TURN_QUESTION, {
+    answer: {
+      toolCalls: reviewEdits(texts).map(edit => ({ name: "canvas_edit", args: { old_text: edit.oldText, new_text: edit.newText } })),
+      reply: EDIT_TURN_REPLY
+    },
+    title: "Canvas-Besserungen"
   });
   await llm.send(page, EDIT_TURN_QUESTION);
   await expect(page.getByText(EDIT_TURN_REPLY)).toBeVisible({ timeout: 30_000 });

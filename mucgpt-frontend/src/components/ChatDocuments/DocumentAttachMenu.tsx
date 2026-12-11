@@ -144,7 +144,9 @@ export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocum
                                 <MenuList ref={libraryListRef}>
                                     {documents.map(document => {
                                         const statusKey = getLibraryStatusKey(document.status);
-                                        const findings = getSensitiveFindings(document.guardrails.sensitive_content);
+                                        const unconfirmedFindings = document.guardrails.sensitive_content.confirmed_at
+                                            ? []
+                                            : getSensitiveFindings(document.guardrails.sensitive_content);
                                         const attachable = documentIsAttachable(document, config);
                                         const subText =
                                             [
@@ -153,8 +155,8 @@ export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocum
                                                     ? t(getClassificationIssueKey(document.classification_issue))
                                                     : undefined,
                                                 getDocumentClassificationSummary(document, config),
-                                                findings.length > 0
-                                                    ? t("document_library.guardrails_menu_hint", { findings: describeFindings(findings, t) })
+                                                unconfirmedFindings.length > 0
+                                                    ? t("document_library.guardrails_menu_hint", { findings: describeFindings(unconfirmedFindings, t) })
                                                     : undefined
                                             ]
                                                 .filter(Boolean)

@@ -4,8 +4,9 @@ title: Documents
 
 # Documents
 
-Document upload, parsing, sensitive-content guardrails, and the virtual
-filesystem the agent receives selected documents through.
+Document upload, parsing, the mandatory owner review, sensitive-content
+guardrails, and the virtual filesystem the agent receives selected documents
+through.
 
 ## Document Parsing Configuration (YAML)
 
@@ -23,9 +24,151 @@ Where:
 
 - `parser_backend`: Defines the parser used (`none` to disable, or `xberg`).
 - `xberg_url`: Points to your Xberg parsing service.
-- `xberg_timeout`: Execution timeout in seconds.
+- `xberg_timeout`: HTTP inactivity timeout in seconds for one parser request.
+- `parse_timeout`: Deadline in seconds for one `/v1/parse` request (default
+  180); a result that arrives later is rejected. Document-library uploads
+  are bounded by `documents.ingestion_timeout` instead. Response decoding runs in
+  a worker thread that cannot be interrupted, so the request can return after its
+  deadline even though a late result is never accepted; the response cap bounds
+  the work, not the elapsed time. A parser response larger than
+  `documents.parser_response_max_bytes` is reported as an upstream `502`.
 
-## Personal data and secret warnings for documents
+## Document operation deadlines
+
+The `documents` settings bound document-library ingestion and deletion with
+one deadline per operation:
+
+- `ingestion_timeout` covers the whole upload: size validation, lock acquisition,
+  catalog reservation, parsing and scanning, storage, and publication. The
+  default is 300 seconds; size it from observed upload times with headroom.
+- `deletion_timeout` covers ownership checks, lock acquisition, catalog updates,
+  and removal of all document storage keys. The default is 90 seconds.
+- `cleanup_timeout` bounds compensation after any failure once the upload is
+  reserved, including an expired ingestion deadline, a parser or store error,
+  and caller cancellation. It is additional to `ingestion_timeout` rather than
+  part of it, so it can also extend the response. The default is 60 seconds.
+- `parser_response_max_bytes` caps the response body read from Xberg. The
+  `xberg_timeout` setting is an HTTP inactivity timeout. `ingestion_timeout`
+  bounds each upload stage, but the response can still take longer: a parser
+  decode thread that cannot be interrupted, a database that stalls while
+  finalizing, and the separate compensation budget can each extend it.
+
+An ingestion body write and its catalog-state check share one PostgreSQL
+transaction. Its pool checkout, including its connection health check, is capped
+at the remaining time, and after
+leasing its connection the writer bounds the write by the smaller of
+`ingestion_timeout` and its remaining budget: the write task cancels itself at
+that point, so a stall between statements cannot outlive it, and each statement
+also carries a server-side limit. Cancelling rolls the transaction
+back and releases the catalog row lock. A commit that the server stalls while
+finalizing is covered by neither bound, and a writer that cannot be cancelled
+keeps its row until reconciliation. Deletion and recovery serialize with that
+write: they cannot remove the row while a body write that already passed the
+check is still in flight, and a later write is rejected once the row stops being
+`processing`. After a timeout,
+the hidden row may remain `processing` or `deleting`; either state retains its
+quota slot until cleanup succeeds.
+
+Keep proxy and ingress timeouts comfortably above `ingestion_timeout +
+cleanup_timeout` so the client connection usually survives bounded cleanup.
+Headroom only lowers the risk: a non-interruptible parse or a dead database
+connection can delay the response past any configured bound, and the service
+cannot guarantee that a proxy keeps the connection open. The deadlines reject
+late results and bound server-side work; they are not a promise of a maximum
+response time. The dedicated PostgreSQL advisory-lock connection and query each
+have a fixed 10-second timeout.
+
+## Automatic recovery of stale document rows
+
+Every document row occupies one of ten library slots, including rows in
+`processing` or `deleting`. Cleanup therefore never frees a slot before the
+stored text is gone. If the document store is unavailable, the row is retained
+and the upload or deletion fails; without recovery that user would stay at the
+limit even after the store recovers.
+
+The core service sweeps for such rows and finishes them:
+
+- `recovery_enabled` (default `true`) turns the sweeper on or off.
+- `recovery_interval_seconds` (default 300) is the time between sweeps.
+- `recovery_stale_after_seconds` (default 900) is how old a row must be before a
+  sweep may touch it. Keep it above `cleanup_timeout` so a queued store write is
+  not raced by recovery.
+- `recovery_batch_size` (default 50) caps how many rows one sweep examines.
+
+A sweep reclaims a row only after acquiring that document's advisory lock, so a
+live upload or deletion is never interrupted; a busy row is skipped and retried
+on a later pass. Each row is reclaimed under `deletion_timeout`, so a stalled
+store delete releases the lock instead of blocking the rest of the sweep. Stale `processing` rows are first moved to `deleting` and then
+cleaned like a failed upload. The catalog row lock also fences a write that has
+already outlived its request's advisory lock. Recovery deletes only keys that
+belong to the row's own document; malformed or foreign keys are logged and left
+untouched. Slots are released only after every known body delete succeeded, so a
+persistent store failure keeps the row and leaves the next attempt to a later
+sweep.
+
+The sweep window rotates: it still examines at most `recovery_batch_size` rows,
+but the starting point advances between sweeps. Eligibility is fixed at the
+start of each pass, so newly stale rows cannot indefinitely postpone retries of
+earlier busy or failing rows. A row whose cleanup keeps failing cannot occupy
+the batch forever and starve newer stale rows.
+
+Sweeps log a summary when they examined any row, and per-row failures log the
+document ID and the exception. Recovery does not need the parser, so it also
+works when `parser_backend: "none"`.
+
+## PostgreSQL pool sizing and diagnostics
+
+The core service runs one process per container and keeps these PostgreSQL
+resources, all configured under `db`:
+
+| Resource                             | Sessions                                   | `application_name`      |
+| ------------------------------------ | ------------------------------------------ | ----------------------- |
+| Document store pool                  | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
+| Conversation persistence pool        | `pool_min_size` … `pool_max_size`          | `mucgpt-conversations`  |
+| Chats/canvas engine (SQLAlchemy)     | 5 pooled + 10 overflow                     | `mucgpt-chats`          |
+| Document catalog engine (SQLAlchemy) | 5 pooled + 10 overflow                     | `mucgpt-catalog`        |
+| Document advisory-lock sessions      | one per running document operation         | `mucgpt-document-lock`  |
+
+Only the two psycopg pools follow `pool_min_size` and `pool_max_size`. Each
+SQLAlchemy engine keeps its own pool at SQLAlchemy's defaults (5 pooled plus 10
+overflow connections), so a reduced `pool_max_size` does not lower the catalog
+or chats/canvas connection count.
+
+Two settings bound how long a document operation waits for its PostgreSQL
+connection:
+
+- `db.pool_timeout` (default 30) is how long an operation waits for a pooled
+  connection before it fails. Lower it to fail faster, but not below the time a
+  healthy database needs to hand out a connection.
+- `db.connect_timeout` (default 10) bounds one connect attempt so a pool worker
+  cannot hang forever and silently shrink the pool.
+- `db.statement_timeout` (default 60) bounds one catalog or conversation
+  statement, so a lock wait or slow query cannot hold the pool forever. It does
+  not cover transaction finalization: deferred constraints run at `COMMIT`
+  outside the statement limit, and SQLAlchemy waits for the transaction-exit
+  task even after the request is cancelled. A server that stalls while
+  finalizing therefore delays the response past its deadline; only keepalives
+  help when the peer itself has gone away.
+- `pool_max_size` (default 20) and `pool_min_size` (default 4) size both psycopg
+  pools; a `pool_min_size` above `pool_max_size` is rejected at settings load.
+  Total capacity is per replica, so keep the sum across replicas, including
+  unpooled lock sessions, below the server's `max_connections`.
+
+The document store and conversation pools enable TCP keepalives
+(`keepalives_idle` 60 s, `keepalives_interval` 10 s, `keepalives_count` 6), so a
+connection whose peer vanished fails after about two minutes instead of holding
+a pooled connection and its transaction indefinitely. A server-side statement
+timeout cannot fire when the connection itself is gone.
+
+When an operation cannot obtain a connection from the document store pool within
+`pool_timeout`, the core service logs an error with the operation name and the
+live pool counters (`pool_size`, `pool_available`, `requests_waiting`,
+`requests_errors`, …). That distinguishes a saturated pool from an unreachable
+database without inspecting document contents. The counters appear only on the
+failure path; use `pg_stat_activity` for a live view, filtered by the
+`application_name` values above.
+
+## Document review and sensitive-content guardrails
 
 After extraction, the core service scans each uploaded document for likely
 personal data (IBAN, Steuer-ID, Sozialversicherungsnummer, ID card numbers,
@@ -60,7 +203,7 @@ Configure the document-local guardrail under `documents.guardrails.sensitive_con
 documents:
     guardrails:
         sensitive_content:
-            enabled: true # scan new uploads
+            enabled: true # scan uploads for the review
             ignored_email_domains: ["muenchen.de"]
             disabled_categories: [] # e.g. ["phone"]
 ```
@@ -68,10 +211,12 @@ documents:
 Documents uploaded before the scan existed, or while it was disabled, are not
 flagged.
 
+The confidentiality and personal-data levels shown for uploaded documents are configured separately under [Data protection levels](./data-protection-policies.md).
+
 ## Virtual filesystem for selected documents
 
-After a document is uploaded and parsed, its extracted text is stored in the
-core service's PostgreSQL-backed file store. When a chat request selects one or
+Once a document is reviewed and confirmed, its text is published to the core
+service's PostgreSQL-backed file store. When a chat request selects one or
 more documents, the agent receives them through a read-only `/documents/`
 filesystem mount. The mount does not support `ls` or `glob` for path discovery.
 The model must use the document paths supplied in the prompt; `read_file` and
@@ -98,3 +243,5 @@ models:
 
 If these tools are omitted, documents can still be uploaded and their excerpts
 can appear in the prompt, but the model cannot access the virtual filesystem.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

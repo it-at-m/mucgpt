@@ -1,0 +1,98 @@
+# Override for E2E test runs of the docker compose stack.
+#
+# Adds the fake-llm mock provider, mounts the E2E core configuration (which
+# points the model provider at fake-llm) and gives both database services
+# disposable anonymous volumes, so the stack's real data volumes
+# (postgres-data, checkpoint-postgres-data) are never mounted during E2E
+# runs. Combined with --force-recreate --renew-anon-volumes every run starts
+# with empty databases and freshly applied migrations. Everything else —
+# gateway, Keycloak, frontend, core, assistant service — is the real stack.
+#
+# The environment pins below make the disposable databases and caches
+# deterministic even when stack/.env carries nested overrides (env vars beat
+# the mounted config; environment beats env_file) — without them an E2E run
+# could migrate and write a developer database or cache. The providers/models
+# JSON pins mirror the E2E core config unconditionally: an inherited
+# MUCGPT_CORE_PROVIDERS / MUCGPT_CORE_MODELS from stack/.env would otherwise
+# route E2E chats to a real provider through env_file.
+#
+# Usage (from the stack/ directory):
+#   podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
+#     up -d --wait --build --force-recreate --renew-anon-volumes \
+#     --scale pg-admin=0 --scale mcpdoc-server=0
+#
+# The --scale flags skip pg-admin and mcpdoc-server, which the tests do not
+# use. Relative paths are resolved against the project directory (the first
+# -f file's directory, i.e. stack/).
+services:
+  fake-llm:
+    build:
+      context: ../e2e/stack/mock-llm
+      dockerfile: Dockerfile
+      args:
+        - HTTP_PROXY=${HTTP_PROXY:-}
+        - HTTPS_PROXY=${HTTPS_PROXY:-}
+    ports:
+      - "127.0.0.1:9000:9000"
+    networks:
+      - internal
+
+  core-service:
+    # Keep real stack credentials and provider overrides from stack/.env out
+    # of the E2E container; this override supplies its complete config below.
+    env_file: !reset []
+    volumes:
+      - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
+    environment:
+      - 'MUCGPT_CORE_PROVIDERS={"fake_llm":{"type":"openai","endpoint":"http://fake-llm:9000/v1","api_key":"dummy-key-not-a-secret"}}'
+      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
+      - MUCGPT_CORE_DB__HOST=checkpoint-postgres
+      - MUCGPT_CORE_DB__PORT=5432
+      - MUCGPT_CORE_DB__NAME=checkpoints
+      - MUCGPT_CORE_DB__USER=admin
+      - MUCGPT_CORE_DB__PASSWORD=admin
+      - MUCGPT_CORE_REDIS__HOST=valkey
+      - MUCGPT_CORE_REDIS__PORT=6379
+      - MUCGPT_CORE_REDIS__USERNAME=default
+      - MUCGPT_CORE_REDIS__PASSWORD=password
+
+  core-migrations:
+    env_file: !reset []
+    volumes:
+      - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
+    environment:
+      - 'MUCGPT_CORE_PROVIDERS={"fake_llm":{"type":"openai","endpoint":"http://fake-llm:9000/v1","api_key":"dummy-key-not-a-secret"}}'
+      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
+      - MUCGPT_CORE_DB__HOST=checkpoint-postgres
+      - MUCGPT_CORE_DB__PORT=5432
+      - MUCGPT_CORE_DB__NAME=checkpoints
+      - MUCGPT_CORE_DB__USER=admin
+      - MUCGPT_CORE_DB__PASSWORD=admin
+
+  assistant-service:
+    environment:
+      - MUCGPT_ASSISTANT_DB__HOST=postgres
+      - MUCGPT_ASSISTANT_DB__PORT=5432
+      - MUCGPT_ASSISTANT_DB__NAME=assistants
+      - MUCGPT_ASSISTANT_DB__USER=admin
+      - MUCGPT_ASSISTANT_DB__PASSWORD=admin
+      - MUCGPT_ASSISTANT_REDIS__HOST=valkey
+      - MUCGPT_ASSISTANT_REDIS__PORT=6379
+      - MUCGPT_ASSISTANT_REDIS__USERNAME=default
+      - MUCGPT_ASSISTANT_REDIS__PASSWORD=password
+
+  assistant-migrations:
+    environment:
+      - MUCGPT_ASSISTANT_DB__HOST=postgres
+      - MUCGPT_ASSISTANT_DB__PORT=5432
+      - MUCGPT_ASSISTANT_DB__NAME=assistants
+      - MUCGPT_ASSISTANT_DB__USER=admin
+      - MUCGPT_ASSISTANT_DB__PASSWORD=admin
+
+  postgres:
+    volumes:
+      - /var/lib/postgresql
+
+  checkpoint-postgres:
+    volumes:
+      - /var/lib/postgresql

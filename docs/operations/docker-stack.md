@@ -1,8 +1,8 @@
 ---
-title: Docker stack
+title: Deployment
 ---
 
-# Run with Docker
+# Deployment
 
 The Docker Compose setup is for isolated local development and demos only. Do not expose it as a production or test deployment and do not reuse its demo credentials or other local defaults. Production and test systems must use a separate, non-public and appropriately secured deployment procedure.
 

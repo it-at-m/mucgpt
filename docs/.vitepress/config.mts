@@ -43,11 +43,31 @@ export default withMermaid(
                         dark: "/edelweiss_white_96.svg"
                     },
                     nav: [
-                        { text: "Home", link: "/" },
-                        { text: "Features", link: "/features" },
-                        { text: "Getting Started", link: "/getting-started" },
-                        { text: "Roadmap", link: "/roadmap" },
-                        { text: "Architecture", link: "/architecture" }
+                        {
+                            text: "Product",
+                            activeMatch: "^/(features|privacy-by-design|architecture|roadmap)",
+                            items: [
+                                { text: "Features", link: "/features" },
+                                { text: "Privacy by design", link: "/privacy-by-design" },
+                                { text: "Architecture", link: "/architecture" },
+                                { text: "Roadmap", link: "/roadmap" }
+                            ]
+                        },
+                        { text: "Operations", link: "/operations/", activeMatch: "^/(getting-started|operations/)" },
+                        {
+                            text: "Development",
+                            activeMatch: "^/development/",
+                            items: [
+                                { text: "Overview", link: "/development/" },
+                                { text: "Development guide", link: "/development/workflow" },
+                                { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
+                                { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
+                                { text: "Tools & MCP", link: "/development/tools-mcp" },
+                                { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
+                                { text: "Conversation persistence", link: "/development/conversation-persistence" },
+                                { text: "Virtual file system", link: "/development/virtual-file-system" }
+                            ]
+                        }
                     ],
                     sidebar: [
                         {
@@ -60,25 +80,50 @@ export default withMermaid(
                         {
                             text: "Operations",
                             items: [
-                                { text: "Getting Started", link: "/getting-started" },
-                                { text: "Configuration", link: "/operations/configuration" },
-                                { text: "Models", link: "/operations/models" },
-                                { text: "Prompts", link: "/operations/prompts" },
-                                { text: "Documents", link: "/operations/documents" },
-                                { text: "Data protection policies", link: "/operations/data-protection-policies" },
-                                { text: "Transcription", link: "/operations/transcription" },
-                                { text: "Canvas HTML whitelist", link: "/operations/canvas-whitelist" },
-                                { text: "Link domain allowlist", link: "/operations/link-domain-allowlist" },
-                                { text: "LDAP", link: "/operations/ldap" },
-                                { text: "SSO", link: "/operations/sso" },
-                                { text: "MCP", link: "/operations/mcp" },
-                                { text: "Docker stack", link: "/operations/docker-stack" },
+                                { text: "Overview", link: "/operations/" },
+                                { text: "Quick start", link: "/getting-started" },
+                                { text: "Configuration basics", link: "/operations/configuration" },
+                                { text: "Branding & links", link: "/operations/branding-and-links" },
+                                { text: "Services & storage", link: "/operations/services" },
+                                { text: "Tracing & observability", link: "/operations/observability" },
+                                { text: "Deployment", link: "/operations/docker-stack" },
                                 { text: "Troubleshooting", link: "/operations/troubleshooting" }
                             ]
                         },
                         {
+                            text: "Identity & access",
+                            items: [
+                                { text: "SSO & roles", link: "/operations/sso" },
+                                { text: "LDAP organization tree", link: "/operations/ldap" }
+                            ]
+                        },
+                        {
+                            text: "Models & prompts",
+                            items: [
+                                { text: "Language models", link: "/operations/models" },
+                                { text: "Prompts", link: "/operations/prompts" },
+                                { text: "On-device models", link: "/operations/transcription" }
+                            ]
+                        },
+                        {
+                            text: "Connectors",
+                            items: [{ text: "MCP & tool budgets", link: "/operations/mcp" }]
+                        },
+                        {
+                            text: "Feature configuration",
+                            items: [
+                                { text: "Settings overview", link: "/operations/feature-overview" },
+                                { text: "Documents", link: "/operations/documents" },
+                                { text: "Canvas", link: "/operations/canvas-whitelist" },
+                                { text: "Links & images", link: "/operations/link-domain-allowlist" }
+                            ]
+                        },
+                        {
                             text: "Governance",
-                            items: [{ text: "AI Governance & Compliance", link: "/ai-governance" }]
+                            items: [
+                                { text: "AI governance & compliance", link: "/ai-governance" },
+                                { text: "Data protection levels", link: "/operations/data-protection-policies" }
+                            ]
                         },
                         {
                             text: "Project",
@@ -89,9 +134,11 @@ export default withMermaid(
                         },
                         {
                             text: "Development",
+                            collapsed: true,
                             items: [
                                 { text: "Overview", link: "/development/" },
                                 { text: "Development guide", link: "/development/workflow" },
+                                { text: "E2E testing", link: "/development/e2e-testing" },
                                 { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
                                 { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
                                 { text: "Tools & MCP", link: "/development/tools-mcp" },
@@ -136,11 +183,31 @@ export default withMermaid(
                         dark: "/edelweiss_white_96.svg"
                     },
                     nav: [
-                        { text: "Start", link: "/de/" },
-                        { text: "Funktionen", link: "/de/features" },
-                        { text: "Erste Schritte", link: "/de/getting-started" },
-                        { text: "Roadmap", link: "/de/roadmap" },
-                        { text: "Architektur", link: "/de/architecture" }
+                        {
+                            text: "Produkt",
+                            activeMatch: "^/de/(features|privacy-by-design|architecture|roadmap)",
+                            items: [
+                                { text: "Funktionen", link: "/de/features" },
+                                { text: "Privacy by Design", link: "/de/privacy-by-design" },
+                                { text: "Architektur", link: "/de/architecture" },
+                                { text: "Roadmap", link: "/de/roadmap" }
+                            ]
+                        },
+                        { text: "Betrieb", link: "/de/operations/", activeMatch: "^/de/(getting-started|operations/)" },
+                        {
+                            text: "Entwicklung",
+                            activeMatch: "^/development/",
+                            items: [
+                                { text: "Overview", link: "/development/" },
+                                { text: "Development guide", link: "/development/workflow" },
+                                { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
+                                { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
+                                { text: "Tools & MCP", link: "/development/tools-mcp" },
+                                { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
+                                { text: "Conversation persistence", link: "/development/conversation-persistence" },
+                                { text: "Virtual file system", link: "/development/virtual-file-system" }
+                            ]
+                        }
                     ],
                     sidebar: [
                         {
@@ -153,25 +220,50 @@ export default withMermaid(
                         {
                             text: "Betrieb",
                             items: [
-                                { text: "Erste Schritte", link: "/de/getting-started" },
-                                { text: "Konfiguration", link: "/de/operations/configuration" },
-                                { text: "Modelle", link: "/de/operations/models" },
-                                { text: "Prompts", link: "/de/operations/prompts" },
-                                { text: "Dokumente", link: "/de/operations/documents" },
-                                { text: "Datenschutzrichtlinien", link: "/de/operations/data-protection-policies" },
-                                { text: "Transkription", link: "/de/operations/transcription" },
-                                { text: "Canvas-HTML-Whitelist", link: "/de/operations/canvas-whitelist" },
-                                { text: "Link-Domain-Allowlist", link: "/de/operations/link-domain-allowlist" },
-                                { text: "LDAP", link: "/de/operations/ldap" },
-                                { text: "SSO", link: "/de/operations/sso" },
-                                { text: "MCP", link: "/de/operations/mcp" },
-                                { text: "Docker-Stack", link: "/de/operations/docker-stack" },
+                                { text: "Übersicht", link: "/de/operations/" },
+                                { text: "Schnellstart", link: "/de/getting-started" },
+                                { text: "Konfigurationsgrundlagen", link: "/de/operations/configuration" },
+                                { text: "Branding & Links", link: "/de/operations/branding-and-links" },
+                                { text: "Dienste & Speicher", link: "/de/operations/services" },
+                                { text: "Tracing & Observability", link: "/de/operations/observability" },
+                                { text: "Bereitstellung", link: "/de/operations/docker-stack" },
                                 { text: "Fehlerbehebung", link: "/de/operations/troubleshooting" }
                             ]
                         },
                         {
+                            text: "Identität & Zugriff",
+                            items: [
+                                { text: "SSO & Rollen", link: "/de/operations/sso" },
+                                { text: "LDAP-Organisationsbaum", link: "/de/operations/ldap" }
+                            ]
+                        },
+                        {
+                            text: "Modelle & Prompts",
+                            items: [
+                                { text: "Sprachmodelle", link: "/de/operations/models" },
+                                { text: "Prompts", link: "/de/operations/prompts" },
+                                { text: "Modelle im Browser", link: "/de/operations/transcription" }
+                            ]
+                        },
+                        {
+                            text: "Konnektoren",
+                            items: [{ text: "MCP & Tool-Budgets", link: "/de/operations/mcp" }]
+                        },
+                        {
+                            text: "Features",
+                            items: [
+                                { text: "Einstellungsübersicht", link: "/de/operations/feature-overview" },
+                                { text: "Dokumente", link: "/de/operations/documents" },
+                                { text: "Canvas", link: "/de/operations/canvas-whitelist" },
+                                { text: "Links & Bilder", link: "/de/operations/link-domain-allowlist" }
+                            ]
+                        },
+                        {
                             text: "Governance",
-                            items: [{ text: "KI-Governance & Compliance", link: "/de/ai-governance" }]
+                            items: [
+                                { text: "KI-Governance & Compliance", link: "/de/ai-governance" },
+                                { text: "Datenschutzstufen", link: "/de/operations/data-protection-policies" }
+                            ]
                         },
                         {
                             text: "Projekt",
@@ -184,9 +276,11 @@ export default withMermaid(
                             // The development docs are English-only; the items
                             // intentionally link to the English tree.
                             text: "Entwicklung",
+                            collapsed: true,
                             items: [
                                 { text: "Overview", link: "/development/" },
                                 { text: "Development guide", link: "/development/workflow" },
+                                { text: "E2E testing", link: "/development/e2e-testing" },
                                 { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
                                 { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
                                 { text: "Tools & MCP", link: "/development/tools-mcp" },

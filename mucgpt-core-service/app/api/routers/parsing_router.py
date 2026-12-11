@@ -1,10 +1,11 @@
 import httpx
+from anyio import fail_after
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
 from config.settings import ParserBackendType, get_settings
 from core.auth import authenticate_user
 from core.logtools import getLogger
-from parsing.base import ParserBackend
+from parsing.base import ParserBackend, ParserResponseError
 from parsing.factory import get_parser
 
 logger = getLogger()
@@ -40,7 +41,17 @@ async def parse_file(file: UploadFile, user_info=Depends(authenticate_user)) -> 
             status_code=503, detail="Document processing is not enabled."
         )
     try:
-        content = await parser.parse(file)
+        with fail_after(settings.parse_timeout):
+            content = await parser.parse(file)
+    except TimeoutError as exc:
+        logger.error(
+            f"Parser deadline exceeded while parsing file '{file.filename}': {exc}",
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=504,
+            detail=f"Parser service timed out while processing '{file.filename}'.",
+        ) from exc
     except httpx.TimeoutException as exc:
         logger.error(
             f"Timeout while parsing file '{file.filename}': {exc}",
@@ -51,15 +62,25 @@ async def parse_file(file: UploadFile, user_info=Depends(authenticate_user)) -> 
             detail=f"Parser service timed out while processing '{file.filename}'.",
         )
     except httpx.HTTPStatusError as exc:
+        # A streamed response body is unread here, so never read or log it.
         status_code = (
             exc.response.status_code if exc.response is not None else "unknown"
         )
-        response_text = exc.response.text if exc.response is not None else ""
         logger.error(
-            "Parser backend HTTP error while parsing file '%s': status=%s body=%s",
+            "Parser backend HTTP error while parsing file '%s': status=%s",
             file.filename,
             status_code,
-            response_text,
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=f"Parser service returned an error while processing '{file.filename}'.",
+        )
+    except ParserResponseError as exc:
+        logger.error(
+            "Parser backend returned an unusable response while parsing file '%s': %s",
+            file.filename,
+            exc,
             exc_info=True,
         )
         raise HTTPException(

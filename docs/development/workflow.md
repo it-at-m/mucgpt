@@ -61,6 +61,12 @@ uv remove pydantic
 uv run pytest
 ```
 
+PDF rendering uses WeasyPrint and requires its native libraries (including
+Pango and GObject) on the host. The core-service container image installs them;
+for local development, follow the [WeasyPrint installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#installation).
+Tests that render PDFs skip when those libraries are unavailable; dispatch tests
+do not require them. Local PDF exports still need the native libraries.
+
 ### Real PostgreSQL in tests via Testcontainers
 
 The core-service opt-in lifecycle tests (`tests/integration/test_*_postgres.py`) and
@@ -128,6 +134,14 @@ add code, raise the floor instead of lowering it.
 npm run test
 ```
 
+### End-to-end tests (Playwright)
+
+The `e2e/` directory at the repository root holds a Playwright suite that runs
+against the local Compose stack with a mocked LLM provider (`fake-llm`), so no
+real model endpoint is needed. It does not start the stack itself — bring-up
+command, prerequisites, and the login browser-state mechanism are described in
+the [E2E testing guide](e2e-testing.md).
+
 ## Analyze a Langfuse trace
 
 The core service includes a diagnostic script for investigating a single trace.
@@ -167,6 +181,9 @@ uv run python app/scripts/analyze_langfuse_trace.py <trace-id> --show-content
 Use `--max-content-chars <n>` to change the default 500-character content
 limit. The v3 option is retained for self-hosted v3 compatibility; v4
 deployments must use `--api-version v4`.
+
+Operators looking for what tracing records, how to enable it, and its data
+protection implications: [Tracing & observability](../operations/observability.md).
 
 ## Linting
 

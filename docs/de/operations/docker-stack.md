@@ -1,8 +1,8 @@
 ---
-title: Docker-Stack
+title: Bereitstellung
 ---
 
-# Mit Docker betreiben
+# Bereitstellung
 
 Das Docker-Compose-Setup ist ausschließlich für isolierte lokale Entwicklung und Demos gedacht. Betreiben Sie es nicht als Produktions- oder Test-Bereitstellung und verwenden Sie seine Demo-Zugangsdaten oder andere lokale Standardwerte nicht wieder. Produktions- und Testsysteme benötigen ein separates, nicht öffentliches und angemessen abgesichertes Bereitstellungsverfahren.
 

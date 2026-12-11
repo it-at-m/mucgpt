@@ -1,34 +1,20 @@
-# Getting Started
+# Quick start
 
-> **Local development and demo only:** The Docker Compose instructions in this guide are intended exclusively for isolated local development and demonstrations. Do not use this setup unchanged for production or test systems; those systems require a separate, non-public and appropriately secured deployment procedure.
+> **Local development and demo only:** The Docker Compose setup described here is intended exclusively for isolated local development and demonstrations. Do not use it unchanged for production or test systems; those systems require a separate, non-public and appropriately secured deployment procedure.
 
-- Install uv: <https://docs.astral.sh/uv/getting-started/installation/>
-    - [Using UV during development](./development/workflow.md#working-with-uv)
-- Install [Node.js 22+](https://nodejs.org/en/download/package-manager)
+This page starts the full stack on one machine. For container images, release tags and database migration ordering see [Deployment](./operations/docker-stack.md).
 
-## ⚙️ Configure the environment
+Operators looking for the complete operations documentation: [Operations overview](./operations/).
 
-Configuration is done via **YAML configuration files** (primary) with optional **environment variable overrides**.
+## Prerequisites
 
-Each service reads a `config.yaml` mounted into the container. Environment variables can override any YAML setting using a service-specific prefix and `__` (double underscore) as the nested delimiter.
+- Podman or Docker with Compose.
+- A `keycloak` entry in your hosts file, resolving to the machine running the stack (needed for the login redirect).
+- An API key for an OpenAI-compatible LLM endpoint.
 
-**YAML keys are lowercase** (e.g. `models:`, `redis:`, `host:`, `password:`). Environment variable names stay UPPERCASE — they are matched case-insensitively against the settings, so existing env vars remain valid.
+Building the services from source or working on the code? See the [development guide](./development/workflow.md).
 
-| Service              | YAML file (in `stack/`) | Env Prefix          |
-| -------------------- | ----------------------- | ------------------- |
-| core-service         | `core.config.yaml`      | `MUCGPT_CORE_`      |
-| assistant-service    | `assistant.config.yaml` | `MUCGPT_ASSISTANT_` |
-| assistant-migrations | `assistant.config.yaml` | `MUCGPT_ASSISTANT_` |
-
-> **Migration notes (from older versions):**
->
-> - **Lowercase your `config.yaml` keys** (e.g. `models:`, `redis:`, `host:`, `password:`). Most legacy UPPERCASE YAML keys are ignored — but a top-level `SSO:` section and `ROLE`/`ADMIN_ROLE` under `sso` **fail startup validation** with an actionable error, because silently ignoring them would disable the SSO role check. Other mistakes also fail loudly at startup (missing required database fields, empty models list).
-> - **Move model connection settings into a `providers` section** and reference it from each model via `provider: <key>` (see [Models Configuration](./operations/models.md#models-configuration-yaml)). Inline `type`/`endpoint`/`api_key`/`api_version` on `models[]` entries are rejected at startup with a pointer to the new scheme.
-> - **Replace `MUCGPT_CORE_LANGFUSE__*` environment variables with the standard `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST`** — the old prefixed variables are silently ignored (see [Secrets](./operations/configuration.md#secrets)).
-> - **Replace `MUCGPT_ASSISTANT_DATABASE_URL` with nested DB settings** such as `MUCGPT_ASSISTANT_DB__HOST`, `__NAME`, `__USER`, and `__PASSWORD`. The full-URL override is no longer supported; missing nested settings fail migration startup with an actionable error.
-> - **Remove `MIGRATION_SHOW_SQL` from assistant migration Jobs.** It is no longer supported and is ignored.
-
-## 🚀 Initial Setup
+## 1. Configure the environment
 
 ```bash
 cd stack
@@ -37,18 +23,55 @@ cp core.config.yaml.example core.config.yaml
 cp assistant.config.yaml.example assistant.config.yaml
 ```
 
-## 📚 Operations guides
+Add the provider API key to `.env`. The `providers.my_gateway` entry in the example config has no API key, so the core service fails settings validation without it:
 
-| Guide                                                     | Contents                                                                  |
-| --------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [Configuration](./operations/configuration.md)            | Secrets, configuration priority, env overrides, data storage              |
-| [Models](./operations/models.md)                          | Providers and models (YAML or environment variables), `model_info` fields |
-| [Prompts](./operations/prompts.md)                        | Langfuse prompt configuration and local fallback prompts                  |
-| [Documents](./operations/documents.md)                    | Document parsing, sensitive-content guardrails, virtual filesystem        |
-| [Transcription](./operations/transcription.md)            | Browser-based speech-to-text (beta)                                       |
-| [Canvas HTML whitelist](./operations/canvas-whitelist.md) | Raw HTML tags allowed on the canvas                                       |
-| [LDAP](./operations/ldap.md)                              | Department tree for assistant publishing                                  |
-| [SSO](./operations/sso.md)                                | OpenID Connect roles and claims                                           |
-| [MCP](./operations/mcp.md)                                | MCP tool sources and tool call budgets                                    |
-| [Docker stack](./operations/docker-stack.md)              | Local Compose stack, prebuilt images, database migration ordering         |
-| [Troubleshooting](./operations/troubleshooting.md)        | Common failure modes                                                      |
+```bash
+echo MUCGPT_CORE_PROVIDERS__MY_GATEWAY__API_KEY=sk-your-key >> .env
+```
+
+Then adjust `core.config.yaml` (providers, models, MCP sources) and `assistant.config.yaml` (database, LDAP) for your environment.
+
+- Configuration files, environment overrides, secrets and precedence: [Configuration basics](./operations/configuration.md).
+- Provider and model setup: [Language models](./operations/models.md).
+- Upgrading an existing installation: [Upgrading from older versions](./operations/configuration.md#upgrading-from-older-versions).
+
+## 2. Start the stack
+
+The commands below use Podman. To use Docker, first apply the Postgres volume changes in the [Docker-specific stack instructions](https://github.com/it-at-m/mucgpt/blob/main/stack/README.md#using-docker-instead-of-podman); the Compose file otherwise targets rootless Podman. Then replace `podman compose` with `docker compose` and `podman volume` with `docker volume` in the commands below.
+
+```bash
+podman compose up -d
+```
+
+If a `postgres-data` volume already exists from an older setup, changing `POSTGRES_DB` does not create the `assistants` database. Preserve the existing data and create the missing database once:
+
+```bash
+podman compose exec postgres psql -U admin -d postgres -c "CREATE DATABASE assistants;"
+podman compose up -d
+```
+
+Alternatively, remove the volume for a fresh start — this permanently deletes all databases stored in it:
+
+```bash
+podman compose down
+podman volume rm mucgpt-stack_postgres-data
+podman compose up -d
+```
+
+## 3. Open MUCGPT
+
+| Service        | URL                     | Credentials             |
+| -------------- | ----------------------- | ----------------------- |
+| MUCGPT         | `http://localhost:8083` | `demo-user` / `mucgpt`  |
+| MUCGPT (admin) | `http://localhost:8083` | `demo-admin` / `mucgpt` |
+| Keycloak admin | `http://localhost:8100` | `admin` / `admin`       |
+| pgAdmin        | `http://localhost:5050` | `admin` / `admin`       |
+
+The demo credentials are public example values for the isolated local environment only. Never reuse them in a test or production deployment.
+
+## Next steps
+
+- [Deployment](./operations/docker-stack.md) — prebuilt images, release tags, database migration order.
+- [Settings overview](./operations/feature-overview.md) — every operator setting in one place.
+- [Identity & access](./operations/sso.md) — connect your identity provider and roles.
+- [MCP & tool budgets](./operations/mcp.md) — connect MCP servers for additional tools.

@@ -69,4 +69,4 @@ strengere Prüfungen auslösen.
 Die Stufen gibt es bereits und können angezeigt werden. Einstellbare Richtlinien
 und risikogerechte Schutzmaßnahmen werden Schritt für Schritt eingeführt.
 Administratorinnen und Administratoren finden die Konfiguration unter
-[Datenschutzrichtlinien](/de/operations/data-protection-policies).
+[Datenschutzstufen](/de/operations/data-protection-policies).

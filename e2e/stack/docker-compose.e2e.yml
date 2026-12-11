@@ -29,12 +29,18 @@ services:
     build:
       context: ../e2e/stack/mock-llm
       dockerfile: Dockerfile
+      args:
+        - HTTP_PROXY=${HTTP_PROXY:-}
+        - HTTPS_PROXY=${HTTPS_PROXY:-}
     ports:
       - "127.0.0.1:9000:9000"
     networks:
       - internal
 
   core-service:
+    # Keep real stack credentials and provider overrides from stack/.env out
+    # of the E2E container; this override supplies its complete config below.
+    env_file: !reset []
     volumes:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
     environment:
@@ -51,6 +57,7 @@ services:
       - MUCGPT_CORE_REDIS__PASSWORD=password
 
   core-migrations:
+    env_file: !reset []
     volumes:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
     environment:
@@ -84,8 +91,8 @@ services:
 
   postgres:
     volumes:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
 
   checkpoint-postgres:
     volumes:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql

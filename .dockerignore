@@ -8,6 +8,11 @@
 /infra
 *.ipynb
 **/node_modules
+.DS_Store
+/.agents/
+.azure
+.claude
+.coderabbit.yaml
 
 # Local caches and generated build output
 **/__pycache__/

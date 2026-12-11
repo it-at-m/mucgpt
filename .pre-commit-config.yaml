@@ -12,7 +12,10 @@ repos:
       - id:
           check-json
           # Attempts to load all json files to verify syntax.
+      # Compose uses the custom !reset merge tag, which generic YAML parsing
+      # (check-yaml/PyYAML) does not understand. Validate this file with Compose.
       - id: check-yaml
+        exclude: ^e2e/stack/docker-compose\.e2e\.yml$
       - id: end-of-file-fixer
       - id:
           trailing-whitespace

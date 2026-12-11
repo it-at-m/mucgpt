@@ -1,80 +1,123 @@
 // @vitest-environment jsdom
 import { redo, undo } from "@tiptap/pm/history";
 import { DOMParser } from "@tiptap/pm/model";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
 import type { SensitiveContentOccurrence } from "../../api/models";
-import { createReviewEditorState, reviewFindingSpans, reviewTransactionChanges } from "./ReviewTextEditor";
-import { applyReviewTextChanges } from "./useDocumentReview";
+import {
+    buildFindingRedactionChanges,
+    createReviewEditorState,
+    getActiveFindingIndices,
+    reviewFindingSpans,
+    reviewTransactionChanges
+} from "./ReviewTextEditor";
+import { applyReviewTextChanges, findTextMatches, groupFindings } from "./reviewRedaction";
 
-const occurrence = (start: number, end: number): SensitiveContentOccurrence => ({
-    category: "email",
+const occurrence = (start: number, end: number, category: SensitiveContentOccurrence["category"] = "email"): SensitiveContentOccurrence => ({
+    category,
     kind: "pii",
     confidence: "certain",
     start,
     end,
-    provenance: { guardrail: "sensitive_content", detector: "email" }
+    provenance: { guardrail: "sensitive_content", detector: category }
 });
 
 it("maps code point offsets through emoji and mixed line endings", () => {
-    expect(reviewFindingSpans("😀\r\nemail\rphone", [occurrence(3, 8), occurrence(9, 14)])).toEqual([
+    expect(reviewFindingSpans("😀\r\nemail\rphone", [occurrence(3, 8), occurrence(9, 14, "phone")])).toEqual([
         { start: 3, end: 8, indices: [0] },
         { start: 9, end: 14, indices: [1] }
     ]);
 });
 
-it("blocks partial deletion, replacement and insertion while allowing whole deletion", () => {
-    const blocked = vi.fn();
-    let state = createReviewEditorState("a email z", [occurrence(2, 7)], blocked);
-    for (const transaction of [state.tr.delete(2, 4), state.tr.insertText("x", 4), state.tr.insertText("x", 2, 7)]) {
-        expect(state.applyTransaction(transaction).transactions).toHaveLength(0);
-    }
-    expect(blocked).toHaveBeenCalledTimes(3);
-    state = state.apply(state.tr.delete(2, 7));
-    expect(state.doc.textContent).toBe("a  z");
+it("allows direct editing anywhere and strips stale finding marks when a finding is modified", () => {
+    let state = createReviewEditorState("a email and phone z", [occurrence(2, 7, "email"), occurrence(12, 17, "phone")]);
+    expect([...getActiveFindingIndices(state.doc)]).toEqual([0, 1]);
+
+    // Typing outside findings maps both marks cleanly
+    state = state.apply(state.tr.insertText("prefix ", 0));
+    expect(state.doc.textContent).toBe("prefix a email and phone z");
+    expect([...getActiveFindingIndices(state.doc)]).toEqual([0, 1]);
+
+    // Modifying inside the first finding removes only that finding's stale mark while keeping the second intact
+    const emailStart = state.doc.textContent.indexOf("email");
+    state = state.apply(state.tr.delete(emailStart, emailStart + 2));
+    expect(state.doc.textContent).toBe("prefix a ail and phone z");
+    expect([...getActiveFindingIndices(state.doc)]).toEqual([1]);
+
+    // Undo restores the modified finding and its mark
+    expect(
+        undo(state, transaction => {
+            state = state.apply(transaction);
+        })
+    ).toBe(true);
+    expect(state.doc.textContent).toBe("prefix a email and phone z");
+    expect([...getActiveFindingIndices(state.doc)]).toEqual([0, 1]);
+
+    expect(
+        redo(state, transaction => {
+            state = state.apply(transaction);
+        })
+    ).toBe(true);
+    expect([...getActiveFindingIndices(state.doc)]).toEqual([1]);
 });
 
-it("treats overlapping findings as one protected span but keeps adjacent findings separate", () => {
-    const blocked = vi.fn();
-    const state = createReviewEditorState("abcdefgh", [occurrence(0, 3), occurrence(2, 5), occurrence(5, 8)], blocked);
-    expect(state.applyTransaction(state.tr.delete(0, 3)).transactions).toHaveLength(0);
-    expect(state.applyTransaction(state.tr.delete(0, 5)).state.doc.textContent).toBe("fgh");
-    expect(state.applyTransaction(state.tr.delete(5, 8)).state.doc.textContent).toBe("abcde");
-});
-
-it("restores protected findings on undo and preserves protection on redo", () => {
-    const blocked = vi.fn();
-    let state = createReviewEditorState("email", [occurrence(0, 5)], blocked);
+it("removes deleted findings cleanly and restores them on undo", () => {
+    let state = createReviewEditorState("email", [occurrence(0, 5)]);
     state = state.apply(state.tr.delete(0, 5));
+    expect(state.doc.textContent).toBe("");
+    expect([...getActiveFindingIndices(state.doc)]).toEqual([]);
+
     expect(
         undo(state, transaction => {
             state = state.apply(transaction);
         })
     ).toBe(true);
     expect(state.doc.textContent).toBe("email");
-    expect(state.applyTransaction(state.tr.delete(0, 2)).transactions).toHaveLength(0);
-    expect(
-        redo(state, transaction => {
-            state = state.apply(transaction);
-        })
-    ).toBe(true);
-    expect(state.doc.textContent).toBe("");
+    expect([...getActiveFindingIndices(state.doc)]).toEqual([0]);
 });
 
-it("preserves marks on DOM reparse and rejects explicit mark changes", () => {
-    const blocked = vi.fn();
-    const state = createReviewEditorState("email", [occurrence(0, 5)], blocked);
+it("preserves marks on DOM reparse", () => {
+    const state = createReviewEditorState("email", [occurrence(0, 5)]);
     const container = document.createElement("div");
     container.innerHTML = '<mark data-occurrence-indices="0">email</mark>';
     const reparsed = DOMParser.fromSchema(state.schema).parse(container, { preserveWhitespace: true });
     expect(reparsed.eq(state.doc)).toBe(true);
-    expect(state.applyTransaction(state.tr.removeMark(0, 5, state.schema.marks.finding)).transactions).toHaveLength(0);
-    expect(blocked).toHaveBeenCalledOnce();
+});
+
+it("builds reverse-ordered typed redaction changes that preserve mixed line endings", () => {
+    const original = "Mail: a@b.de\r\nPhone: 555-1234\nEnd";
+    const mailStart = original.indexOf("a@b.de");
+    const phoneStart = original.indexOf("555-1234");
+    // Code-point offsets for original with \r\n
+    const occs = [occurrence(mailStart, mailStart + 6, "email"), occurrence(phoneStart, phoneStart + 8, "phone")];
+    const state = createReviewEditorState(original, occs);
+    const changes = buildFindingRedactionChanges(state.doc, occs, { 0: "redact", 1: "redact" });
+    const updated = applyReviewTextChanges(original, changes);
+    expect(updated).toBe("Mail: [REDACTED: EMAIL]\r\nPhone: [REDACTED: PHONE]\nEnd");
+});
+
+it("groups identical findings while preserving order and all occurrence indices", () => {
+    const text = "a@b.de and 555-1234 and a@b.de";
+    const occs = [occurrence(0, 6, "email"), occurrence(11, 19, "phone"), occurrence(24, 30, "email")];
+    const groups = groupFindings(Array.from(text), occs);
+    expect(groups).toEqual([
+        { key: "email\u0000a@b.de", category: "email", value: "a@b.de", indices: [0, 2] },
+        { key: "phone\u0000555-1234", category: "phone", value: "555-1234", indices: [1] }
+    ]);
+});
+
+it("finds case-insensitive search matches outside existing redaction markers", () => {
+    const text = "Max Mustermann [REDACTED: EMAIL] max mustermann [REDACTED] redacted";
+    const matches = findTextMatches(text, "max mustermann");
+    expect(matches).toHaveLength(2);
+    expect(matches[0]).toEqual({ from: 0, to: 14, text: "Max Mustermann" });
+    expect(matches[1]).toEqual({ from: 33, to: 47, text: "max mustermann" });
+    expect(findTextMatches(text, "REDACTED")).toEqual([{ from: 59, to: 67, text: "redacted" }]);
 });
 
 it("applies multi-step transactions using successive editor coordinates", () => {
     const original = "one\r\ntwo\nthree";
-    const state = createReviewEditorState(original, [], vi.fn());
+    const state = createReviewEditorState(original, []);
     const transaction = state.tr.insertText("X", 1).insertText("Y", 8);
     const updated = applyReviewTextChanges(original, reviewTransactionChanges(transaction));
     expect(updated.replace(/\r\n?/g, "\n")).toBe(transaction.doc.textContent);
@@ -84,7 +127,7 @@ it("applies multi-step transactions using successive editor coordinates", () => 
 it("keeps replacement line breaks in the saved payload and aligned for later edits", () => {
     const original = "a\rb\nc";
     let source = original;
-    let state = createReviewEditorState(original, [], vi.fn());
+    let state = createReviewEditorState(original, []);
 
     const replacement = state.tr.insertText("\n", 2, 3);
     source = applyReviewTextChanges(source, reviewTransactionChanges(replacement));
@@ -102,7 +145,7 @@ it("keeps replacement line breaks in the saved payload and aligned for later edi
 it("keeps an inserted newline separate from a following LF through later edits", () => {
     const original = "a\rbx\nc";
     let source = original;
-    let state = createReviewEditorState(original, [], vi.fn());
+    let state = createReviewEditorState(original, []);
 
     const replacement = state.tr.insertText("\n", 3, 4);
     source = applyReviewTextChanges(source, reviewTransactionChanges(replacement));
@@ -119,7 +162,7 @@ it("keeps an inserted newline separate from a following LF through later edits",
 
 it("keeps the source and editor synchronized across varied incremental edits", () => {
     let source = "one\r\ntwo\nthree\rfour";
-    let state = createReviewEditorState(source, [], vi.fn());
+    let state = createReviewEditorState(source, []);
     let seed = 12345;
     const random = (limit: number) => {
         seed = (seed * 1664525 + 1013904223) >>> 0;

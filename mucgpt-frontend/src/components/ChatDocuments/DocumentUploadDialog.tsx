@@ -48,6 +48,20 @@ type Props = {
     onChangeClassification?: () => void;
     onSkip: () => void;
     onCancel: () => void;
+    /** Restrict which classification dimensions are shown (defaults to all configured dimensions). */
+    dimensions?: ClassificationDimension[];
+    /** Optional per-dimension filter (e.g. supported replacements >= recorded level when reclassifying). */
+    levelFilter?: (dimension: ClassificationDimension, level: ClassificationLevel) => boolean;
+    /** Optional title override during the classify phase. */
+    classifyTitle?: string;
+    /** Optional explanatory hint shown above the options during the classify phase. */
+    classifyHint?: string;
+    /** Optional label override for the primary confirm button (defaults to upload). */
+    primaryActionLabel?: string;
+    /** Optional label override for the cancel button during the classify phase. */
+    cancelActionLabel?: string;
+    /** Treat any unsupported level as blocked (used when confirming final classification after upload). */
+    disallowUnsupported?: boolean;
 };
 
 type SourceKey = "source_confidentiality_level_id" | "source_personal_data_level_id";
@@ -208,7 +222,14 @@ export const DocumentUploadDialog = ({
     onRetry,
     onChangeClassification,
     onSkip,
-    onCancel
+    onCancel,
+    dimensions: requestedDimensions,
+    levelFilter,
+    classifyTitle,
+    classifyHint,
+    primaryActionLabel,
+    cancelActionLabel,
+    disallowUnsupported = false
 }: Props) => {
     const { t } = useTranslation();
     const config = useConfigContext();
@@ -216,12 +237,22 @@ export const DocumentUploadDialog = ({
     const titleId = `${idPrefix}-title`;
     const fluentStyles = useFluentStyles();
 
-    const dimensions = DIMENSIONS.filter(dimension => classificationLevels(config, dimension).length > 0);
-    const isCompactPersonalData = dimensions.length === 2 && classificationLevels(config, "personal_data").length === 2;
+    const dimensions = (requestedDimensions ?? DIMENSIONS).filter(dimension => classificationLevels(config, dimension).length > 0);
+    const levelsFor = (dimension: ClassificationDimension) => {
+        const configured = classificationLevels(config, dimension);
+        return levelFilter ? configured.filter(level => levelFilter(dimension, level)) : configured;
+    };
+    const isLevelBlocked = (dimension: ClassificationDimension, level: ClassificationLevel) =>
+        disallowUnsupported ? !level.supported : isBlockedSourceLevel(config, dimension, level);
+
+    const isCompactPersonalData = dimensions.length === 2 && levelsFor("personal_data").length === 2;
     const helpLink = resolveHelpLink(config, dimensions);
     const isMulti = total > 1;
     const hasMore = step < total;
-    const isComplete = dimensions.every(dimension => Boolean(selection[sourceKey(dimension)]));
+    const isComplete = dimensions.every(dimension => {
+        const selectedId = selection[sourceKey(dimension)];
+        return Boolean(selectedId && levelsFor(dimension).some(level => level.id === selectedId));
+    });
 
     const selectedLevel = (dimension: ClassificationDimension): ClassificationLevel | undefined => {
         const levelId = selection[sourceKey(dimension)];
@@ -231,7 +262,7 @@ export const DocumentUploadDialog = ({
     const blockedSelection = dimensions
         .map(dimension => ({ dimension, level: selectedLevel(dimension) }))
         .find((entry): entry is { dimension: ClassificationDimension; level: ClassificationLevel } =>
-            Boolean(entry.level && isBlockedSourceLevel(config, entry.dimension, entry.level))
+            Boolean(entry.level && isLevelBlocked(entry.dimension, entry.level))
         );
 
     const chosenSummary = dimensions
@@ -239,12 +270,12 @@ export const DocumentUploadDialog = ({
         .filter(Boolean)
         .join(" · ");
 
-    const titleKey =
+    const titleText =
         phase === "uploading"
-            ? "document_library.upload_checking_title"
+            ? t("document_library.upload_checking_title")
             : phase === "error"
-              ? "document_library.upload_failed_title"
-              : "document_library.classification_title";
+              ? t("document_library.upload_failed_title")
+              : (classifyTitle ?? t("document_library.classification_title"));
 
     const selectLevel = (dimension: ClassificationDimension, levelId: string) => {
         onSelectionChange({ ...selection, [sourceKey(dimension)]: levelId });
@@ -254,7 +285,7 @@ export const DocumentUploadDialog = ({
         <span className={styles.optionContent}>
             <span className={styles.levelTitleRow}>
                 <Text weight="semibold">{level.title}</Text>
-                {isBlockedSourceLevel(config, dimension, level) && (
+                {isLevelBlocked(dimension, level) && (
                     <span className={styles.notAllowed}>
                         <LockClosed12Regular aria-hidden />
                         <Caption1>{t("document_library.classification_not_allowed")}</Caption1>
@@ -295,7 +326,7 @@ export const DocumentUploadDialog = ({
         >
             <DialogSurface aria-labelledby={titleId} className={fluentStyles.surface}>
                 <DialogBody className={fluentStyles.body}>
-                    <DialogTitle id={titleId}>{t(titleKey)}</DialogTitle>
+                    <DialogTitle id={titleId}>{titleText}</DialogTitle>
 
                     <DialogContent className={styles.content}>
                         <div className={styles.metaRow}>
@@ -317,39 +348,46 @@ export const DocumentUploadDialog = ({
 
                         {phase === "classify" && (
                             <div className={styles.dimensions}>
+                                {classifyHint && <Caption1 className={styles.muted}>{classifyHint}</Caption1>}
                                 {dimensions.map(dimension => {
                                     const value = selection[sourceKey(dimension)] ?? "";
+                                    const options = levelsFor(dimension);
                                     const isRowGroup = isCompactPersonalData && dimension === "personal_data";
                                     const labelId = `${idPrefix}-${dimension}`;
-                                    const group = (
-                                        <RadioGroup
-                                            key={dimension}
-                                            className={isRowGroup ? fluentStyles.groupRow : fluentStyles.group}
-                                            aria-labelledby={dimensions.length === 1 ? titleId : labelId}
-                                            value={value}
-                                            onChange={(_, data) => selectLevel(dimension, data.value)}
-                                        >
-                                            {classificationLevels(config, dimension).map(level => {
-                                                const isSelected = value === level.id;
-                                                const isBlocked = isBlockedSourceLevel(config, dimension, level);
-                                                return (
-                                                    <Radio
-                                                        key={level.id}
-                                                        value={level.id}
-                                                        className={mergeClasses(
-                                                            fluentStyles.option,
-                                                            dimensions.length > 1 && fluentStyles.optionCompact,
-                                                            isSelected && (isBlocked ? fluentStyles.optionBlockedSelected : fluentStyles.optionSelected)
-                                                        )}
-                                                        indicator={{
-                                                            className: mergeClasses(fluentStyles.indicator, isRowGroup && fluentStyles.indicatorCompact)
-                                                        }}
-                                                        label={{ className: fluentStyles.label, children: renderLevelLabel(dimension, level) }}
-                                                    />
-                                                );
-                                            })}
-                                        </RadioGroup>
-                                    );
+                                    const group =
+                                        options.length === 0 ? (
+                                            <Caption1 key={dimension} className={styles.muted}>
+                                                {t("document_library.source_confidentiality_no_replacement")}
+                                            </Caption1>
+                                        ) : (
+                                            <RadioGroup
+                                                key={dimension}
+                                                className={isRowGroup ? fluentStyles.groupRow : fluentStyles.group}
+                                                aria-labelledby={dimensions.length === 1 ? titleId : labelId}
+                                                value={value}
+                                                onChange={(_, data) => selectLevel(dimension, data.value)}
+                                            >
+                                                {options.map(level => {
+                                                    const isSelected = value === level.id;
+                                                    const isBlocked = isLevelBlocked(dimension, level);
+                                                    return (
+                                                        <Radio
+                                                            key={level.id}
+                                                            value={level.id}
+                                                            className={mergeClasses(
+                                                                fluentStyles.option,
+                                                                dimensions.length > 1 && fluentStyles.optionCompact,
+                                                                isSelected && (isBlocked ? fluentStyles.optionBlockedSelected : fluentStyles.optionSelected)
+                                                            )}
+                                                            indicator={{
+                                                                className: mergeClasses(fluentStyles.indicator, isRowGroup && fluentStyles.indicatorCompact)
+                                                            }}
+                                                            label={{ className: fluentStyles.label, children: renderLevelLabel(dimension, level) }}
+                                                        />
+                                                    );
+                                                })}
+                                            </RadioGroup>
+                                        );
                                     return dimensions.length === 1 ? (
                                         group
                                     ) : (
@@ -397,10 +435,11 @@ export const DocumentUploadDialog = ({
                                 {phase === "classify" && (
                                     <>
                                         <Button appearance="secondary" onClick={onCancel}>
-                                            {t(isMulti ? "document_library.classification_cancel_all" : "document_library.classification_cancel")}
+                                            {cancelActionLabel ??
+                                                t(isMulti ? "document_library.classification_cancel_all" : "document_library.classification_cancel")}
                                         </Button>
                                         <Button appearance="primary" disabled={!isComplete} onClick={onUpload}>
-                                            {t("document_library.classification_upload")}
+                                            {primaryActionLabel ?? t("document_library.classification_upload")}
                                         </Button>
                                     </>
                                 )}

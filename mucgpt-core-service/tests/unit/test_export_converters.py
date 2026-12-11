@@ -520,6 +520,44 @@ def test_pdf_conversion_uses_the_restricted_fetcher(
     assert "max-width: 100%" in pdf_converter._BASE_CSS
 
 
+@pytest.mark.unit
+def test_pdf_degrades_oversized_data_uri_images_to_alt_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Data-URI payloads bypass the allowlist fetcher: the configured cap is
+    enforced before rendering, degrading oversized images to their alt text
+    and counting them as too_large (like the DOCX path)."""
+    import config.settings as settings_module
+    import export.pdf_converter as pdf_converter
+    from export.pdf_converter import convert_pdf
+
+    rendered: dict[str, object] = {"string": None}
+
+    class SpyHTML:
+        def __init__(self, string: str, **kwargs: object) -> None:
+            rendered.update(kwargs, string=string)
+
+        def write_pdf(self, **kwargs: object) -> bytes:
+            return b"%PDF-"
+
+    monkeypatch.setattr(pdf_converter, "HTML", SpyHTML)
+    settings = settings_module.get_settings()
+    monkeypatch.setattr(settings, "canvas_export_image_max_bytes", 4)
+    failures = {"forbidden": 0, "unsupported": 0, "too_large": 0, "error": 0}
+
+    html = (
+        '<p><img src="data:image/png;base64,' + "QUJD" * 8 + '" alt="Riesig"></p>'
+        '<p><img src="data:image/png;base64,QUJD"></p>'
+    )
+    assert convert_pdf(html, failures) == b"%PDF-"
+    received = str(rendered["string"])
+    assert "Riesig" in received
+    assert "QUJD" * 8 not in received
+    # the under-cap data URI survives rendering untouched
+    assert 'src="data:image/png;base64,QUJD"' in received
+    assert failures["too_large"] == 1
+
+
 @pytest.mark.integration
 @pytest.mark.skipif(
     not _weasyprint_available(), reason="weasyprint system libs not available"
@@ -661,6 +699,35 @@ def test_docx_degrades_unsupported_and_corrupt_images_to_alt_text() -> None:
     assert _run_by_text(document, "Plan")
     assert _run_by_text(document, "Kaputt")
     assert _run_by_text(document, "Remote")
+
+
+@pytest.mark.unit
+def test_docx_degrades_oversized_data_uri_images_to_alt_text(
+    allowlisted_settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The configured image size cap also bounds decoded data-URI payloads:
+    an authenticated request cannot embed an oversized image merely by
+    sending it as a data URI (the frontend inlines only under-cap images)."""
+    from config.settings import get_settings
+
+    # the decoded 1×1 PNG payload (~70 bytes) exceeds the configured cap
+    monkeypatch.setattr(get_settings(), "canvas_export_image_max_bytes", 4)
+    image_failures: dict[str, int] = {}
+    document = _load_docx(
+        convert_docx(f'<p><img src="{_PNG_1PX}" alt="Logo"></p>', image_failures)
+    )
+    assert len(document.inline_shapes) == 0
+    assert _run_by_text(document, "Logo")
+    assert image_failures["too_large"] == 1
+
+    # a cap above the payload keeps the image embedded
+    monkeypatch.setattr(get_settings(), "canvas_export_image_max_bytes", 10_000_000)
+    image_failures = {}
+    document = _load_docx(
+        convert_docx(f'<p><img src="{_PNG_1PX}" alt="Logo"></p>', image_failures)
+    )
+    assert len(document.inline_shapes) == 1
+    assert image_failures.get("too_large", 0) == 0
 
 
 @pytest.mark.unit

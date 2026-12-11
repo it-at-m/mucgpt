@@ -10,6 +10,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from PIL import Image, ImageOps
 
+from config.settings import get_settings
 from export.image_fetcher import IMAGE_DATA_MIMES, FetchFailure, fetch_allowed_image
 
 _MONO_FONT = "Courier New"
@@ -139,6 +140,12 @@ def _load_image_bytes(src: str, image_failures: dict[str, int]) -> bytes | None:
     if src.startswith("data:"):
         decoded = _decode_data_image(src)
         if decoded is not None:
+            if len(decoded) > get_settings().canvas_export_image_max_bytes:
+                # the per-image cap applies to embedded payloads too, or an
+                # authenticated caller could bypass the frontend's limit with
+                # an oversized data URI
+                image_failures["too_large"] = image_failures.get("too_large", 0) + 1
+                return None
             return decoded
         image_failures["unsupported"] = image_failures.get("unsupported", 0) + 1
         return None

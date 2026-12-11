@@ -106,8 +106,16 @@
     gap: var(--spacingVerticalXXS);
 }
 
-.nextUnreviewed {
-    flex-shrink: 0;
+.findingsActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 100%;
+    min-width: 0;
+    gap: var(--spacingVerticalXS);
+}
+
+.findingAction {
+    width: 100%;
 }
 
 .findingList {

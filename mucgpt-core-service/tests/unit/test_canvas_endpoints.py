@@ -94,6 +94,9 @@ def test_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         PersistanceHelpers, "verify_user_in_conversation", AsyncMock(return_value=True)
     )
     monkeypatch.setattr(
+        PersistanceHelpers, "mark_retention_activity", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(
         PersistanceHelpers, "has_checkpoint", AsyncMock(return_value=False)
     )
     monkeypatch.setattr(

@@ -2,11 +2,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import case, cast, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .database_models import Chat
+
+
+def _retention_activity():
+    """Never move activity backwards when transactions wait on a row lock."""
+    return case(
+        (Chat.last_activity_at < func.now(), func.now()),
+        else_=Chat.last_activity_at,
+    )
 
 
 class ConversationRepository:
@@ -69,7 +77,21 @@ class ConversationRepository:
         """Refresh activity only for a live conversation owned by the caller."""
         result = await self.session.execute(
             update(Chat)
-            .values(updated_at=func.now())
+            .values(updated_at=func.now(), last_activity_at=_retention_activity())
+            .where(
+                Chat.conversation_id == conversation_id,
+                Chat.user_id == user_id,
+                Chat.deleted_at.is_(None),
+            )
+            .returning(Chat.conversation_id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def mark_retention_activity(self, user_id: str, conversation_id: str) -> bool:
+        """Record use without changing the history ordering timestamp."""
+        result = await self.session.execute(
+            update(Chat)
+            .values(last_activity_at=_retention_activity())
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,
@@ -116,7 +138,22 @@ class ConversationRepository:
         """Replace a live owner's validated selection; retain IDs after document deletion."""
         result = await self.session.execute(
             update(Chat)
-            .values(document_ids=document_ids, document_names=document_names or {})
+            .values(
+                document_ids=document_ids,
+                document_names=document_names or {},
+                last_activity_at=case(
+                    (
+                        cast(Chat.document_ids, JSONB).is_distinct_from(
+                            cast(document_ids, JSONB)
+                        )
+                        | cast(Chat.document_names, JSONB).is_distinct_from(
+                            cast(document_names or {}, JSONB)
+                        ),
+                        _retention_activity(),
+                    ),
+                    else_=Chat.last_activity_at,
+                ),
+            )
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,
@@ -136,7 +173,22 @@ class ConversationRepository:
         """Replace a live owner's approved and rejected image URL lists wholesale."""
         result = await self.session.execute(
             update(Chat)
-            .values(approved_images=approved_images, rejected_images=rejected_images)
+            .values(
+                approved_images=approved_images,
+                rejected_images=rejected_images,
+                last_activity_at=case(
+                    (
+                        cast(Chat.approved_images, JSONB).is_distinct_from(
+                            cast(approved_images, JSONB)
+                        )
+                        | cast(Chat.rejected_images, JSONB).is_distinct_from(
+                            cast(rejected_images, JSONB)
+                        ),
+                        _retention_activity(),
+                    ),
+                    else_=Chat.last_activity_at,
+                ),
+            )
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,
@@ -149,10 +201,16 @@ class ConversationRepository:
     async def set_favorite(
         self, user_id: str, conversation_id: str, favorite: bool
     ) -> bool:
-        """Set a live owned conversation's favorite without refreshing activity."""
+        """Protect a favorite; removing an existing favorite starts a fresh period."""
         result = await self.session.execute(
             update(Chat)
-            .values(favorite=favorite)
+            .values(
+                favorite=favorite,
+                last_activity_at=case(
+                    (Chat.favorite.is_(True) & (not favorite), _retention_activity()),
+                    else_=Chat.last_activity_at,
+                ),
+            )
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,
@@ -176,6 +234,13 @@ class ConversationRepository:
             set_={
                 "chat_title": statement.excluded.chat_title,
                 "updated_at": func.now(),
+                "last_activity_at": case(
+                    (
+                        Chat.chat_title.is_distinct_from(statement.excluded.chat_title),
+                        _retention_activity(),
+                    ),
+                    else_=Chat.last_activity_at,
+                ),
             },
             where=(Chat.user_id == statement.excluded.user_id)
             & Chat.deleted_at.is_(None),
@@ -189,7 +254,14 @@ class ConversationRepository:
         """Rename an existing live owned conversation without claiming a new ID."""
         result = await self.session.execute(
             update(Chat)
-            .values(chat_title=title, updated_at=func.now())
+            .values(
+                chat_title=title,
+                updated_at=func.now(),
+                last_activity_at=case(
+                    (Chat.chat_title.is_distinct_from(title), _retention_activity()),
+                    else_=Chat.last_activity_at,
+                ),
+            )
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,
@@ -211,7 +283,17 @@ class ConversationRepository:
         """
         result = await self.session.execute(
             update(Chat)
-            .values(assistant_id=assistant_id, updated_at=func.now())
+            .values(
+                assistant_id=assistant_id,
+                updated_at=func.now(),
+                last_activity_at=case(
+                    (
+                        Chat.assistant_id.is_distinct_from(assistant_id),
+                        _retention_activity(),
+                    ),
+                    else_=Chat.last_activity_at,
+                ),
+            )
             .where(
                 Chat.conversation_id == conversation_id,
                 Chat.user_id == user_id,

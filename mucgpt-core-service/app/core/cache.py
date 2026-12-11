@@ -31,6 +31,14 @@ class RedisCache:
                 RedisCache._redis_client = client
 
     @staticmethod
+    async def close_redis() -> None:
+        """Close and clear the shared client so a later lifecycle can reinitialize it."""
+        client = RedisCache._redis_client
+        RedisCache._redis_client = None
+        if client is not None:
+            await client.aclose()
+
+    @staticmethod
     async def get_redis() -> Redis:
         if RedisCache._redis_client is None:
             raise RuntimeError("Redis client not initialized")

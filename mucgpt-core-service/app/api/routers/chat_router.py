@@ -40,6 +40,14 @@ from config.settings import get_settings
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
+from core.conversation_run_lock import (
+    CONVERSATION_RUN_LOCK_PREFIX as CONVERSATION_RUN_LOCK_PREFIX,
+)
+from core.conversation_run_lock import (
+    CONVERSATION_RUN_LOCK_TIMEOUT_SECONDS,
+    CONVERSATION_RUN_LOCK_WAIT_SECONDS,
+    create_conversation_run_lock,
+)
 from core.llm_helpers import hash_user_id
 from core.logtools import getLogger
 from core.persistance_helpers import PersistanceHelpers
@@ -53,9 +61,6 @@ logger = getLogger()
 router = APIRouter(prefix="/v1")
 
 CANVAS_REVISIONS_MAX_BYTES = 512 * 1024
-CONVERSATION_RUN_LOCK_PREFIX = "conversation_run_lock"
-CONVERSATION_RUN_LOCK_TIMEOUT_SECONDS = 15 * 60
-CONVERSATION_RUN_LOCK_WAIT_SECONDS = 2
 
 
 def get_temperature_from_request(request: ChatCompletionRequest) -> float:
@@ -700,8 +705,9 @@ async def ag_ui_chat_endpoint(
 async def _lock_conversation_run(conversation_id: str) -> Lock:
     """One run per conversation across all instances; the timeout only frees a crashed run's lock."""
     redis = await RedisCache.get_redis()
-    lock = redis.lock(
-        f"{CONVERSATION_RUN_LOCK_PREFIX}:{conversation_id}",
+    lock = create_conversation_run_lock(
+        redis,
+        conversation_id,
         timeout=CONVERSATION_RUN_LOCK_TIMEOUT_SECONDS,
         blocking_timeout=CONVERSATION_RUN_LOCK_WAIT_SECONDS,
     )

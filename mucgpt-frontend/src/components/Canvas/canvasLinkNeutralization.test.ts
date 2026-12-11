@@ -31,6 +31,15 @@ describe("paste-time failure report arming", () => {
         expect(imagePasteMarkdown("javascript:alert(1)", [DOMAIN])).toBeNull();
         expect(armCalls()).toEqual([]);
     });
+
+    it("does not arm pasted links that never become images (no image extension)", () => {
+        // a plain URL without an image extension inserts as link text with no
+        // image node: arming or clearing an existing unviewable entry there
+        // would be unrelated to any displayed image
+        expect(imagePasteMarkdown("https://www.muenchen.de/image", [DOMAIN])).toBeNull();
+        expect(imagePasteMarkdown("https://www.muenchen.de/images?q=tbn:s", [DOMAIN])).toBeNull();
+        expect(armCalls()).toEqual([]);
+    });
 });
 
 describe("flattenPastedLinks", () => {

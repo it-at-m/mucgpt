@@ -107,9 +107,13 @@ export const imagePasteMarkdown = (text: string, allowedDomains: readonly string
     if (!bare) return null;
     const { kind, url } = classifyImageUrl(bare[1], allowedDomains);
     if (kind === "blocked") return null;
-    if (kind === "allowed") armImageFailureReport(url);
     const pathPortion = url.split(/[?#]/)[0];
+    // arm only for links that actually become images: a plain-URL paste (no
+    // image extension) inserts without an image node and must neither arm
+    // nor clear a known-unviewable entry
     if (!pathPortion.match(IMAGE_PATH_EXTENSIONS)) return null;
+    // paste = the user action for whitelisted images (see pasteReadyImages)
+    if (kind === "allowed") armImageFailureReport(url);
     const file = pathPortion.split("/").pop() ?? "";
     let label = file;
     try {

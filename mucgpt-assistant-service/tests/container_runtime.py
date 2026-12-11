@@ -20,12 +20,25 @@ from urllib.parse import quote_plus
 POSTGRES_IMAGE = "postgres:17.4"
 
 
+class ExecResult(Protocol):
+    """Minimal contract of a command executed inside a container."""
+
+    exit_code: int | None
+    output: bytes
+
+
 class StartableContainer(Protocol):
-    """Minimal testcontainers lifecycle contract used by the runtime helper."""
+    """Minimal testcontainers contract used by the runtime helper and its tests."""
 
     def start(self) -> Self: ...
 
     def stop(self) -> None: ...
+
+    def exec(self, command: str | list[str]) -> ExecResult: ...
+
+    def get_container_host_ip(self) -> str: ...
+
+    def get_exposed_port(self, port: int) -> int: ...
 
 
 def _podman_socket_candidates() -> list[Path]:

@@ -11,7 +11,7 @@ from deepagents.middleware import SummarizationMiddleware
 from langchain.agents.middleware import TodoListMiddleware
 from langchain.agents.middleware.types import AgentMiddleware
 
-from agent.tool_limits import ToolRunLimitMiddleware
+from agent.tool_limits import MultiToolRunLimitMiddleware
 from config.model_provider import ModelRegistry
 from config.settings import ModelsConfig
 
@@ -64,13 +64,17 @@ def _set_extra_middleware_for_model(
         )
     if "write_todos" in enabled_tools:
         middleware.append(TodoListMiddleware())
-    middleware.extend(
-        ToolRunLimitMiddleware(tool_name=name, run_limit=limit)
-        for name, limit in sorted(
-            model_config.deep_agent.builtin_tool_run_limits.items()
+    builtin_tool_limits: dict[str, int] = {}
+    for name, limit in sorted(model_config.deep_agent.builtin_tool_run_limits.items()):
+        if name in enabled_tools and limit is not None:
+            builtin_tool_limits[name] = limit
+    if builtin_tool_limits:
+        middleware.append(
+            MultiToolRunLimitMiddleware(
+                builtin_tool_limits,
+                middleware_name="BuiltinToolRunLimitsMiddleware",
+            )
         )
-        if name in enabled_tools and limit is not None
-    )
     return tuple(middleware)
 
 

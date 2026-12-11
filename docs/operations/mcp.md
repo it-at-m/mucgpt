@@ -6,6 +6,8 @@ title: MCP
 
 Besides static tools, MUCGPT allows configuration of MCP sources, for which tools are fetched and can be called.
 
+## Sources
+
 Configure MCP in `core.config.yaml` under the `mcp` section:
 
 ```yaml
@@ -27,9 +29,60 @@ export MUCGPT_CORE_MCP__CACHE_TTL=43200
 - `sources`: Map of MCP source configurations.
     - `<source_id>`: Unique id of one MCP source.
         - `url`: URL of the MCP endpoint.
-        - `forward_token`: If the OAuth 2.0 JWT token used for authentication should be forwarded to the MCP endpoint. Only enable this for HTTPS endpoints or trusted internal networks — over plaintext HTTP anyone able to observe the connection can read the token.
         - `transport`: Transport protocol (`"sse"` or `"streamable_http"`), see <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
+        - `group`: Group the source's tools appear under in the UI (default: the source id). Users select tool groups, not individual tools.
 - `cache_ttl`: Time-to-live of cached MCP tools in seconds (default: 12h).
+- `force_reload`: If `true`, agent tool loads bypass the cache and rediscover tools every time (default: `false`). This is a persistent setting, not a one-time refresh; changing core configuration requires a core-service restart.
+
+MCP tools are discovered per user and cached in Redis/Valkey under the configured `cache_ttl`. To refresh the tool list immediately for the current user, call the authenticated gateway endpoint `GET /api/backend/v1/tools?force_reload=true` (direct core-service URL: `/api/v1/tools?force_reload=true`). This bypasses and refreshes that user's cache. The endpoint's `force_reload` query parameter defaults to `false` and is separate from the `mcp.force_reload` setting, which controls agent tool loads. Otherwise, server-side changes become visible after the cache expires.
+
+## Authentication
+
+Source credentials are configured per MCP source:
+
+```yaml
+mcp:
+    sources:
+        knowledge:
+            url: "https://mcp.example.org/mcp"
+            transport: "streamable_http"
+            forward_token: true
+            headers:
+                X-Client: "mucgpt"
+```
+
+- `forward_token`: If the OAuth 2.0 JWT token used for authentication should be forwarded to the MCP endpoint. Only enable this for HTTPS endpoints or trusted internal networks — over plaintext HTTP anyone able to observe the connection can read the token.
+- `headers`: Static headers sent with every request to this source. Values are treated as secrets; an `authorization` entry is ignored — use `forward_token` instead.
+- `forward_auth_override`: Replaces the forwarded token with a fixed value. Requires `forward_token: true` (configs without it fail startup validation).
+
+MCP source credentials are modeled as secret types, but outbound calls materialize them into HTTP headers at runtime. The mechanism reduces config and log leakage; it does not guarantee confidentiality against runtime inspection (process memory, crash dumps, verbose HTTP logging, TLS-terminating proxies). See [MCP credential handling](../development/workflow.md#mcp-credential-handling-security-note).
+
+## Approval and data classification
+
+MCP tools can require an explicit user decision before they run:
+
+```yaml
+mcp:
+    sources:
+        knowledge:
+            url: "https://mcp.example.org/mcp"
+            transport: "streamable_http"
+            require_approval: true
+            data_classification: "internal" # public | internal | confidential
+```
+
+- `require_approval` (default: `false`): every call of a tool from this source waits for user approval. The confirmation shows the tool name, its arguments and the configured data classification.
+- `data_classification` (default: `public`): sensitivity label shown in that confirmation. It informs the user; it does not block execution by itself.
+
+Both values, and the UI `group`, can be overridden per discovered tool via `overrides`:
+
+```yaml
+overrides:
+    - name: "read_document"
+      group: "Dokumente"
+      require_approval: false
+      data_classification: "public"
+```
 
 ## Tool call budgets
 
@@ -73,3 +126,5 @@ deep_agent:
 Enabled `read_file` and `grep` each default to 20 calls per turn. Partial
 overrides retain unspecified defaults; explicit `null` disables one limit.
 Other built-ins are unlimited unless configured here.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

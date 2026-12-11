@@ -4,8 +4,9 @@ title: Documents
 
 # Documents
 
-Document upload, parsing, sensitive-content guardrails, and the virtual
-filesystem the agent receives selected documents through.
+Document upload, parsing, the mandatory owner review, sensitive-content
+guardrails, and the virtual filesystem the agent receives selected documents
+through.
 
 ## Document Parsing Configuration (YAML)
 
@@ -167,7 +168,7 @@ database without inspecting document contents. The counters appear only on the
 failure path; use `pg_stat_activity` for a live view, filtered by the
 `application_name` values above.
 
-## Personal data and secret warnings for documents
+## Document review and sensitive-content guardrails
 
 After extraction, the core service scans each uploaded document for likely
 personal data (IBAN, Steuer-ID, Sozialversicherungsnummer, ID card numbers,
@@ -202,7 +203,7 @@ Configure the document-local guardrail under `documents.guardrails.sensitive_con
 documents:
     guardrails:
         sensitive_content:
-            enabled: true # scan new uploads
+            enabled: true # scan uploads for the review
             ignored_email_domains: ["muenchen.de"]
             disabled_categories: [] # e.g. ["phone"]
 ```
@@ -210,10 +211,12 @@ documents:
 Documents uploaded before the scan existed, or while it was disabled, are not
 flagged.
 
+The confidentiality and personal-data levels shown for uploaded documents are configured separately under [Data protection levels](./data-protection-policies.md).
+
 ## Virtual filesystem for selected documents
 
-After a document is uploaded and parsed, its extracted text is stored in the
-core service's PostgreSQL-backed file store. When a chat request selects one or
+Once a document is reviewed and confirmed, its text is published to the core
+service's PostgreSQL-backed file store. When a chat request selects one or
 more documents, the agent receives them through a read-only `/documents/`
 filesystem mount. The mount does not support `ls` or `glob` for path discovery.
 The model must use the document paths supplied in the prompt; `read_file` and
@@ -240,3 +243,5 @@ models:
 
 If these tools are omitted, documents can still be uploaded and their excerpts
 can appear in the prompt, but the model cannot access the virtual filesystem.
+
+See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

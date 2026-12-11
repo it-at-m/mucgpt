@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import type { Locator } from "@playwright/test";
+
 import { expect, test, type FakeLLM } from "../fixtures";
 
 import {
@@ -13,6 +15,14 @@ import {
   openVersionsDrawer,
   versionEntry
 } from "./helpers";
+
+const DIFF_CAPTION = "Unterschied zum aktuellen Text";
+const NO_DIFF_CAPTION = "Kein Unterschied zum aktuellen Text";
+
+// The drawer diffs the current document towards the stored revision: insert
+// marks carry the revision's words, delete marks the current document's words.
+const wordMark = (entry: Locator, kind: "insert" | "delete", index = 0): Locator =>
+  entry.locator(`[data-canvas-diff-word='${kind}']`).nth(index);
 
 test.describe("canvas review rounds", () => {
   /** Baseline canvas_write turn plus a 4-edit canvas_edit turn, leaving 4 pending changes. */
@@ -32,12 +42,17 @@ test.describe("canvas review rounds", () => {
     for (const word of ["Birnen", "Täler", "Seen", "Monde"]) {
       await expect(canvasEditor(page)).toContainText(word);
     }
+    for (const word of ["Äpfel", "Berge", "Flüsse", "Sterne"]) {
+      await expect(canvasEditor(page)).not.toContainText(word);
+    }
 
     await openVersionsDrawer(page);
-    await expect(versionEntry(page, "Vor Agent-Änderung")).toBeVisible();
-    await expect(versionEntry(page, "Nach Agent-Änderung")).toBeVisible();
-    await expect(page.getByText("Unterschied zum aktuellen Text", { exact: true })).toBeVisible();
-    await expect(page.locator("[data-canvas-diff-word='insert']").first()).toBeVisible();
+    const before = versionEntry(page, "Vor Agent-Änderung");
+    await expect(before).toContainText(DIFF_CAPTION);
+    await expect(wordMark(before, "insert")).toContainText("Äpfel");
+    await expect(wordMark(before, "delete")).toContainText("Birnen");
+    const after = versionEntry(page, "Nach Agent-Änderung");
+    await expect(after).toContainText(NO_DIFF_CAPTION);
   });
 
   test("rejecting all agent changes via the banner restores the old words", async ({ page, llm }) => {
@@ -53,8 +68,12 @@ test.describe("canvas review rounds", () => {
     }
 
     await openVersionsDrawer(page);
-    await expect(versionEntry(page, "Vor Agent-Änderung")).toBeVisible();
-    await expect(versionEntry(page, "Nach Agent-Änderung")).toBeVisible();
+    const before = versionEntry(page, "Vor Agent-Änderung");
+    await expect(before).toContainText(NO_DIFF_CAPTION);
+    const after = versionEntry(page, "Nach Agent-Änderung");
+    await expect(after).toContainText(DIFF_CAPTION);
+    await expect(wordMark(after, "insert")).toContainText("Birnen");
+    await expect(wordMark(after, "delete")).toContainText("Äpfel");
   });
 
   test("per-change controls accept and reject independently", async ({ page, llm }) => {
@@ -78,12 +97,23 @@ test.describe("canvas review rounds", () => {
     await expect(canvasEditor(page)).toContainText("Der dritte Absatz verbindet Flüsse");
     await expect(canvasEditor(page)).toContainText("Der vierte Absatz zählt Sterne");
     await expect(canvasEditor(page)).not.toContainText("Äpfel");
+    await expect(canvasEditor(page)).not.toContainText("Berge");
+    await expect(canvasEditor(page)).not.toContainText("Seen");
     await expect(canvasEditor(page)).not.toContainText("Monde");
 
     await openVersionsDrawer(page);
-    await expect(versionEntry(page, "Vor Agent-Änderung")).toBeVisible();
-    await expect(versionEntry(page, "Nach Agent-Änderung")).toBeVisible();
-    await expect(page.locator("[data-canvas-diff-word]").first()).toBeVisible();
+    const before = versionEntry(page, "Vor Agent-Änderung");
+    await expect(before).toContainText(DIFF_CAPTION);
+    await expect(wordMark(before, "insert", 0)).toContainText("Äpfel");
+    await expect(wordMark(before, "delete", 0)).toContainText("Birnen");
+    await expect(wordMark(before, "insert", 1)).toContainText("Berge");
+    await expect(wordMark(before, "delete", 1)).toContainText("Täler");
+    const after = versionEntry(page, "Nach Agent-Änderung");
+    await expect(after).toContainText(DIFF_CAPTION);
+    await expect(wordMark(after, "insert", 0)).toContainText("Seen");
+    await expect(wordMark(after, "delete", 0)).toContainText("Flüsse");
+    await expect(wordMark(after, "insert", 1)).toContainText("Monde");
+    await expect(wordMark(after, "delete", 1)).toContainText("Sterne");
   });
 
   test("restoring the pre-edit version reopens the review against the previous text", async ({ page, llm }) => {
@@ -105,5 +135,14 @@ test.describe("canvas review rounds", () => {
     for (const word of ["Birnen", "Täler", "Seen", "Monde"]) {
       await expect(canvasEditor(page)).not.toContainText(word);
     }
+
+    await openVersionsDrawer(page);
+    await expect(versionEntry(page, "Wiederhergestellt")).toContainText(NO_DIFF_CAPTION);
+    const restoredAgainst = versionEntry(page, "Vor Wiederherstellung");
+    await expect(restoredAgainst).toContainText(DIFF_CAPTION);
+    await expect(wordMark(restoredAgainst, "insert")).toContainText("Birnen");
+    await expect(versionEntry(page, "Nach Agent-Änderung")).toHaveCount(0);
+    await expect(versionEntry(page, "Vor Agent-Änderung")).toContainText(NO_DIFF_CAPTION);
+    await closeVersionsDrawer(page);
   });
 });

@@ -25,7 +25,7 @@ import { LocalAssistantStrategy, OwnedCommunityAssistantStrategy } from "../assi
 import { downloadAssistantExport, mapAssistantToExportData, mapVersionToExportData } from "../../utils/assistant-export";
 import { isCompleteCommunityAssistantSnapshot, mapCommunitySnapshotToAssistant } from "../../utils/community-assistant-snapshots";
 import { isAssistantResponse, resolveAssistantData } from "../../utils/resolveAssistantData";
-import { getAssistantBadges, isAssistantPrivate } from "../../utils/assistantCardDisplay";
+import { getAssistantBadges, getAssistantInfoLink, isAssistantPrivate } from "../../utils/assistantCardDisplay";
 import { ApiError } from "../../api/fetch-utils";
 import { AssistantImportError, hasValidAssistantImportFilename, parseAssistantImport } from "../../utils/assistant-import";
 import { ConfigContext } from "../../context/ConfigContext";
@@ -249,6 +249,7 @@ const Discovery = () => {
                 const draft: CreateAssistantDraftValues = {
                     title: importedData.title,
                     description: importedData.description,
+                    infoLink: importedData.infoLink ?? "",
                     systemPrompt: importedData.systemMessage,
                     creativity: importedData.creativity,
                     defaultModel: importedData.defaultModel,
@@ -478,6 +479,7 @@ const Discovery = () => {
             id={assistant.id}
             title={assistant.title}
             description={assistant.description}
+            infoLinkHref={getAssistantInfoLink(assistant)}
             badges={getAssistantBadges(assistant, t, isComplianceCheckEnabled)}
             metadataStartNode={<OwnerMetadataLink owner={getPrimaryOwnerDetails(assistant.rawData)} fallbackLabel={getMetadataFallbackLabel(assistant)} />}
             subscriberCount={assistant.subscriptions}
@@ -713,6 +715,7 @@ const Discovery = () => {
                                                         key={orphan.id}
                                                         id={orphan.id}
                                                         title={orphan.title ?? t("components.community_assistants.orphaned_deleted_title")}
+                                                        infoLinkHref={orphan.info_link}
                                                         description={
                                                             orphan.kind === "deleted" || !orphan.description
                                                                 ? t(

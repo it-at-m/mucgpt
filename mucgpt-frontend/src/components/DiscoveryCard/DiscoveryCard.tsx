@@ -4,6 +4,7 @@ import { Card, CardFooter, makeStyles, mergeClasses, CardProps, BadgeProps, Text
 import { LockClosed16Regular, People16Regular, Person16Regular } from "@fluentui/react-icons";
 import styles from "./DiscoveryCard.module.css";
 import { MarkdownRenderer } from "../MarkdownRenderer/MarkdownRenderer";
+import { AssistantInfoLinkButton } from "../AssistantInfoLink";
 import { Badge } from "../../ui/Badge";
 
 export interface DiscoveryCardBadge {
@@ -16,6 +17,8 @@ interface DiscoveryCardBaseProps extends Omit<CardProps, "onClick" | "appearance
     id?: string;
     title?: string;
     description?: string;
+    /** Optional external info link stored on the assistant; renders an info button next to the title. */
+    infoLinkHref?: string;
 
     badges?: DiscoveryCardBadge[];
     isSelected?: boolean;
@@ -57,6 +60,7 @@ export const DiscoveryCard = forwardRef<HTMLDivElement, DiscoveryCardProps>((pro
         id,
         title,
         description,
+        infoLinkHref,
         linkTo,
         onActivate,
         ariaControls,
@@ -106,6 +110,7 @@ export const DiscoveryCard = forwardRef<HTMLDivElement, DiscoveryCardProps>((pro
             return (
                 <div className={styles.headerRow}>
                     {renderTitle()}
+                    {infoLinkHref && title && <AssistantInfoLinkButton href={infoLinkHref} assistantName={title} />}
                     {badges && badges.length > 0 && (
                         <div className={styles.badgeGroup}>
                             {badges.map(renderedBadge => {

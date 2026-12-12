@@ -15,6 +15,7 @@ export class AssistantImportError extends Error {
 export type AssistantImportData = {
     title: string;
     description: string;
+    infoLink: string | undefined;
     systemMessage: string;
     creativity: string;
     defaultModel: string | undefined;
@@ -79,6 +80,7 @@ export const parseAssistantImport = (filename: string, content: string): Assista
         typeof parsed.system_message !== "string" ||
         parsed.system_message.trim() === "" ||
         (parsed.description !== undefined && typeof parsed.description !== "string") ||
+        (parsed.info_link !== undefined && typeof parsed.info_link !== "string") ||
         (parsed.creativity !== undefined && (typeof parsed.creativity !== "string" || !supportedCreativityLevels.has(parsed.creativity))) ||
         (parsed.default_model !== undefined && parsed.default_model !== null && typeof parsed.default_model !== "string") ||
         (parsed.is_visible !== undefined && typeof parsed.is_visible !== "boolean") ||
@@ -94,6 +96,7 @@ export const parseAssistantImport = (filename: string, content: string): Assista
     return {
         title: parsed.title,
         description: parsed.description ?? "",
+        infoLink: parsed.info_link,
         systemMessage: parsed.system_message,
         creativity: parsed.creativity ?? CREATIVITY_LOW,
         defaultModel: parsed.default_model ?? undefined,

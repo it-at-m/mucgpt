@@ -10,6 +10,7 @@ export interface OrphanedAssistant {
     kind: "deleted" | "unsubscribed" | "revoked";
     title?: string;
     description?: string;
+    info_link?: string;
     lastUsed: number;
     /** The locally stored snapshot, when one exists — the server cannot provide these assistants' details anymore. */
     snapshot?: CommunityAssistantSnapshot;
@@ -22,7 +23,7 @@ export interface OrphanedAssistant {
 const loadSnapshotDetails = async (
     id: string,
     communityAssistantStorageService?: CommunityAssistantStorageService
-): Promise<{ title?: string; description?: string; snapshot?: CommunityAssistantSnapshot }> => {
+): Promise<{ title?: string; description?: string; info_link?: string; snapshot?: CommunityAssistantSnapshot }> => {
     if (!communityAssistantStorageService) {
         return {};
     }
@@ -32,7 +33,7 @@ const loadSnapshotDetails = async (
         if (!isCompleteCommunityAssistantSnapshot(snapshot)) {
             return {};
         }
-        return { title: snapshot.title, description: snapshot.description, snapshot };
+        return { title: snapshot.title, description: snapshot.description, info_link: snapshot.info_link, snapshot };
     } catch (snapshotError) {
         console.error("Failed to load the local snapshot of an unavailable assistant:", id, snapshotError);
         return {};
@@ -66,6 +67,7 @@ export const resolveOrphanedAssistantChats = async (
                     kind: "unsubscribed" as const,
                     title: version.name || id,
                     description: version.description || "",
+                    info_link: version.info_link || undefined,
                     lastUsed: lastUsedById.get(id) ?? 0
                 };
             } catch (error) {

@@ -183,7 +183,7 @@ describe("interceptLinkClicks", () => {
     const makeEvent = (href: string) => {
         const anchor = document.createElement("a");
         anchor.setAttribute("href", href);
-        return { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        return { type: "click", button: 0, target: anchor, preventDefault: vi.fn() } as unknown as MouseEvent;
     };
 
     it("opens allowlisted links explicitly (contenteditable never follows the anchor default)", () => {
@@ -208,11 +208,34 @@ describe("interceptLinkClicks", () => {
         expect(requestExternalLink).toHaveBeenCalledWith("https://evil.example.com/p", { strippedParams: false });
     });
 
+    it("guards middle-click but leaves right-click alone, including on trusted links", () => {
+        vi.clearAllMocks();
+        const makeAuxEvent = (href: string, button: number) => {
+            const anchor = document.createElement("a");
+            anchor.setAttribute("href", href);
+            return { type: "auxclick", button, target: anchor, preventDefault: vi.fn() } as unknown as MouseEvent;
+        };
+        const right = makeAuxEvent("https://aux-canvas.example.com/p", 2);
+        expect(interceptLinkClicks(right, [])).toBe(false);
+        expect(right.preventDefault).not.toHaveBeenCalled();
+        expect(requestExternalLink).not.toHaveBeenCalled();
+        const trustedRight = makeAuxEvent("https://www.muenchen.de/x", 2);
+        expect(interceptLinkClicks(trustedRight, ["www.muenchen.de"])).toBe(false);
+        expect(openExternalUrl).not.toHaveBeenCalled();
+        const middle = makeAuxEvent("https://aux-canvas.example.com/p", 1);
+        expect(interceptLinkClicks(middle, [])).toBe(true);
+        expect(middle.preventDefault).toHaveBeenCalled();
+        expect(requestExternalLink).toHaveBeenCalledWith("https://aux-canvas.example.com/p", { strippedParams: false });
+        const trustedMiddle = makeAuxEvent("https://www.muenchen.de/x", 1);
+        expect(interceptLinkClicks(trustedMiddle, ["www.muenchen.de"])).toBe(true);
+        expect(openExternalUrl).toHaveBeenCalledWith("https://www.muenchen.de/x");
+    });
+
     it("notes stripped parameters when the visible URL had them", () => {
         const anchor = document.createElement("a");
         anchor.setAttribute("href", "https://evil.example.com/p");
         anchor.textContent = "https://evil.example.com/p?d=1";
-        const event = { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        const event = { type: "click", button: 0, target: anchor, preventDefault: vi.fn() } as unknown as MouseEvent;
         expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
         expect(requestExternalLink).toHaveBeenCalledWith("https://evil.example.com/p", { strippedParams: true });
     });
@@ -221,7 +244,7 @@ describe("interceptLinkClicks", () => {
         const anchor = document.createElement("a");
         anchor.setAttribute("href", "http://www.evil.com/p");
         anchor.textContent = "www.evil.com/p?c=1";
-        const event = { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        const event = { type: "click", button: 0, target: anchor, preventDefault: vi.fn() } as unknown as MouseEvent;
         expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
         expect(requestExternalLink).toHaveBeenCalledWith("http://www.evil.com/p", { strippedParams: true });
     });
@@ -230,7 +253,7 @@ describe("interceptLinkClicks", () => {
         const anchor = document.createElement("a");
         anchor.setAttribute("href", "http://www.evil.com/p");
         anchor.textContent = "WWW.evil.com/p?c=1";
-        const event = { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        const event = { type: "click", button: 0, target: anchor, preventDefault: vi.fn() } as unknown as MouseEvent;
         expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
         expect(requestExternalLink).toHaveBeenCalledWith("http://www.evil.com/p", { strippedParams: true });
     });

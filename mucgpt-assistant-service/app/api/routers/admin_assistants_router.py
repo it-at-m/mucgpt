@@ -225,6 +225,7 @@ async def update_assistant_state(
             assistant=assistant,
             name=latest_version.name,
             description=latest_version.description or "",
+            info_link=latest_version.info_link,
             system_prompt=latest_version.system_prompt,
             creativity=latest_version.creativity,
             default_model=latest_version.default_model,

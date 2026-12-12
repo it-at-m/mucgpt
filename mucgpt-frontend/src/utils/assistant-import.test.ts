@@ -5,6 +5,7 @@ import { AssistantImportError, hasValidAssistantImportFilename, parseAssistantIm
 const validExport = {
     title: "Meeting notes assistant",
     description: "Turns notes into a summary",
+    info_link: "https://wiki.example.com/meeting-notes",
     system_message: "Summarize the supplied notes.",
     creativity: CREATIVITY_MEDIUM,
     default_model: "model-a",
@@ -42,6 +43,7 @@ describe("parseAssistantImport", () => {
         expect(parseAssistantImport("meeting-notes.json", JSON.stringify(validExport))).toEqual({
             title: "Meeting notes assistant",
             description: "Turns notes into a summary",
+            infoLink: "https://wiki.example.com/meeting-notes",
             systemMessage: "Summarize the supplied notes.",
             creativity: CREATIVITY_MEDIUM,
             defaultModel: "model-a",
@@ -57,6 +59,7 @@ describe("parseAssistantImport", () => {
         expect(parseAssistantImport("assistant.json", JSON.stringify({ title: "Assistant", system_message: "Help the user." }))).toEqual({
             title: "Assistant",
             description: "",
+            infoLink: undefined,
             systemMessage: "Help the user.",
             creativity: CREATIVITY_LOW,
             defaultModel: undefined,

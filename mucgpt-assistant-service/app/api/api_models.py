@@ -4,12 +4,40 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Annotated, Any, Literal
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer  # added ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 CREATIVITY_LOW = "low"
 CREATIVITY_MEDIUM = "medium"
 CREATIVITY_HIGH = "high"
+
+INFO_LINK_MAX_LENGTH = 2048
+
+
+def validate_info_link_url(value: str | None) -> str | None:
+    """Validate an optional assistant info link.
+
+    Only absolute https URLs are accepted; anything else (javascript:, data:,
+    ftp:, http:, scheme-less hostnames, ...) is rejected so the stored value
+    is always a safe, browser-openable TLS URL.
+    """
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if len(value) > INFO_LINK_MAX_LENGTH:
+        raise ValueError(f"info_link must not exceed {INFO_LINK_MAX_LENGTH} characters")
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        raise ValueError("info_link must not contain whitespace or control characters")
+    parsed = urlparse(value)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError(
+            "info_link must be an absolute https URL, e.g. https://example.com/page"
+        )
+    return value
+
 
 AssistantListSortBy = Literal["title", "updated", "subscriptions"]
 AssistantListSortOrder = Literal["asc", "desc"]
@@ -228,6 +256,16 @@ class AssistantBase(BaseModel):
         example="An AI assistant specialized in providing technical support for software issues",
     )
 
+    info_link: str | None = Field(
+        None,
+        description=(
+            "Optional external URL with further information about this assistant "
+            "(e.g. a team wiki page or manual). Shown as an info button that opens "
+            "the link in a new tab. Only https:// URLs are allowed."
+        ),
+        example="https://wiki.example.com/my-assistant",
+    )
+
     system_prompt: str = Field(
         ...,
         description="The system prompt that defines the assistant's personality and behavior",
@@ -282,6 +320,11 @@ class AssistantBase(BaseModel):
         description="Whether this assistant is publicly listed in the UI",
         example=True,
     )
+
+    @field_validator("info_link", check_fields=False)
+    @classmethod
+    def _validate_info_link(cls, value: str | None) -> str | None:
+        return validate_info_link_url(value)
 
     tools: list[ToolBase] | None = Field(
         [],
@@ -414,6 +457,16 @@ class AssistantUpdate(BaseModel):
         example="An AI assistant specialized in providing technical support for software issues",
     )
 
+    info_link: str | None = Field(
+        None,
+        description=(
+            "Optional external URL with further information about this assistant "
+            "(e.g. a team wiki page or manual). Shown as an info button that opens "
+            "the link in a new tab. Only https:// URLs are allowed."
+        ),
+        example="https://wiki.example.com/my-assistant",
+    )
+
     system_prompt: str | None = Field(
         None,
         description="The system prompt that defines the assistant's personality and behavior",
@@ -490,6 +543,11 @@ class AssistantUpdate(BaseModel):
         description="Whether the owner confirmed the compliance review for the new assistant version.",
         example=False,
     )
+
+    @field_validator("info_link", check_fields=False)
+    @classmethod
+    def _validate_info_link(cls, value: str | None) -> str | None:
+        return validate_info_link_url(value)
 
 
 class AssistantVersionResponse(AssistantBase):
@@ -702,7 +760,7 @@ class StatusResponse(BaseModel):
 
 
 class SubscriptionResponse(BaseModel):
-    """Simple response model for subscribed assistants containing only ID, name and description."""
+    """Simplified subscribed-assistant data for lists and cards."""
 
     id: str = Field(
         ...,
@@ -718,6 +776,10 @@ class SubscriptionResponse(BaseModel):
         ...,
         description="A brief description of the assistant's purpose",
         example="An AI assistant specialized in providing technical support for software issues",
+    )
+    info_link: str | None = Field(
+        None,
+        description="Optional external information link for the assistant",
     )
     updated_at: datetime | None = Field(
         None,

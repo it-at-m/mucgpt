@@ -217,6 +217,7 @@ async def test_get_all_assistants_builds_response_for_accessible_assistant(
         created_at=datetime.now(UTC),
         name="Available assistant",
         description="Useful work.",
+        info_link=None,
         system_prompt="Help.",
         creativity="medium",
         default_model=None,
@@ -429,6 +430,7 @@ async def test_admin_state_update_appends_review_version_and_audit_event(
         state=AssistantState.PENDING_LEGAL_REVIEW,
         name="Reviewable",
         description="Description",
+        info_link=None,
         system_prompt="Help.",
         creativity="medium",
         default_model=None,
@@ -584,6 +586,7 @@ async def test_get_user_subscriptions_builds_response_for_latest_version(
     version = SimpleNamespace(
         name="Subscribed assistant",
         description="Useful work.",
+        info_link="https://wiki.example.com/subscribed",
         tags=["work"],
         state=AssistantState.ACTIVE,
     )
@@ -605,6 +608,7 @@ async def test_get_user_subscriptions_builds_response_for_latest_version(
 
     assert subscriptions[0].id == "assistant-1"
     assert subscriptions[0].title == "Subscribed assistant"
+    assert subscriptions[0].info_link == "https://wiki.example.com/subscribed"
     assert subscriptions[0].subscriptions_count == 3
 
 

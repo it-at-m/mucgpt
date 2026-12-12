@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { setupServer } from "msw/node";
 import type { DocumentReviewSnapshot } from "../api/models";
 import {
     cancelMockDocumentReview,
@@ -7,8 +7,29 @@ import {
     saveMockDocumentReviewText,
     startMockDocumentReview,
     submitMockDocumentReview,
+    handlers,
     uploadDocumentHandler
 } from "./handlers";
+
+const server = setupServer(...handlers);
+const apiOrigin = "http://localhost";
+
+const postJson = (path: string, body: Record<string, unknown>) =>
+    fetch(new URL(path, apiOrigin), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
+
+beforeAll(() => {
+    vi.stubGlobal("location", new URL(`${apiOrigin}/`));
+    server.listen();
+});
+afterEach(() => server.resetHandlers());
+afterAll(() => {
+    server.close();
+    vi.unstubAllGlobals();
+});
 
 function deferredJsonRequest<T>() {
     let resolve!: (value: T) => void;
@@ -188,4 +209,42 @@ it("accepts retries only for the revision that was published", async () => {
     });
     expect(staleRetry.status).toBe(409);
     expect(currentRetry.status).toBe(200);
+});
+
+describe("assistant info-link mock API", () => {
+    it("persists created and updated links, preserves omission, and clears explicitly", async () => {
+        const createResponse = await postJson("/api/assistant/create", {
+            name: "Info-link test assistant",
+            description: "Test description",
+            info_link: "https://wiki.example.com/created",
+            system_prompt: "Test prompt",
+            is_visible: true
+        });
+        expect(createResponse.status).toBe(200);
+        const created = await createResponse.json();
+        const assistantId = created.id as string;
+        expect(created.latest_version.info_link).toBe("https://wiki.example.com/created");
+
+        const replacement = await postJson(`/api/assistant/${assistantId}/update`, {
+            version: 2,
+            info_link: "https://wiki.example.com/replaced"
+        });
+        expect(replacement.status).toBe(200);
+        expect((await replacement.json()).latest_version.info_link).toBe("https://wiki.example.com/replaced");
+
+        const omitted = await postJson(`/api/assistant/${assistantId}/update`, { version: 3, name: "Renamed" });
+        expect(omitted.status).toBe(200);
+        expect((await omitted.json()).latest_version.info_link).toBe("https://wiki.example.com/replaced");
+
+        const subscribed = await postJson(`/api/user/subscriptions/${assistantId}`, {});
+        expect(subscribed.status).toBe(200);
+        const subscriptionsResponse = await fetch(new URL("/api/user/subscriptions", apiOrigin));
+        expect(subscriptionsResponse.status).toBe(200);
+        const subscriptions = await subscriptionsResponse.json();
+        expect(subscriptions.find((item: { id: string }) => item.id === assistantId).info_link).toBe("https://wiki.example.com/replaced");
+
+        const cleared = await postJson(`/api/assistant/${assistantId}/update`, { version: 4, info_link: "" });
+        expect(cleared.status).toBe(200);
+        expect((await cleared.json()).latest_version.info_link).toBeUndefined();
+    });
 });

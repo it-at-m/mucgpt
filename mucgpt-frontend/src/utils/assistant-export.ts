@@ -4,6 +4,7 @@ import { sanitizeFilename } from "./filename";
 export interface AssistantExportData {
     title: string;
     description: string;
+    info_link?: string;
     system_message: string;
     creativity: string;
     default_model?: string;
@@ -20,6 +21,7 @@ export const sanitizeAssistantFilename = (name: string): string => sanitizeFilen
 export const mapAssistantToExportData = (assistant: Assistant): AssistantExportData => ({
     title: assistant.title,
     description: assistant.description ?? "",
+    info_link: assistant.info_link ?? undefined,
     system_message: assistant.system_message ?? "",
     creativity: assistant.creativity,
     default_model: assistant.default_model,
@@ -34,6 +36,7 @@ export const mapAssistantToExportData = (assistant: Assistant): AssistantExportD
 export const mapVersionToExportData = (version: AssistantVersionResponse): AssistantExportData => ({
     title: version.name,
     description: version.description ?? "",
+    info_link: version.info_link ?? undefined,
     system_message: version.system_prompt ?? "",
     creativity: version.creativity,
     default_model: version.default_model,

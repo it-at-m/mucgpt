@@ -44,6 +44,7 @@ import { getCreativityOption } from "../../utils/creativityOptions";
 import { getModelDisplayName } from "../../utils/modelDisplayName";
 import { LLMContext } from "../LLMSelector/LLMContextProvider";
 import { getPrimaryOwnerDetails, OwnerMetadataLink } from "../OwnerMetadataLink/OwnerMetadataLink";
+import { AssistantInfoLinkButton } from "../AssistantInfoLink";
 import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 
 export interface AssistantCardData {
@@ -255,6 +256,7 @@ export const AssistantDetailsSidebar = ({
     const enabledTools = latestVersion?.tools || snapshot?.tools || [];
     const enabledToolNames = Array.from(new Set(enabledTools.map((tool: ToolBase) => getToolDisplayName(tool.id))));
     const systemPrompt = latestVersion?.system_prompt || snapshot?.system_message;
+    const infoLink = latestVersion?.info_link || snapshot?.info_link;
     const defaultModel = latestVersion?.default_model || snapshot?.default_model;
     const starterPrompts = latestVersion?.examples || snapshot?.examples || [];
     const followUpActions = latestVersion?.quick_prompts || snapshot?.quick_prompts || [];
@@ -399,6 +401,14 @@ export const AssistantDetailsSidebar = ({
                         )}
 
                         <DetailsGroup title={t("components.community_assistants.section_configuration")}>
+                            {infoLink && assistant && (
+                                <DetailsField label={t("components.assistant_editor.info_link")}>
+                                    <div className={styles.infoLinkRow}>
+                                        <AssistantInfoLinkButton href={infoLink} assistantName={assistant.title} />
+                                        <Text size={300}>{infoLink}</Text>
+                                    </div>
+                                </DetailsField>
+                            )}
                             {systemPrompt && (
                                 <DetailsField
                                     label={t("components.assistant_editor.system_prompt")}

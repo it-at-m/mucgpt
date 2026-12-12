@@ -28,6 +28,7 @@ import { Skeleton, SkeletonItem } from "@fluentui/react-components";
 import { Button } from "../../ui/Button";
 import { Info24Regular, Settings24Regular } from "@fluentui/react-icons";
 import { AssistantEditorPage } from "../../components/AssistantDialogs/AssistantEditorPage/AssistantEditorPage";
+import { AssistantInfoLinkButton } from "../../components/AssistantInfoLink";
 import { AssistantDetailsSidebar, AssistantCardData } from "../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
 import { AssistantStateCallout } from "../../components/AssistantStateCallout/AssistantStateCallout";
 import { getCommunityAssistantApi } from "../../api/assistant-client";
@@ -1324,6 +1325,11 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         input={inputComponent}
                         showStarterPrompts={!lastQuestion}
                         header={isAssistantMissing ? t("components.assistant_chat.assistant_not_found") : assistantConfig.title}
+                        headerExtra={
+                            !isAssistantMissing && assistantConfig.info_link ? (
+                                <AssistantInfoLinkButton href={assistantConfig.info_link} assistantName={assistantConfig.title} />
+                            ) : undefined
+                        }
                         welcomeMessage={canChat ? t("chat.header") : undefined}
                         showDisclaimer={canChat || Boolean(lastQuestion)}
                         header_as_markdown={false}

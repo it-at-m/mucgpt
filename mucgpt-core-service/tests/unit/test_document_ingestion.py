@@ -107,8 +107,13 @@ def test_initial_excerpt_redacts_findings_shifted_inside_preview():
         + shifted_sensitive_value
     )
     occurrences = [
-        {"start": 0, "end": len(first_sensitive_value)},
         {
+            "category": "email",
+            "start": 0,
+            "end": len(first_sensitive_value),
+        },
+        {
+            "category": "email",
             "start": 1000,
             "end": 1000 + len(shifted_sensitive_value),
         },
@@ -120,7 +125,7 @@ def test_initial_excerpt_redacts_findings_shifted_inside_preview():
 
     assert first_sensitive_value not in preview
     assert shifted_sensitive_value not in preview
-    assert preview.count("[REDACTED]") == 2
+    assert preview.count("[REDACTED: EMAIL]") == 2
 
 
 def upload(
@@ -1060,7 +1065,7 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
         user(), pending.id, snapshot.revision, decisions
     )
     assert "Sommer2024!" not in updated.text
-    assert "[REDACTED]" in updated.text
+    assert "[REDACTED: CREDENTIAL_ASSIGNMENT]" in updated.text
     assert updated.redacted
     assert not updated.occurrences
     assert updated.original_text == updated.text
@@ -1211,7 +1216,7 @@ async def test_accepted_sensitive_value_is_excluded_from_document_previews(inges
     assert "user@example.org" not in metadata.preview
     assert listed[0].preview is not None
     assert "user@example.org" not in listed[0].preview
-    assert "[REDACTED]" in metadata.preview
+    assert "[REDACTED: EMAIL]" in metadata.preview
 
 
 @pytest.mark.asyncio
@@ -1877,11 +1882,70 @@ def test_redaction_offsets_are_unicode_code_point_offsets():
     start = text.index("user")
     result = services._redact_occurrences(
         text,
-        [{"start": start, "end": start + len("user@example.org")}],
+        [{"category": "email", "start": start, "end": start + len("user@example.org")}],
         {0},
     )
 
-    assert result == "🙂 [REDACTED]"
+    assert result == "🙂 [REDACTED: EMAIL]"
+
+
+def test_overlapping_redactions_preserve_all_entity_types():
+    text = "shared-sensitive-value"
+    occurrences = [
+        {"category": "email", "start": 0, "end": len(text)},
+        {"category": "phone", "start": 0, "end": len(text)},
+        {"category": "email", "start": 0, "end": len(text)},
+    ]
+
+    result = services._redact_occurrences(text, occurrences, {0})
+
+    assert result == "[REDACTED: EMAIL, PHONE]"
+
+
+def test_adjacent_redactions_keep_separate_entity_markers():
+    result = services._redact_occurrences(
+        "emailphone",
+        [
+            {"category": "email", "start": 0, "end": 5},
+            {"category": "phone", "start": 5, "end": 10},
+        ],
+        {0, 1},
+    )
+
+    assert result == "[REDACTED: EMAIL][REDACTED: PHONE]"
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        "email",
+        "phone",
+        "iban",
+        "credit_card",
+        "tax_id",
+        "social_security_number",
+        "id_document_number",
+        "date_of_birth",
+        "private_key",
+        "access_token",
+        "jwt",
+        "connection_string",
+        "credential_assignment",
+        "high_entropy_secret",
+    ],
+)
+def test_redaction_marker_supports_each_sensitive_content_category(category):
+    result = services._redact_occurrences(
+        "sensitive", [{"category": category, "start": 0, "end": 9}], {0}
+    )
+
+    assert result == f"[REDACTED: {category.upper()}]"
+
+
+def test_redaction_uses_generic_marker_for_missing_category():
+    result = services._redact_occurrences("sensitive", [{"start": 0, "end": 9}], {0})
+
+    assert result == "[REDACTED]"
 
 
 @pytest.mark.asyncio

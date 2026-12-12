@@ -144,7 +144,7 @@ const DocumentsContent = () => {
 
     const handleDialogItemFinished = useCallback(
         async (outcome: UploadDialogOutcome) => {
-            if (outcome.status === "ready" || outcome.status === "deferred") {
+            if (outcome.status === "ready" || outcome.status === "deferred" || outcome.status === "cancelled") {
                 await loadDocuments();
             }
         },

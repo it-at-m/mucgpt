@@ -1134,20 +1134,39 @@ export async function submitMockDocumentReview({ request, params }: { request: R
     const characters = Array.from(review.snapshot.text);
     const spans = redactIndices
         .map(index => review.snapshot.occurrences[index])
-        .map(occurrence => [occurrence.start, occurrence.end] as [number, number])
-        .sort((left, right) => left[0] - right[0]);
-    const merged: [number, number][] = [];
-    for (const [start, end] of spans) {
+        .map(occurrence => ({
+            start: occurrence.start,
+            end: occurrence.end,
+            categories: new Set<string>([occurrence.category])
+        }))
+        .sort((left, right) => left.start - right.start || left.end - right.end);
+    const merged: { start: number; end: number; categories: Set<string> }[] = [];
+    for (const span of spans) {
         const last = merged.at(-1);
-        if (last && start <= last[1]) last[1] = Math.max(last[1], end);
-        else merged.push([start, end]);
+        if (last && span.start < last.end) {
+            last.end = Math.max(last.end, span.end);
+            span.categories.forEach(category => last.categories.add(category));
+        } else {
+            merged.push(span);
+        }
+    }
+    for (const group of merged) {
+        review.snapshot.occurrences.forEach(occurrence => {
+            if (group.start < occurrence.end && group.end > occurrence.start) {
+                group.categories.add(occurrence.category);
+            }
+        });
     }
     const redactedCharacters: string[] = [];
     let cursor = 0;
-    for (const [start, end] of merged) {
-        while (cursor < start) redactedCharacters.push(characters[cursor++]);
-        redactedCharacters.push("[REDACTED]");
-        cursor = end;
+    for (const group of merged) {
+        while (cursor < group.start) redactedCharacters.push(characters[cursor++]);
+        const label = [...group.categories]
+            .sort()
+            .map(category => category.toUpperCase())
+            .join(", ");
+        redactedCharacters.push(label ? `[REDACTED: ${label}]` : "[REDACTED]");
+        cursor = group.end;
     }
     while (cursor < characters.length) redactedCharacters.push(characters[cursor++]);
     const updatedText = redactedCharacters.join("");

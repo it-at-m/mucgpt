@@ -474,6 +474,7 @@ export const AssistantDetailsSidebar = ({
                                                 {event.actor_name || event.actor_user_id} ·{" "}
                                                 {new Date(event.occurred_at).toLocaleString(i18n.resolvedLanguage || i18n.language)}
                                             </Caption1Strong>
+                                            {event.reason && <Text className={styles.auditReason}>{event.reason}</Text>}
                                         </li>
                                     ))}
                                 </ul>

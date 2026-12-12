@@ -22,6 +22,10 @@ export const isValidInfoLink = (value: string | undefined | null): boolean => {
     const trimmed = trimBackendWhitespace(value ?? "");
     if (trimmed === "") return true;
     if (!/^https:\/\//i.test(trimmed)) return false;
+    // WHATWG URL parsing normalizes extra slashes, but the backend requires
+    // urlparse() to find a non-empty authority in the original input.
+    const authority = /^https:\/\/([^/?#]+)/i.exec(trimmed)?.[1];
+    if (!authority) return false;
     // Mirrors the backend rule: no whitespace or control characters anywhere.
     if ([...trimmed].some(ch => isBackendWhitespace(ch) || ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return false;
     if ([...trimmed].length > INFO_LINK_MAX_LENGTH) return false;

@@ -19,6 +19,8 @@ describe("isValidInfoLink", () => {
     it("rejects non-https schemes and scheme-less hosts", () => {
         expect(isValidInfoLink("http://intranet.local/page")).toBe(false);
         expect(isValidInfoLink("https:example.com")).toBe(false);
+        expect(isValidInfoLink("https:///example.com")).toBe(false);
+        expect(isValidInfoLink("https:////example.com")).toBe(false);
         expect(isValidInfoLink("javascript:alert(1)")).toBe(false);
         expect(isValidInfoLink("data:text/html;base64,AAAA")).toBe(false);
         expect(isValidInfoLink("ftp://example.com/file")).toBe(false);

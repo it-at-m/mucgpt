@@ -141,7 +141,7 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
                     <span className={styles.name} title={document.name}>
                         {document.name}
                     </span>
-                    {document.status === "ready" && <SensitiveContentBadge findings={document.sensitiveFindings} confirmed={document.confirmed} />}
+                    {document.status === "ready" && !document.confirmed && <SensitiveContentBadge findings={document.sensitiveFindings} />}
                     {statusText && (
                         <span className={styles.status} title={statusText}>
                             {statusText}

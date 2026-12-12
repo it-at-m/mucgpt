@@ -110,7 +110,7 @@ const flaggedUpload = (): DocumentMetadata =>
             sensitive_content: {
                 findings: [{ category: "iban", kind: "pii", confidence: "certain", count: 2 }],
                 occurrences: [],
-                confirmed_at: null
+                confirmed_at: "2026-11-02T10:00:00.000Z"
             }
         }
     }) as DocumentMetadata;
@@ -154,7 +154,8 @@ describe("QuestionInput sensitive documents", () => {
             fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_later_confirm" }));
         }
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-        await waitFor(() => expect(Boolean(screen.queryByText("document_library.guardrails_badge"))).toBe(confirm));
+        await waitFor(() => expect(Boolean(screen.queryByText("Antrag.txt"))).toBe(confirm));
+        expect(screen.queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
         expect(confirmDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 1 : 0);
         expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
         if (!confirm) {
@@ -201,7 +202,7 @@ describe("QuestionInput sensitive documents", () => {
         expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "pending-document");
     });
 
-    it("allows a saved flagged document in a second chat and exposes badge details on focus", async () => {
+    it("allows a saved confirmed document in a second chat without showing a warning badge", () => {
         render(
             <Harness
                 conversationKey="second"
@@ -210,10 +211,20 @@ describe("QuestionInput sensitive documents", () => {
         );
         expect(sendButton()).toBeEnabled();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(screen.queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
+    });
+
+    it("exposes badge details on focus when sensitive findings are unconfirmed", () => {
+        render(
+            <Harness
+                conversationKey="second"
+                initialData={[{ ...attached(), status: "ready", confirmed: false, sensitiveFindings: flaggedUpload().guardrails.sensitive_content.findings! }]}
+            />
+        );
         const badge = screen.getByText("document_library.guardrails_badge");
         badge.focus();
         expect(badge).toHaveFocus();
-        expect(badge).toHaveTextContent("document_library.guardrails_badge_confirmed");
+        expect(badge).toHaveTextContent("document_library.guardrails_badge_hint");
     });
 
     it("shows no warning for clean documents", () => {

@@ -135,8 +135,9 @@ class DocumentLibraryEntry(BaseModel):
         None,
         description=(
             "Why a ready document cannot be attached: no classification, a level "
-            "removed from or retired in the active catalog, or a source/final rank "
-            "mismatch."
+            "removed from or retired in the active catalog, a source/final rank "
+            "mismatch for confidentiality, or a final personal-data rank that "
+            "changed since it was recorded."
         ),
     )
 

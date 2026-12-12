@@ -13,7 +13,6 @@
 [![Made with love by it@M][made-with-love-shield]][itm-opensource]
 [![Gitmoij][gitmoij-shield]][gitmoij]
 [![GitHub license][license-shield]][license]
-[![GitHub release version][github-release-shield]][releases]
 
 <!-- Tech Stack -->
 
@@ -60,7 +59,6 @@ All release images are published to GitHub Container Registry (links above) and 
 
 [made-with-love-shield]: https://img.shields.io/badge/made%20with%20%E2%9D%A4%20by-it%40M-blue?style=for-the-badge
 [license-shield]: https://img.shields.io/github/license/it-at-m/itm-prettier-codeformat?style=for-the-badge&color=blue
-[github-release-shield]: https://img.shields.io/github/v/release/it-at-m/mucgpt?style=for-the-badge&color=blue
 [python-versions-shield]: https://img.shields.io/badge/python-3.13-blue?style=for-the-badge
 [gitmoij-shield]: https://img.shields.io/badge/gitmoij-😜😍-blue?style=for-the-badge
 [npm-versions-shield]: https://img.shields.io/badge/node-24+-blue?style=for-the-badge
@@ -120,7 +118,6 @@ The [documentation](https://mucgpt.oss.muenchen.de/) describes all capabilities 
 
 [itm-opensource]: https://opensource.muenchen.de/
 [license]: https://github.com/it-at-m/mucgpt/blob/main/LICENSE
-[releases]: https://github.com/it-at-m/mucgpt/releases
 [gitmoij]: https://gitmoji.dev/
 [uv]: https://github.com/astral-sh/uv
 [fastapi]: https://fastapi.tiangolo.com/

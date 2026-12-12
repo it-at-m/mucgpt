@@ -114,6 +114,7 @@ const AdminAssistants = () => {
     const [stateAssistant, setStateAssistant] = useState<{ assistant: AssistantResponse; targetState: AdminAssistantStateTarget } | null>(null);
     const [isSavingState, setIsSavingState] = useState(false);
     const [stateUpdateError, setStateUpdateError] = useState<string | null>(null);
+    const [stateConflictMessage, setStateConflictMessage] = useState<string | null>(null);
     const [auditEvents, setAuditEvents] = useState<AssistantAuditEvent[]>([]);
     const [hasMoreAuditEvents, setHasMoreAuditEvents] = useState(false);
     const [isLoadingMoreAuditEvents, setIsLoadingMoreAuditEvents] = useState(false);
@@ -235,6 +236,12 @@ const AdminAssistants = () => {
         loadAuditEvents(assistant.id);
     };
 
+    const reloadList = () => {
+        setAssistants([]);
+        setHasMore(false);
+        setRefreshKey(current => current + 1);
+    };
+
     const toggleFeatured = async (assistant: AssistantResponse) => {
         const adminTags: AdminTag[] = assistant.admin_tags.includes("featured") ? [] : ["featured"];
         setUpdatingAssistantId(assistant.id);
@@ -242,9 +249,7 @@ const AdminAssistants = () => {
         try {
             const updated = await updateAssistantAdminTagsApi(assistant.id, { admin_tags: adminTags });
             setSelectedAssistant(current => (current?.id === updated.id ? { ...current, rawData: updated } : current));
-            setAssistants([]);
-            setHasMore(false);
-            setRefreshKey(current => current + 1);
+            reloadList();
         } catch (updateError) {
             setError(
                 updateError instanceof Error ? updateError.message : t("admin.assistants.featured_update_failed", "The Featured tag could not be updated.")
@@ -300,6 +305,7 @@ const AdminAssistants = () => {
     const openStateDialog = (assistant: AssistantResponse) => {
         setStateAssistant({ assistant, targetState: assistant.latest_version.state === "inactive" ? "active" : "inactive" });
         setStateUpdateError(null);
+        setStateConflictMessage(null);
     };
 
     const closeStateDialog = () => {
@@ -314,6 +320,7 @@ const AdminAssistants = () => {
         const version = assistant.latest_version;
         setIsSavingState(true);
         setStateUpdateError(null);
+        setStateConflictMessage(null);
         try {
             const updated = await updateAssistantStateApi(assistant.id, {
                 state: targetState,
@@ -321,10 +328,13 @@ const AdminAssistants = () => {
                 version: version.version,
                 reason
             });
-            setAssistants(current => current.map(item => (item.id === updated.id ? updated : item)));
             setSelectedAssistant(current => (current?.id === updated.id ? { ...current, rawData: updated } : current));
             setStateAssistant(null);
             if (selectedAssistant?.id === updated.id) loadAuditEvents(updated.id);
+            // A state filter can exclude the assistant now, so the loaded page and the
+            // backend offsets no longer match. Reload the current query from the start
+            // instead of patching the card, otherwise "load more" would skip entries.
+            reloadList();
         } catch (updateError) {
             if (updateError instanceof ApiError && updateError.status === 403) {
                 navigate("/unauthorized");
@@ -332,10 +342,9 @@ const AdminAssistants = () => {
             }
             if (updateError instanceof ApiError && updateError.status === 409) {
                 setStateAssistant(null);
-                setError(t("admin.assistants.state_update_conflict"));
-                setAssistants([]);
-                setHasMore(false);
-                setRefreshKey(current => current + 1);
+                // Kept separate from the list error so the reload below does not clear it.
+                setStateConflictMessage(t("admin.assistants.state_update_conflict"));
+                reloadList();
                 return;
             }
             setStateUpdateError(updateError instanceof Error ? updateError.message : t("admin.assistants.state_update_failed"));
@@ -543,6 +552,11 @@ const AdminAssistants = () => {
                     {error && (
                         <MessageBar intent="error" className={styles.message}>
                             <MessageBarBody>{error}</MessageBarBody>
+                        </MessageBar>
+                    )}
+                    {stateConflictMessage && (
+                        <MessageBar intent="warning" className={styles.message}>
+                            <MessageBarBody>{stateConflictMessage}</MessageBarBody>
                         </MessageBar>
                     )}
                     {isLoading ? (

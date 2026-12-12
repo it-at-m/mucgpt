@@ -53,6 +53,20 @@ describe("AssistantInfoLinkButton", () => {
         expect(window.open).not.toHaveBeenCalled();
     });
 
+    it("guards middle-click but leaves right-click alone", () => {
+        const { result } = renderHook(() => useExternalLinkRequest());
+        renderButton("https://aux-info.example.com/info");
+        const link = screen.getByRole("link");
+        const right = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 });
+        fireEvent(link, right);
+        expect(right.defaultPrevented).toBe(false);
+        expect(result.current.url).toBeNull();
+        const middle = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+        fireEvent(link, middle);
+        expect(middle.defaultPrevented).toBe(true);
+        expect(result.current.url).toBe("https://aux-info.example.com/info");
+    });
+
     it("opens directly once the URL was allowed for the session", () => {
         const href = "https://foreign.example.com/info";
         allowForSession(href);

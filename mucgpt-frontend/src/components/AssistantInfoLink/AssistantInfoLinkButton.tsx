@@ -1,9 +1,10 @@
 import { Link, makeStyles, tokens, Tooltip } from "@fluentui/react-components";
 import { Info16Regular } from "@fluentui/react-icons";
+import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useConfigContext } from "../../context/ConfigContext";
 import { anchorHrefOf, classifyUrl } from "../MarkdownRenderer/markdownLinkPolicy";
-import { isAllowedForSession, paramsWereStripped, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
+import { handleLinkActivation } from "../MarkdownRenderer/linkActivation";
 import styles from "./AssistantInfoLinkButton.module.css";
 const useStyles = makeStyles({
     link: {
@@ -49,11 +50,8 @@ export const AssistantInfoLinkButton = ({ href, assistantName, tooltipContent }:
     const target = anchorHrefOf(kind, url);
     // Non-allowlisted links confirm with the user before the browser leaves
     // the app; once allowed for the session they open directly.
-    const guardedActivation = (event: { preventDefault(): void }) => {
-        if (kind === "sanitized" && !isAllowedForSession(url)) {
-            event.preventDefault();
-            requestExternalLink(url, { strippedParams: paramsWereStripped(href, url) });
-        }
+    const guardedActivation = (event: MouseEvent<HTMLAnchorElement>) => {
+        handleLinkActivation(event, kind, target, { rawUrl: href });
     };
 
     return (

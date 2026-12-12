@@ -13,7 +13,7 @@ import {
     transformOutsideVerbatim
 } from "../MarkdownRenderer/markdownLinkPolicy";
 import { markdownImageDestination } from "./canvasLinkNeutralization";
-import { isAllowedForSession, openExternalUrl, paramsWereStripped, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
+import { handleLinkActivation } from "../MarkdownRenderer/linkActivation";
 
 /**
  * Canvas link/image policy (issue #228): agent-written markdown keeps its
@@ -167,22 +167,13 @@ const policyTransactions = (state: EditorState, allowedDomains: readonly string[
  * every other clickable link asks for confirmation first (externalLinkGuard);
  * blocked destinations have no mark and are left alone.
  */
-export const interceptLinkClicks = (event: Event, allowedDomains: readonly string[]): boolean => {
+export const interceptLinkClicks = (event: MouseEvent, allowedDomains: readonly string[]): boolean => {
     const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
     if (!anchor) return false;
     const { kind, url } = classifyUrl(anchor.getAttribute("href") ?? "", allowedDomains);
-    if (kind === "blocked") return false;
-    if (kind === "sanitized" && !isAllowedForSession(url)) {
-        event.preventDefault();
-        // The visible text shows the URL as written; when the sanitized
-        // target lost its query/fragment, the dialog points that out.
-        const visibleUrl = anchor.textContent?.match(/(?:https?:\/\/|mailto:|www\.)\S+/i)?.[0];
-        requestExternalLink(url, { strippedParams: paramsWereStripped(visibleUrl ?? "", url) });
-        return true;
-    }
-    event.preventDefault();
-    openExternalUrl(anchorHrefOf(kind, url));
-    return true;
+    // The visible text shows the URL as written, including stripped parameters.
+    const visibleUrl = anchor.textContent?.match(/(?:https?:\/\/|mailto:|www\.)\S+/i)?.[0];
+    return handleLinkActivation(event, kind, anchorHrefOf(kind, url), { rawUrl: visibleUrl ?? "", openExplicitly: true });
 };
 
 export const canvasLinkMarks = (getAllowedDomains: () => readonly string[]) =>

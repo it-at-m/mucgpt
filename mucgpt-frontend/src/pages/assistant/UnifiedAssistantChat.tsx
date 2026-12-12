@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useContext, useCallback, useReducer, useMemo } from "react";
-import { AskResponse, Assistant, AssistantResponse, ChatResponse } from "../../api";
+import { AskResponse, Assistant, ChatResponse } from "../../api";
 import { Answer } from "../../components/Answer";
 import { QuestionInput } from "../../components/QuestionInput";
 import { useTranslation } from "react-i18next";
@@ -39,7 +39,6 @@ import {
     mapCommunitySnapshotToAssistant,
     upsertCommunityAssistantSnapshot
 } from "../../utils/community-assistant-snapshots";
-import { useDuplicateAssistant } from "../discovery/hooks/useDuplicateAssistant";
 import { useMigrateLocalAssistant } from "../../hooks/useMigrateLocalAssistant";
 import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
 import {
@@ -154,8 +153,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const isLocalAssistant = strategy instanceof LocalAssistantStrategy;
     // Missing config, lapsed subscription, or revoked access: history stays viewable, but the chat is read-only.
     const historyReadOnly = isDeletedAssistant || isUnsubscribed || isAssistantMissing || isAccessRevoked;
-    const { assistantToDuplicate, showDuplicateConfirm, isDuplicating, setShowDuplicateConfirm, requestDuplicateAssistant, confirmDuplicateAssistant } =
-        useDuplicateAssistant();
     // Sync info drawer state to body class so Layout.module.css can offset the footer
     useEffect(() => {
         document.body.classList.toggle("info-drawer-open", isInfoDrawerOpen);
@@ -1133,6 +1130,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                             state="local"
                             context="chat"
                             onMigrateLocal={() => setShowLocalMigrateConfirm(true)}
+                            onExport={exportAssistant}
                             onDelete={() => setShowDeleteConfirm(true)}
                         />
                     </div>
@@ -1206,8 +1204,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         canEdit,
         navigate,
         setShowLocalMigrateConfirm,
-        requestDuplicateAssistant,
         performSubscribe,
+        exportAssistant,
         assistant_id,
         assistantConfig,
         isLoading,
@@ -1435,20 +1433,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
             <CloseConfirmationDialog
-                open={showDuplicateConfirm}
-                onOpenChange={setShowDuplicateConfirm}
-                onConfirmClose={confirmDuplicateAssistant}
-                confirmDisabled={isDuplicating}
-                title={t("components.community_assistants.duplicate_confirm_title")}
-                message={t(
-                    assistantToDuplicate?.isDeletedSnapshot
-                        ? "components.community_assistants.duplicate_confirm_message_deleted"
-                        : "components.community_assistants.duplicate_confirm_message",
-                    { title: assistantToDuplicate?.title ?? "" }
-                )}
-                confirmLabel={t("components.community_assistants.duplicate_confirm_action")}
-            />
-            <CloseConfirmationDialog
                 open={showDeleteConfirm}
                 onOpenChange={setShowDeleteConfirm}
                 onConfirmClose={isAssistantMissing || isAccessRevoked ? performMissingAssistantCleanup : () => void performDeleteAssistant(true)}
@@ -1497,14 +1481,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                             setIsInfoDrawerOpen(false);
                         }}
                         onEdit={canEdit ? () => navigate("edit") : undefined}
-                        onDuplicate={() => {
-                            if (!assistantInfoData) return;
-                            requestDuplicateAssistant({
-                                id: assistant_id,
-                                title: assistantInfoData.title,
-                                rawData: assistantInfoData.rawData as AssistantResponse
-                            });
-                        }}
                         onExport={exportAssistant}
                         onDelete={strategy.isOwned ? () => setShowDeleteConfirm(true) : undefined}
                         onUnsubscribe={!strategy.isOwned ? () => setShowUnsubscribeConfirm(true) : undefined}

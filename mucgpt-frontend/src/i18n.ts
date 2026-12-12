@@ -129,6 +129,7 @@ i18n
                                 version_created: "Version erstellt",
                                 owners_updated: "Besitzer aktualisiert",
                                 admin_tags_updated: "Admin-Tags aktualisiert",
+                                duplicated: "Dupliziert",
                                 state_updated: "Status aktualisiert"
                             }
                         }
@@ -987,20 +988,6 @@ i18n
                             keep_chats_action: "Seine Chats behalten",
                             delete_chats_action: "Seine Chats löschen",
                             more_options: "Weitere Optionen",
-                            duplicate: "Private Kopie erstellen",
-                            duplicate_confirm_title: "Eigene private Kopie erstellen",
-                            duplicate_confirm_message:
-                                'Du kannst "{{title}}" auch ohne eigene Kopie weiter verwenden. Möchtest du trotzdem eine eigene Kopie erstellen? Spätere Änderungen des ursprünglichen Assistenten werden nicht auf deine Kopie übernommen.',
-                            duplicate_confirm_message_deleted:
-                                'Der ursprüngliche Assistent "{{title}}" ist nicht mehr verfügbar. Wenn du weiter damit arbeiten möchtest, kannst du jetzt eine eigene Kopie aus der zuletzt gespeicherten Version erstellen.',
-                            duplicate_confirm_action: "Kopie erstellen",
-                            duplicate_success_title: "Assistent dupliziert",
-                            duplicate_success_message: 'Der Assistent "{{title}}" wurde erfolgreich dupliziert.',
-                            duplicate_failed_title: "Assistent konnte nicht dupliziert werden",
-                            duplicate_failed_default: "Beim Duplizieren des Assistenten ist ein Fehler aufgetreten.",
-                            duplicate_failed_rate_limited: "Zu viele Anfragen. Bitte versuchen Sie es später erneut.",
-                            duplicate_failed_forbidden: "Sie haben keine Berechtigung, diesen Assistenten zu duplizieren.",
-                            duplicate_failed_not_found: "Der Assistent wurde nicht gefunden und kann nicht dupliziert werden.",
                             local_badge: "Lokal",
                             accepted_badge: "Konform",
                             local_state_title: "Dieser lokale Assistent ist veraltet",
@@ -1024,7 +1011,7 @@ i18n
                             deleted_state_body_continue:
                                 "Wenn Sie mit dieser Konfiguration weiterarbeiten möchten, speichern Sie sie als eigenen Assistenten. Frühere Chats können Sie weiterhin nur lesend ansehen.",
                             discovery_deleted_hint:
-                                "Dieser Community-Assistent wurde vom Ersteller gelöscht. Er ist nicht mehr verfügbar. Die letzte Version liegt nur noch lokal im Browser und kann verloren gehen. Sichern Sie sie jetzt als eigenen Assistenten oder sehen Sie nur den alten Chatverlauf an.",
+                                "Dieser Community-Assistent wurde vom Ersteller gelöscht und ist nicht mehr verfügbar. Den bisherigen Chatverlauf können Sie weiterhin schreibgeschützt ansehen.",
                             deleted_chat_warning: "Dieser Assistent wurde gelöscht. Der Chatverlauf ist schreibgeschützt.",
                             missing_state_title: "Dieser Assistent ist nicht mehr verfügbar",
                             missing_chat_warning:
@@ -1181,6 +1168,7 @@ i18n
                                 version_created: "Version created",
                                 owners_updated: "Owners updated",
                                 admin_tags_updated: "Admin tags updated",
+                                duplicated: "Duplicated",
                                 state_updated: "State updated"
                             }
                         }
@@ -2024,20 +2012,6 @@ i18n
                             keep_chats_action: "Keep its chats",
                             delete_chats_action: "Delete its chats",
                             more_options: "More options",
-                            duplicate: "Create private copy",
-                            duplicate_confirm_title: "Create your own private copy",
-                            duplicate_confirm_message:
-                                'You can keep using "{{title}}" without creating your own copy. Do you still want to create one? Future changes to the original assistant will not be applied to your copy.',
-                            duplicate_confirm_message_deleted:
-                                'The original assistant "{{title}}" is no longer available. If you want to keep using it, you can create your own copy now from the last cached version.',
-                            duplicate_confirm_action: "Create copy",
-                            duplicate_success_title: "Assistant duplicated",
-                            duplicate_success_message: 'The assistant "{{title}}" was duplicated successfully.',
-                            duplicate_failed_title: "Assistant could not be duplicated",
-                            duplicate_failed_default: "An error occurred while duplicating the assistant.",
-                            duplicate_failed_rate_limited: "Too many requests. Please try again later.",
-                            duplicate_failed_forbidden: "You do not have permission to duplicate this assistant.",
-                            duplicate_failed_not_found: "The assistant was not found and cannot be duplicated.",
                             local_badge: "Local",
                             accepted_badge: "Compliant",
                             local_state_title: "This local assistant is deprecated",
@@ -2060,7 +2034,7 @@ i18n
                             deleted_state_body_continue:
                                 "If you want to keep using this setup, save it as your own assistant. You can still inspect previous chats in read-only mode.",
                             discovery_deleted_hint:
-                                "This community assistant was deleted by its creator and is no longer available. The last version only exists locally in this browser and may be lost. Save it now as your own assistant, or only view the old chat history.",
+                                "This community assistant was deleted by its creator and is no longer available. You can still view the previous chat history in read-only mode.",
                             deleted_chat_warning: "This assistant was deleted. The chat history is read-only.",
                             missing_state_title: "This assistant is no longer available",
                             missing_chat_warning:
@@ -3036,20 +3010,6 @@ i18n
                             keep_chats_action: "Sei Chats behaltn",
                             delete_chats_action: "Sei Chats leschn",
                             more_options: "Weitere Optionen",
-                            duplicate: "Private Kopie erstoin",
-                            duplicate_confirm_title: "Eigene private Kopie erstoin",
-                            duplicate_confirm_message:
-                                'Du konnst "{{title}}" aa ohne eigene Kopie weiternutzn. Magst trotzdem a eigene Kopie erstoin? Spätere Änderungen vom ursprünglichen Assistentn wearn ned auf dei Kopie übernomma.',
-                            duplicate_confirm_message_deleted:
-                                'Da ursprüngliche Assistent "{{title}}" is nimmer verfuegbar. Wennst weitermacha mogst, koanst jetz a eigene Kopie aus da zletzt gspeicherten Version erstoin.',
-                            duplicate_confirm_action: "Kopie erstoin",
-                            duplicate_success_title: "Assistent dupliziert",
-                            duplicate_success_message: 'Da Assistent "{{title}}" is erfolgreich dupliziert worn.',
-                            duplicate_failed_title: "Assistent hod ned dupliziert wern kina",
-                            duplicate_failed_default: "Beim Dupliziern vom Assistentn is a Fehler aufgtretn.",
-                            duplicate_failed_rate_limited: "Zvui Anfragen. Bitte probier's spada nomoi.",
-                            duplicate_failed_forbidden: "Du host koa Berechtigung, den Assistentn zum Dupliziern.",
-                            duplicate_failed_not_found: "Da Assistent is ned gfundn worn und ko ned dupliziert wern.",
                             local_badge: "Lokal",
                             pending_review_badge: "Ausstehend",
                             inactive_badge: "Deaktiviert",
@@ -3076,7 +3036,7 @@ i18n
                             deleted_state_body_continue:
                                 "Wennst mit dera Konfiguration weitermacha mogst, speicherst as ois dein eigenen Assistenten. Fruahere Chats koanst weiterhin nur lesend anschaugn.",
                             discovery_deleted_hint:
-                                "Der Community-Assistent is vom Ersteller glascht worn und nimmer verfuegbar. De letzte Version liegt bloß no lokal im Browser und ko verloren geh. Sicherst as jetz ois eigenen Assistenten oder schaust bloß den oidn Chatverlauf o.",
+                                "Der Community-Assistent is vom Ersteller glascht worn und nimmer verfuegbar. Den oidn Chatverlauf konnst weiterhin schreibgschützt oschaun.",
                             deleted_chat_warning: "Da Assistent is glascht worn. Da Chatverlauf is nur lesend.",
                             missing_state_title: "Da Assistent is nimma verfuegbar",
                             missing_chat_warning:
@@ -4056,18 +4016,6 @@ i18n
                             keep_chats_action: "Garder ses conversations",
                             delete_chats_action: "Supprimer ses conversations",
                             more_options: "Plus d'options",
-                            duplicate: "Créer une copie privée",
-                            duplicate_confirm_title: "Créer votre propre copie privée",
-                            duplicate_confirm_message: `Vous pouvez continuer à utiliser "{{title}}" sans créer votre propre copie. Voulez-vous quand même en créer une ? Les modifications futures de l'assistant d'origine ne seront pas appliquées à votre copie.`,
-                            duplicate_confirm_message_deleted: `L'assistant d'origine "{{title}}" n'est plus disponible. Si vous voulez continuer à l'utiliser, vous pouvez créer maintenant votre propre copie à partir de la dernière version en cache.`,
-                            duplicate_confirm_action: "Créer la copie",
-                            duplicate_success_title: "Assistant dupliqué",
-                            duplicate_success_message: `L'assistant "{{title}}" a été dupliqué avec succès.`,
-                            duplicate_failed_title: "L'assistant n'a pas pu être dupliqué",
-                            duplicate_failed_default: "Une erreur est survenue lors de la duplication de l'assistant.",
-                            duplicate_failed_rate_limited: "Trop de requêtes. Veuillez réessayer plus tard.",
-                            duplicate_failed_forbidden: "Vous n'avez pas la permission de dupliquer cet assistant.",
-                            duplicate_failed_not_found: "L'assistant n'a pas été trouvé et ne peut pas être dupliqué.",
                             local_badge: "Local",
                             pending_review_badge: "En attente",
                             inactive_badge: "Inactif",
@@ -4094,7 +4042,7 @@ i18n
                             deleted_state_body_continue:
                                 "Si vous voulez continuer avec cette configuration, enregistrez-la comme votre propre assistant. Vous pouvez encore consulter les anciens chats en lecture seule.",
                             discovery_deleted_hint:
-                                "Cet assistant communautaire a été supprimé par son créateur et n'est plus disponible. La dernière version n'existe plus que localement dans ce navigateur et peut être perdue. Enregistrez-la maintenant comme votre propre assistant, ou consultez seulement l'ancien historique de chat.",
+                                "Cet assistant communautaire a été supprimé par son créateur et n'est plus disponible. Vous pouvez toujours consulter l'ancien historique de chat en lecture seule.",
                             deleted_chat_warning: "Cet assistant a été supprimé. L'historique du chat est en lecture seule.",
                             missing_state_title: "Cet assistant n'est plus disponible",
                             missing_chat_warning:
@@ -5079,20 +5027,6 @@ i18n
                             keep_chats_action: "Зберегти його чати",
                             delete_chats_action: "Видалити його чати",
                             more_options: "Додаткові параметри",
-                            duplicate: "Створити приватну копію",
-                            duplicate_confirm_title: "Створити власну приватну копію",
-                            duplicate_confirm_message:
-                                'Ви можете й далі користуватися "{{title}}" без створення власної копії. Усе ж хочете створити її? Майбутні зміни в оригінальному асистенті не будуть застосовані до вашої копії.',
-                            duplicate_confirm_message_deleted:
-                                'Оригінальний асистент "{{title}}" більше недоступний. Якщо ви хочете й далі ним користуватися, зараз можна створити власну копію з останньої кешованої версії.',
-                            duplicate_confirm_action: "Створити копію",
-                            duplicate_success_title: "Асистента дубльовано",
-                            duplicate_success_message: 'Асистента "{{title}}" успішно дубльовано.',
-                            duplicate_failed_title: "Не вдалося дублювати асистента",
-                            duplicate_failed_default: "Під час дублювання асистента сталася помилка.",
-                            duplicate_failed_rate_limited: "Забагато запитів. Будь ласка, спробуйте пізніше.",
-                            duplicate_failed_forbidden: "У вас немає дозволу на дублювання цього асистента.",
-                            duplicate_failed_not_found: "Асистента не знайдено, дублювання неможливе.",
                             local_badge: "Локальний",
                             pending_review_badge: "Очікує перевірки",
                             inactive_badge: "Неактивний",
@@ -5119,7 +5053,7 @@ i18n
                             deleted_state_body_continue:
                                 "Якщо ви хочете й надалі користуватися цією конфігурацією, збережіть її як власного асистента. Попередні чати все ще можна переглядати лише для читання.",
                             discovery_deleted_hint:
-                                "Цей асистент спільноти був видалений автором і більше недоступний. Остання версія зберігається лише локально в цьому браузері й може бути втрачена. Збережіть її зараз як власного асистента або лише перегляньте стару історію чату.",
+                                "Цей асистент спільноти був видалений автором і більше недоступний. Ви й надалі можете переглядати попередню історію чату в режимі лише для читання.",
                             deleted_chat_warning: "Цей асистент було видалено. Історія чату доступна лише для читання.",
                             missing_state_title: "Цей асистент більше недоступний",
                             missing_chat_warning:

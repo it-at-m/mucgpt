@@ -17,6 +17,7 @@ rollback that resolves an existing snapshot again.
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -301,3 +302,24 @@ async def get_policy_version_config_from_session(
         return None
     row = await session.get(ClassificationPolicyVersion, version_id)
     return None if row is None else ClassificationsConfig.model_validate(row.policy)
+
+
+async def get_policy_version_configs(
+    session: AsyncSession, version_ids: Iterable[int | None]
+) -> dict[int, ClassificationsConfig]:
+    """Load several immutable catalogs by id through one caller-owned session.
+
+    Consumers revalidate a whole selection per request; one statement per
+    distinct snapshot keeps that off the per-document path.
+    """
+    wanted = {version_id for version_id in version_ids if version_id is not None}
+    if not wanted:
+        return {}
+    result = await session.scalars(
+        select(ClassificationPolicyVersion).where(
+            ClassificationPolicyVersion.id.in_(wanted)
+        )
+    )
+    return {
+        row.id: ClassificationsConfig.model_validate(row.policy) for row in result.all()
+    }

@@ -86,10 +86,23 @@ Adding a level is additive and never invalidates stored data; the service logs
 the added ids. Removing a level, changing its rank or retiring it changes what
 stored assignments mean. Those cases are logged at startup, and consumers must
 treat such assignments as unconfigured or unavailable until the affected data is
-classified again. Prefer `supported: false` over deleting a level: existing
-assignments stay readable and only new assignments are blocked, so a retirement
-can be rolled out without invalidating anything. Delete the level id only once
-no stored assignment references it.
+classified again. Documents whose **final** classification uses a removed,
+retired or re-ranked level become unavailable for attachment; historical
+snapshots stay available and the service never substitutes another level. The
+owning user reclassifies such a document by starting a new review and selecting
+a supported replacement, which is recorded with the active snapshot; see
+[Document classification](./documents.md#document-classification). Until then
+the document stays stored but unattachable. Consequently, prepare a catalog
+change before rolling it out: check which documents a removal, retirement or
+rank change affects, because they need an owner review afterwards. The service
+offers no administrative override, and an unattachable document must not be
+mistaken for data loss. Prefer `supported: false` over deleting a level:
+existing assignments stay readable and keep their meaning, and only new
+assignments are blocked. Retirement does not preserve attachment eligibility: a
+document whose **final** classification uses a retired level becomes
+unattachable until its owner reclassifies it, so check affected documents before
+retiring a level. Delete the level id only once no stored assignment references
+it.
 
 ## Level properties
 
@@ -157,8 +170,11 @@ Clients must treat the field as optional and tolerate empty level lists.
   falling back to another level. Prefer `supported: false` over deletion.
 
 `supported: false` keeps a level readable for existing assignments but excludes
-it from new assignments and from processing that requires an explicitly approved
-level.
+it from new final assignments and from processing that requires an explicitly
+approved level. Document uploads are an exception: an unsupported personal-data
+source level may be selected so the owner can remove that data during review.
+The parser and temporary review storage must be approved for every configured
+personal-data source level; see [Document classification](./documents.md#document-classification).
 
 ## Assistant service
 

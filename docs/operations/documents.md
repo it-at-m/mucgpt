@@ -33,6 +33,13 @@ Where:
   the work, not the elapsed time. A parser response larger than
   `documents.parser_response_max_bytes` is reported as an upstream `502`.
 
+The legacy `/v1/parse` endpoint returns extracted text without the owner review
+and classification flow. It is disabled whenever either document classification
+catalog is configured; use the document library workflow instead. Multipart
+uploads may already have been spooled by the ASGI server before application-level
+classification validation, so this gate prevents parser dispatch but is not an
+ingress guarantee that unsupported bytes never reach the service host.
+
 ## Document operation deadlines
 
 The `documents` settings bound document-library ingestion and deletion with
@@ -187,6 +194,75 @@ enabled document guardrails. A stale save is rejected, previous finding offsets
 and decisions are discarded, and the new scan must be reviewed before
 confirmation. The service records whether text was edited and the editor and
 timestamp in review metadata.
+
+### Document classification
+
+The current frontend does not yet send document classifications. When either
+catalog is configured, uploads and review confirmations require an API client
+that supplies the corresponding classification IDs.
+
+When confidentiality and/or personal-data levels are configured in the core
+`classifications` catalogs, the uploader must classify the original document
+before submitting it. Unknown IDs and unsupported confidentiality levels are
+rejected before the parser is called. A known personal-data source level may be
+unsupported: its content can be edited or redacted during review before the
+owner selects a supported final level. The parser and temporary review store
+must therefore be approved for **all configured personal-data source levels**,
+including unsupported ones. Do not configure a level if the deployment cannot
+safely process and temporarily store documents at that level.
+
+After the owner reviews the exact extracted-text revision, they must confirm a
+supported final level for each configured dimension. Source and final IDs are
+stored separately with the document. Confidentiality cannot be lowered during
+review; the personal-data level may change after redaction and owner review.
+Classifications are checked again when publishing and whenever a document is
+attached. Each document retains source and final policy-version references, and
+the database keeps immutable policy snapshots. Source snapshots are kept per
+dimension: a confidentiality replacement does not reinterpret an unchanged
+personal-data assessment, and a dimension configured after upload is recorded
+under the catalog that assessed it. When both dimensions were recorded under the
+same snapshot, the document also carries that shared reference. Cosmetic changes and added
+levels do not invalidate documents. Existing documents remain unclassified after
+migration and must be reviewed when a relevant catalog is enabled. If a
+dimension is disabled and its document text is edited during review, or if the
+recorded catalog snapshot is no longer the active one, that final classification
+is cleared: a stored level is only kept while the snapshot that interpreted it
+is still current, so re-enabling the dimension requires a fresh classification.
+
+Removing, retiring or re-ranking a level blocks the documents whose final
+classification uses it: they stay stored and discoverable but cannot be
+attached, and the service never substitutes another level. The library listing
+reports `attachable` and `classification_issue` (`unclassified`, `removed`,
+`retired`, `reranked`) and a review reports `source_confidentiality_usable`, so
+clients can explain the state without re-implementing catalog policy. The owner
+restores access by starting a new review and selecting a supported replacement
+confidentiality level; after a rank change, confirming the same level again
+under the new rank is enough. The replacement must not be lower than the recorded
+level when the catalog still lists it; when the level was removed entirely,
+any supported level is accepted because the ranks are no longer comparable. The
+replacement is recorded together with the active catalog snapshot, and omitting
+the final confidentiality level in that confirmation selects the replacement
+automatically because both values must match. A pending upload whose recorded
+source confidentiality level became unavailable cannot be published until the
+owner selects a replacement the same way, or cancels the upload. Personal-data
+levels need no explicit reclassification request: the final personal-data level
+may differ from the source, so any supported level can be chosen at the next
+review.
+
+See [Data protection policies](./data-protection-policies.md#catalog-snapshots-and-change-handling)
+for how catalog snapshots, level removal and change impact rules work.
+
+Every pending review text is held in the authenticated owner's private
+PostgreSQL-backed document store. Cancellation of a new upload deletes the
+draft; cancellation of a re-review restores the existing published document.
+Failed cleanup retains a tracked catalog row and storage key for retry rather
+than silently freeing the quota slot. Pending reviews do not expire
+automatically: they remain until the owner cancels or deletes them. Set and
+document your deployment's access controls and retention policy for the parser,
+database, backups, and operational logs; the application does not provide a
+separate remediation TTL. The owner is responsible for ensuring that the final
+classification matches the reviewed text; automated scanning is incomplete and
+cannot prove that personal data has been removed.
 
 For each current sensitive-content finding, the owner can keep it or redact it
 from the extracted text. Redaction also reruns the scan and requires fresh

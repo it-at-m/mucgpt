@@ -62,6 +62,28 @@ class DocumentMetadata(BaseModel):
     path: str = Field(description="Stable model-visible document path.")
     created_at: datetime
     guardrails: DocumentGuardrailsInfo
+    source_confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the original confidentiality level."
+    )
+    source_personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the original personal-data level."
+    )
+    source_policy_version_id: int | None = Field(
+        None,
+        description=(
+            "Immutable policy version used for source classification; null when "
+            "the dimensions were recorded under different versions."
+        ),
+    )
+    confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final confidentiality level."
+    )
+    personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final personal-data level."
+    )
+    final_policy_version_id: int | None = Field(
+        None, description="Immutable policy version used for final classification."
+    )
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -79,6 +101,45 @@ class DocumentLibraryEntry(BaseModel):
     path: str
     created_at: datetime
     guardrails: DocumentGuardrailsInfo
+    source_confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the original confidentiality level."
+    )
+    source_personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the original personal-data level."
+    )
+    source_policy_version_id: int | None = Field(
+        None,
+        description=(
+            "Immutable policy version used for source classification; null when "
+            "the dimensions were recorded under different versions."
+        ),
+    )
+    confidentiality_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final confidentiality level."
+    )
+    personal_data_level_id: str | None = Field(
+        None, description="Stable ID of the confirmed final personal-data level."
+    )
+    final_policy_version_id: int | None = Field(
+        None, description="Immutable policy version used for final classification."
+    )
+    attachable: bool | None = Field(
+        None,
+        description=(
+            "Whether the document may be attached now; null until the document is ready."
+        ),
+    )
+    classification_issue: (
+        Literal["unclassified", "removed", "retired", "reranked"] | None
+    ) = Field(
+        None,
+        description=(
+            "Why a ready document cannot be attached: no classification, a level "
+            "removed from or retired in the active catalog, a source/final rank "
+            "mismatch for confidentiality, or a final personal-data rank that "
+            "changed since it was recorded."
+        ),
+    )
 
 
 class PendingDocumentReviewReference(BaseModel):
@@ -104,6 +165,24 @@ class DocumentReviewSnapshot(BaseModel):
     edited: bool
     edited_by: str | None = None
     edited_at: datetime | None = None
+    source_confidentiality_level_id: str | None = Field(
+        None,
+        description="Original confidentiality level; null when not yet classified.",
+    )
+    source_personal_data_level_id: str | None = Field(
+        None, description="Original personal-data level; null when not yet classified."
+    )
+    source_policy_version_id: int | None = Field(
+        None, description="Historical policy version for the original classification."
+    )
+    source_confidentiality_usable: bool = Field(
+        True,
+        description=(
+            "False when the recorded source confidentiality level was removed, "
+            "retired or re-ranked; the owner must select a supported replacement "
+            "when confirming."
+        ),
+    )
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -119,6 +198,28 @@ class DocumentReviewDecisions(BaseModel):
 
 class DocumentReviewRevision(BaseModel):
     revision: str = Field(min_length=1, max_length=100)
+    source_confidentiality_level_id: str | None = Field(
+        None,
+        description=(
+            "Original confidentiality level. Required when confidentiality is "
+            "configured and the document has no recorded source level, or its "
+            "recorded level is no longer usable."
+        ),
+    )
+    source_personal_data_level_id: str | None = Field(
+        None,
+        description=(
+            "Original personal-data level. Required when the personal-data "
+            "dimension is configured and the document has no recorded source "
+            "level; a recorded level cannot be changed."
+        ),
+    )
+    confidentiality_level_id: str | None = Field(
+        None, description="Owner-confirmed final confidentiality level."
+    )
+    personal_data_level_id: str | None = Field(
+        None, description="Owner-confirmed final personal-data level."
+    )
 
 
 class DocumentReviewTextUpdate(BaseModel):
@@ -938,7 +1039,7 @@ class ClassificationLevelDTO(BaseModel):
     )
     supported: bool = Field(
         True,
-        description="False retires a level without deleting it: existing classifications stay readable, but the level is not offered for new assignments.",
+        description="False keeps existing classifications readable but disallows new final assignments. Document review may accept unsupported personal-data source levels.",
     )
 
 

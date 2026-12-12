@@ -670,8 +670,8 @@ class ClassificationLevelConfig(BaseModel):
     # Fluent icon slug; the frontend maps unknown slugs to its default icon.
     icon: str | None = None
     color: ClassificationColor = "neutral"
-    # False retires a level without deleting it: existing classifications stay
-    # readable, but the level is not offered for new assignments.
+    # False keeps existing classifications readable but disallows new final
+    # assignments. Document review may accept unsupported personal-data sources.
     supported: bool = True
 
     @field_validator("id")

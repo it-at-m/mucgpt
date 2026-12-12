@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
 from config.settings import ParserBackendType, get_settings
 from core.auth import authenticate_user
+from core.classification_policy import current_catalog
 from core.logtools import getLogger
 from parsing.base import ParserBackend, ParserResponseError
 from parsing.factory import get_parser
@@ -39,6 +40,15 @@ async def parse_file(file: UploadFile, user_info=Depends(authenticate_user)) -> 
     if settings.parser_backend == ParserBackendType.NONE or parser is None:
         raise HTTPException(
             status_code=503, detail="Document processing is not enabled."
+        )
+    classifications = current_catalog(settings).config
+    if classifications.confidentiality.levels or classifications.personal_data.levels:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Direct parsing is disabled when document classifications are "
+                "configured. Use the classified document review workflow."
+            ),
         )
     try:
         with fail_after(settings.parse_timeout):

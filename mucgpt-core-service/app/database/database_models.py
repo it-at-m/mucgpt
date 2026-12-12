@@ -5,6 +5,7 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Integer,
     String,
     Text,
@@ -110,6 +111,29 @@ class Document(Base):
     preview_kind: Mapped[str | None] = mapped_column(String, nullable=True)
     storage_key: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False)
+    source_confidentiality_level_id: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )
+    source_personal_data_level_id: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )
+    source_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
+    # Each source dimension keeps the snapshot that gave its level meaning.
+    # ``source_policy_version_id`` stays as the shared snapshot for rows written
+    # before the split and as a compatibility field.
+    source_confidentiality_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
+    source_personal_data_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
+    confidentiality_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    personal_data_level_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    final_policy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classification_policy_versions.id"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

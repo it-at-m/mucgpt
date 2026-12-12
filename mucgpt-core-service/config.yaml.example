@@ -73,7 +73,11 @@ allowed_link_domains: ["*.muenchen.de"]
 # the comparable rank (higher = more sensitive), must be unique per dimension
 # and must never be reused. A dimension that has levels needs at least one
 # with supported: true; supported: false retires a level while keeping
-# existing classifications readable. Values are configured and shown verbatim
+# existing classifications readable. Documents may use unsupported personal-data
+# source levels for review, so the parser and temporary store must be approved for
+# every configured personal-data level. Retiring, removing or re-ranking a
+# confidentiality level blocks affected documents until their owner reclassifies
+# them in a new review. Values are configured and shown verbatim
 # (not translated). Colors are semantic roles (neutral | info | success |
 # warning | danger | brand), not raw color values.
 # Override via MUCGPT_CORE_CLASSIFICATIONS (JSON object). Keys merge with the

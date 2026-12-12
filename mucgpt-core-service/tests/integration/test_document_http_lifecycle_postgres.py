@@ -155,6 +155,12 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
             "preview_kind": "initial_excerpt",
             "path": f"/documents/{document_id}.txt",
             "created_at": metadata["created_at"],
+            "source_confidentiality_level_id": None,
+            "source_personal_data_level_id": None,
+            "source_policy_version_id": 1,
+            "confidentiality_level_id": None,
+            "personal_data_level_id": None,
+            "final_policy_version_id": 1,
         }
         assert metadata["guardrails"]["sensitive_content"]["confirmed_at"]
         assert metadata["created_at"]
@@ -192,7 +198,14 @@ async def test_document_http_lifecycle_survives_restart_and_deletion(
 
         restarted_documents = await harness.client.get("/v1/documents")
         assert restarted_documents.status_code == 200
-        assert restarted_documents.json() == [metadata | {"status": "ready"}]
+        assert restarted_documents.json() == [
+            metadata
+            | {
+                "status": "ready",
+                "attachable": True,
+                "classification_issue": None,
+            }
+        ]
         restarted_stored_document = await FileStoreManager.get_store().aget(
             get_document_namespace(harness.owner.user_id),
             storage_key,

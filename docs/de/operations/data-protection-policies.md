@@ -92,9 +92,13 @@ Stufe, die Änderung ihres Rangs oder das Außerbetriebsetzen ändert die Bedeut
 gespeicherter Zuordnungen. Diese Fälle werden beim Start protokolliert, und
 Consumer müssen solche Zuordnungen als nicht konfiguriert bzw. nicht verfügbar
 behandeln, bis die betroffenen Daten erneut klassifiziert sind. `supported: false`
-ist dem Löschen vorzuziehen: bestehende Zuordnungen bleiben lesbar und nur neue
-Zuordnungen werden blockiert. Eine Stufen-ID erst löschen, wenn keine
-gespeicherte Zuordnung sie mehr referenziert.
+ist dem Löschen vorzuziehen: bestehende Zuordnungen bleiben lesbar und behalten
+ihre Bedeutung, und nur neue Zuordnungen werden blockiert. Das Außerbetriebsetzen
+erhält jedoch nicht die Anhängbarkeit: Ein Dokument, dessen **endgültige**
+Klassifizierung eine außer Betrieb gesetzte Stufe verwendet, wird bis zur
+Neuklassifizierung durch die besitzende Person unanhängbar. Prüfen Sie daher vor
+dem Außerbetriebsetzen einer Stufe die betroffenen Dokumente. Eine Stufen-ID erst
+löschen, wenn keine gespeicherte Zuordnung sie mehr referenziert.
 
 ## Eigenschaften einer Stufe
 
@@ -166,8 +170,20 @@ tolerieren.
   `supported: false` ist dem Löschen vorzuziehen.
 
 `supported: false` hält eine Stufe für bestehende Zuordnungen lesbar, schließt
-sie aber von neuen Zuordnungen und von Verarbeitung aus, die eine ausdrücklich
-freigegebene Stufe voraussetzt.
+sie aber von neuen endgültigen Zuordnungen und von Verarbeitung aus, die eine
+ausdrücklich freigegebene Stufe voraussetzt. Bei Dokumenten darf eine nicht
+unterstützte personenbezogene Ausgangsstufe für die Prüfung ausgewählt werden,
+damit die besitzende Person die Daten entfernen kann. Parser und temporärer
+Prüfspeicher müssen für alle konfigurierten personenbezogenen Ausgangsstufen
+freigegeben sein; siehe [Dokumentklassifizierung](./documents.md#dokumentklassifizierung).
+
+Entfernen, Umrangieren oder Außerbetriebsetzen einer Vertraulichkeitsstufe macht
+betroffene Dokumente bis zur Neuklassifizierung durch die besitzende Person
+unanhängbar. Die Neuklassifizierung erfolgt über eine neue Prüfung mit einer
+unterstützten Ersatzstufe; ein administrativer Override existiert nicht, und ein
+nicht anhängbares Dokument ist kein Datenverlust. Bereiten Sie solche
+Katalogänderungen daher vor und prüfen Sie vorab, welche Dokumente betroffen
+sind; siehe [Dokumentklassifizierung](./documents.md#dokumentklassifizierung).
 
 ## Assistant-Service
 

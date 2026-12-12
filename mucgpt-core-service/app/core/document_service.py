@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import monotonic
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from anyio import (
@@ -23,11 +23,17 @@ from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import (
+    ClassificationsConfig,
     DocumentConfig,
     SensitiveContentGuardrailConfig,
     get_settings,
 )
 from core.auth_models import AuthenticationResult
+from core.classification_policy import (
+    current_catalog,
+    get_policy_version_config,
+    get_policy_version_configs,
+)
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
     delete_document_key,
@@ -85,6 +91,21 @@ class EmptyDocumentExtractionError(InvalidDocumentTextError):
 
 class DocumentProcessingDisabledError(RuntimeError):
     """No extraction backend is configured."""
+
+
+class DocumentClassificationError(ValueError):
+    """A required source or final document classification is disallowed."""
+
+    def __init__(self, message: str, *, reason: str | None = None) -> None:
+        super().__init__(message)
+        # Machine-readable cause for clients that must explain the state without
+        # re-implementing catalog policy (see ``document_classification_issue``).
+        self.reason = reason
+
+
+# Why a stored classification no longer permits attaching a document. Clients
+# use this instead of re-deriving catalog policy from the level ids.
+DocumentClassificationIssue = Literal["unclassified", "removed", "retired", "reranked"]
 
 
 class DocumentStorageError(RuntimeError):
@@ -344,6 +365,12 @@ class SelectedDocument:
     path: str
     created_at: datetime
     guardrails: DocumentGuardrails = DocumentGuardrails()
+    source_confidentiality_level_id: str | None = None
+    source_personal_data_level_id: str | None = None
+    source_policy_version_id: int | None = None
+    confidentiality_level_id: str | None = None
+    personal_data_level_id: str | None = None
+    final_policy_version_id: int | None = None
     storage_key: str | None = field(default=None, repr=False)
     text_snapshot: str | None = field(default=None, repr=False)
 
@@ -367,6 +394,13 @@ class DocumentReviewSnapshot:
     edited: bool
     edited_by: str | None = None
     edited_at: datetime | None = None
+    source_confidentiality_level_id: str | None = None
+    source_personal_data_level_id: str | None = None
+    source_policy_version_id: int | None = None
+    # False when the recorded source confidentiality level can no longer be
+    # confirmed (removed, retired or re-ranked) and the owner must pick a
+    # supported replacement at confirmation.
+    source_confidentiality_usable: bool = True
 
 
 def document_review_revision(
@@ -383,6 +417,341 @@ def document_review_revision(
         sort_keys=True,
     )
     return "r1-" + hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _classification_levels(dimension: str, config: ClassificationsConfig | None = None):
+    """Read configured levels, tolerating older injected test settings objects."""
+    if config is None:
+        settings = get_settings()
+        classifications = getattr(settings, "classifications", None)
+    else:
+        classifications = config
+    scheme = getattr(classifications, dimension, None)
+    levels = getattr(scheme, "levels", None)
+    return levels if isinstance(levels, list) else []
+
+
+def _find_classification_level(
+    dimension: str,
+    level_id: str | None,
+    config: ClassificationsConfig | None = None,
+):
+    """Return the configured level or ``None`` without raising."""
+    if not level_id:
+        return None
+    return next(
+        (
+            item
+            for item in _classification_levels(dimension, config)
+            if item.id == level_id
+        ),
+        None,
+    )
+
+
+def _classification_level(
+    dimension: str,
+    level_id: str | None,
+    config: ClassificationsConfig | None = None,
+):
+    """Resolve a configured level, enforcing that unconfigured dimensions stay unset."""
+    if not _classification_levels(dimension, config):
+        return None
+    if not level_id:
+        raise DocumentClassificationError(
+            f"A {dimension} classification is required.", reason="unclassified"
+        )
+    level = _find_classification_level(dimension, level_id, config)
+    if level is None:
+        raise DocumentClassificationError(
+            f"The selected {dimension} classification is unknown.", reason="removed"
+        )
+    return level
+
+
+def _recorded_source_confidentiality_is_usable(
+    level_id: str,
+    *,
+    config: ClassificationsConfig | None,
+    source_config: ClassificationsConfig | None,
+) -> bool:
+    """Whether a recorded source confidentiality level still means the same thing.
+
+    A level the active catalog no longer offers, has retired, or has re-ranked
+    can no longer be confirmed again: the owner must reclassify the document.
+    """
+    current = _find_classification_level("confidentiality", level_id, config)
+    if current is None or not current.supported:
+        return False
+    recorded = _find_classification_level("confidentiality", level_id, source_config)
+    return recorded is None or recorded.value == current.value
+
+
+def _replacement_source_confidentiality(
+    *,
+    recorded_level_id: str,
+    requested_level_id: str | None,
+    config: ClassificationsConfig | None,
+) -> str:
+    """Resolve the owner-chosen replacement for an unusable source level.
+
+    The owner must choose the replacement explicitly; the service never selects
+    one. A level that the active catalog still contains must not be lowered.
+    """
+    if requested_level_id is None:
+        raise DocumentClassificationError(
+            "The recorded confidentiality classification is no longer available. "
+            "Select a supported confidentiality classification again."
+        )
+    replacement = _find_classification_level(
+        "confidentiality", requested_level_id, config
+    )
+    if replacement is None:
+        raise DocumentClassificationError(
+            "The selected confidentiality classification is unknown."
+        )
+    if not replacement.supported:
+        raise DocumentClassificationError(
+            "The replacement confidentiality classification is not supported."
+        )
+    recorded = _find_classification_level("confidentiality", recorded_level_id, config)
+    if recorded is not None and replacement.value < recorded.value:
+        raise DocumentClassificationError(
+            "The replacement confidentiality classification cannot be lower than the "
+            "recorded confidentiality level."
+        )
+    return replacement.id
+
+
+def _validate_source_classifications(
+    confidentiality_level_id: str | None,
+    personal_data_level_id: str | None,
+    *,
+    allow_retired_confidentiality: bool = False,
+    config: ClassificationsConfig | None = None,
+    confidentiality_config: ClassificationsConfig | None = None,
+    personal_data_config: ClassificationsConfig | None = None,
+) -> tuple[str | None, str | None]:
+    """Validate classifications before any source bytes are sent to the parser."""
+    confidentiality = _classification_level(
+        "confidentiality", confidentiality_level_id, confidentiality_config or config
+    )
+    if (
+        confidentiality is not None
+        and not confidentiality.supported
+        and not allow_retired_confidentiality
+    ):
+        raise DocumentClassificationError(
+            "The source confidentiality classification is not supported.",
+            reason="retired",
+        )
+
+    personal_data = _classification_level(
+        "personal_data", personal_data_level_id, personal_data_config or config
+    )
+    # Unsupported personal data may be removed during review. The final level
+    # must still be supported before the document can be published or attached.
+    return (
+        confidentiality.id if confidentiality is not None else None,
+        personal_data.id if personal_data is not None else None,
+    )
+
+
+def _validate_final_classifications(
+    *,
+    source_confidentiality_level_id: str | None,
+    source_personal_data_level_id: str | None,
+    confidentiality_level_id: str | None,
+    personal_data_level_id: str | None,
+    allow_retired_source: bool = False,
+    config: ClassificationsConfig | None = None,
+    source_confidentiality_config: ClassificationsConfig | None = None,
+    source_personal_data_config: ClassificationsConfig | None = None,
+    final_config: ClassificationsConfig | None = None,
+) -> tuple[str | None, str | None, str | None, str | None]:
+    """Validate the source snapshots and supported final levels under active policy.
+
+    Each source dimension is resolved under the snapshot that recorded it.
+    ``final_config`` is the snapshot a stored final classification was recorded
+    under. Supplying it lets callers detect a final level whose rank changed
+    even though its id and ``supported`` flag did not.
+    """
+    source_confidentiality_config = source_confidentiality_config or config
+    source_personal_data_config = source_personal_data_config or config
+    # A snapshot recorded before a dimension was configured cannot interpret a
+    # level that only exists in the active catalog.
+    if not _classification_levels(
+        "confidentiality", source_confidentiality_config
+    ) and _classification_levels("confidentiality", config):
+        source_confidentiality_config = config
+    if not _classification_levels(
+        "personal_data", source_personal_data_config
+    ) and _classification_levels("personal_data", config):
+        source_personal_data_config = config
+    source_confidentiality, source_personal_data = _validate_source_classifications(
+        source_confidentiality_level_id,
+        source_personal_data_level_id,
+        allow_retired_confidentiality=allow_retired_source,
+        confidentiality_config=source_confidentiality_config,
+        personal_data_config=source_personal_data_config,
+    )
+    confidentiality_levels = _classification_levels("confidentiality", config)
+    confidentiality = _find_classification_level(
+        "confidentiality", confidentiality_level_id, config
+    )
+    if confidentiality is not None:
+        if not confidentiality.supported:
+            raise DocumentClassificationError(
+                "The final confidentiality classification is not supported.",
+                reason="retired",
+            )
+        source = _classification_level(
+            "confidentiality", source_confidentiality, source_confidentiality_config
+        )
+        if source is None:
+            raise DocumentClassificationError(
+                "A source confidentiality classification is required.",
+                reason="unclassified",
+            )
+        if confidentiality.id != source.id:
+            raise DocumentClassificationError(
+                "Confidentiality cannot be changed during document review."
+            )
+        if confidentiality.value != source.value:
+            raise DocumentClassificationError(
+                "The source confidentiality level changed meaning; classify the "
+                "document again before it can be published.",
+                reason="reranked",
+            )
+    elif confidentiality_levels:
+        if confidentiality_level_id is not None:
+            raise DocumentClassificationError(
+                "The selected confidentiality classification is unknown.",
+                reason="removed",
+            )
+        raise DocumentClassificationError(
+            "A final confidentiality classification is required.",
+            reason="unclassified",
+        )
+
+    personal_data = _find_classification_level(
+        "personal_data", personal_data_level_id, config
+    )
+    if personal_data is not None and not personal_data.supported:
+        raise DocumentClassificationError(
+            "The final personal-data classification is not supported.",
+            reason="retired",
+        )
+    if personal_data is not None and final_config is not None:
+        # The final personal-data level may differ from the source, so its
+        # meaning can only be compared with the snapshot that recorded it.
+        recorded_personal_data = _find_classification_level(
+            "personal_data", personal_data.id, final_config
+        )
+        if (
+            recorded_personal_data is not None
+            and recorded_personal_data.value != personal_data.value
+        ):
+            raise DocumentClassificationError(
+                "The recorded personal-data classification changed meaning; "
+                "classify the document again before it can be attached.",
+                reason="reranked",
+            )
+    if _classification_levels("personal_data", config) and personal_data is None:
+        if personal_data_level_id is not None:
+            raise DocumentClassificationError(
+                "The selected personal-data classification is unknown.",
+                reason="removed",
+            )
+        raise DocumentClassificationError(
+            "A final personal-data classification is required.",
+            reason="unclassified",
+        )
+    return (
+        source_confidentiality,
+        source_personal_data,
+        confidentiality.id if confidentiality is not None else None,
+        personal_data.id if personal_data is not None else None,
+    )
+
+
+def _source_snapshot_ids(row: Document) -> tuple[int | None, int | None]:
+    """The snapshot ids that give each recorded source level its meaning."""
+    shared = row.source_policy_version_id
+    return (
+        row.source_confidentiality_policy_version_id or shared,
+        row.source_personal_data_policy_version_id or shared,
+    )
+
+
+def _resolve_source_snapshot(
+    *,
+    dimension: str,
+    level_id: str | None,
+    recorded_version_id: int | None,
+    recorded_config: ClassificationsConfig | None,
+    active_version_id: int | None,
+    active_config: ClassificationsConfig | None,
+) -> tuple[int | None, ClassificationsConfig | None]:
+    """Pick the snapshot that gives one recorded source level its meaning.
+
+    The snapshot a level was recorded under wins even when the active catalog
+    re-ranked the same id. Only when that snapshot cannot interpret the id at
+    all does the active snapshot take over; a level no catalog knows is refused
+    instead of being guessed.
+    """
+    if level_id is None:
+        return recorded_version_id, recorded_config or active_config
+    if _find_classification_level(dimension, level_id, recorded_config) is not None:
+        return recorded_version_id, recorded_config
+    if _find_classification_level(dimension, level_id, active_config) is not None:
+        return active_version_id, active_config
+    if not _classification_levels(
+        dimension, recorded_config
+    ) and not _classification_levels(dimension, active_config):
+        # A disabled dimension cannot constrain its ids; keep what was recorded.
+        return recorded_version_id, recorded_config or active_config
+    raise DocumentClassificationError(
+        "A recorded source classification is no longer available in the active "
+        "catalog. Restore the level before this document can be published.",
+        reason="removed",
+    )
+
+
+def document_classification_issue(
+    *,
+    source_confidentiality_level_id: str | None,
+    source_personal_data_level_id: str | None,
+    confidentiality_level_id: str | None,
+    personal_data_level_id: str | None,
+    config: ClassificationsConfig | None = None,
+    source_confidentiality_config: ClassificationsConfig | None = None,
+    source_personal_data_config: ClassificationsConfig | None = None,
+    final_config: ClassificationsConfig | None = None,
+) -> DocumentClassificationIssue | None:
+    """Why a stored classification blocks attachment, or ``None`` when usable.
+
+    Uses the same validation the attach path enforces, so clients never have to
+    re-derive catalog policy from the level ids.
+    """
+    try:
+        _validate_final_classifications(
+            source_confidentiality_level_id=source_confidentiality_level_id,
+            source_personal_data_level_id=source_personal_data_level_id,
+            confidentiality_level_id=confidentiality_level_id,
+            personal_data_level_id=personal_data_level_id,
+            allow_retired_source=True,
+            config=config,
+            source_confidentiality_config=source_confidentiality_config,
+            source_personal_data_config=source_personal_data_config,
+            final_config=final_config,
+        )
+    except DocumentClassificationError as exc:
+        reason = exc.reason
+        if reason in {"unclassified", "removed", "retired", "reranked"}:
+            return reason
+        return "unclassified"
+    return None
 
 
 def _redact_occurrences(
@@ -439,6 +808,16 @@ class LibraryDocument:
     status: str
     created_at: datetime
     guardrails: DocumentGuardrails = DocumentGuardrails()
+    source_confidentiality_level_id: str | None = None
+    source_personal_data_level_id: str | None = None
+    source_policy_version_id: int | None = None
+    confidentiality_level_id: str | None = None
+    personal_data_level_id: str | None = None
+    final_policy_version_id: int | None = None
+    # Attachment state, computed from the stored classification under the active
+    # catalog. ``None`` for entries that cannot be attached yet by status.
+    attachable: bool | None = None
+    classification_issue: DocumentClassificationIssue | None = None
 
 
 def _selected_document(row: Document) -> SelectedDocument:
@@ -456,6 +835,12 @@ def _selected_document(row: Document) -> SelectedDocument:
         path=get_document_path(row.id),
         created_at=row.created_at,
         guardrails=_stored_guardrails(row),
+        source_confidentiality_level_id=row.source_confidentiality_level_id,
+        source_personal_data_level_id=row.source_personal_data_level_id,
+        source_policy_version_id=row.source_policy_version_id,
+        confidentiality_level_id=row.confidentiality_level_id,
+        personal_data_level_id=row.personal_data_level_id,
+        final_policy_version_id=row.final_policy_version_id,
         storage_key=row.storage_key,
     )
 
@@ -479,22 +864,77 @@ class DocumentLibraryService:
         """List metadata in catalog order without accessing filesystem bodies."""
         async with self.session_factory() as session:
             rows = await DocumentRepository(session).list_documents(user_info.user_id)
-            return [
-                LibraryDocument(
-                    id=row.id,
-                    filename=row.filename,
-                    mime_type=row.mime_type,
-                    original_size=row.original_size,
-                    text_length=row.text_length if row.status == "ready" else None,
-                    preview=row.preview if row.status == "ready" else None,
-                    preview_kind=row.preview_kind if row.status == "ready" else None,
-                    path=get_document_path(row.id),
-                    status=row.status,
-                    created_at=row.created_at,
-                    guardrails=_stored_guardrails(row),
+            policy = current_catalog(get_settings())
+            snapshot_configs = await get_policy_version_configs(
+                session,
+                {
+                    version_id
+                    for row in rows
+                    for version_id in (
+                        *_source_snapshot_ids(row),
+                        row.final_policy_version_id,
+                    )
+                },
+            )
+            documents: list[LibraryDocument] = []
+            for row in rows:
+                attachable: bool | None = None
+                issue: DocumentClassificationIssue | None = None
+                if row.status == "ready":
+                    (source_confidentiality_version, source_personal_data_version) = (
+                        _source_snapshot_ids(row)
+                    )
+                    issue = document_classification_issue(
+                        source_confidentiality_level_id=(
+                            row.source_confidentiality_level_id
+                        ),
+                        source_personal_data_level_id=(
+                            row.source_personal_data_level_id
+                        ),
+                        confidentiality_level_id=row.confidentiality_level_id,
+                        personal_data_level_id=row.personal_data_level_id,
+                        config=policy.config,
+                        source_confidentiality_config=(
+                            snapshot_configs.get(source_confidentiality_version)
+                            or policy.config
+                        ),
+                        source_personal_data_config=(
+                            snapshot_configs.get(source_personal_data_version)
+                            or policy.config
+                        ),
+                        final_config=snapshot_configs.get(row.final_policy_version_id),
+                    )
+                    attachable = issue is None
+                documents.append(
+                    LibraryDocument(
+                        id=row.id,
+                        filename=row.filename,
+                        mime_type=row.mime_type,
+                        original_size=row.original_size,
+                        text_length=row.text_length if row.status == "ready" else None,
+                        preview=row.preview if row.status == "ready" else None,
+                        preview_kind=row.preview_kind
+                        if row.status == "ready"
+                        else None,
+                        path=get_document_path(row.id),
+                        status=row.status,
+                        created_at=row.created_at,
+                        guardrails=_stored_guardrails(row),
+                        source_confidentiality_level_id=(
+                            row.source_confidentiality_level_id
+                        ),
+                        source_personal_data_level_id=(
+                            row.source_personal_data_level_id
+                        ),
+                        source_policy_version_id=row.source_policy_version_id,
+                        confidentiality_level_id=row.confidentiality_level_id,
+                        personal_data_level_id=row.personal_data_level_id,
+                        final_policy_version_id=row.final_policy_version_id,
+                        attachable=attachable,
+                        classification_issue=issue,
+                    )
                 )
-                for row in rows
-            ]
+            return documents
 
     async def delete_document(
         self, user_info: AuthenticationResult, document_id: str
@@ -599,15 +1039,25 @@ class DocumentIngestionService:
         user_info: AuthenticationResult,
         file: UploadFile,
         confirmation: str | None = None,
+        source_confidentiality_level_id: str | None = None,
+        source_personal_data_level_id: str | None = None,
     ) -> SelectedDocument | PendingDocumentReviewReference:
         async with document_deadline(self.settings.ingestion_timeout, "ingestion"):
-            return await self._ingest_document(user_info, file, confirmation)
+            return await self._ingest_document(
+                user_info,
+                file,
+                confirmation,
+                source_confidentiality_level_id,
+                source_personal_data_level_id,
+            )
 
     async def _ingest_document(
         self,
         user_info: AuthenticationResult,
         file: UploadFile,
         confirmation: str | None = None,
+        source_confidentiality_level_id: str | None = None,
+        source_personal_data_level_id: str | None = None,
     ) -> SelectedDocument | PendingDocumentReviewReference:
         """Reserve -> parse -> validate/excerpt -> store -> publish ready metadata.
 
@@ -620,6 +1070,14 @@ class DocumentIngestionService:
             raise InvalidDocumentUploadError(
                 "A filename of at most 255 characters is required"
             )
+        policy = current_catalog(get_settings())
+        source_confidentiality_level_id, source_personal_data_level_id = (
+            _validate_source_classifications(
+                source_confidentiality_level_id,
+                source_personal_data_level_id,
+                config=policy.config,
+            )
+        )
         # Xberg owns supported-format detection. Browser MIME types may be absent,
         # generic, or inaccurate; retain them for display rather than reject files.
         mime_type = (file.content_type or "").split(";", 1)[0].strip().lower()
@@ -651,6 +1109,11 @@ class DocumentIngestionService:
                             mime_type=mime_type,
                             original_size=original_size,
                             document_id=reserved_id,
+                            source_confidentiality_level_id=source_confidentiality_level_id,
+                            source_personal_data_level_id=source_personal_data_level_id,
+                            source_policy_version_id=policy.version_id,
+                            source_confidentiality_policy_version_id=policy.version_id,
+                            source_personal_data_policy_version_id=policy.version_id,
                         )
                         document_id = document.id
 
@@ -700,6 +1163,9 @@ class DocumentIngestionService:
                     "edit_history": [],
                     "decisions_revision": revision if not occurrences else None,
                     "previous": None,
+                    "source_confidentiality_level_id": source_confidentiality_level_id,
+                    "source_personal_data_level_id": source_personal_data_level_id,
+                    "source_policy_version_id": policy.version_id,
                 }
                 # Record the planned key before its body exists: a hard kill between
                 # the write and review publication must stay discoverable from the
@@ -1037,7 +1503,16 @@ class DocumentReviewService:
                     "guardrails": row.guardrails,
                     "retired_storage_keys": row.retired_storage_keys or [],
                 },
+                "source_confidentiality_level_id": row.source_confidentiality_level_id,
+                "source_personal_data_level_id": row.source_personal_data_level_id,
+                "source_policy_version_id": row.source_policy_version_id,
             }
+            # Resolve policy metadata before the transition commits. A lookup
+            # failure here leaves the document ready instead of pending with a
+            # response the owner never received.
+            source_confidentiality_usable = await self._source_confidentiality_usable(
+                row
+            )
             async with self.session_factory.begin() as session:
                 if not await DocumentRepository(session).record_retired_storage_key(
                     user_info.user_id, document_id, draft_key
@@ -1063,7 +1538,14 @@ class DocumentReviewService:
                 # Keep the immutable draft across an ambiguous commit: if the
                 # transaction landed, review_state points at this exact object.
                 raise
-            return self._snapshot(row.id, row.filename, text, state, original_text=text)
+            return self._snapshot(
+                row.id,
+                row.filename,
+                text,
+                state,
+                original_text=text,
+                source_confidentiality_usable=source_confidentiality_usable,
+            )
 
     async def get_review(
         self, user_info: AuthenticationResult, document_id: str
@@ -1206,6 +1688,7 @@ class DocumentReviewService:
                 updated_text,
                 state,
                 original_text=snapshot.original_text,
+                source_confidentiality_usable=(snapshot.source_confidentiality_usable),
             )
 
     async def submit_decisions(
@@ -1345,6 +1828,7 @@ class DocumentReviewService:
                     if redacted_indices and state.get("mode") == "new"
                     else text.original_text
                 ),
+                source_confidentiality_usable=text.source_confidentiality_usable,
             )
 
     async def confirm(
@@ -1352,6 +1836,11 @@ class DocumentReviewService:
         user_info: AuthenticationResult,
         document_id: str,
         revision: str,
+        *,
+        source_confidentiality_level_id: str | None = None,
+        source_personal_data_level_id: str | None = None,
+        confidentiality_level_id: str | None = None,
+        personal_data_level_id: str | None = None,
     ) -> SelectedDocument:
         document_id = str(UUID(document_id))
         await self._get_owned_row(user_info.user_id, document_id)
@@ -1364,17 +1853,243 @@ class DocumentReviewService:
                 )
             if row is None:
                 raise DocumentUnavailableError("Document is unavailable.")
+            policy = current_catalog(get_settings())
+            recorded_confidentiality_version, recorded_personal_data_version = (
+                _source_snapshot_ids(row)
+            )
+            recorded_confidentiality_config = (
+                await get_policy_version_config(
+                    self.session_factory, recorded_confidentiality_version
+                )
+                or policy.config
+            )
+            recorded_personal_data_config = (
+                await get_policy_version_config(
+                    self.session_factory, recorded_personal_data_version
+                )
+                or policy.config
+            )
             if row.status == "ready":
                 sensitive = (row.guardrails or {}).get("sensitive_content", {})
                 if sensitive.get("review_revision") == revision:
+                    if (
+                        row.source_confidentiality_level_id is not None
+                        and source_confidentiality_level_id is not None
+                        and source_confidentiality_level_id
+                        != row.source_confidentiality_level_id
+                    ) or (
+                        row.source_personal_data_level_id is not None
+                        and source_personal_data_level_id is not None
+                        and source_personal_data_level_id
+                        != row.source_personal_data_level_id
+                    ):
+                        raise DocumentClassificationError(
+                            "Source classifications cannot be changed on retry."
+                        )
+                    # A dimension that was not configured at publication stored
+                    # no level and ignored the submitted one. Replaying the same
+                    # request must ignore it as well instead of reporting a
+                    # conflict over a value the confirmation never applied.
+                    requested_confidentiality = (
+                        row.confidentiality_level_id
+                        if confidentiality_level_id is None
+                        or row.confidentiality_level_id is None
+                        else confidentiality_level_id
+                    )
+                    requested_personal_data = (
+                        row.personal_data_level_id
+                        if personal_data_level_id is None
+                        or row.personal_data_level_id is None
+                        else personal_data_level_id
+                    )
+                    if (
+                        requested_confidentiality,
+                        requested_personal_data,
+                    ) != (
+                        row.confidentiality_level_id,
+                        row.personal_data_level_id,
+                    ):
+                        raise DocumentReviewConflictError(
+                            "The document was already published with different classifications."
+                        )
+                    # A replay of the committed confirmation is idempotent. It
+                    # must not fail because this replica's catalog moved on after
+                    # publication; current policy is enforced on attachment.
                     return _selected_document(row)
             if row.status != "pending_review" or not row.review_state:
                 raise DocumentReviewUnavailableError("Document has no pending review.")
             state = dict(row.review_state or {})
+            confidentiality_configured = bool(
+                _classification_levels("confidentiality", policy.config)
+            )
+            personal_data_configured = bool(
+                _classification_levels("personal_data", policy.config)
+            )
+            source_confidentiality = (
+                row.source_confidentiality_level_id
+                if row.source_confidentiality_level_id is not None
+                else source_confidentiality_level_id
+            )
+            source_personal_data = (
+                row.source_personal_data_level_id
+                if row.source_personal_data_level_id is not None
+                else source_personal_data_level_id
+            )
+            if (
+                row.source_personal_data_level_id is not None
+                and source_personal_data_level_id is not None
+                and source_personal_data_level_id != row.source_personal_data_level_id
+            ):
+                raise DocumentClassificationError(
+                    "Source classifications cannot be changed during review."
+                )
+            reclassified_source = (
+                confidentiality_configured
+                and row.source_confidentiality_level_id is not None
+                and not _recorded_source_confidentiality_is_usable(
+                    row.source_confidentiality_level_id,
+                    config=policy.config,
+                    source_config=recorded_confidentiality_config,
+                )
+            )
+            if reclassified_source:
+                # A removed, retired or re-ranked level cannot stay authoritative.
+                # The owner selects a supported replacement; the service never
+                # substitutes one on its own.
+                source_confidentiality = _replacement_source_confidentiality(
+                    recorded_level_id=row.source_confidentiality_level_id,
+                    requested_level_id=source_confidentiality_level_id,
+                    config=policy.config,
+                )
+                if confidentiality_level_id is None:
+                    # The confirmed final level must equal the source, so the
+                    # replacement also decides it.
+                    confidentiality_level_id = source_confidentiality
+            elif (
+                row.source_confidentiality_level_id is not None
+                and source_confidentiality_level_id is not None
+                and source_confidentiality_level_id
+                != row.source_confidentiality_level_id
+            ):
+                raise DocumentClassificationError(
+                    "Source classifications cannot be changed during review."
+                )
+            # Each source dimension keeps the snapshot that gave its level
+            # meaning. A dimension assessed for the first time (or reclassified
+            # under a replacement) belongs to the active catalog; an unchanged
+            # one keeps its own snapshot even if the active catalog re-ranked it.
+            if reclassified_source or (
+                row.source_confidentiality_level_id is None
+                and source_confidentiality is not None
+            ):
+                confirmed_confidentiality_version = policy.version_id
+                confirmed_confidentiality_config = policy.config
+            else:
+                (
+                    confirmed_confidentiality_version,
+                    confirmed_confidentiality_config,
+                ) = _resolve_source_snapshot(
+                    dimension="confidentiality",
+                    level_id=row.source_confidentiality_level_id,
+                    recorded_version_id=recorded_confidentiality_version,
+                    recorded_config=recorded_confidentiality_config,
+                    active_version_id=policy.version_id,
+                    active_config=policy.config,
+                )
+            if (
+                row.source_personal_data_level_id is None
+                and source_personal_data is not None
+            ):
+                confirmed_personal_data_version = policy.version_id
+                confirmed_personal_data_config = policy.config
+            else:
+                (
+                    confirmed_personal_data_version,
+                    confirmed_personal_data_config,
+                ) = _resolve_source_snapshot(
+                    dimension="personal_data",
+                    level_id=row.source_personal_data_level_id,
+                    recorded_version_id=recorded_personal_data_version,
+                    recorded_config=recorded_personal_data_config,
+                    active_version_id=policy.version_id,
+                    active_config=policy.config,
+                )
+            if confirmed_confidentiality_version is None:
+                confirmed_confidentiality_version = confirmed_personal_data_version
+            if confirmed_personal_data_version is None:
+                confirmed_personal_data_version = confirmed_confidentiality_version
+            if confirmed_confidentiality_version is None:
+                # Nothing was recorded or supplied; keep the active marker.
+                confirmed_confidentiality_version = policy.version_id
+                confirmed_personal_data_version = policy.version_id
+            # The shared reference keeps its meaning only while both dimensions
+            # were recorded under the same snapshot.
+            confirmed_source_policy_version_id = (
+                confirmed_confidentiality_version
+                if confirmed_confidentiality_version == confirmed_personal_data_version
+                else None
+            )
             snapshot = await self._load_snapshot(user_info.user_id, row)
             if snapshot.revision != revision:
                 raise DocumentReviewConflictError(
                     "The document changed. Review the updated text."
+                )
+            text_changed = (
+                state.get("mode") == "manual"
+                and snapshot.text != snapshot.original_text
+            )
+            # A preserved final level is only interpretable under the snapshot
+            # that recorded it. When the catalog moved on (for example because a
+            # dimension was disabled), the stale value is not carried over.
+            final_snapshot_matches = row.final_policy_version_id == policy.version_id
+            (
+                source_confidentiality,
+                source_personal_data,
+                confidentiality_level_id,
+                personal_data_level_id,
+            ) = _validate_final_classifications(
+                source_confidentiality_level_id=source_confidentiality,
+                source_personal_data_level_id=source_personal_data,
+                confidentiality_level_id=(
+                    confidentiality_level_id
+                    if confidentiality_level_id is not None
+                    else row.confidentiality_level_id
+                    if confidentiality_configured
+                    and not text_changed
+                    and final_snapshot_matches
+                    else None
+                ),
+                personal_data_level_id=(
+                    personal_data_level_id
+                    if personal_data_level_id is not None
+                    else row.personal_data_level_id
+                    if personal_data_configured
+                    and not text_changed
+                    and final_snapshot_matches
+                    else None
+                ),
+                allow_retired_source=(row.source_confidentiality_level_id is not None),
+                config=policy.config,
+                source_confidentiality_config=confirmed_confidentiality_config,
+                source_personal_data_config=confirmed_personal_data_config,
+            )
+            if not confidentiality_configured:
+                source_confidentiality = (
+                    row.source_confidentiality_level_id or source_confidentiality
+                )
+                confidentiality_level_id = (
+                    None
+                    if text_changed or not final_snapshot_matches
+                    else row.confidentiality_level_id or confidentiality_level_id
+                )
+            if not personal_data_configured:
+                source_personal_data = (
+                    row.source_personal_data_level_id or source_personal_data
+                )
+                personal_data_level_id = (
+                    None
+                    if text_changed or not final_snapshot_matches
+                    else row.personal_data_level_id or personal_data_level_id
                 )
             if snapshot.occurrences and state.get("decisions_revision") != revision:
                 raise InvalidDocumentReviewDecisionsError(
@@ -1549,6 +2264,18 @@ class DocumentReviewService:
                         preview=preview,
                         guardrails=guardrails,
                         retired_storage_keys=retired,
+                        source_confidentiality_level_id=source_confidentiality,
+                        source_personal_data_level_id=source_personal_data,
+                        source_policy_version_id=confirmed_source_policy_version_id,
+                        source_confidentiality_policy_version_id=(
+                            confirmed_confidentiality_version
+                        ),
+                        source_personal_data_policy_version_id=(
+                            confirmed_personal_data_version
+                        ),
+                        confidentiality_level_id=confidentiality_level_id,
+                        personal_data_level_id=personal_data_level_id,
+                        final_policy_version_id=policy.version_id,
                     ):
                         raise DocumentReviewConflictError(
                             "Document could not be published. Review it again."
@@ -1604,6 +2331,12 @@ class DocumentReviewService:
                         guardrails["sensitive_content"]
                     )
                 ),
+                source_confidentiality_level_id=source_confidentiality,
+                source_personal_data_level_id=source_personal_data,
+                source_policy_version_id=confirmed_source_policy_version_id,
+                confidentiality_level_id=confidentiality_level_id,
+                personal_data_level_id=personal_data_level_id,
+                final_policy_version_id=policy.version_id,
                 storage_key=publish_key,
             )
 
@@ -1769,7 +2502,34 @@ class DocumentReviewService:
                     "Original review text is unavailable"
                 ) from exc
         return self._snapshot(
-            row.id, row.filename, text, state, original_text=original_text
+            row.id,
+            row.filename,
+            text,
+            state,
+            original_text=original_text,
+            source_confidentiality_usable=await self._source_confidentiality_usable(
+                row
+            ),
+        )
+
+    async def _source_confidentiality_usable(self, row: Document) -> bool:
+        """Whether the recorded source confidentiality level can be confirmed."""
+        policy = current_catalog(get_settings())
+        if not _classification_levels("confidentiality", policy.config):
+            return True
+        if row.source_confidentiality_level_id is None:
+            return True
+        source_confidentiality_version, _ = _source_snapshot_ids(row)
+        source_config = (
+            await get_policy_version_config(
+                self.session_factory, source_confidentiality_version
+            )
+            or policy.config
+        )
+        return _recorded_source_confidentiality_is_usable(
+            row.source_confidentiality_level_id,
+            config=policy.config,
+            source_config=source_config,
         )
 
     @staticmethod
@@ -1780,6 +2540,7 @@ class DocumentReviewService:
         state: dict[str, Any],
         *,
         original_text: str,
+        source_confidentiality_usable: bool,
     ) -> DocumentReviewSnapshot:
         return DocumentReviewSnapshot(
             id=document_id,
@@ -1803,6 +2564,12 @@ class DocumentReviewService:
                 if isinstance(state.get("edited_at"), str)
                 else state.get("edited_at")
             ),
+            source_confidentiality_level_id=state.get(
+                "source_confidentiality_level_id"
+            ),
+            source_personal_data_level_id=state.get("source_personal_data_level_id"),
+            source_policy_version_id=state.get("source_policy_version_id"),
+            source_confidentiality_usable=source_confidentiality_usable,
         )
 
 
@@ -1847,11 +2614,47 @@ class DocumentService:
                 raise InvalidDocumentSelectionError("Select at most 10 documents")
 
         rows = await self.repository.get_ready_documents(user_info.user_id, ids)
-        ready = {
-            row.id: row
-            for row in rows
-            if is_document_storage_key(row.id, row.storage_key)
-        }
+        policy = current_catalog(get_settings())
+        snapshot_configs = await get_policy_version_configs(
+            self.repository.session,
+            {
+                version_id
+                for row in rows
+                for version_id in (
+                    *_source_snapshot_ids(row),
+                    row.final_policy_version_id,
+                )
+            },
+        )
+        classified_rows: dict[str, Document] = {}
+        for row in rows:
+            if not is_document_storage_key(row.id, row.storage_key):
+                continue
+            source_confidentiality_version, source_personal_data_version = (
+                _source_snapshot_ids(row)
+            )
+            if (
+                document_classification_issue(
+                    source_confidentiality_level_id=row.source_confidentiality_level_id,
+                    source_personal_data_level_id=row.source_personal_data_level_id,
+                    confidentiality_level_id=row.confidentiality_level_id,
+                    personal_data_level_id=row.personal_data_level_id,
+                    config=policy.config,
+                    source_confidentiality_config=(
+                        snapshot_configs.get(source_confidentiality_version)
+                        or policy.config
+                    ),
+                    source_personal_data_config=(
+                        snapshot_configs.get(source_personal_data_version)
+                        or policy.config
+                    ),
+                    final_config=snapshot_configs.get(row.final_policy_version_id),
+                )
+                is not None
+            ):
+                continue
+            classified_rows[row.id] = row
+        ready = {row_id: row for row_id, row in classified_rows.items()}
         unavailable = tuple(
             document_id for document_id in ids if document_id not in ready
         )

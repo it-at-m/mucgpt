@@ -93,6 +93,62 @@ Der Scanbericht speichert Kategorien und deren Anzahl. Die gefundenen Werte blei
 
 Jeder Upload muss von der besitzenden Person geprüft und bestätigt werden, bevor er an einen Chat angehängt werden kann – auch wenn der Scan keine Funde meldet. Der extrahierte Text kann in einem Nur-Text-Editor korrigiert werden; die ursprüngliche Datei bleibt unverändert und wird nicht gespeichert. Der Dialog unterscheidet den ursprünglich extrahierten Text von der aktuellen Prüffassung. Beim Speichern einer Änderung prüft der Service Revision, UTF-8-Kodierung und Größenlimit und führt alle aktivierten Dokument-Guardrails erneut aus. Veraltete Änderungen werden abgewiesen; vorherige Fundstellen und Entscheidungen werden ungültig, und die neue Prüfung muss bestätigt werden. Bearbeitungsstatus, bearbeitende Person und Zeitstempel werden gespeichert.
 
+### Dokumentklassifizierung
+
+Das aktuelle Frontend übermittelt noch keine Dokumentklassifizierungen. Wenn
+mindestens ein Katalog konfiguriert ist, erfordern Upload und Prüfbestätigung
+einen API-Client, der die entsprechenden Klassifizierungs-IDs übermittelt.
+
+Sind Klassifizierungsstufen konfiguriert, muss das Ausgangsdokument vor dem
+Upload klassifiziert werden. Unbekannte Stufen und nicht unterstützte
+Vertraulichkeitsstufen werden vor dem Aufruf des Parsers abgewiesen. Eine
+bekannte, nicht unterstützte Stufe personenbezogener Daten ist als
+Ausgangsstufe zulässig: Die Daten können bei der Prüfung bearbeitet oder
+entfernt werden. Parser und temporärer Prüfspeicher müssen daher für alle
+konfigurierten personenbezogenen Ausgangsstufen freigegeben sein, auch für
+nicht unterstützte Stufen.
+
+Für die Veröffentlichung ist in jeder konfigurierten Dimension eine
+unterstützte endgültige Stufe erforderlich. Die Vertraulichkeitsstufe darf
+nicht herabgesetzt werden; die Stufe personenbezogener Daten darf sich nach
+der Prüfung ändern. Die besitzende Person ist dafür verantwortlich, dass die
+endgültige Klassifizierung zum geprüften Text passt. Der automatische Scan ist
+unvollständig und kann die Entfernung personenbezogener Daten nicht beweisen.
+
+Jedes Dokument speichert die Snapshots der Ausgangs- und der endgültigen
+Klassifizierung. Ausgangs-Snapshots werden je Dimension geführt: Eine
+Ersatzstufe für die Vertraulichkeit interpretiert eine unveränderte
+personenbezogene Bewertung nicht neu, und eine erst nach dem Upload
+konfigurierte Dimension wird dem Katalog zugeordnet, der sie bewertet hat. Wurden
+beide Dimensionen unter demselben Snapshot erfasst, trägt das Dokument zusätzlich
+diesen gemeinsamen Verweis.
+
+Das Entfernen, Außerbetriebsetzen oder Umrangieren einer Stufe macht die
+Dokumente unanhängbar, deren endgültige Klassifizierung sie verwendet: Sie
+bleiben gespeichert und sichtbar, und der Service ersetzt die Stufe nie selbst.
+Die Bibliotheksliste meldet `attachable` und `classification_issue`
+(`unclassified`, `removed`, `retired`, `reranked`), eine Prüfung meldet
+`source_confidentiality_usable`; Clients müssen die Katalogregeln daher nicht
+selbst nachbilden. Die besitzende Person stellt den Zugriff über eine neue
+Prüfung wieder her und
+wählt dabei eine unterstützte Vertraulichkeitsstufe. Ist die Stufe im Katalog
+noch vorhanden, darf die Ersatzstufe nicht niedriger sein; wurde sie
+vollständig entfernt, ist jede unterstützte Stufe zulässig, weil die Ränge
+nicht mehr vergleichbar sind. Nach einer Rangänderung genügt es, dieselbe
+Stufe unter dem neuen Rang erneut zu bestätigen. Die Ersatzstufe wird zusammen
+mit dem aktiven Katalog-Snapshot gespeichert; wird die endgültige
+Vertraulichkeitsstufe weggelassen, übernimmt sie die Ausgangsstufe, da beide
+übereinstimmen müssen.
+Ein ausstehender Upload, dessen Ausgangsstufe nicht mehr verfügbar ist, kann
+erst nach Auswahl einer Ersatzstufe veröffentlicht werden – oder muss
+abgebrochen werden. Stufen personenbezogener Daten benötigen keine gesonderte
+Neuklassifizierung: Die endgültige Stufe darf von der Ausgangsstufe abweichen,
+daher lässt sich bei der nächsten Prüfung jede unterstützte Stufe wählen. Wird
+eine Dimension deaktiviert und der Text bei der Prüfung geändert – oder ist der
+gespeicherte Katalog-Snapshot nicht mehr der aktive –, wird die endgültige
+Stufe gelöscht: Eine gespeicherte Stufe bleibt nur erhalten, solange der
+Snapshot, der sie interpretiert, noch aktuell ist.
+
 Für jeden aktuellen Fund kann die besitzende Person entscheiden, ihn beizubehalten oder aus dem extrahierten Text zu schwärzen. Nach einer Schwärzung wird erneut gescannt und eine neue Bestätigung verlangt. Erst der geprüfte und bestätigte Text wird für Chats verfügbar. Beim Abbrechen eines neuen Uploads wird das ausstehende Dokument gelöscht; beim Abbrechen einer erneuten Prüfung wird die zuvor veröffentlichte Fassung wiederhergestellt. Bei einem Fehler des Scanners liefert der Service HTTP 503 zurück; die aktuelle Fassung kann nicht veröffentlicht werden. Führen Sie die Core-Datenbankmigrationen aus, bevor Sie Service und Frontend ausrollen.
 
 Konfigurieren Sie den dokumentlokalen Guardrail unter `documents.guardrails.sensitive_content`:

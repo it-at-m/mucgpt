@@ -23,6 +23,11 @@ from tests.integration.postgres_http_harness import (
     postgres_http_harness,
 )
 
+from config.settings import Settings
+from core.classification_policy import (
+    get_policy_version_config,
+    register_catalog,
+)
 from core.persistance_helpers import PersistanceHelpers
 from core.virtual_file_system_helper import (
     FileStoreManager,
@@ -39,6 +44,113 @@ pytestmark = [
         reason="real PostgreSQL opt-in required",
     ),
 ]
+
+
+@pytest.mark.asyncio
+async def test_classified_document_uses_shared_policy_and_retirement_blocks_chat(
+    monkeypatch,
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        initial = Settings(
+            db=harness.database.db_config,
+            classifications={
+                "confidentiality": {
+                    "levels": [{"id": "internal", "value": 1, "title": "Internal"}]
+                },
+                "personal_data": {
+                    "levels": [
+                        {"id": "none", "value": 0, "title": "None"},
+                        {"id": "personal", "value": 1, "title": "Personal"},
+                    ]
+                },
+            },
+        )
+        first, concurrent = await asyncio.gather(
+            register_catalog(DocumentCatalogManager.get_session_factory(), initial),
+            register_catalog(DocumentCatalogManager.get_session_factory(), initial),
+        )
+        active = first
+        assert concurrent.version_id == active.version_id
+        assert active.version_id is not None
+        harness.parser.text = "Classified document body"
+        uploaded = await harness.upload_document(
+            "classified.txt",
+            b"source",
+            classifications={
+                "source_confidentiality_level_id": "internal",
+                "source_personal_data_level_id": "personal",
+            },
+        )
+        assert uploaded.status_code == 202
+        document_id = uploaded.json()["id"]
+        review = await harness.client.post(f"/v1/documents/{document_id}/review")
+        assert review.status_code == 200
+        published = await harness.client.post(
+            f"/v1/documents/{document_id}/review/confirm",
+            json={
+                "revision": review.json()["revision"],
+                "confidentiality_level_id": "internal",
+                "personal_data_level_id": "none",
+            },
+        )
+        assert published.status_code == 200
+        metadata = published.json()
+        assert metadata["source_policy_version_id"] == active.version_id
+        assert metadata["final_policy_version_id"] == active.version_id
+
+        harness.set_model_script([text("Allowed while the level is active")])
+        allowed = await harness.client.post(
+            "/v1/chat/v2/completions",
+            json=_persisted_body(
+                harness,
+                f"classified-active-{uuid4()}",
+                [{"role": "user", "content": "Use this document"}],
+                [document_id],
+            ),
+        )
+        assert allowed.status_code == 200
+
+        retired = Settings(
+            db=harness.database.db_config,
+            classifications={
+                "confidentiality": {
+                    "levels": [{"id": "internal", "value": 1, "title": "Internal"}]
+                },
+                "personal_data": {
+                    "levels": [
+                        {
+                            "id": "none",
+                            "value": 0,
+                            "title": "None",
+                            "supported": False,
+                        },
+                        {"id": "personal", "value": 1, "title": "Personal"},
+                    ]
+                },
+            },
+        )
+        retired_catalog = await register_catalog(
+            DocumentCatalogManager.get_session_factory(), retired
+        )
+        assert retired_catalog.version_id not in {None, active.version_id}
+        original_catalog = await get_policy_version_config(
+            DocumentCatalogManager.get_session_factory(), active.version_id
+        )
+        assert original_catalog is not None
+        assert original_catalog.personal_data.levels[0].supported is True
+        blocked = await harness.client.post(
+            "/v1/chat/v2/completions",
+            json=_persisted_body(
+                harness,
+                f"classified-retired-{uuid4()}",
+                [{"role": "user", "content": "Use this document"}],
+                [document_id],
+            ),
+        )
+        assert blocked.status_code == 404
+        assert blocked.json() == {
+            "detail": "One or more selected documents are unavailable"
+        }
 
 
 async def _catalog_document(user_id: str, document_id: str):

@@ -5,7 +5,13 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer  # added ConfigDict
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+)  # added ConfigDict
 
 CREATIVITY_LOW = "low"
 CREATIVITY_MEDIUM = "medium"
@@ -543,7 +549,20 @@ class AssistantStateUpdate(BaseModel):
     state: AssistantState
     expected_state: AssistantState
     version: int = Field(ge=1)
-    reason: str | None = Field(None, max_length=2000)
+    reason: str = Field(
+        ...,
+        max_length=2000,
+        description="Mandatory justification recorded on the appended version and audit event.",
+        examples=["Deactivated after reports of misuse."],
+    )
+
+    @field_validator("reason")
+    @classmethod
+    def _require_non_blank_reason(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("A reason is required for administrative state changes")
+        return stripped
 
 
 class AdminTagsUpdate(BaseModel):

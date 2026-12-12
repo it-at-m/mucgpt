@@ -103,6 +103,7 @@ def test_high_risk_assistant_is_pending_legal_review(
             "state": "inactive",
             "expected_state": "pending_legal_review",
             "version": assistant.latest_version.version,
+            "reason": "High-risk use case rejected by legal.",
         },
         headers=headers,
     )
@@ -218,6 +219,7 @@ async def test_concurrent_admin_state_updates_return_one_conflict(tmp_path) -> N
                             state="active",
                             expected_state="pending_legal_review",
                             version=1,
+                            reason="Concurrent approval.",
                         ),
                         db=session,
                         admin=admin,
@@ -470,6 +472,7 @@ def test_admin_lists_assistants_with_latest_version_filters(
             "state": "inactive",
             "expected_state": "pending_legal_review",
             "version": private.latest_version.version,
+            "reason": "Private high-risk assistant.",
         },
         headers=headers,
     )
@@ -608,11 +611,193 @@ def test_admin_review_rejects_stale_version(admin_client: TestClient) -> None:
             "state": "active",
             "expected_state": "pending_legal_review",
             "version": created.latest_version.version + 1,
+            "reason": "Stale decision attempt.",
         },
         headers=headers,
     )
 
     assert response.status_code == 409
+
+
+def _create_active_assistant(admin_client: TestClient, name: str) -> AssistantResponse:
+    create_response = admin_client.post(
+        "assistant/create",
+        json={"name": name, "system_prompt": "Help users with text tasks."},
+        headers=headers,
+    )
+    assert create_response.status_code == 200
+    created = AssistantResponse.model_validate(create_response.json())
+    assert created.latest_version.state == "active"
+    return created
+
+
+@pytest.mark.integration
+def test_admin_can_deactivate_and_reactivate_active_assistant(
+    admin_client: TestClient,
+) -> None:
+    created = _create_active_assistant(admin_client, "Misused assistant")
+
+    deactivate_response = admin_client.patch(
+        f"admin/assistant/{created.id}/state",
+        json={
+            "state": "inactive",
+            "expected_state": "active",
+            "version": created.latest_version.version,
+            "reason": "Deactivated after reports of misuse.",
+        },
+        headers=headers,
+    )
+
+    assert deactivate_response.status_code == 200
+    deactivated = AssistantResponse.model_validate(deactivate_response.json())
+    assert deactivated.latest_version.version == created.latest_version.version + 1
+    assert deactivated.latest_version.state == "inactive"
+    assert deactivated.latest_version.state_changed_by == "legal_admin_123"
+    assert (
+        deactivated.latest_version.state_change_reason
+        == "Deactivated after reports of misuse."
+    )
+    assert deactivated.latest_version.system_prompt == (
+        created.latest_version.system_prompt
+    )
+
+    configuration_response = admin_client.get(
+        f"assistant/{created.id}/configuration", headers=headers
+    )
+    owner_update_response = admin_client.post(
+        f"assistant/{created.id}/update",
+        json=AssistantUpdate(version=deactivated.latest_version.version).model_dump(),
+        headers=headers,
+    )
+    assert configuration_response.status_code == 403
+    assert owner_update_response.status_code == 403
+
+    public_response = admin_client.get(f"assistant/{created.id}", headers=headers)
+    assert public_response.status_code == 200
+    public_version = public_response.json()["latest_version"]
+    assert public_version["state"] == "inactive"
+    assert public_version["state_change_reason"] is None
+    assert public_version["state_changed_by"] is None
+
+    admin_list_response = admin_client.get("admin/assistants", headers=headers)
+    listed = {
+        item["id"]: item for item in admin_list_response.json()
+    }[created.id]
+    assert listed["latest_version"]["state_change_reason"] == (
+        "Deactivated after reports of misuse."
+    )
+    assert listed["latest_version"]["state_changed_by"] == "legal_admin_123"
+
+    reactivate_response = admin_client.patch(
+        f"admin/assistant/{created.id}/state",
+        json={
+            "state": "active",
+            "expected_state": "inactive",
+            "version": deactivated.latest_version.version,
+            "reason": "Reinstated after clarification with the owner.",
+        },
+        headers=headers,
+    )
+
+    assert reactivate_response.status_code == 200
+    reactivated = AssistantResponse.model_validate(reactivate_response.json())
+    assert reactivated.latest_version.version == deactivated.latest_version.version + 1
+    assert reactivated.latest_version.state == "active"
+
+    owner_update_after = admin_client.post(
+        f"assistant/{created.id}/update",
+        json=AssistantUpdate(version=reactivated.latest_version.version).model_dump(),
+        headers=headers,
+    )
+    assert owner_update_after.status_code == 200
+
+
+@pytest.mark.integration
+def test_admin_state_update_requires_reason(admin_client: TestClient) -> None:
+    created = _create_active_assistant(admin_client, "Reasonless assistant")
+
+    missing_reason = admin_client.patch(
+        f"admin/assistant/{created.id}/state",
+        json={
+            "state": "inactive",
+            "expected_state": "active",
+            "version": created.latest_version.version,
+        },
+        headers=headers,
+    )
+    blank_reason = admin_client.patch(
+        f"admin/assistant/{created.id}/state",
+        json={
+            "state": "inactive",
+            "expected_state": "active",
+            "version": created.latest_version.version,
+            "reason": "   ",
+        },
+        headers=headers,
+    )
+
+    assert missing_reason.status_code == 422
+    assert blank_reason.status_code == 422
+
+
+@pytest.mark.integration
+def test_admin_state_update_rejects_manual_legal_review_target(
+    admin_client: TestClient,
+) -> None:
+    created = _create_active_assistant(admin_client, "Manually reviewed assistant")
+
+    response = admin_client.patch(
+        f"admin/assistant/{created.id}/state",
+        json={
+            "state": "pending_legal_review",
+            "expected_state": "active",
+            "version": created.latest_version.version,
+            "reason": "Send back to legal review.",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert "compliance screening" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_admin_state_update_rejects_unchanged_state(
+    admin_client: TestClient,
+) -> None:
+    created = _create_active_assistant(admin_client, "Unchanged assistant")
+
+    response = admin_client.patch(
+        f"admin/assistant/{created.id}/state",
+        json={
+            "state": "active",
+            "expected_state": "active",
+            "version": created.latest_version.version,
+            "reason": "No actual change.",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Assistant is already active"
+
+
+@pytest.mark.integration
+def test_non_admin_cannot_change_assistant_state(test_client: TestClient) -> None:
+    created = _create_active_assistant(test_client, "Protected assistant")
+
+    response = test_client.patch(
+        f"admin/assistant/{created.id}/state",
+        json={
+            "state": "inactive",
+            "expected_state": "active",
+            "version": created.latest_version.version,
+            "reason": "Owner tries to self-deactivate.",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 403
 
 
 @pytest.mark.integration

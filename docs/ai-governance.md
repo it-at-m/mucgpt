@@ -117,7 +117,8 @@ stateDiagram-v2
     active --> active: changed prompt + passed result
     pending_legal_review --> active: administrator approves
     pending_legal_review --> inactive: administrator deactivates
-    inactive --> active: later approved version is appended
+    active --> inactive: administrator deactivates
+    inactive --> active: administrator reactivates
 ```
 
 An administrator decision appends another immutable version rather than
@@ -125,6 +126,15 @@ mutating the reviewed version. The review queue is available through the admin
 API at `GET /api/admin/assistant/review`, and decisions are recorded with
 `PATCH /api/admin/assistant/{assistant_id}/state`. The Compose gateway routes
 `/api/admin/**` to the assistant service without rewriting the path.
+
+The same endpoint lets administrators change the status at any time: an active
+version can be deactivated and an inactive version can be reactivated without
+going through the review queue. `pending_legal_review` is assigned only by the
+compliance screening and cannot be set manually, and an unchanged state is
+rejected. Every change requires a reason that is stored on the new version and
+in the audit trail together with the acting account. That note is administrative
+data and is not returned to non-administrators. Deactivation blocks use but
+deletes neither chats nor subscriptions nor the configuration.
 
 ### Unchanged Prompts
 
@@ -195,7 +205,9 @@ updates.
 - **Administrators/legal reviewers**: when legal review is enabled, inspect every
   version in `pending_legal_review`, record a reason, and explicitly approve or
   deactivate it. Approval is a governance decision, not an automatic model
-  conclusion.
+  conclusion. Outside the queue, administrators may also deactivate an active
+  assistant when misuse or a withdrawn approval becomes known, and reactivate it
+  once the concern is resolved — always with a recorded reason.
 - **Service operators**: keep the internal task model, Langfuse prompts, cache,
   and [observability configuration](./operations/observability.md) available and
   monitored.

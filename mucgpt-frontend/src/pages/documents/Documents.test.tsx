@@ -871,7 +871,10 @@ it("displays classification badges, contextual reclassify action, and overflow m
     );
 
     const readyRow = (await screen.findByText("Report.pdf")).closest("li")!;
+    const confidentialityBadge = within(readyRow).getByText("Intern");
     expect(within(readyRow).getByText("Intern")).toBeInTheDocument();
+    // The level, description and source-to-final change are only in the tooltip, so the badge must be focusable.
+    expect(confidentialityBadge).toHaveAttribute("tabindex", "0");
     expect(within(readyRow).getByText("Keine enthalten")).toBeInTheDocument();
     expect(within(readyRow).getByRole("button", { name: "document_library.new_chat_aria" })).toBeEnabled();
 

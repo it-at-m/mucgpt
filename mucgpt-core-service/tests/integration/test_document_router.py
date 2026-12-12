@@ -417,6 +417,51 @@ def test_confirmation_replay_returns_the_committed_result_after_catalog_drift(
     assert conflicting.status_code == 409
 
 
+def test_confirmation_replay_ignores_the_level_publication_ignored(
+    upload_api, monkeypatch
+):
+    client, _, _, engine, _, _, _ = upload_api
+    confidentiality_only = Settings(
+        classifications={
+            "confidentiality": {
+                "levels": [
+                    {"id": "internal", "value": 1, "title": "Internal"},
+                    {"id": "confidential", "value": 2, "title": "Confidential"},
+                ]
+            }
+        }
+    )
+    monkeypatch.setattr(services, "get_settings", lambda: confidentiality_only)
+    uploaded = post_document(
+        client,
+        data={
+            "source_confidentiality_level_id": "confidential",
+            "source_personal_data_level_id": "personal",
+        },
+    )
+    assert uploaded.status_code == 202
+    document_id = uploaded.json()["id"]
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review").json()
+    payload = {
+        "revision": snapshot["revision"],
+        "confidentiality_level_id": "confidential",
+        "personal_data_level_id": "personal",
+    }
+    published = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm", json=payload
+    )
+    assert published.status_code == 200
+    # The disabled personal-data dimension ignored the submitted level.
+    assert rows(engine)[0].personal_data_level_id is None
+
+    # A lost response is retried with the identical request.
+    replay = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm", json=payload
+    )
+    assert replay.status_code == 200
+    assert replay.json()["id"] == document_id
+
+
 def test_review_does_not_commit_before_resolving_source_usability(
     upload_api, monkeypatch
 ):

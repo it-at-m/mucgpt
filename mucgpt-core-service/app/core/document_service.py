@@ -1886,14 +1886,20 @@ class DocumentReviewService:
                         raise DocumentClassificationError(
                             "Source classifications cannot be changed on retry."
                         )
+                    # A dimension that was not configured at publication stored
+                    # no level and ignored the submitted one. Replaying the same
+                    # request must ignore it as well instead of reporting a
+                    # conflict over a value the confirmation never applied.
                     requested_confidentiality = (
                         row.confidentiality_level_id
                         if confidentiality_level_id is None
+                        or row.confidentiality_level_id is None
                         else confidentiality_level_id
                     )
                     requested_personal_data = (
                         row.personal_data_level_id
                         if personal_data_level_id is None
+                        or row.personal_data_level_id is None
                         else personal_data_level_id
                     )
                     if (

@@ -127,6 +127,8 @@ const renderLevelBadge = (level: ClassificationLevel, key: string, tooltip: stri
     return (
         <Tooltip key={key} content={tooltip} relationship="description">
             <Badge
+                // The dimension, level and source-to-final change live only in the tooltip; make it reachable for keyboard users.
+                tabIndex={0}
                 size="medium"
                 shape="rounded"
                 tone={isNeutral ? "neutral" : undefined}

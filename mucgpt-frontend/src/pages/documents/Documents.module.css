@@ -251,6 +251,12 @@
     text-overflow: ellipsis;
 }
 
+/* The badges are focusable so their tooltips work with a keyboard. */
+.tagBadge:focus-visible {
+    outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+    outline-offset: var(--strokeWidthThin);
+}
+
 /* Right: row actions */
 
 .rowActions {

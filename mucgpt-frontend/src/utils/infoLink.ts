@@ -8,12 +8,22 @@
  */
 export const INFO_LINK_MAX_LENGTH = 2048;
 
+// Python's str.strip/isspace includes U+0085 and U+001C–U+001F, unlike JS trim/\s.
+const isBackendWhitespace = (ch: string): boolean => /\p{White_Space}/u.test(ch) || (ch.charCodeAt(0) >= 0x1c && ch.charCodeAt(0) <= 0x1f);
+const trimBackendWhitespace = (value: string): string => {
+    let start = 0;
+    let end = value.length;
+    while (start < end && isBackendWhitespace(value[start])) start++;
+    while (end > start && isBackendWhitespace(value[end - 1])) end--;
+    return value.slice(start, end);
+};
+
 export const isValidInfoLink = (value: string | undefined | null): boolean => {
-    const trimmed = (value ?? "").trim();
+    const trimmed = trimBackendWhitespace(value ?? "");
     if (trimmed === "") return true;
-    if (!trimmed.startsWith("https://")) return false;
+    if (!/^https:\/\//i.test(trimmed)) return false;
     // Mirrors the backend rule: no whitespace or control characters anywhere.
-    if ([...trimmed].some(ch => /\s/.test(ch) || ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return false;
+    if ([...trimmed].some(ch => isBackendWhitespace(ch) || ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return false;
     if ([...trimmed].length > INFO_LINK_MAX_LENGTH) return false;
     let url: URL;
     try {
@@ -26,6 +36,6 @@ export const isValidInfoLink = (value: string | undefined | null): boolean => {
 
 /** Normalized save value: trims and drops empty strings so unset links are stored as undefined. */
 export const normalizeInfoLink = (value: string | undefined | null): string | undefined => {
-    const trimmed = (value ?? "").trim();
+    const trimmed = trimBackendWhitespace(value ?? "");
     return trimmed === "" ? undefined : trimmed;
 };

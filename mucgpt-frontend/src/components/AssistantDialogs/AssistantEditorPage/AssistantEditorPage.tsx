@@ -164,7 +164,7 @@ interface SettingsFormProps {
 function SettingsForm(props: SettingsFormProps) {
     const { t } = useTranslation();
     const { tools: availableTools } = useToolsContext();
-    const infoLinkInvalid = props.infoLink.trim() !== "" && !isValidInfoLink(props.infoLink);
+    const infoLinkInvalid = !isValidInfoLink(props.infoLink);
 
     const onChange = (setter: (value: string) => void) => (_event: FormEvent<HTMLInputElement | HTMLTextAreaElement>, data?: TextareaOnChangeData) => {
         setter(data?.value || "");

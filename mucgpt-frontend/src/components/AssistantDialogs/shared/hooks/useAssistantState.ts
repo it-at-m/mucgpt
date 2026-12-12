@@ -5,6 +5,7 @@ import { FollowUpActionModel } from "../../../FollowUpAction";
 import { StarterPromptModel } from "../../../StarterPrompt";
 import { ensurePromptIds } from "../promptIds";
 import { STORAGE_KEYS } from "../../../../pages/layout/LayoutHelper";
+import { normalizeInfoLink } from "../../../../utils/infoLink";
 import { clearSessionDraft, loadSessionDraft, saveSessionDraft } from "../sessionStorageDraft";
 
 interface EditAssistantDraft {
@@ -263,7 +264,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
             id: assistantId,
             title: title === "" ? t("components.assistant_editor.default_assistant_title") : title,
             description: description === "" ? t("components.assistant_editor.default_assistant_description") : description,
-            info_link: infoLink.trim() || undefined,
+            info_link: normalizeInfoLink(infoLink),
             system_message: systemPrompt,
             publish: publish,
             owner_ids: ownerIds,

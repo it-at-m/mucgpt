@@ -12,6 +12,8 @@ describe("isValidInfoLink", () => {
     it("accepts absolute https URLs", () => {
         expect(isValidInfoLink("https://wiki.example.com/my-assistant")).toBe(true);
         expect(isValidInfoLink("  https://wiki.example.com  ")).toBe(true);
+        expect(isValidInfoLink("HTTPS://wiki.example.com")).toBe(true);
+        expect(isValidInfoLink("\u0085https://wiki.example.com\u0085")).toBe(true);
     });
 
     it("rejects non-https schemes and scheme-less hosts", () => {
@@ -32,12 +34,15 @@ describe("isValidInfoLink", () => {
 
     it("rejects values containing whitespace, matching the backend rule", () => {
         expect(isValidInfoLink("https://example.com/a b")).toBe(false);
+        expect(isValidInfoLink("https://example.com/a\u0085b")).toBe(false);
     });
 });
 
 describe("normalizeInfoLink", () => {
     it("trims and maps empty values to undefined", () => {
         expect(normalizeInfoLink("  https://wiki.example.com  ")).toBe("https://wiki.example.com");
+        expect(normalizeInfoLink("\u0085https://wiki.example.com\u0085")).toBe("https://wiki.example.com");
+        expect(normalizeInfoLink("\u0085")).toBeUndefined();
         expect(normalizeInfoLink("")).toBeUndefined();
         expect(normalizeInfoLink("   ")).toBeUndefined();
         expect(normalizeInfoLink(undefined)).toBeUndefined();

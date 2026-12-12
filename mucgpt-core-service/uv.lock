@@ -1911,7 +1911,7 @@ dev = [
     { name = "pytest-mock", specifier = "==3.17.0" },
     { name = "pytest-snapshot" },
     { name = "ruff", specifier = "==0.17.4" },
-    { name = "testcontainers", extras = ["postgres"], specifier = ">=4.15.0" },
+    { name = "testcontainers", extras = ["postgres"], specifier = "==4.15.0" },
     { name = "ty", specifier = "==0.0.99" },
     { name = "tzdata", specifier = "==2026.6" },
 ]

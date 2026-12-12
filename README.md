@@ -13,7 +13,6 @@
 [![Made with love by it@M][made-with-love-shield]][itm-opensource]
 [![Gitmoij][gitmoij-shield]][gitmoij]
 [![GitHub license][license-shield]][license]
-[![GitHub release version][github-release-shield]][releases]
 
 <!-- Tech Stack -->
 
@@ -33,6 +32,8 @@
 
 [![Assistant-service tests][assistant-service-tests-shield]][assistant-service-tests]
 [![Core service tests][core-service-tests-shield]][core-service-tests]
+[![Frontend tests][frontend-tests-shield]][frontend-tests]
+[![E2E mock LLM checks][e2e-mock-llm-tests-shield]][e2e-mock-llm-tests]
 
 <!-- Container Images -->
 
@@ -58,7 +59,6 @@ All release images are published to GitHub Container Registry (links above) and 
 
 [made-with-love-shield]: https://img.shields.io/badge/made%20with%20%E2%9D%A4%20by-it%40M-blue?style=for-the-badge
 [license-shield]: https://img.shields.io/github/license/it-at-m/itm-prettier-codeformat?style=for-the-badge&color=blue
-[github-release-shield]: https://img.shields.io/github/v/release/it-at-m/mucgpt?style=for-the-badge&color=blue
 [python-versions-shield]: https://img.shields.io/badge/python-3.13-blue?style=for-the-badge
 [gitmoij-shield]: https://img.shields.io/badge/gitmoij-😜😍-blue?style=for-the-badge
 [npm-versions-shield]: https://img.shields.io/badge/node-24+-blue?style=for-the-badge
@@ -89,8 +89,12 @@ All release images are published to GitHub Container Registry (links above) and 
 [migrations-opencode-version-shield]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgitlab.opencode.de%2Fapi%2Fv4%2Fprojects%2F7202%2Frepository%2Ftags%3Fsearch%3D%255Emucgpt-assistant-migrations-%26order_by%3Dupdated%26sort%3Ddesc%26per_page%3D1&query=%24%5B0%5D.name&label=openCode%20migrations&style=for-the-badge&color=blue
 [assistant-service-tests-shield]: https://github.com/it-at-m/mucgpt/actions/workflows/test-assistant-service.yaml/badge.svg
 [core-service-tests-shield]: https://github.com/it-at-m/mucgpt/actions/workflows/test-core-service.yaml/badge.svg
+[frontend-tests-shield]: https://github.com/it-at-m/mucgpt/actions/workflows/test-frontend.yaml/badge.svg
+[e2e-mock-llm-tests-shield]: https://github.com/it-at-m/mucgpt/actions/workflows/test-e2e-mock-llm.yaml/badge.svg
 [assistant-service-tests]: https://github.com/it-at-m/mucgpt/actions/workflows/test-assistant-service.yaml
 [core-service-tests]: https://github.com/it-at-m/mucgpt/actions/workflows/test-core-service.yaml
+[frontend-tests]: https://github.com/it-at-m/mucgpt/actions/workflows/test-frontend.yaml
+[e2e-mock-llm-tests]: https://github.com/it-at-m/mucgpt/actions/workflows/test-e2e-mock-llm.yaml
 [frontend-container]: https://github.com/it-at-m/mucgpt/pkgs/container/mucgpt%2Fmucgpt-frontend
 [core-service-container]: https://github.com/it-at-m/mucgpt/pkgs/container/mucgpt%2Fmucgpt-core
 [core-migrations-container]: https://github.com/it-at-m/mucgpt/pkgs/container/mucgpt%2Fmucgpt-core-migrations
@@ -114,7 +118,6 @@ The [documentation](https://mucgpt.oss.muenchen.de/) describes all capabilities 
 
 [itm-opensource]: https://opensource.muenchen.de/
 [license]: https://github.com/it-at-m/mucgpt/blob/main/LICENSE
-[releases]: https://github.com/it-at-m/mucgpt/releases
 [gitmoij]: https://gitmoji.dev/
 [uv]: https://github.com/astral-sh/uv
 [fastapi]: https://fastapi.tiangolo.com/

@@ -27,13 +27,15 @@ export const getAssistantBadges = (
         });
     }
 
-    if (isComplianceCheckEnabled && assistantState === "pending_legal_review") {
+    // A deactivated version is unavailable for use regardless of the compliance
+    // feature flag, so its badge must not depend on the flag either.
+    if (assistantState === "pending_legal_review") {
         badges.push({
             label: t("components.community_assistants.pending_review_badge"),
             icon: <Clock16Regular aria-hidden="true" />,
             tone: "warning"
         });
-    } else if (isComplianceCheckEnabled && assistantState === "inactive") {
+    } else if (assistantState === "inactive") {
         badges.push({
             label: t("components.community_assistants.inactive_badge"),
             icon: <CircleOff16Regular aria-hidden="true" />,

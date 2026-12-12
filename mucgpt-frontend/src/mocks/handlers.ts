@@ -1771,16 +1771,41 @@ export const handlers = [
         const body = (await request.json()) as AssistantStateUpdateInput;
         const assistant = DYNAMIC_ASSISTANTS.find(item => item.id === params.id);
         if (!assistant) return new HttpResponse(null, { status: 404 });
+        if (!body.reason?.trim()) return HttpResponse.json({ detail: "A reason is required" }, { status: 422 });
+        if (body.state === "pending_legal_review") {
+            return HttpResponse.json({ detail: "Legal review is assigned by the compliance screening, not by an administrator" }, { status: 422 });
+        }
         if (body.version !== assistant.latest_version.version || body.expected_state !== assistant.latest_version.state) {
             return HttpResponse.json({ detail: "Assistant changed" }, { status: 409 });
         }
+        if (body.state === assistant.latest_version.state) {
+            return HttpResponse.json({ detail: `Assistant is already ${body.state}` }, { status: 422 });
+        }
+        const occurredAt = new Date().toISOString();
         const updated = {
             ...assistant,
-            updated_at: new Date().toISOString(),
-            latest_version: { ...assistant.latest_version, state: body.state, state_change_reason: body.reason }
+            updated_at: occurredAt,
+            latest_version: {
+                ...assistant.latest_version,
+                state: body.state,
+                state_changed_by: MOCK_CURRENT_OWNER_ID,
+                state_change_reason: body.reason.trim()
+            }
         };
         const index = DYNAMIC_ASSISTANTS.indexOf(assistant);
         DYNAMIC_ASSISTANTS[index] = updated;
+        const events = getMockAuditEvents(assistant);
+        events.unshift({
+            id: events.length + 1,
+            assistant_id: assistant.id,
+            occurred_at: occurredAt,
+            actor_user_id: MOCK_CURRENT_OWNER_ID,
+            actor_name: "Demo User",
+            action: "state_updated",
+            before: { state: assistant.latest_version.state, version: assistant.latest_version.version },
+            after: { state: body.state },
+            reason: body.reason.trim()
+        });
         saveMockAssistants(DYNAMIC_ASSISTANTS);
         return HttpResponse.json(withMockSubscriptionCount(updated));
     }),

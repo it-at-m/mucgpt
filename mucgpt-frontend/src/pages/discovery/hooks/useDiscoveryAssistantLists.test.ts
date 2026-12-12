@@ -5,6 +5,7 @@ import type { Assistant, AssistantResponse, CommunityAssistant, CommunityAssista
 import type { AssistantCardData } from "../../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
 import type { AssistantStorageService } from "../../../service/assistantstorage";
 import type { CommunityAssistantStorageService } from "../../../service/communityassistantstorage";
+import { getAssistantInfoLink } from "../../../utils/assistantCardDisplay";
 import { useDiscoveryAssistantLists } from "./useDiscoveryAssistantLists";
 
 vi.mock("../../../api/assistant-client", async importOriginal => {
@@ -55,8 +56,15 @@ const snapshot = (id: string, title: string): CommunityAssistantSnapshot =>
         is_visible: true
     }) as CommunityAssistantSnapshot;
 
-const subscription = (id: string, title: string): CommunityAssistant =>
-    ({ id, title, description: "", subscriptions_count: 3, updated_at: "2026-02-01T00:00:00Z" }) as unknown as CommunityAssistant;
+const subscription = (id: string, title: string, infoLink?: string | null): CommunityAssistant =>
+    ({
+        id,
+        title,
+        description: "",
+        ...(infoLink !== undefined ? { info_link: infoLink } : {}),
+        subscriptions_count: 3,
+        updated_at: "2026-02-01T00:00:00Z"
+    }) as CommunityAssistant;
 
 function setup() {
     return renderHook(() => useDiscoveryAssistantLists({ assistantStorageService, communityAssistantStorageService }));
@@ -179,6 +187,27 @@ describe("useDiscoveryAssistantLists initial load", () => {
             title: "Snapshot Titel",
             isSubscribedAssistant: true
         });
+    });
+
+    it("exposes the live info link on a subscription without a local snapshot", async () => {
+        const infoLink = "https://wiki.example.com/subscribed-assistant";
+        vi.mocked(getUserSubscriptionsApi).mockResolvedValue([subscription("a-10", "Abonniert", infoLink)]);
+
+        const { result } = setup();
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        expect(getAssistantInfoLink(result.current.filteredMyAssistants[0])).toBe(infoLink);
+    });
+
+    it("prefers the live subscription info link to a stale local snapshot", async () => {
+        const local = { ...snapshot("a-11", "Lokal"), info_link: "https://wiki.example.com/old" };
+        vi.mocked(getUserSubscriptionsApi).mockResolvedValue([subscription("a-11", "Abonniert", "https://wiki.example.com/current")]);
+        vi.mocked(communityAssistantStorageService.getAllAssistantConfigs).mockResolvedValue([local]);
+
+        const { result } = setup();
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        expect(getAssistantInfoLink(result.current.filteredMyAssistants[0])).toBe("https://wiki.example.com/current");
     });
 
     it("keeps loading state and empty lists when a request fails", async () => {

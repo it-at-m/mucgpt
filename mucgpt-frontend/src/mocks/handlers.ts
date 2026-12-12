@@ -1865,6 +1865,7 @@ export const handlers = [
             created_at: now,
             name: body.name,
             description: body.description,
+            info_link: body.info_link || undefined,
             system_prompt: body.system_prompt,
             hierarchical_access: body.hierarchical_access,
             creativity: body.creativity ?? created.latest_version.creativity,
@@ -1903,6 +1904,7 @@ export const handlers = [
                 version: body.version || current.latest_version.version + 1,
                 name: body.name || current.latest_version.name,
                 description: body.description || current.latest_version.description,
+                info_link: body.info_link !== undefined ? body.info_link || undefined : current.latest_version.info_link,
                 system_prompt: body.system_prompt || current.latest_version.system_prompt,
                 hierarchical_access: body.hierarchical_access || current.latest_version.hierarchical_access,
                 creativity: body.creativity ?? current.latest_version.creativity,
@@ -1973,6 +1975,7 @@ export const handlers = [
                         id: assistant.id,
                         title: assistant.latest_version.name,
                         description: assistant.latest_version.description,
+                        info_link: assistant.latest_version.info_link,
                         subscriptions_count: getMockSubscriptionCount(assistant.id),
                         is_visible: assistant.latest_version.is_visible,
                         owners_detailed: assistant.owners_detailed

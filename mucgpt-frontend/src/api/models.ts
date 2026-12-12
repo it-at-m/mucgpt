@@ -525,6 +525,7 @@ export interface AssistantStateUpdateInput {
 export type CommunityAssistant = {
     title: string;
     description: string;
+    info_link?: string | null;
     id: string;
     updated_at?: string;
     subscriptions_count?: number;

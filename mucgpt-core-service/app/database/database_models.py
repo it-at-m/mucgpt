@@ -121,3 +121,25 @@ class Document(Base):
     # document store, never in this catalog column.
     review_state: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     retired_storage_keys: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+
+
+class ClassificationPolicyVersion(Base):
+    """Immutable snapshot of a deployment classification catalog.
+
+    Keyed by the catalog's meaning (level ids, ranks and ``supported`` flags),
+    so presentation-only edits reuse the existing snapshot.
+    """
+
+    __tablename__ = "classification_policy_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "fingerprint", name="uq_classification_policy_versions_fingerprint"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    policy: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

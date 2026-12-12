@@ -64,6 +64,33 @@ section: `{}` keeps every configured level, and a dimension key replaces only
 that dimension's `levels` list. To clear both dimensions, set both lists to
 empty. Individual list entries cannot be overridden separately.
 
+### Catalog snapshots and change handling
+
+At startup the core service stores the configured catalog as an immutable
+snapshot. A snapshot is identified by the catalog's **meaning**: which levels
+exist, their `id`, their `value` (rank) and their `supported` flag. Titles,
+descriptions, `info_url`, icons, colors and the list order are presentation.
+Changing them does not create a snapshot, never affects stored classifications
+and needs no migration.
+
+Snapshots keep stored classifications interpretable: a consumer records the
+snapshot it classified against and resolves that catalog later. `/config`
+serves the catalog of the running deployment, so a rollout may briefly show
+different labels on different replicas.
+
+There is no generation counter and no activation step. Registration is
+idempotent across replicas and restarts, and rolling back the configuration is
+an ordinary configuration rollback that resolves an existing snapshot again.
+
+Adding a level is additive and never invalidates stored data; the service logs
+the added ids. Removing a level, changing its rank or retiring it changes what
+stored assignments mean. Those cases are logged at startup, and consumers must
+treat such assignments as unconfigured or unavailable until the affected data is
+classified again. Prefer `supported: false` over deleting a level: existing
+assignments stay readable and only new assignments are blocked, so a retirement
+can be rolled out without invalidating anything. Delete the level id only once
+no stored assignment references it.
+
 ## Level properties
 
 | Field         | Required | Description                                                                                                                                                                  |
@@ -121,10 +148,10 @@ Clients must treat the field as optional and tolerate empty level lists.
   reference a level by `id`. Titles, descriptions, icons, colors and the list
   order can change without affecting stored data.
 - `value` is the **rank**. It defines ordering and comparisons such as "this
-  tool may receive data up to level X". Values must be unique and must never be
-  reused for a different meaning, even after a level is retired.
-- Renumbering shifts the rank of persisted level values. Only do it with a data
-  migration if stored values exist.
+  tool may receive data up to level X". Never change the rank of an existing
+  level ID: create a new ID for a different rank, because stored assignments
+  keep their meaning only while the rank stays stable. Values must be unique and
+  must never be reused for a different meaning, even after a level is retired.
 - Removing a level leaves stored assignments pointing at an `id` no longer in
   the catalog. Clients must render such values as unconfigured instead of
   falling back to another level. Prefer `supported: false` over deletion.

@@ -30,9 +30,11 @@ import { getUploadErrorKey } from "../../components/ChatDocuments/uploadErrors";
 import { useFileDropZone } from "../../components/ChatDocuments/useFileDropZone";
 import { useFilePicker } from "../../components/ChatDocuments/useFilePicker";
 import { useDocumentReview } from "../../components/ChatDocuments/useDocumentReview";
+import { useDocumentUploadDialog, type UploadDialogOutcome } from "../../components/ChatDocuments/useDocumentUploadDialog";
 import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import { useConfigContext } from "../../context/ConfigContext";
 import {
+    clearStoredParsedDocumentPendingReviewId,
     getStoredParsedDocuments,
     removeStoredParsedDocument,
     setStoredParsedDocumentPendingReviewId,
@@ -46,7 +48,6 @@ import styles from "./Documents.module.css";
 const DocumentsContent = () => {
     const { t, i18n } = useTranslation();
     const { announce } = useAnnounce();
-    const { reviewDocument, dialog, isOpen: isReviewOpen } = useDocumentReview();
     const navigate = useNavigate();
     const { document_processing_enabled: isDocumentProcessingEnabled } = useConfigContext();
     const [documents, setDocuments] = useState<DocumentLibraryEntry[] | null>(null);
@@ -55,23 +56,14 @@ const DocumentsContent = () => {
     const [actionError, setActionError] = useState<string>();
     const [documentToDelete, setDocumentToDelete] = useState<DocumentLibraryEntry | null>(null);
     const [busyIds, setBusyIds] = useState<string[]>([]);
+    const [isLegacyMigrationActive, setIsLegacyMigrationActive] = useState(false);
     const [legacyDocuments, setLegacyDocuments] = useState<StoredParsedDocument[]>(getStoredParsedDocuments);
 
     const loadRequestIdRef = useRef(0);
     const uploadControllersRef = useRef(new Map<string, AbortController>());
+    const legacyMigrationActiveRef = useRef(false);
     const uploadButtonRef = useRef<HTMLButtonElement>(null);
     const restoreFocusRef = useRef(false);
-
-    useEffect(() => {
-        if (!restoreFocusRef.current || isReviewOpen) return;
-        restoreFocusRef.current = false;
-        if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
-        else document.getElementById("document-library-title")?.focus();
-    }, [isReviewOpen, uploads]);
-
-    const restoreUploadFocusIfNeeded = useCallback((id: string) => {
-        if (document.activeElement?.closest("[data-upload-id]")?.getAttribute("data-upload-id") === id) restoreFocusRef.current = true;
-    }, []);
 
     // Parallel uploads each reload the list; only the latest request reflects every finished upload.
     const loadDocuments = useCallback(async () => {
@@ -89,13 +81,51 @@ const DocumentsContent = () => {
         }
     }, []);
 
+    const handleReviewCancelled = useCallback(
+        (documentId: string) => {
+            if (clearStoredParsedDocumentPendingReviewId(documentId)) {
+                setLegacyDocuments(getStoredParsedDocuments());
+            }
+            void loadDocuments();
+        },
+        [loadDocuments]
+    );
+
+    const { reviewDocument, dialog, isOpen: isReviewOpen } = useDocumentReview(undefined, handleReviewCancelled);
+
+    useEffect(() => {
+        if (!restoreFocusRef.current || isReviewOpen) return;
+        restoreFocusRef.current = false;
+        if (uploadButtonRef.current && !uploadButtonRef.current.disabled) uploadButtonRef.current.focus();
+        else document.getElementById("document-library-title")?.focus();
+    }, [isReviewOpen, uploads]);
+
+    const restoreUploadFocusIfNeeded = useCallback((id: string) => {
+        if (document.activeElement?.closest("[data-upload-id]")?.getAttribute("data-upload-id") === id) restoreFocusRef.current = true;
+    }, []);
+
     useEffect(() => {
         if (isDocumentProcessingEnabled) void loadDocuments();
     }, [isDocumentProcessingEnabled, loadDocuments]);
 
+    const handleDialogItemFinished = useCallback(
+        async (outcome: UploadDialogOutcome) => {
+            if (outcome.status === "ready" || outcome.status === "deferred") {
+                await loadDocuments();
+            }
+        },
+        [loadDocuments]
+    );
+
+    const { classificationRequired, uploadFilesWithDialog, uploadDialog } = useDocumentUploadDialog({
+        reviewDocument,
+        isReviewOpen,
+        onItemFinished: handleDialogItemFinished
+    });
+
     const runUpload = useCallback(
-        async (upload: PendingUpload) => {
-            const controller = new AbortController();
+        async (upload: PendingUpload, uploadController?: AbortController) => {
+            const controller = uploadController ?? new AbortController();
             uploadControllersRef.current.set(upload.id, controller);
             let pendingReviewDocumentId = upload.pendingReviewDocumentId;
             try {
@@ -134,11 +164,15 @@ const DocumentsContent = () => {
 
     const uploadFiles = useCallback(
         (files: File[]) => {
+            if (classificationRequired) {
+                void uploadFilesWithDialog(files.map(file => ({ file })));
+                return;
+            }
             const newUploads = files.map(file => ({ id: crypto.randomUUID(), file }));
             setUploads(current => [...current, ...newUploads]);
             newUploads.forEach(upload => void runUpload(upload));
         },
-        [runUpload]
+        [classificationRequired, runUpload, uploadFilesWithDialog]
     );
 
     const retryUpload = (upload: PendingUpload) => {
@@ -198,28 +232,52 @@ const DocumentsContent = () => {
         });
     };
 
-    const migrateLegacyDocument = (document: StoredParsedDocument) => {
+    const migrateLegacyDocument = async (document: StoredParsedDocument) => {
+        if (legacyMigrationActiveRef.current) return;
+        legacyMigrationActiveRef.current = true;
+        setIsLegacyMigrationActive(true);
         setActionError(undefined);
-        return withBusy(document.id, async () => {
-            // Only the extracted text was kept in the browser, so it is stored as a text file.
-            const filename = document.name.toLowerCase().endsWith(".txt") ? document.name : `${document.name}.txt`;
-            try {
-                const uploaded = document.pendingReviewDocumentId
-                    ? { id: document.pendingReviewDocumentId, filename, status: "pending_review" as const }
-                    : await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }));
-                const isPending = isPendingDocumentReviewReference(uploaded);
-                if (isPending && !document.pendingReviewDocumentId && !setStoredParsedDocumentPendingReviewId(document.id, uploaded.id)) {
-                    throw new Error("Could not persist the pending document migration state");
+        try {
+            await withBusy(document.id, async () => {
+                // Only the extracted text was kept in the browser, so it is stored as a text file.
+                const filename = document.name.toLowerCase().endsWith(".txt") ? document.name : `${document.name}.txt`;
+                try {
+                    if (!document.pendingReviewDocumentId && classificationRequired) {
+                        const file = new File([document.content], filename, { type: "text/plain" });
+                        const [outcome] = await uploadFilesWithDialog([
+                            {
+                                file,
+                                onPendingReview: documentId => {
+                                    if (!setStoredParsedDocumentPendingReviewId(document.id, documentId)) {
+                                        throw new Error("Could not persist the pending document migration state");
+                                    }
+                                }
+                            }
+                        ]);
+                        if (outcome?.status === "ready") removeStoredParsedDocument(document.id);
+                        setLegacyDocuments(getStoredParsedDocuments());
+                        return;
+                    }
+                    const uploaded = document.pendingReviewDocumentId
+                        ? { id: document.pendingReviewDocumentId, filename, status: "pending_review" as const }
+                        : await uploadDocumentApi(new File([document.content], filename, { type: "text/plain" }));
+                    const isPending = isPendingDocumentReviewReference(uploaded);
+                    if (isPending && !document.pendingReviewDocumentId && !setStoredParsedDocumentPendingReviewId(document.id, uploaded.id)) {
+                        throw new Error("Could not persist the pending document migration state");
+                    }
+                    const result = isPending ? await reviewDocument(uploaded.id) : uploaded;
+                    if (result && !isPendingDocumentReviewReference(result)) removeStoredParsedDocument(document.id);
+                    setLegacyDocuments(getStoredParsedDocuments());
+                } catch (error) {
+                    console.error("Failed to move the browser document to the library:", error);
+                    setActionError(t("document_library.upload_failed_named", { name: document.name, reason: t(getUploadErrorKey(error)) }));
                 }
-                const result = isPending ? await reviewDocument(uploaded.id) : uploaded;
-                if (result && !isPendingDocumentReviewReference(result)) removeStoredParsedDocument(document.id);
-                setLegacyDocuments(getStoredParsedDocuments());
-            } catch (error) {
-                console.error("Failed to move the browser document to the library:", error);
-                setActionError(t("document_library.upload_failed_named", { name: document.name, reason: t(getUploadErrorKey(error)) }));
-            }
-            await loadDocuments();
-        });
+                await loadDocuments();
+            });
+        } finally {
+            legacyMigrationActiveRef.current = false;
+            setIsLegacyMigrationActive(false);
+        }
     };
 
     const deleteLegacyDocument = (document: StoredParsedDocument) => {
@@ -352,7 +410,7 @@ const DocumentsContent = () => {
                                     key={document.id}
                                     document={document}
                                     isBusy={busyIds.includes(document.id)}
-                                    canMigrate={canUpload}
+                                    canMigrate={canUpload && !isLegacyMigrationActive}
                                     formatDate={formatDate}
                                     onMigrate={() => void migrateLegacyDocument(document)}
                                     onDelete={() => deleteLegacyDocument(document)}
@@ -364,6 +422,7 @@ const DocumentsContent = () => {
             </div>
 
             {dialog}
+            {uploadDialog}
             <Dialog open={documentToDelete !== null} onOpenChange={(_, data) => !data.open && setDocumentToDelete(null)}>
                 <DialogSurface>
                     <DialogBody>

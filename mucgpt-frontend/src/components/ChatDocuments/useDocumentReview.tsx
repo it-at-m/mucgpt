@@ -34,14 +34,18 @@ import {
 } from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
 import type {
+    DocumentClassifications,
     DocumentMetadata,
     DocumentReviewDecision,
     DocumentReviewSnapshot,
     PendingDocumentReviewReference,
     SensitiveContentOccurrence
 } from "../../api/models";
+import { useConfigContext } from "../../context/ConfigContext";
 import { Button } from "../../ui/Button";
 import styles from "./DocumentReviewDialog.module.css";
+import { DocumentClassificationFields, hasRequiredClassifications } from "./DocumentClassificationFields";
+import { getClassificationIssueKey } from "./uploadErrors";
 import { ReviewNavigationGuard } from "./ReviewNavigationGuard";
 import { ReviewTextEditor, type ReviewTextChange, type ReviewTextEditorHandle } from "./ReviewTextEditor";
 
@@ -152,11 +156,17 @@ export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next
     return preserved;
 };
 
-export function useDocumentReview(scope?: string) {
+export function useDocumentReview(scope?: string, onReviewCancelled?: (documentId: string) => void) {
     const { t } = useTranslation();
+    const config = useConfigContext();
     const queue = useRef<ReviewTask[]>([]);
+    const onReviewCancelledRef = useRef(onReviewCancelled);
+    useEffect(() => {
+        onReviewCancelledRef.current = onReviewCancelled;
+    }, [onReviewCancelled]);
     const [active, setActive] = useState<ReviewTask>();
     const [decisions, setDecisions] = useState<Record<number, ReviewDecision>>({});
+    const [classifications, setClassifications] = useState<DocumentClassifications>({});
     const [submittedRevision, setSubmittedRevision] = useState<string>();
     const [activeFindingIndex, setActiveFindingIndex] = useState(0);
     const [textDraft, setTextDraft] = useState("");
@@ -169,6 +179,7 @@ export function useDocumentReview(scope?: string) {
     const [editBlocked, setEditBlocked] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
+    const [errorMessageKey, setErrorMessageKey] = useState<string>();
     const [documentBusy, setDocumentBusy] = useState(false);
     const [revisionConflict, setRevisionConflict] = useState(false);
     const [conflictedDraft, setConflictedDraft] = useState<string>();
@@ -191,11 +202,56 @@ export function useDocumentReview(scope?: string) {
         active && editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision ? editorSeed : undefined;
     const editorUsesSeed = Boolean(active && shouldUseReviewEditorSeed(editorSeedForActive, active.snapshot, textDraft));
 
+    const replaceSourceConfidentiality = Boolean(active?.snapshot.source_confidentiality_level_id) && active?.snapshot.source_confidentiality_usable === false;
+    const lockedSource = useMemo(
+        () => ({
+            confidentiality: Boolean(active?.snapshot.source_confidentiality_level_id) && !replaceSourceConfidentiality,
+            personal_data: Boolean(active?.snapshot.source_personal_data_level_id)
+        }),
+        [active?.snapshot.source_confidentiality_level_id, active?.snapshot.source_personal_data_level_id, replaceSourceConfidentiality]
+    );
+
+    const previousReviewRef = useRef<{
+        resolve: ReviewTask["resolve"];
+        text: string;
+        sourceConfidentiality: string | null | undefined;
+        sourcePersonalData: string | null | undefined;
+        sourceConfidentialityUsable: boolean | undefined;
+    } | null>(null);
+
     useEffect(() => {
         setActiveFindingIndex(0);
         setTextDraft(active?.snapshot.text ?? "");
+        const needsReplacement = Boolean(active?.snapshot.source_confidentiality_level_id) && active?.snapshot.source_confidentiality_usable === false;
+        const previous = previousReviewRef.current;
+        const sameReviewContext =
+            Boolean(active) &&
+            previous !== null &&
+            previous.resolve === active!.resolve &&
+            previous.text === active!.snapshot.text &&
+            previous.sourceConfidentiality === active!.snapshot.source_confidentiality_level_id &&
+            previous.sourcePersonalData === active!.snapshot.source_personal_data_level_id &&
+            previous.sourceConfidentialityUsable === active!.snapshot.source_confidentiality_usable;
+
+        previousReviewRef.current = active
+            ? {
+                  resolve: active.resolve,
+                  text: active.snapshot.text,
+                  sourceConfidentiality: active.snapshot.source_confidentiality_level_id,
+                  sourcePersonalData: active.snapshot.source_personal_data_level_id,
+                  sourceConfidentialityUsable: active.snapshot.source_confidentiality_usable
+              }
+            : null;
+
+        if (!sameReviewContext) {
+            setClassifications({
+                source_confidentiality_level_id: needsReplacement ? undefined : (active?.snapshot.source_confidentiality_level_id ?? undefined),
+                source_personal_data_level_id: active?.snapshot.source_personal_data_level_id ?? undefined
+            });
+        }
         setEditBlocked(false);
         setDiscardConfirmationOpen(false);
+        setErrorMessageKey(undefined);
         setFindingAnnouncement("");
     }, [active]);
 
@@ -252,7 +308,11 @@ export function useDocumentReview(scope?: string) {
         const snapshot = await startDocumentReviewApi(documentId);
         return new Promise(resolve => {
             if (generation !== scopeGeneration.current || signal?.aborted) {
-                if (signal?.aborted) void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
+                if (signal?.aborted) {
+                    void cancelDocumentReviewApi(documentId)
+                        .then(() => onReviewCancelledRef.current?.(documentId))
+                        .catch(error => console.error("Failed to cancel document review:", error));
+                }
                 resolve(null);
                 return;
             }
@@ -269,13 +329,16 @@ export function useDocumentReview(scope?: string) {
                         setDecisions({});
                         setSubmittedRevision(undefined);
                         setError(false);
+                        setErrorMessageKey(undefined);
                         setDocumentBusy(false);
                         setRevisionConflict(false);
                         setConflictedDraft(undefined);
                         setEditorSeed(undefined);
                     }
                     if (index === 0) setBusy(false);
-                    void cancelDocumentReviewApi(documentId).catch(error => console.error("Failed to cancel document review:", error));
+                    void cancelDocumentReviewApi(documentId)
+                        .then(() => onReviewCancelledRef.current?.(documentId))
+                        .catch(error => console.error("Failed to cancel document review:", error));
                     resolve(null);
                 };
                 signal.addEventListener("abort", task.abortHandler, { once: true });
@@ -287,6 +350,7 @@ export function useDocumentReview(scope?: string) {
                 setDecisions({});
                 setSubmittedRevision(undefined);
                 setError(false);
+                setErrorMessageKey(undefined);
                 setDocumentBusy(false);
                 setRevisionConflict(false);
                 setConflictedDraft(undefined);
@@ -305,6 +369,7 @@ export function useDocumentReview(scope?: string) {
         setDecisions({});
         setSubmittedRevision(undefined);
         setError(false);
+        setErrorMessageKey(undefined);
         setBusy(false);
         setDocumentBusy(false);
         setRevisionConflict(false);
@@ -325,6 +390,7 @@ export function useDocumentReview(scope?: string) {
         }));
         setBusy(true);
         setError(false);
+        setErrorMessageKey(undefined);
         try {
             const next = await submitDocumentReviewDecisionsApi(task.snapshot.id, task.snapshot.revision, reviewDecisions);
             if (queue.current[0]?.resolve !== task.resolve) return;
@@ -345,11 +411,24 @@ export function useDocumentReview(scope?: string) {
         const task = active;
         setBusy(true);
         setError(false);
+        setErrorMessageKey(undefined);
         try {
-            const document = await confirmDocumentReviewApi(task.snapshot.id, task.snapshot.revision);
+            const selectedClassifications = Object.fromEntries(
+                Object.entries(classifications).filter(
+                    ([key, levelId]) => Boolean(levelId) && !(replaceSourceConfidentiality && key === "confidentiality_level_id")
+                )
+            ) as DocumentClassifications;
+            const document = Object.keys(selectedClassifications).length
+                ? await confirmDocumentReviewApi(task.snapshot.id, task.snapshot.revision, selectedClassifications)
+                : await confirmDocumentReviewApi(task.snapshot.id, task.snapshot.revision);
             if (queue.current[0]?.resolve === task.resolve) finish(document);
-        } catch {
-            if (queue.current[0]?.resolve === task.resolve) setError(true);
+        } catch (confirmError) {
+            if (queue.current[0]?.resolve === task.resolve) {
+                setError(true);
+                if (confirmError instanceof ApiError && confirmError.status === 422 && confirmError.reason) {
+                    setErrorMessageKey(getClassificationIssueKey(confirmError.reason));
+                }
+            }
         } finally {
             if (queue.current[0]?.resolve === task.resolve) setBusy(false);
         }
@@ -359,6 +438,7 @@ export function useDocumentReview(scope?: string) {
         if (!active) return;
         const task = active;
         setBusy(true);
+        setErrorMessageKey(undefined);
         try {
             const snapshot = await getDocumentReviewApi(task.snapshot.id);
             if (queue.current[0]?.resolve !== task.resolve) return;
@@ -380,6 +460,7 @@ export function useDocumentReview(scope?: string) {
         const task = active;
         setBusy(true);
         setError(false);
+        setErrorMessageKey(undefined);
         setDocumentBusy(false);
         setRevisionConflict(false);
         try {
@@ -412,6 +493,7 @@ export function useDocumentReview(scope?: string) {
         setTextDraft(conflictedDraft);
         setConflictedDraft(undefined);
         setError(false);
+        setErrorMessageKey(undefined);
         setRevisionConflict(false);
     };
 
@@ -421,8 +503,19 @@ export function useDocumentReview(scope?: string) {
     };
 
     const allDecisionsMade = Boolean(active) && active!.snapshot.occurrences.every((_, index) => decisions[index] !== undefined);
-    const canConfirm = Boolean(active) && !dirty && (active!.snapshot.occurrences.length === 0 || submittedRevision === active!.snapshot.revision);
+    const classificationValidationOptions = {
+        replaceSourceConfidentiality,
+        recordedSourceConfidentialityId: active?.snapshot.source_confidentiality_level_id,
+        recordedSourcePersonalData: lockedSource.personal_data
+    };
+    const canConfirm =
+        Boolean(active) &&
+        !dirty &&
+        (active!.snapshot.occurrences.length === 0 || submittedRevision === active!.snapshot.revision) &&
+        hasRequiredClassifications(config, classifications, true, classificationValidationOptions) &&
+        hasRequiredClassifications(config, classifications, false, classificationValidationOptions);
     const isFinalReviewStep = Boolean(active) && !dirty && submittedRevision === active!.snapshot.revision;
+    const showClassificationStep = Boolean(active) && !dirty && (isFinalReviewStep || active!.snapshot.occurrences.length === 0);
     const reviewedCount = active
         ? submittedRevision === active.snapshot.revision
             ? active.snapshot.occurrences.length
@@ -643,6 +736,23 @@ export function useDocumentReview(scope?: string) {
                                             </div>
                                         </section>
                                     )}
+                                    {showClassificationStep && (
+                                        <section className={styles.classificationChoices} aria-label={t("document_library.classification_final_title")}>
+                                            <Subtitle2 as="h3">{t("document_library.classification_final_title")}</Subtitle2>
+                                            <MessageBar intent="warning" layout="multiline">
+                                                <MessageBarBody>{t("document_library.classification_scan_warning")}</MessageBarBody>
+                                            </MessageBar>
+                                            <DocumentClassificationFields
+                                                values={classifications}
+                                                onChange={setClassifications}
+                                                includeSource
+                                                includeFinal
+                                                lockedSource={lockedSource}
+                                                replaceSourceConfidentiality={replaceSourceConfidentiality}
+                                                recordedSourceConfidentialityId={active.snapshot.source_confidentiality_level_id}
+                                            />
+                                        </section>
+                                    )}
                                     <div className={styles.footerStatus} data-testid="document-review-status">
                                         {blocker?.state === "blocked" ? (
                                             <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
@@ -676,7 +786,7 @@ export function useDocumentReview(scope?: string) {
                                         ) : error ? (
                                             <MessageBar intent="error" layout="multiline" role="status" aria-live="polite" className={styles.footerMessage}>
                                                 <MessageBarBody>
-                                                    {t(dirty ? "document_library.review_dirty_error" : "document_library.review_error")}
+                                                    {t(dirty ? "document_library.review_dirty_error" : (errorMessageKey ?? "document_library.review_error"))}
                                                 </MessageBarBody>
                                             </MessageBar>
                                         ) : editBlocked ? (

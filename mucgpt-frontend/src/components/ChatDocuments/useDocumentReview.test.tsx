@@ -5,6 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { DocumentMetadata, DocumentReviewSnapshot } from "../../api/models";
 import { ApiError } from "../../api/fetch-utils";
+import { DEFAULT_APP_CONFIG } from "../../constants";
+import { ConfigContext } from "../../context/ConfigContext";
 import { applyReviewTextChanges, shouldUseReviewEditorSeed, useDocumentReview } from "./useDocumentReview";
 
 vi.mock("react-i18next", () => ({
@@ -593,4 +595,67 @@ it("moves directly to the next unreviewed finding and wraps around reviewed item
 
     fireEvent.click(nextUnreviewed);
     expect(document.querySelector('[data-finding-index="1"] button')).toHaveAttribute("aria-current", "location");
+});
+
+it("lets the owner pick a replacement confidentiality level when the recorded source level is unusable", async () => {
+    const unusableSnapshot: DocumentReviewSnapshot = {
+        ...snapshot,
+        occurrences: [],
+        findings: [],
+        source_confidentiality_level_id: "removed-level",
+        source_confidentiality_usable: false
+    };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(unusableSnapshot);
+    vi.mocked(confirmDocumentReviewApi).mockResolvedValueOnce({ id: unusableSnapshot.id } as DocumentMetadata);
+
+    const classifiedConfig = {
+        ...DEFAULT_APP_CONFIG,
+        classifications: {
+            confidentiality: {
+                levels: [
+                    { id: "public", value: 0, title: "Public", supported: true },
+                    { id: "internal", value: 1, title: "Internal", supported: true },
+                    { id: "confidential", value: 2, title: "Confidential", supported: false }
+                ]
+            },
+            personal_data: { levels: [] }
+        }
+    };
+
+    render(
+        <ConfigContext.Provider value={classifiedConfig}>
+            <ReviewHarness />
+        </ConfigContext.Provider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const confirmButton = await screen.findByRole("button", { name: "document_library.review_confirm" });
+    expect(confirmButton).toBeDisabled();
+    // Unsupported level is omitted from replacement choices.
+    expect(screen.queryByRole("radio", { name: /Confidential/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Internal/ }));
+    expect(confirmButton).toBeEnabled();
+
+    fireEvent.click(confirmButton);
+    await waitFor(() =>
+        expect(confirmDocumentReviewApi).toHaveBeenCalledWith(unusableSnapshot.id, unusableSnapshot.revision, {
+            source_confidentiality_level_id: "internal"
+        })
+    );
+});
+
+it("clears a prior classification error message when a subsequent reload fails", async () => {
+    const cleanSnapshot: DocumentReviewSnapshot = { ...snapshot, occurrences: [], findings: [] };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(cleanSnapshot);
+    vi.mocked(confirmDocumentReviewApi).mockRejectedValueOnce(new ApiError("Retired level", 422, undefined, undefined, "retired"));
+    vi.mocked(getDocumentReviewApi).mockRejectedValueOnce(new Error("network down"));
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_confirm" }));
+    await waitFor(() => expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.classification_issue_retired"));
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_reload" }));
+    await waitFor(() => expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.review_error"));
 });

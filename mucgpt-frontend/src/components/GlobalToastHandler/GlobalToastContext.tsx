@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useCallback, ReactNode } from "react";
+import React, { createContext, useContext, useState, useCallback } from "react";
+import type { ReactNode } from "react";
 import { ShowToastOptions, ToastDisplayOptions, ToastMessage, UpdateToastOptions } from "./types";
 
 let toastIdCounter = 0;
@@ -7,11 +8,11 @@ const createToastId = () => `toast-${++toastIdCounter}`;
 interface GlobalToastContextType {
     toasts: ToastMessage[];
     showToast: (options: ShowToastOptions) => string;
-    showSuccess: (title: string, message?: string, timeout?: number) => string;
-    showError: (title: string, message?: string, timeout?: number) => string;
-    showWarning: (title: string, message?: string, timeout?: number) => string;
-    showInfo: (title: string, message?: string, timeout?: number) => string;
-    showLoadingToast: (title: string, message?: string, options?: ToastDisplayOptions) => string;
+    showSuccess: (title: string, message?: ReactNode, timeout?: number) => string;
+    showError: (title: string, message?: ReactNode, timeout?: number) => string;
+    showWarning: (title: string, message?: ReactNode, timeout?: number) => string;
+    showInfo: (title: string, message?: ReactNode, timeout?: number) => string;
+    showLoadingToast: (title: string, message?: ReactNode, options?: ToastDisplayOptions) => string;
     updateToast: (toastId: string, patch: UpdateToastOptions) => void;
     dismissToast: (toastId: string) => void;
 }
@@ -43,21 +44,21 @@ export const GlobalToastProvider: React.FC<GlobalToastProviderProps> = ({ childr
     }, []);
 
     const showSuccess = useCallback(
-        (title: string, message?: string, timeout?: number) => showToast({ type: "success", title, message, timeout }),
+        (title: string, message?: ReactNode, timeout?: number) => showToast({ type: "success", title, message, timeout }),
         [showToast]
     );
 
-    const showError = useCallback((title: string, message?: string, timeout?: number) => showToast({ type: "error", title, message, timeout }), [showToast]);
+    const showError = useCallback((title: string, message?: ReactNode, timeout?: number) => showToast({ type: "error", title, message, timeout }), [showToast]);
 
     const showWarning = useCallback(
-        (title: string, message?: string, timeout?: number) => showToast({ type: "warning", title, message, timeout }),
+        (title: string, message?: ReactNode, timeout?: number) => showToast({ type: "warning", title, message, timeout }),
         [showToast]
     );
 
-    const showInfo = useCallback((title: string, message?: string, timeout?: number) => showToast({ type: "info", title, message, timeout }), [showToast]);
+    const showInfo = useCallback((title: string, message?: ReactNode, timeout?: number) => showToast({ type: "info", title, message, timeout }), [showToast]);
 
     const showLoadingToast = useCallback(
-        (title: string, message?: string, options?: ToastDisplayOptions) =>
+        (title: string, message?: ReactNode, options?: ToastDisplayOptions) =>
             showToast({
                 type: "loading",
                 title,

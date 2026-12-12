@@ -30,4 +30,8 @@ canvas_editor_max_chars: 524288 # default 512 × 1024 — editor input limit
 
 The warning threshold is 95 % of the content limit: above it the editor warns and greys out the overflow. A full `canvas_read` returns at most the first 95 % of the content limit, but a targeted `canvas_read` around the cursor can read a window of up to 1,500 characters on either side, including text in the greyed region, as long as the document stays within the content limit. Once the document exceeds that limit, the agent's canvas tools refuse to operate on the partial request. Both values must be positive; configs are validated at startup.
 
+## Image domains for exports
+
+`allowed_link_domains` (see `config.yaml.example`) also governs canvas images: hosts on the list load their images without per-image approval, and the export backend fetches their images server-side during PDF/Word export. Images from other hosts can only be embedded when the browser can download them itself — many image hosts do not allow that — and then degrade to their `alt (url)` text in the export (the UI reports this). Add the hosts of images that should reliably survive an export to `allowed_link_domains`.
+
 See also: [Settings overview](./feature-overview.md) lists every operator setting and the page that documents it.

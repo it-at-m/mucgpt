@@ -200,9 +200,7 @@ class TestParsingRouter:
         upstream_response = MagicMock(spec=httpx.Response)
         upstream_response.status_code = 422
         # A streamed error body is unread; the handler must not touch it.
-        type(upstream_response).text = PropertyMock(
-            side_effect=httpx.ResponseNotRead()
-        )
+        type(upstream_response).text = PropertyMock(side_effect=httpx.ResponseNotRead())
 
         mock_parser = AsyncMock()
         mock_parser.parse = AsyncMock(

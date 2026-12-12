@@ -920,6 +920,11 @@ class Settings(BaseSettings):
     # Editor input limit (characters). The export endpoint caps the serialized
     # markdown/html at 4× this to leave headroom for markup and separators.
     canvas_editor_max_chars: PositiveInt = 512 * 1024
+    # Maximum size (bytes) of a single image the export converters embed or
+    # fetch server-side; the frontend applies the same limit when it inlines
+    # approved images as data URIs, so both sides degrade oversized images
+    # consistently and the export cannot be blown up by one huge payload.
+    canvas_export_image_max_bytes: PositiveInt = 5 * 1024 * 1024
     # HTML tag names the canvas allows inside its GFM markdown (e.g. <u> for
     # underline, which GFM cannot express). Entries must be lowercase plain tag
     # names without attributes; everything else the canvas tools reject and the

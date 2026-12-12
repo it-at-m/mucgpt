@@ -30,4 +30,8 @@ canvas_editor_max_chars: 524288 # default 512 × 1024 — editor input limit
 
 Die Warnschwelle liegt bei 95 % der Inhaltsgrenze: Darüber warnt der Editor und graut den Überlauf aus. Liest der Agent das ganze Dokument, berücksichtigt er höchstens die ersten 95 % der Inhaltsgrenze. Bitten Sie ihn, eine Stelle in der Nähe des Cursors zu prüfen, kann er auch Text bis zu 1.500 Zeichen davor und danach berücksichtigen — einschließlich des ausgegrauten Bereichs, solange das Dokument innerhalb der Inhaltsgrenze bleibt. Wird diese Grenze überschritten, verweigern die Canvas-Werkzeuge des Agenten die Arbeit mit der unvollständigen Anfrage. Beide Werte müssen positiv sein und werden beim Start validiert.
 
+## Bild-Domänen für Exporte
+
+`allowed_link_domains` (siehe `config.yaml.example`) steuert auch Canvas-Bilder: Hosts auf der Liste laden ihre Bilder ohne Einzelfreigabe, und das Export-Backend holt ihre Bilder beim PDF/Word-Export serverseitig. Bilder anderer Hosts lassen sich nur einbetten, wenn der Browser sie selbst herunterladen darf — das erlauben viele Bild-Hosts nicht — und degradieren im Export zu ihrem `alt (url)`-Text (die Oberfläche weist darauf hin). Fügen Sie die Hosts von Bildern, die einen Export zuverlässig überstehen sollen, zu `allowed_link_domains` hinzu.
+
 Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

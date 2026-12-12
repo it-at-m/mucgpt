@@ -74,26 +74,40 @@ const rasterizeToPngDataUri = (blob: Blob): Promise<string | null> =>
         }
     });
 
-const toDataUri = async (url: string): Promise<string | null> => {
+/**
+ * How the export-side read of an image ended. `fetch_rejected` observed the
+ * browser itself refusing the read (a CORS-restricted host or a network
+ * failure — indistinguishable in JS); `response_rejected` observed broken or
+ * non-200 responses; `decode_failed` observed content the browser could not
+ * load or rasterize; `too_large` observed the configured size cap.
+ */
+export type ImageReadOutcome = "success" | "fetch_rejected" | "response_rejected" | "decode_failed" | "too_large";
+
+const toDataUri = async (url: string, maxImageBytes: number): Promise<{ outcome: ImageReadOutcome; dataUri: string | null }> => {
     let blob: Blob | null = null;
     try {
         const response = await fetch(url);
-        if (!response.ok) return null;
+        if (!response.ok) return { outcome: "response_rejected", dataUri: null };
         blob = await response.blob();
     } catch {
-        // A CORS-blocked or invalid image cannot be inlined; the text
-        // fallback keeps the export complete without the image.
-        return null;
+        // The browser refused or lost the read; the text fallback keeps the
+        // export complete without the image.
+        return { outcome: "fetch_rejected", dataUri: null };
     }
+    if (!blob) return { outcome: "fetch_rejected", dataUri: null };
+    if (blob.size > maxImageBytes) return { outcome: "too_large", dataUri: null };
+    let dataUri: string | null;
     if (DOCX_DECODABLE_MIMES.has(blob.type)) {
-        return await new Promise(resolve => {
+        dataUri = await new Promise(resolve => {
             const reader = new FileReader();
             reader.onload = () => resolve(reader.result as string);
             reader.onerror = () => resolve(null);
-            reader.readAsDataURL(blob!);
+            reader.readAsDataURL(blob);
         });
+    } else {
+        dataUri = await rasterizeToPngDataUri(blob);
     }
-    return await rasterizeToPngDataUri(blob);
+    return { outcome: dataUri ? "success" : "decode_failed", dataUri };
 };
 
 /**
@@ -127,11 +141,33 @@ const linkedUrlFallback = (doc: Document, label: string, url: string): Node => {
  * the link policy (PDF: only the URL is the link, like the canvas's
  * plain-text link view; DOCX: the whole text). The editor serializes image
  * nodes as spans with data attributes (never a fetchable src, issue #228);
- * stray img elements are handled the same way.
+ * stray img elements are handled the same way. Images the browser could not
+ * embed are reported per reason in `rejectedImages` (browser refused/lost the
+ * read), `failedImages` (broken responses, undecodable content) and
+ * `oversizedImages` (size cap), so the UI can surface the degradation.
  */
-export const inlineApprovedImages = async (html: string, target: ExportTarget, allowedDomains: readonly string[]): Promise<string> => {
+export interface InlinedImages {
+    html: string;
+    /** Fetch refused/lost by the browser (CORS-restricted hosts, network) —
+     * merges into the forbidden toast line, the backend never sees these. */
+    rejectedImages: string[];
+    /** Broken responses or undecodable content, reason unclear client-side. */
+    failedImages: string[];
+    /** Over the configured size cap (same value as the backend's). */
+    oversizedImages: string[];
+}
+
+export const inlineApprovedImages = async (
+    html: string,
+    target: ExportTarget,
+    allowedDomains: readonly string[],
+    maxImageBytes: number
+): Promise<InlinedImages> => {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const nodes = [...doc.querySelectorAll<HTMLElement>("span[data-canvas-image-src], img")];
+    const rejectedImages: string[] = [];
+    const failedImages: string[] = [];
+    const oversizedImages: string[] = [];
     for (const node of nodes) {
         const src = node.getAttribute("data-canvas-image-src") ?? node.getAttribute("src") ?? "";
         const alt = node.getAttribute("data-canvas-image-alt") ?? node.getAttribute("alt") ?? "";
@@ -141,16 +177,25 @@ export const inlineApprovedImages = async (html: string, target: ExportTarget, a
             continue;
         }
         const wantsImage = target !== "xlsx" && isEmbeddableImageUrl(src, allowedDomains);
-        const dataUri = wantsImage ? await toDataUri(src) : null;
+        const { outcome, dataUri } = wantsImage ? await toDataUri(src, maxImageBytes) : { outcome: "success", dataUri: null };
         if (dataUri) {
             const image = doc.createElement("img");
             image.setAttribute("src", dataUri);
             image.setAttribute("alt", alt);
             node.replaceWith(image);
         } else {
-            if (wantsImage) {
-                console.warn("Image export: could not inline", src, "(fetch, decode or rasterization failed)");
-            }
+            if (outcome === "fetch_rejected") rejectedImages.push(src);
+            else if (outcome === "too_large") oversizedImages.push(src);
+            else if (wantsImage && outcome !== "success") failedImages.push(src);
+            console.warn(
+                "Image export: could not inline",
+                src,
+                outcome === "fetch_rejected"
+                    ? "(fetch failed — often blocked by CORS policy — or decode or rasterization failed)"
+                    : outcome === "too_large"
+                      ? "(larger than the configured export image limit)"
+                      : "(broken response, or decode or rasterization failed)"
+            );
             const text = describeLinkText(alt, classified.url);
             if (!text) {
                 node.remove();
@@ -175,8 +220,13 @@ export const inlineApprovedImages = async (html: string, target: ExportTarget, a
     // Same sanitization profile as the versions preview: raw HTML outside the
     // editor's ingestion whitelist cannot reach the converters; links and the
     // canvas image spans must survive, so their attributes are added back.
-    return DOMPurify.sanitize(doc.body.innerHTML, {
-        USE_PROFILES: { html: true },
-        ADD_ATTR: ["data-canvas-image-src", "data-canvas-image-alt"]
-    });
+    return {
+        html: DOMPurify.sanitize(doc.body.innerHTML, {
+            USE_PROFILES: { html: true },
+            ADD_ATTR: ["data-canvas-image-src", "data-canvas-image-alt"]
+        }),
+        rejectedImages,
+        failedImages,
+        oversizedImages
+    };
 };

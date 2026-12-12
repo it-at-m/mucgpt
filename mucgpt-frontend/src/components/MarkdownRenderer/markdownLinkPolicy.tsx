@@ -1,11 +1,19 @@
-import { isValidElement, type ReactNode } from "react";
+import { useEffect, isValidElement, useState, type ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import type { Components } from "react-markdown";
 import { useTranslation } from "react-i18next";
 import { collectVerbatimRanges } from "../../utils/canvasHtmlWhitelist";
 import { useConfigContext } from "../../context/ConfigContext";
-import { getApprovedImageUrls, useImageApprovals } from "./imageApprovals";
-import { isAllowedForSession, requestExternalLink } from "./externalLinkGuard";
+import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
+import {
+    addUnviewableImageUrl,
+    consumeImageFailureReport,
+    getApprovedImageUrls,
+    isImageUnviewable,
+    removeUnviewableImageUrl,
+    useImageApprovals
+} from "./imageApprovals";
+import { isAllowedForSession, paramsWereStripped, requestExternalLink } from "./externalLinkGuard";
 import styles from "./MarkdownRenderer.module.css";
 
 /**
@@ -16,8 +24,9 @@ import styles from "./MarkdownRenderer.module.css";
  * - links on a configured allowlist pattern (glob host pattern, no
  *   port/userinfo, from `GET /config`) render clickable as `desc (url)` with
  *   the full URL;
- * - every other link stays clickable in the same format but loses its query
- *   string, fragment and userinfo — the covert channels in a URL;
+ * - every other link stays clickable in the same format with the URL as
+ *   written; its click target loses query string, fragment and userinfo —
+ *   the covert channels in a URL;
  * - images from allowlist domains load automatically; all other images render
  *   as a `desc (url)` placeholder with an approval button, and are fetched
  *   only after the user has seen and approved the URL;
@@ -164,10 +173,12 @@ const SafeMarkdownLink = ({ href, children }: SafeLinkProps) => {
     const text = flattenText(children);
     // Non-whitelisted links confirm with the user before the browser leaves
     // the app (click and middle-click; the dialog store decides per session).
+    // When the label shows URL parameters the sanitized target lost, the
+    // dialog points that out.
     const guardedActivation = (event: { preventDefault(): void }) => {
         if (kind === "sanitized" && !isAllowedForSession(url)) {
             event.preventDefault();
-            requestExternalLink(url);
+            requestExternalLink(url, { strippedParams: paramsWereStripped(raw, classifiedUrl) });
         }
     };
     if (kind === "blocked") {
@@ -226,15 +237,28 @@ const ImageApprovalPlaceholder = ({ label, url }: { label: string; url: string }
     );
 };
 
+/** An image smaller than this (1×1 anti-hotlink placeholders) cannot produce a visible display. */
+const TINY_IMAGE_PX = 2;
+
 /**
  * The image policy view: allowlisted or approved URLs render as <img>,
  * everything else as a placeholder whose URL is never fetched without an
  * explicit approval. Shared by chat answers and the canvas image node view.
+ *
+ * `canvas` renders the fallback URL as a plain anchor (the canvas click
+ * guard intercepts anchors); without it the chat's SafeMarkdownLink renders
+ * the link with its own guard.
  */
-export const PolicyImage = ({ src, alt }: { src: string; alt: string }) => {
+export const PolicyImage = ({ src, alt, canvas = false }: { src: string; alt: string; canvas?: boolean }) => {
     const { allowed_link_domains: allowedDomains } = useConfigContext();
     const approvals = useImageApprovals();
+    const { showWarning } = useGlobalToastContext();
+    const { t } = useTranslation();
     const raw = src.trim();
+    const [displayFailed, setDisplayFailed] = useState(false);
+    // reset when a different address flows in: the fresh <img> attempts its
+    // own load
+    useEffect(() => setDisplayFailed(false), [raw]);
     if (!raw) return null;
     const { kind, url } = classifyImageUrl(raw, allowedDomains);
     if (kind === "blocked") {
@@ -242,7 +266,54 @@ export const PolicyImage = ({ src, alt }: { src: string; alt: string }) => {
         return text ? <span className={styles.linkUrl}>{text}</span> : null;
     }
     if (kind === "allowed" || approvals.isApproved(url)) {
-        return <img src={url} alt={alt || url} className={styles.markdownImage} loading="lazy" />;
+        const fallback = () => {
+            // The browser reported the load failure on the same <img> the
+            // approval flow rendered; the clickable address text makes the
+            // broken image findable, deletable and keeps the link policy.
+            const label = alt.trim();
+            const urlView = canvas ? (
+                <a href={url} className={styles.linkUrl}>
+                    {url}
+                </a>
+            ) : (
+                <SafeMarkdownLink href={url}>{url}</SafeMarkdownLink>
+            );
+            return (
+                <span className={styles.linkUrl}>
+                    {label ? `${label} (` : ""}
+                    {urlView}
+                    {label ? ")" : ""}
+                </span>
+            );
+        };
+        if (displayFailed || isImageUnviewable(url)) return fallback();
+        return (
+            <img
+                src={url}
+                alt={alt || url}
+                className={styles.markdownImage}
+                loading="lazy"
+                // Anti-hotlink placeholders serve invisible 1×1 "images" with
+                // HTTP 200: a successfully loaded image that small is still
+                // effectively unviewable (a real URL-content change heals on
+                // the next reload).
+                onLoad={event => {
+                    const image = event.currentTarget;
+                    if (image.naturalWidth <= TINY_IMAGE_PX && image.naturalHeight <= TINY_IMAGE_PX) {
+                        addUnviewableImageUrl(url);
+                        setDisplayFailed(true);
+                        if (consumeImageFailureReport(url)) showWarning(t("chat.image_load_too_small"));
+                        return;
+                    }
+                    removeUnviewableImageUrl(url);
+                }}
+                onError={() => {
+                    addUnviewableImageUrl(url);
+                    setDisplayFailed(true);
+                    if (consumeImageFailureReport(url)) showWarning(t("chat.image_load_failed"));
+                }}
+            />
+        );
     }
     return <ImageApprovalPlaceholder label={alt} url={url} />;
 };

@@ -9,11 +9,14 @@ import { ExternalLinkDialog } from "./ExternalLinkDialog";
 import { ApiError } from "../../api/fetch-utils";
 import { ConfigContext } from "../../context/ConfigContext";
 import { DEFAULT_APP_CONFIG } from "../../constants";
-import { classifyImageUrl, classifyUrl, markdownLinksToPlainText, safeMarkdownComponents, stripMarkdownLinks } from "./markdownLinkPolicy";
+import { classifyImageUrl, classifyUrl, markdownLinksToPlainText, PolicyImage, safeMarkdownComponents, stripMarkdownLinks } from "./markdownLinkPolicy";
 import {
+    addUnviewableImageUrl,
+    armImageFailureReport,
     approveImageUrl,
     bindImageApprovals,
     configureImageApprovals,
+    consumeImageFailureReport,
     flushPendingImageApprovals,
     getApprovedImageUrls,
     rejectImageUrl,
@@ -28,6 +31,11 @@ vi.mock("react-i18next", () => ({
 const putApprovedImagesMock = vi.hoisted(() => vi.fn());
 vi.mock("../../api/conversations-client", () => ({
     putApprovedImagesApi: putApprovedImagesMock
+}));
+
+const showWarningMock = vi.hoisted(() => vi.fn());
+vi.mock("../GlobalToastHandler/GlobalToastContext", () => ({
+    useGlobalToastContext: () => ({ showWarning: showWarningMock })
 }));
 
 const renderMarkdown = (markdown: string): string =>
@@ -138,6 +146,7 @@ describe("classifyImageUrl", () => {
 describe("markdownLinkPolicy", () => {
     beforeEach(() => {
         configureImageApprovals(null, []);
+        showWarningMock.mockClear();
         putApprovedImagesMock.mockClear();
         putApprovedImagesMock.mockResolvedValue(undefined);
     });
@@ -303,6 +312,157 @@ describe("markdownLinkPolicy", () => {
         expect(screen.getByRole("img")).toBeTruthy();
         expect(screen.queryByRole("button", { name: "chat.image_show" })).toBeNull();
         expect(screen.queryByRole("button", { name: "chat.image_hide" })).toBeNull();
+    });
+
+    it("replaces a failed approved image with a clickable link text and warns once", () => {
+        render(
+            <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                ![pixel](https://evil.example.com/pixel.png)
+            </Markdown>
+        );
+        fireEvent.click(screen.getByRole("button", { name: "chat.image_show" }));
+        fireEvent.error(screen.getByRole("img"));
+
+        expect(screen.queryByRole("img")).toBeNull();
+        const anchor = screen.getByRole("link", { name: "https://evil.example.com/pixel.png" });
+        expect(anchor.getAttribute("href")).toBe("https://evil.example.com/pixel.png");
+        expect(screen.getByText(/pixel \(/)).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        expect(showWarningMock).toHaveBeenCalledWith("chat.image_load_failed");
+    });
+
+    it("re-arms a once-failed address on repaste, mounting a fresh <img> that warns again", () => {
+        const url = "https://www.muenchen.de/image-rerun.jpg";
+        const markdown = (
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>{`![image-rerun.jpg](${url})`}</Markdown>
+            </ConfigContext.Provider>
+        );
+
+        // first paste: arm fires at paste time; failure consumes it (toast #1)
+        armImageFailureReport(url);
+        const view = render(markdown);
+        fireEvent.error(screen.getByRole("img"));
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        view.unmount();
+
+        // repaste of the same address: paste-time arming must clear the
+        // unviewable entry so a real <img> mounts again and can consume
+        armImageFailureReport(url);
+        render(markdown);
+        expect(screen.getByRole("img")).toBeTruthy();
+        fireEvent.error(screen.getByRole("img"));
+
+        expect(screen.getByRole("link", { name: url })).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(2);
+        expect(showWarningMock).toHaveBeenLastCalledWith("chat.image_load_failed");
+    });
+
+    it("replaces tiny successfully loaded images with the fallback and the too-small note", () => {
+        const url = "https://www.muenchen.de/pixel.gif";
+        // the paste-time arm (whitelisted) makes the too-small failure toast
+        armImageFailureReport(url);
+        render(
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                    {`![pixel](${url})`}
+                </Markdown>
+            </ConfigContext.Provider>
+        );
+        const image = screen.getByRole("img");
+        Object.defineProperty(image, "naturalWidth", { value: 1, configurable: true });
+        Object.defineProperty(image, "naturalHeight", { value: 1, configurable: true });
+        fireEvent.load(image);
+
+        expect(screen.queryByRole("img")).toBeNull();
+        expect(screen.getByRole("link", { name: url })).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+        expect(showWarningMock).toHaveBeenCalledWith("chat.image_load_too_small");
+    });
+
+    it("keeps a successfully loaded meaningful image displayed", () => {
+        render(
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                    ![logo](https://www.muenchen.de/logo.png)
+                </Markdown>
+            </ConfigContext.Provider>
+        );
+        const image = screen.getByRole("img");
+        Object.defineProperty(image, "naturalWidth", { value: 800, configurable: true });
+        Object.defineProperty(image, "naturalHeight", { value: 60, configurable: true });
+        fireEvent.load(image);
+
+        expect(screen.getByRole("img")).toBeTruthy();
+        expect(screen.queryByRole("link")).toBeNull();
+    });
+
+    it("stays silent and keeps the fallback for remounts of an unviewable address", () => {
+        const approved = (
+            <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                ![pixel](https://evil.example.com/pixel-rerun.png)
+            </Markdown>
+        );
+        const view = render(approved);
+        fireEvent.click(screen.getByRole("button", { name: "chat.image_show" }));
+        fireEvent.error(screen.getByRole("img"));
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+
+        // a real remount (scroll, redraw, chat reopen) without a fresh arm:
+        // the fallback returns immediately from the session set, no toast
+        view.unmount();
+        render(approved);
+        expect(screen.queryByRole("img")).toBeNull();
+        expect(screen.queryByRole("link")).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps whitelisted image failures silent and resets on address change", () => {
+        const provider = (address: string) => (
+            <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                    {`![bild](${address})`}
+                </Markdown>
+            </ConfigContext.Provider>
+        );
+        const view = render(provider("https://www.muenchen.de/broken"));
+        fireEvent.error(screen.getByRole("img"));
+        // whitelisted images displayed themselves without any approval, so no
+        // toast is ever armed for them
+        expect(showWarningMock).toHaveBeenCalledTimes(0);
+        expect(screen.queryByRole("img")).toBeNull();
+
+        // a plain re-render keeps the fallback
+        view.rerender(provider("https://www.muenchen.de/broken"));
+        expect(screen.queryByRole("img")).toBeNull();
+
+        // a different address re-mounts a fresh <img>
+        view.rerender(provider("https://www.muenchen.de/broken2"));
+        expect(screen.getByRole("img")).toBeTruthy();
+    });
+
+    it("renders the canvas fallback with a plain anchor carrying the label", () => {
+        configureImageApprovals(null, ["https://evil.example.com/plan.png"]);
+        // a fresh user action (approval click or whitelisted paste) arms the report
+        armImageFailureReport("https://evil.example.com/plan.png");
+        render(<PolicyImage src="https://evil.example.com/plan.png" alt="Plan" canvas />);
+        fireEvent.error(screen.getByRole("img"));
+
+        const anchor = screen.getByRole("link", { name: "https://evil.example.com/plan.png" });
+        expect(anchor.getAttribute("href")).toBe("https://evil.example.com/plan.png");
+        expect(screen.getByText(/Plan \(/)).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("renders the immediate fallback for an address already known unviewable", () => {
+        configureImageApprovals(null, ["https://evil.example.com/broken.png"]);
+        addUnviewableImageUrl("https://evil.example.com/broken.png");
+        render(<PolicyImage src="https://evil.example.com/broken.png" alt="Plan" canvas />);
+
+        // no <img> is ever mounted for a known-unviewable address
+        expect(screen.queryByRole("img")).toBeNull();
+        expect(screen.getByRole("link", { name: "https://evil.example.com/broken.png" })).toBeTruthy();
+        expect(showWarningMock).toHaveBeenCalledTimes(0);
     });
 
     it("rejection renders dead text without buttons", () => {
@@ -554,6 +714,27 @@ describe("markdownLinksToPlainText", () => {
         // Linear behaviour finishes in milliseconds; the bound only catches
         // quadratic blowups.
         expect(Date.now() - started).toBeLessThan(5000);
+    });
+});
+
+describe("image failure report arming", () => {
+    it("delivers the arm once within its window and expires afterwards", () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(0);
+
+            armImageFailureReport("https://x/a.png");
+            vi.advanceTimersByTime(14_000);
+            expect(consumeImageFailureReport("https://x/a.png")).toBe(true);
+            // consumed arms cannot fire twice
+            expect(consumeImageFailureReport("https://x/a.png")).toBe(false);
+
+            armImageFailureReport("https://x/b.png");
+            vi.advanceTimersByTime(16_000);
+            expect(consumeImageFailureReport("https://x/b.png")).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
 

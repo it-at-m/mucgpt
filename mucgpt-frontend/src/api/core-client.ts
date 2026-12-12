@@ -263,11 +263,43 @@ export async function putCanvasContentApi(conversationId: string, content: strin
 
 export type ExportTarget = "pdf" | "docx" | "xlsx";
 
+/** Count of canvas images the export left out, keyed by reason; sent
+ * zero-filled by the backend in the X-Mucgpt-Image-Embed-Failures header. */
+export interface ExportImageFailures {
+    forbidden: number;
+    unsupported: number;
+    tooLarge: number;
+    error: number;
+}
+
+export interface ExportCanvasResult {
+    blob: Blob;
+    imageFailures: ExportImageFailures;
+}
+
+const EMPTY_IMAGE_FAILURES: ExportImageFailures = { forbidden: 0, unsupported: 0, tooLarge: 0, error: 0 };
+
+const parseImageFailures = (header: string | null): ExportImageFailures => {
+    const failures = { ...EMPTY_IMAGE_FAILURES };
+    if (!header) return failures;
+    for (const entry of header.split(",")) {
+        const [key, rawCount] = entry.split("=");
+        const count = Number.parseInt(rawCount ?? "", 10);
+        if (!(count > 0)) continue;
+        if (key === "forbidden") failures.forbidden = count;
+        else if (key === "unsupported") failures.unsupported = count;
+        else if (key === "too_large") failures.tooLarge = count;
+        else if (key === "error") failures.error = count;
+    }
+    return failures;
+};
+
 /**
  * Converts the canvas document to a binary file via the backend export endpoint
- * (the converters consume the HTML serialization).
+ * (the converters consume the HTML serialization). The response also reports
+ * how many images were left out of the converted file, and why.
  */
-export async function exportCanvasApi(html: string, target: ExportTarget): Promise<Blob> {
+export async function exportCanvasApi(html: string, target: ExportTarget): Promise<ExportCanvasResult> {
     const response = await fetch(
         API_BASE + "v1/export",
         postConfig({
@@ -279,5 +311,8 @@ export async function exportCanvasApi(html: string, target: ExportTarget): Promi
     if (!response.ok) {
         throw new Error(`Export failed: ${response.status}`);
     }
-    return await response.blob();
+    return {
+        blob: await response.blob(),
+        imageFailures: parseImageFailures(response.headers.get("X-Mucgpt-Image-Embed-Failures"))
+    };
 }

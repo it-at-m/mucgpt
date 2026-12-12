@@ -477,6 +477,7 @@ async def test_admin_state_update_rejects_missing_and_claim_conflict(
         state=AssistantState.ACTIVE,
         expected_state=AssistantState.PENDING_LEGAL_REVIEW,
         version=1,
+        reason="Approved after review.",
     )
     mock_assistant_repo.get_for_update.return_value = None
     with pytest.raises(AssistantNotFoundException):
@@ -545,6 +546,49 @@ async def test_admin_state_update_appends_review_version_and_audit_event(
     assert response == "reviewed-response"
     mock_assistant_repo.record_audit_event.assert_awaited_once()
     mock_db_session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_admin_state_update_rejects_manual_review_and_unchanged_state(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_session: AsyncMock,
+    mock_assistant_repo: AsyncMock,
+) -> None:
+    _repository(monkeypatch, admin_assistants_router, mock_assistant_repo)
+    mock_assistant_repo.get_for_update.return_value = _assistant()
+    mock_assistant_repo.claim_version_update.return_value = True
+    mock_assistant_repo.get_latest_version.return_value = SimpleNamespace(
+        version=1, state=AssistantState.ACTIVE
+    )
+
+    with pytest.raises(HTTPException) as manual_review_error:
+        await admin_assistants_router.update_assistant_state(
+            "assistant-1",
+            AssistantStateUpdate(
+                state=AssistantState.PENDING_LEGAL_REVIEW,
+                expected_state=AssistantState.ACTIVE,
+                version=1,
+                reason="Send back to review.",
+            ),
+            mock_db_session,
+            ADMIN,
+        )
+    assert manual_review_error.value.status_code == 422
+
+    with pytest.raises(HTTPException) as unchanged_error:
+        await admin_assistants_router.update_assistant_state(
+            "assistant-1",
+            AssistantStateUpdate(
+                state=AssistantState.ACTIVE,
+                expected_state=AssistantState.ACTIVE,
+                version=1,
+                reason="No actual change.",
+            ),
+            mock_db_session,
+            ADMIN,
+        )
+    assert unchanged_error.value.status_code == 422
+    assert unchanged_error.value.detail == "Assistant is already active"
 
 
 @pytest.mark.asyncio

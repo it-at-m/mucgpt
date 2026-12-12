@@ -58,7 +58,9 @@ async def get_all_assistants(
         offset=offset,
         limit=limit,
     )
-    return await _build_assistant_response_list(assistants, assistant_repo)
+    return await _build_assistant_response_list(
+        assistants, assistant_repo, include_admin_state_details=True
+    )
 
 
 @router.get(
@@ -86,7 +88,9 @@ async def get_review_queue(
         offset=offset,
         limit=limit,
     )
-    return await _build_assistant_response_list(assistants, assistant_repo)
+    return await _build_assistant_response_list(
+        assistants, assistant_repo, include_admin_state_details=True
+    )
 
 
 @router.patch(
@@ -123,7 +127,9 @@ async def update_admin_tags(
     if refreshed_assistant is None:
         raise AssistantNotFoundException(assistant_id)
     return (
-        await _build_assistant_response_list([refreshed_assistant], assistant_repo)
+        await _build_assistant_response_list(
+            [refreshed_assistant], assistant_repo, include_admin_state_details=True
+        )
     )[0]
 
 
@@ -171,14 +177,16 @@ async def update_admin_owners(
     if refreshed_assistant is None:
         raise AssistantNotFoundException(assistant_id)
     return (
-        await _build_assistant_response_list([refreshed_assistant], assistant_repo)
+        await _build_assistant_response_list(
+            [refreshed_assistant], assistant_repo, include_admin_state_details=True
+        )
     )[0]
 
 
 @router.patch(
     "/admin/assistant/{assistant_id}/state",
     response_model=AssistantResponse,
-    summary="Record an administrator lifecycle decision",
+    summary="Change an assistant's lifecycle state",
     tags=["Admin"],
 )
 async def update_assistant_state(
@@ -187,7 +195,12 @@ async def update_assistant_state(
     db: AsyncSession = Depends(get_db_session),
     admin: AuthenticationResult = Depends(require_admin),
 ) -> AssistantResponse:
-    """Append a reviewed immutable version without mutating the reviewed version."""
+    """Append a reviewed immutable version that carries the requested lifecycle state.
+
+    Administrators may switch an assistant between ``active`` and ``inactive`` at any
+    time, including outside the legal review queue. ``pending_legal_review`` is derived
+    from the compliance screening and cannot be set here.
+    """
     assistant_repo = AssistantRepository(db)
     assistant = await assistant_repo.get_for_update(assistant_id)
     if assistant is None:
@@ -209,15 +222,15 @@ async def update_assistant_state(
         )
     if latest_version.state != state_update.expected_state:
         raise VersionConflictException(state_update.version, latest_version.version)
-    if latest_version.state != AssistantState.PENDING_LEGAL_REVIEW:
-        raise HTTPException(
-            status_code=409,
-            detail="Only assistants pending legal review can receive an admin state update",
-        )
-    if state_update.state not in (AssistantState.ACTIVE, AssistantState.INACTIVE):
+    if state_update.state == AssistantState.PENDING_LEGAL_REVIEW:
         raise HTTPException(
             status_code=422,
-            detail="Admin state updates must target active or inactive",
+            detail="Legal review is assigned by the compliance screening, not by an administrator",
+        )
+    if state_update.state == latest_version.state:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Assistant is already {state_update.state.value}",
         )
 
     try:
@@ -268,7 +281,9 @@ async def update_assistant_state(
     if refreshed_assistant is None:
         raise AssistantNotFoundException(assistant_id)
     return (
-        await _build_assistant_response_list([refreshed_assistant], assistant_repo)
+        await _build_assistant_response_list(
+            [refreshed_assistant], assistant_repo, include_admin_state_details=True
+        )
     )[0]
 
 

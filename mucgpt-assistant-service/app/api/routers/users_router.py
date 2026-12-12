@@ -39,11 +39,18 @@ router = APIRouter()
 
 
 async def _build_assistant_response_list(
-    assistants: list[Assistant], assistant_repo: AssistantRepository
+    assistants: list[Assistant],
+    assistant_repo: AssistantRepository,
+    *,
+    include_admin_state_details: bool = False,
 ) -> list[AssistantResponse]:
     """
     Helper function to build a list of AssistantResponse objects from a list of Assistants.
     This centralizes the logic and avoids code duplication.
+
+    Administrative state details (who changed the lifecycle state and why) are only
+    returned when ``include_admin_state_details`` is set, so internal decision notes
+    stay out of user-facing responses.
     """
     response_list: list[AssistantResponse] = []
     owner_lookup_cache: dict[str, dict[str, Any] | None] = {}
@@ -86,9 +93,15 @@ async def _build_assistant_response_list(
                     getattr(latest_version, "compliance_confirmation", False)
                 ),
                 state=getattr(latest_version, "state", AssistantState.ACTIVE),
-                state_changed_by=getattr(latest_version, "state_changed_by", None),
-                state_change_reason=getattr(
-                    latest_version, "state_change_reason", None
+                state_changed_by=(
+                    getattr(latest_version, "state_changed_by", None)
+                    if include_admin_state_details
+                    else None
+                ),
+                state_change_reason=(
+                    getattr(latest_version, "state_change_reason", None)
+                    if include_admin_state_details
+                    else None
                 ),
             )
             response = AssistantResponse(

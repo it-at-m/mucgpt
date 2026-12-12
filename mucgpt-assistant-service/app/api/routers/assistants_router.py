@@ -301,8 +301,6 @@ async def createAssistant(
             compliance_check_result=latest_version.compliance_check_result,
             compliance_confirmation=latest_version.compliance_confirmation,
             state=latest_version.state,
-            state_changed_by=latest_version.state_changed_by,
-            state_change_reason=latest_version.state_change_reason,
         )  # Build AssistantResponse
         response = AssistantResponse(
             id=assistant_id,
@@ -788,8 +786,6 @@ async def updateAssistant(
         compliance_check_result=latest_version.compliance_check_result,
         compliance_confirmation=latest_version.compliance_confirmation,
         state=latest_version.state,
-        state_changed_by=latest_version.state_changed_by,
-        state_change_reason=latest_version.state_change_reason,
     )
 
     # Build AssistantResponse
@@ -953,8 +949,6 @@ async def getAllAssistants(
                 compliance_check_result=latest_version.compliance_check_result,
                 compliance_confirmation=latest_version.compliance_confirmation,
                 state=latest_version.state,
-                state_changed_by=latest_version.state_changed_by,
-                state_change_reason=latest_version.state_change_reason,
             )
 
             # Build AssistantResponse
@@ -1075,8 +1069,6 @@ async def getAssistant(
         compliance_check_result=latest_version.compliance_check_result,
         compliance_confirmation=latest_version.compliance_confirmation,
         state=latest_version.state,
-        state_changed_by=latest_version.state_changed_by,
-        state_change_reason=latest_version.state_change_reason,
     )  # Build AssistantResponse
     response = AssistantResponse(
         id=id,
@@ -1193,8 +1185,6 @@ async def get_assistant_version(
         compliance_check_result=assistant_version.compliance_check_result,
         compliance_confirmation=assistant_version.compliance_confirmation,
         state=assistant_version.state,
-        state_changed_by=assistant_version.state_changed_by,
-        state_change_reason=assistant_version.state_change_reason,
     )
 
     logger.info(f"Returning version {version} of assistant {id}")

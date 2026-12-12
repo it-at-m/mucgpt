@@ -134,6 +134,14 @@ add code, raise the floor instead of lowering it.
 npm run test
 ```
 
+### End-to-end tests (Playwright)
+
+The `e2e/` directory at the repository root holds a Playwright suite that runs
+against the local Compose stack with a mocked LLM provider (`fake-llm`), so no
+real model endpoint is needed. It does not start the stack itself — bring-up
+command, prerequisites, and the login browser-state mechanism are described in
+the [E2E testing guide](e2e-testing.md).
+
 ## Analyze a Langfuse trace
 
 The core service includes a diagnostic script for investigating a single trace.

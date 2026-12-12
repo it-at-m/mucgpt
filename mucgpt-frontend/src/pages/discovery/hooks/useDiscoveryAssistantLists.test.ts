@@ -219,6 +219,18 @@ describe("useDiscoveryAssistantLists filtering and sorting", () => {
         expect(result.current.filteredMyAssistants.map(a => a.id)).toEqual(["a-2"]);
     });
 
+    it("keeps ownership information available with the subscribed filter selected", async () => {
+        localStorage.setItem("discovery_myAssistantFilter", "subscribed");
+        vi.mocked(getOwnedCommunityAssistants).mockResolvedValue([serverAssistant("a-1", "Mein Assistent")]);
+        vi.mocked(getUserSubscriptionsApi).mockResolvedValue([subscription("a-2", "Abonniert")]);
+
+        const { result } = setup();
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        expect(result.current.filteredMyAssistants.map(assistant => assistant.id)).toEqual(["a-2"]);
+        expect(result.current.ownedAssistantIds).toEqual(new Set(["a-1"]));
+    });
+
     it("persists filter and sort preferences in localStorage", async () => {
         const { result } = await setupWithTwo();
 

@@ -202,6 +202,7 @@ const CONFIG_RESPONSE: ApplicationConfig = {
     },
     canvas_content_max_chars: 256 * 1024,
     canvas_editor_max_chars: 512 * 1024,
+    canvas_export_image_max_bytes: 5 * 1024 * 1024,
     canvas_allowed_html_tags: ["u"],
     allowed_link_domains: ["*.muenchen.de", "wiki.example.com"],
     footer_link_url: "https://intranet.example.org",

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from config.settings import get_settings
 from export.docx_converter import convert_docx
+from export.image_fetcher import IMAGE_EMBED_REASONS
 from export.xlsx_converter import convert_xlsx
 
 # The editor limit (settings.canvas_editor_max_chars) counts text characters;
@@ -61,17 +62,21 @@ def normalize_export_html(html: str) -> str:
     return str(soup)
 
 
-def convert_export(request: ExportRequest) -> tuple[bytes, str, str]:
+def convert_export(request: ExportRequest) -> tuple[bytes, str, str, dict[str, int]]:
+    """Returns the converted file together with the count of images the
+    export left out, keyed by reason (zero-filled, xlsx always empty: the
+    spreadsheet has no image semantics)."""
     mimetype, filename = _TARGETS[request.target]
     html = normalize_export_html(request.html)
+    image_failures = {reason: 0 for reason in IMAGE_EMBED_REASONS}
     match request.target:
         case "pdf":
             # imported lazily: weasyprint dlopens pango/gobject at import time
             from export.pdf_converter import convert_pdf
 
-            data = convert_pdf(html)
+            data = convert_pdf(html, image_failures)
         case "docx":
-            data = convert_docx(html)
+            data = convert_docx(html, image_failures)
         case "xlsx":
             data = convert_xlsx(html)
-    return data, mimetype, filename
+    return data, mimetype, filename, image_failures

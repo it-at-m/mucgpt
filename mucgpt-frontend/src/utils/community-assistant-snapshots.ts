@@ -1,4 +1,4 @@
-import { Assistant, AssistantCreateInput, AssistantResponse, AssistantVersionResponse, CommunityAssistantSnapshot } from "../api/models";
+import { Assistant, AssistantResponse, AssistantVersionResponse, CommunityAssistantSnapshot } from "../api/models";
 import { CREATIVITY_LOW } from "../constants";
 import { convertTemperatureToCreativity } from "../service/migration";
 import { CommunityAssistantStorageService } from "../service/communityassistantstorage";
@@ -72,22 +72,6 @@ export const mapCommunitySnapshotToCommunityConfig = (snapshot: CommunityAssista
     hierarchical_access: snapshot.hierarchical_access || [],
     tools: snapshot.tools || [],
     is_visible: snapshot.is_visible ?? true
-});
-
-export const mapCommunityConfigToAssistantCreateInput = (config: CommunityAssistantConfigData): AssistantCreateInput => ({
-    name: config.title,
-    description: config.description,
-    info_link: config.info_link,
-    system_prompt: config.system_message,
-    creativity: config.creativity,
-    default_model: config.default_model,
-    tools: config.tools || [],
-    owner_ids: [],
-    examples: config.examples || [],
-    quick_prompts: config.quick_prompts || [],
-    tags: config.tags || [],
-    hierarchical_access: config.hierarchical_access || [],
-    is_visible: config.is_visible
 });
 
 export const mapAssistantVersionToSnapshot = (assistantId: string, version: AssistantVersionResponse): CommunityAssistantSnapshot => ({

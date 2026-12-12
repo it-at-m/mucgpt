@@ -20,6 +20,8 @@ i18n
                     external_link: {
                         title: "Externe Verbindung öffnen?",
                         description: "Diese Verlinkung führt zu einer Website außerhalb der zugelassenen Domänen.",
+                        stripped_params: "Hinweis: Die Parameter der Verlinkung wurden aus Sicherheitsgründen entfernt.",
+                        stripped_params_detail: "(Alles nach „?“ sowie der Anker hinter „#“.)",
                         open: "Öffnen",
                         cancel: "Abbrechen",
                         allow_session: "Für diese URL nicht mehr fragen (diese Sitzung)"
@@ -127,6 +129,7 @@ i18n
                                 version_created: "Version erstellt",
                                 owners_updated: "Besitzer aktualisiert",
                                 admin_tags_updated: "Admin-Tags aktualisiert",
+                                duplicated: "Dupliziert",
                                 state_updated: "Status aktualisiert"
                             }
                         }
@@ -166,6 +169,9 @@ i18n
                         tool_approval_reject_label: "Anfrage an {{tool}} nicht senden",
                         image_show: "Bild anzeigen",
                         image_hide: "Nicht anzeigen",
+                        image_load_failed:
+                            "Das Bild konnte nicht angezeigt werden. Die Bild-Adresse ist möglicherweise aus Sicherheitsgründen gekürzt oder das Bild existiert dort nicht mehr.",
+                        image_load_too_small: "Das Bild ist zu klein, um angezeigt zu werden.",
                         activity_failed_count: "{{count}} fehlgeschlagen",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "Werte die Ergebnisse aus",
@@ -267,8 +273,20 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Export fehlgeschlagen",
-                            export_started: "Export erstellt – die Datei wurde in deine Downloads gespeichert.",
+                            export_started: "Export erstellt – '{{filename}}' wurde in deine Downloads gespeichert.",
                             export_failed_message: "Der Export nach {{target}} ist fehlgeschlagen. Bitte versuche es erneut.",
+                            export_images_failed_title: "Einige Bilder fehlen im Export '{{filename}}'",
+                            export_images_failed_intro: "Diese Bilder konnten nicht in den Export aufgenommen werden:",
+                            export_images_failure_forbidden_one: "1 Bild durfte nicht automatisch heruntergeladen werden",
+                            export_images_failure_forbidden_other: "{{count}} Bilder durften nicht automatisch heruntergeladen werden",
+                            export_images_failure_unsupported_one: "1 Bild hat einen in diesem Export nicht unterstützten Dateityp",
+                            export_images_failure_unsupported_other: "{{count}} Bilder haben einen in diesem Export nicht unterstützten Dateityp",
+                            export_images_failure_too_large_one: "1 Bild ist für den Export zu groß",
+                            export_images_failure_too_large_other: "{{count}} Bilder sind für den Export zu groß",
+                            export_images_failure_error_one: "1 Bild-URL konnte wegen eines Fehlers nicht heruntergeladen werden",
+                            export_images_failure_error_other: "{{count}} Bild-URLs konnten wegen eines Fehlers nicht heruntergeladen werden",
+                            export_images_failure_load_failed_one: "1 Bild-URL konnte nicht geladen werden",
+                            export_images_failure_load_failed_other: "{{count}} Bild-URLs konnten nicht geladen werden",
                             close: "Canvas schließen"
                         },
                         fragment: {
@@ -975,20 +993,6 @@ i18n
                             keep_chats_action: "Seine Chats behalten",
                             delete_chats_action: "Seine Chats löschen",
                             more_options: "Weitere Optionen",
-                            duplicate: "Private Kopie erstellen",
-                            duplicate_confirm_title: "Eigene private Kopie erstellen",
-                            duplicate_confirm_message:
-                                'Du kannst "{{title}}" auch ohne eigene Kopie weiter verwenden. Möchtest du trotzdem eine eigene Kopie erstellen? Spätere Änderungen des ursprünglichen Assistenten werden nicht auf deine Kopie übernommen.',
-                            duplicate_confirm_message_deleted:
-                                'Der ursprüngliche Assistent "{{title}}" ist nicht mehr verfügbar. Wenn du weiter damit arbeiten möchtest, kannst du jetzt eine eigene Kopie aus der zuletzt gespeicherten Version erstellen.',
-                            duplicate_confirm_action: "Kopie erstellen",
-                            duplicate_success_title: "Assistent dupliziert",
-                            duplicate_success_message: 'Der Assistent "{{title}}" wurde erfolgreich dupliziert.',
-                            duplicate_failed_title: "Assistent konnte nicht dupliziert werden",
-                            duplicate_failed_default: "Beim Duplizieren des Assistenten ist ein Fehler aufgetreten.",
-                            duplicate_failed_rate_limited: "Zu viele Anfragen. Bitte versuchen Sie es später erneut.",
-                            duplicate_failed_forbidden: "Sie haben keine Berechtigung, diesen Assistenten zu duplizieren.",
-                            duplicate_failed_not_found: "Der Assistent wurde nicht gefunden und kann nicht dupliziert werden.",
                             local_badge: "Lokal",
                             accepted_badge: "Konform",
                             local_state_title: "Dieser lokale Assistent ist veraltet",
@@ -1012,7 +1016,7 @@ i18n
                             deleted_state_body_continue:
                                 "Wenn Sie mit dieser Konfiguration weiterarbeiten möchten, speichern Sie sie als eigenen Assistenten. Frühere Chats können Sie weiterhin nur lesend ansehen.",
                             discovery_deleted_hint:
-                                "Dieser Community-Assistent wurde vom Ersteller gelöscht. Er ist nicht mehr verfügbar. Die letzte Version liegt nur noch lokal im Browser und kann verloren gehen. Sichern Sie sie jetzt als eigenen Assistenten oder sehen Sie nur den alten Chatverlauf an.",
+                                "Dieser Community-Assistent wurde vom Ersteller gelöscht und ist nicht mehr verfügbar. Den bisherigen Chatverlauf können Sie weiterhin schreibgeschützt ansehen.",
                             deleted_chat_warning: "Dieser Assistent wurde gelöscht. Der Chatverlauf ist schreibgeschützt.",
                             missing_state_title: "Dieser Assistent ist nicht mehr verfügbar",
                             missing_chat_warning:
@@ -1060,6 +1064,8 @@ i18n
                     external_link: {
                         title: "Open external connection?",
                         description: "This link leads to a website outside the allowed domains.",
+                        stripped_params: "Note: The parameters of the link have been removed for security reasons.",
+                        stripped_params_detail: "(Everything after “?” and the anchor after “#”.)",
                         open: "Open",
                         cancel: "Cancel",
                         allow_session: "Don't ask again for this URL (this session)"
@@ -1167,6 +1173,7 @@ i18n
                                 version_created: "Version created",
                                 owners_updated: "Owners updated",
                                 admin_tags_updated: "Admin tags updated",
+                                duplicated: "Duplicated",
                                 state_updated: "State updated"
                             }
                         }
@@ -1206,6 +1213,9 @@ i18n
                         tool_approval_reject_label: "Don't send request to {{tool}}",
                         image_show: "Show image",
                         image_hide: "Don't show",
+                        image_load_failed:
+                            "The image could not be displayed. Its address may have been shortened for security reasons, or the image no longer exists there.",
+                        image_load_too_small: "The image is too small to be displayed.",
                         activity_failed_count: "{{count}} failed",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "Reviewing the results",
@@ -1305,8 +1315,20 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Export failed",
-                            export_started: "Export created – the file was saved to your downloads.",
+                            export_started: "Export created – '{{filename}}' was saved to your downloads.",
                             export_failed_message: "Exporting to {{target}} failed. Please try again.",
+                            export_images_failed_title: "Some images are missing in the export '{{filename}}'",
+                            export_images_failed_intro: "These images could not be included in the export:",
+                            export_images_failure_forbidden_one: "1 image was not allowed to be downloaded automatically",
+                            export_images_failure_forbidden_other: "{{count}} images were not allowed to be downloaded automatically",
+                            export_images_failure_unsupported_one: "1 image has a file type not supported by this export",
+                            export_images_failure_unsupported_other: "{{count}} images have a file type not supported by this export",
+                            export_images_failure_too_large_one: "1 image is too large for the export",
+                            export_images_failure_too_large_other: "{{count}} images are too large for the export",
+                            export_images_failure_error_one: "1 image URL could not be downloaded due to an error",
+                            export_images_failure_error_other: "{{count}} image URLs could not be downloaded due to an error",
+                            export_images_failure_load_failed_one: "1 image URL could not be loaded",
+                            export_images_failure_load_failed_other: "{{count}} image URLs could not be loaded",
                             close: "Close canvas"
                         },
                         fragment: {
@@ -2000,20 +2022,6 @@ i18n
                             keep_chats_action: "Keep its chats",
                             delete_chats_action: "Delete its chats",
                             more_options: "More options",
-                            duplicate: "Create private copy",
-                            duplicate_confirm_title: "Create your own private copy",
-                            duplicate_confirm_message:
-                                'You can keep using "{{title}}" without creating your own copy. Do you still want to create one? Future changes to the original assistant will not be applied to your copy.',
-                            duplicate_confirm_message_deleted:
-                                'The original assistant "{{title}}" is no longer available. If you want to keep using it, you can create your own copy now from the last cached version.',
-                            duplicate_confirm_action: "Create copy",
-                            duplicate_success_title: "Assistant duplicated",
-                            duplicate_success_message: 'The assistant "{{title}}" was duplicated successfully.',
-                            duplicate_failed_title: "Assistant could not be duplicated",
-                            duplicate_failed_default: "An error occurred while duplicating the assistant.",
-                            duplicate_failed_rate_limited: "Too many requests. Please try again later.",
-                            duplicate_failed_forbidden: "You do not have permission to duplicate this assistant.",
-                            duplicate_failed_not_found: "The assistant was not found and cannot be duplicated.",
                             local_badge: "Local",
                             accepted_badge: "Compliant",
                             local_state_title: "This local assistant is deprecated",
@@ -2036,7 +2044,7 @@ i18n
                             deleted_state_body_continue:
                                 "If you want to keep using this setup, save it as your own assistant. You can still inspect previous chats in read-only mode.",
                             discovery_deleted_hint:
-                                "This community assistant was deleted by its creator and is no longer available. The last version only exists locally in this browser and may be lost. Save it now as your own assistant, or only view the old chat history.",
+                                "This community assistant was deleted by its creator and is no longer available. You can still view the previous chat history in read-only mode.",
                             deleted_chat_warning: "This assistant was deleted. The chat history is read-only.",
                             missing_state_title: "This assistant is no longer available",
                             missing_chat_warning:
@@ -2083,6 +2091,8 @@ i18n
                     external_link: {
                         title: "Externe Verbindung affanga?",
                         description: "Der Link führt auf a Seitn außerhalb von de erlaubten Domänen.",
+                        stripped_params: "Hinweis: Die Parameter von dera Verlinkung san aus Sicherheitsgründn entfernt worn.",
+                        stripped_params_detail: "(Oiss noch „?“ und da Anker hinta „#“.)",
                         open: "Affanga",
                         cancel: "Obbrecha",
                         allow_session: "Für die URL nimmer nagfrong (dere Sitzung)"
@@ -2212,6 +2222,9 @@ i18n
                         tool_approval_reject_label: "Anfrog an {{tool}} ned schicka",
                         image_show: "Bild zoagn",
                         image_hide: "Ned zoagn",
+                        image_load_failed:
+                            "Des Bild konnt ned ozoagt worn. D'Bild-Adress is vielleicht aus Sicherheitsgrindn gekirzt oda des Bild existeiat do nimma.",
+                        image_load_too_small: "Des Bild is zu klean, dammas ozoagt.",
                         activity_failed_count: "{{count}} ned highaut",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "I schau ma de Ergebnisse o",
@@ -2373,8 +2386,20 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Export is feigschlogn",
-                            export_started: "Export erstellt – d'Datei is in deine Downloads gspeichert worn.",
+                            export_started: "Export erstellt – '{{filename}}' is in deine Downloads gspeichert worn.",
                             export_failed_message: "Da Export noch {{target}} is feigschlogn. Bitte versuach's no amoi.",
+                            export_images_failed_title: "Einige Bilder fejn im Export '{{filename}}'",
+                            export_images_failed_intro: "Dene Bilder konnt'n ned in an Export aufgnumma wer'n:",
+                            export_images_failure_forbidden_one: "1 Bild derf ned automatisch obalada worn",
+                            export_images_failure_forbidden_other: "{{count}} Bilder derf'n ned automatisch obalada worn",
+                            export_images_failure_unsupported_one: "1 Bild hot an Dateityp, den da Export ned understitzt",
+                            export_images_failure_unsupported_other: "{{count}} Bilder ham an Dateityp, den da Export ned understitzt",
+                            export_images_failure_too_large_one: "1 Bild is for'n Export zu grouß",
+                            export_images_failure_too_large_other: "{{count}} Bilder san for'n Export zu grouß",
+                            export_images_failure_error_one: "1 Bild-URL konnt wega am Fehla ned obalada worn",
+                            export_images_failure_error_other: "{{count}} Bild-URLs konnt'n wega am Fehla ned obalada worn",
+                            export_images_failure_load_failed_one: "1 Bild-URL konnt ned glodn worn",
+                            export_images_failure_load_failed_other: "{{count}} Bild-URLs konnt'n ned glodn worn",
                             close: "Canvas schließn"
                         },
                         fragment: {
@@ -3000,20 +3025,6 @@ i18n
                             keep_chats_action: "Sei Chats behaltn",
                             delete_chats_action: "Sei Chats leschn",
                             more_options: "Weitere Optionen",
-                            duplicate: "Private Kopie erstoin",
-                            duplicate_confirm_title: "Eigene private Kopie erstoin",
-                            duplicate_confirm_message:
-                                'Du konnst "{{title}}" aa ohne eigene Kopie weiternutzn. Magst trotzdem a eigene Kopie erstoin? Spätere Änderungen vom ursprünglichen Assistentn wearn ned auf dei Kopie übernomma.',
-                            duplicate_confirm_message_deleted:
-                                'Da ursprüngliche Assistent "{{title}}" is nimmer verfuegbar. Wennst weitermacha mogst, koanst jetz a eigene Kopie aus da zletzt gspeicherten Version erstoin.',
-                            duplicate_confirm_action: "Kopie erstoin",
-                            duplicate_success_title: "Assistent dupliziert",
-                            duplicate_success_message: 'Da Assistent "{{title}}" is erfolgreich dupliziert worn.',
-                            duplicate_failed_title: "Assistent hod ned dupliziert wern kina",
-                            duplicate_failed_default: "Beim Dupliziern vom Assistentn is a Fehler aufgtretn.",
-                            duplicate_failed_rate_limited: "Zvui Anfragen. Bitte probier's spada nomoi.",
-                            duplicate_failed_forbidden: "Du host koa Berechtigung, den Assistentn zum Dupliziern.",
-                            duplicate_failed_not_found: "Da Assistent is ned gfundn worn und ko ned dupliziert wern.",
                             local_badge: "Lokal",
                             pending_review_badge: "Ausstehend",
                             inactive_badge: "Deaktiviert",
@@ -3040,7 +3051,7 @@ i18n
                             deleted_state_body_continue:
                                 "Wennst mit dera Konfiguration weitermacha mogst, speicherst as ois dein eigenen Assistenten. Fruahere Chats koanst weiterhin nur lesend anschaugn.",
                             discovery_deleted_hint:
-                                "Der Community-Assistent is vom Ersteller glascht worn und nimmer verfuegbar. De letzte Version liegt bloß no lokal im Browser und ko verloren geh. Sicherst as jetz ois eigenen Assistenten oder schaust bloß den oidn Chatverlauf o.",
+                                "Der Community-Assistent is vom Ersteller glascht worn und nimmer verfuegbar. Den oidn Chatverlauf konnst weiterhin schreibgschützt oschaun.",
                             deleted_chat_warning: "Da Assistent is glascht worn. Da Chatverlauf is nur lesend.",
                             missing_state_title: "Da Assistent is nimma verfuegbar",
                             missing_chat_warning:
@@ -3087,6 +3098,8 @@ i18n
                     external_link: {
                         title: "Ouvrir le lien externe ?",
                         description: "Ce lien mène à un site en dehors des domaines autorisés.",
+                        stripped_params: "Remarque: les paramètres du lien ont été supprimés pour des raisons de sécurité.",
+                        stripped_params_detail: "(Tout ce qui suit « ? » ainsi que l'ancre après « # ».)",
                         open: "Ouvrir",
                         cancel: "Annuler",
                         allow_session: "Ne plus demander pour cette URL (cette session)"
@@ -3216,6 +3229,9 @@ i18n
                         tool_approval_reject_label: "Ne pas envoyer la demande à {{tool}}",
                         image_show: "Afficher l'image",
                         image_hide: "Ne pas afficher",
+                        image_load_failed:
+                            "L'image n'a pas pu être affichée. Son adresse a peut-être été raccourcie pour des raisons de sécurité, ou l'image n'existe plus à cet endroit.",
+                        image_load_too_small: "L'image est trop petite pour être affichée.",
                         activity_failed_count: "{{count}} en échec",
                         activity_duration: "{{seconds}} s",
                         activity_evaluating: "J'analyse les résultats",
@@ -3317,8 +3333,20 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Échec de l'export",
-                            export_started: "Export créé – le fichier a été enregistré dans vos téléchargements.",
+                            export_started: "Export créé – '{{filename}}' a été enregistré dans vos téléchargements.",
                             export_failed_message: "L'export vers {{target}} a échoué. Veuillez réessayer.",
+                            export_images_failed_title: "Certaines images manquent dans l'export '{{filename}}'",
+                            export_images_failed_intro: "Ces images n'ont pas pu être incluses dans l'export :",
+                            export_images_failure_forbidden_one: "1 image n'a pas pu être téléchargée automatiquement",
+                            export_images_failure_forbidden_other: "{{count}} images n'ont pas pu être téléchargées automatiquement",
+                            export_images_failure_unsupported_one: "1 image a un type de fichier non pris en charge par cet export",
+                            export_images_failure_unsupported_other: "{{count}} images ont un type de fichier non pris en charge par cet export",
+                            export_images_failure_too_large_one: "1 image est trop volumineuse pour l'export",
+                            export_images_failure_too_large_other: "{{count}} images sont trop volumineuses pour l'export",
+                            export_images_failure_error_one: "1 URL d'image n'a pas pu être téléchargée en raison d'une erreur",
+                            export_images_failure_error_other: "{{count}} URL d'images n'ont pas pu être téléchargées en raison d'une erreur",
+                            export_images_failure_load_failed_one: "1 URL d'image n'a pas pu être chargée",
+                            export_images_failure_load_failed_other: "{{count}} URL d'images n'ont pas pu être chargées",
                             close: "Fermer le canvas"
                         },
                         fragment: {
@@ -4008,18 +4036,6 @@ i18n
                             keep_chats_action: "Garder ses conversations",
                             delete_chats_action: "Supprimer ses conversations",
                             more_options: "Plus d'options",
-                            duplicate: "Créer une copie privée",
-                            duplicate_confirm_title: "Créer votre propre copie privée",
-                            duplicate_confirm_message: `Vous pouvez continuer à utiliser "{{title}}" sans créer votre propre copie. Voulez-vous quand même en créer une ? Les modifications futures de l'assistant d'origine ne seront pas appliquées à votre copie.`,
-                            duplicate_confirm_message_deleted: `L'assistant d'origine "{{title}}" n'est plus disponible. Si vous voulez continuer à l'utiliser, vous pouvez créer maintenant votre propre copie à partir de la dernière version en cache.`,
-                            duplicate_confirm_action: "Créer la copie",
-                            duplicate_success_title: "Assistant dupliqué",
-                            duplicate_success_message: `L'assistant "{{title}}" a été dupliqué avec succès.`,
-                            duplicate_failed_title: "L'assistant n'a pas pu être dupliqué",
-                            duplicate_failed_default: "Une erreur est survenue lors de la duplication de l'assistant.",
-                            duplicate_failed_rate_limited: "Trop de requêtes. Veuillez réessayer plus tard.",
-                            duplicate_failed_forbidden: "Vous n'avez pas la permission de dupliquer cet assistant.",
-                            duplicate_failed_not_found: "L'assistant n'a pas été trouvé et ne peut pas être dupliqué.",
                             local_badge: "Local",
                             pending_review_badge: "En attente",
                             inactive_badge: "Inactif",
@@ -4046,7 +4062,7 @@ i18n
                             deleted_state_body_continue:
                                 "Si vous voulez continuer avec cette configuration, enregistrez-la comme votre propre assistant. Vous pouvez encore consulter les anciens chats en lecture seule.",
                             discovery_deleted_hint:
-                                "Cet assistant communautaire a été supprimé par son créateur et n'est plus disponible. La dernière version n'existe plus que localement dans ce navigateur et peut être perdue. Enregistrez-la maintenant comme votre propre assistant, ou consultez seulement l'ancien historique de chat.",
+                                "Cet assistant communautaire a été supprimé par son créateur et n'est plus disponible. Vous pouvez toujours consulter l'ancien historique de chat en lecture seule.",
                             deleted_chat_warning: "Cet assistant a été supprimé. L'historique du chat est en lecture seule.",
                             missing_state_title: "Cet assistant n'est plus disponible",
                             missing_chat_warning:
@@ -4094,6 +4110,8 @@ i18n
                     external_link: {
                         title: "Відкрити зовнішнє посилання?",
                         description: "Це посилання веде на сайт поза дозволеними доменами.",
+                        stripped_params: "Примітка: параметри посилання було вилучено з міркувань безпеки.",
+                        stripped_params_detail: "(Усе після «?», а також якір після «#».)",
                         open: "Відкрити",
                         cancel: "Скасувати",
                         allow_session: "Більше не питати для цього URL (у цій сесії)"
@@ -4225,6 +4243,9 @@ i18n
                         tool_approval_reject_label: "Не надсилати запит до {{tool}}",
                         image_show: "Показати зображення",
                         image_hide: "Не показувати",
+                        image_load_failed:
+                            "Зображення не вдалося відобразити. Можливо, адресу заради безпеки було скорочено, або зображення більше не існує за нею.",
+                        image_load_too_small: "Зображення занадто мале для відображення.",
                         activity_failed_count: "{{count}} з помилкою",
                         activity_duration: "{{seconds}} с",
                         activity_evaluating: "Аналізую результати",
@@ -4325,8 +4346,25 @@ i18n
                             export_word: "Word (.docx)",
                             export_excel: "Excel (.xlsx)",
                             export_failed: "Помилка експорту",
-                            export_started: "Експорт створено – файл збережено у ваших завантаженнях.",
+                            export_started: "Експорт створено – '{{filename}}' збережено у ваших завантаженнях.",
                             export_failed_message: "Не вдалося експортувати в {{target}}. Спробуйте ще раз.",
+                            export_images_failed_title: "Деякі зображення відсутні в експорті '{{filename}}'",
+                            export_images_failed_intro: "Ці зображення не вдалося включити до експорту:",
+                            export_images_failure_forbidden_one: "{{count}} зображення не вдалося завантажити автоматично",
+                            export_images_failure_forbidden_few: "{{count}} зображення не вдалося завантажити автоматично",
+                            export_images_failure_forbidden_many: "{{count}} зображень не вдалося завантажити автоматично",
+                            export_images_failure_unsupported_one: "{{count}} зображення має тип файлу, який не підтримується цим експортом",
+                            export_images_failure_unsupported_few: "{{count}} зображення мають тип файлу, який не підтримується цим експортом",
+                            export_images_failure_unsupported_many: "{{count}} зображень мають тип файлу, який не підтримується цим експортом",
+                            export_images_failure_too_large_one: "{{count}} зображення завелике для експорту",
+                            export_images_failure_too_large_few: "{{count}} зображення завеликі для експорту",
+                            export_images_failure_too_large_many: "{{count}} зображень завеликі для експорту",
+                            export_images_failure_error_one: "{{count}} URL зображення не вдалося завантажити через помилку",
+                            export_images_failure_error_few: "{{count}} URL зображення не вдалося завантажити через помилку",
+                            export_images_failure_error_many: "{{count}} URL зображень не вдалося завантажити через помилку",
+                            export_images_failure_load_failed_one: "{{count}} URL зображення не вдалося завантажити",
+                            export_images_failure_load_failed_few: "{{count}} URL зображення не вдалося завантажити",
+                            export_images_failure_load_failed_many: "{{count}} URL зображень не вдалося завантажити",
                             close: "Закрити canvas"
                         },
                         fragment: {
@@ -5014,20 +5052,6 @@ i18n
                             keep_chats_action: "Зберегти його чати",
                             delete_chats_action: "Видалити його чати",
                             more_options: "Додаткові параметри",
-                            duplicate: "Створити приватну копію",
-                            duplicate_confirm_title: "Створити власну приватну копію",
-                            duplicate_confirm_message:
-                                'Ви можете й далі користуватися "{{title}}" без створення власної копії. Усе ж хочете створити її? Майбутні зміни в оригінальному асистенті не будуть застосовані до вашої копії.',
-                            duplicate_confirm_message_deleted:
-                                'Оригінальний асистент "{{title}}" більше недоступний. Якщо ви хочете й далі ним користуватися, зараз можна створити власну копію з останньої кешованої версії.',
-                            duplicate_confirm_action: "Створити копію",
-                            duplicate_success_title: "Асистента дубльовано",
-                            duplicate_success_message: 'Асистента "{{title}}" успішно дубльовано.',
-                            duplicate_failed_title: "Не вдалося дублювати асистента",
-                            duplicate_failed_default: "Під час дублювання асистента сталася помилка.",
-                            duplicate_failed_rate_limited: "Забагато запитів. Будь ласка, спробуйте пізніше.",
-                            duplicate_failed_forbidden: "У вас немає дозволу на дублювання цього асистента.",
-                            duplicate_failed_not_found: "Асистента не знайдено, дублювання неможливе.",
                             local_badge: "Локальний",
                             pending_review_badge: "Очікує перевірки",
                             inactive_badge: "Неактивний",
@@ -5054,7 +5078,7 @@ i18n
                             deleted_state_body_continue:
                                 "Якщо ви хочете й надалі користуватися цією конфігурацією, збережіть її як власного асистента. Попередні чати все ще можна переглядати лише для читання.",
                             discovery_deleted_hint:
-                                "Цей асистент спільноти був видалений автором і більше недоступний. Остання версія зберігається лише локально в цьому браузері й може бути втрачена. Збережіть її зараз як власного асистента або лише перегляньте стару історію чату.",
+                                "Цей асистент спільноти був видалений автором і більше недоступний. Ви й надалі можете переглядати попередню історію чату в режимі лише для читання.",
                             deleted_chat_warning: "Цей асистент було видалено. Історія чату доступна лише для читання.",
                             missing_state_title: "Цей асистент більше недоступний",
                             missing_chat_warning:

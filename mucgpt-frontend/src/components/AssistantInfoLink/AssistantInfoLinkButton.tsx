@@ -3,7 +3,7 @@ import { Info16Regular } from "@fluentui/react-icons";
 import { useTranslation } from "react-i18next";
 import { useConfigContext } from "../../context/ConfigContext";
 import { anchorHrefOf, classifyUrl } from "../MarkdownRenderer/markdownLinkPolicy";
-import { isAllowedForSession, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
+import { isAllowedForSession, paramsWereStripped, requestExternalLink } from "../MarkdownRenderer/externalLinkGuard";
 import styles from "./AssistantInfoLinkButton.module.css";
 const useStyles = makeStyles({
     link: {
@@ -52,7 +52,7 @@ export const AssistantInfoLinkButton = ({ href, assistantName, tooltipContent }:
     const guardedActivation = (event: { preventDefault(): void }) => {
         if (kind === "sanitized" && !isAllowedForSession(url)) {
             event.preventDefault();
-            requestExternalLink(url);
+            requestExternalLink(url, { strippedParams: paramsWereStripped(href, url) });
         }
     };
 

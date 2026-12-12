@@ -71,12 +71,18 @@ const serialize = (editor: Editor): string => {
 };
 
 describe("image serialization", () => {
-    it("preserves existing percent escapes in image destinations", () => {
+    it("preserves percent escapes and wraps only destinations that need it", () => {
         const editor = new Editor({ extensions: canvasExtensions(), content: "![Plan](<https://example.com/a%20b.png>)" });
         try {
-            expect(serialize(editor)).toContain("<https://example.com/a%20b.png>");
+            expect(serialize(editor)).toContain("![Plan](https://example.com/a%20b.png)");
         } finally {
             editor.destroy();
+        }
+        const parenthesized = new Editor({ extensions: canvasExtensions(), content: "![Plan](https://example.com/a(1).png)" });
+        try {
+            expect(serialize(parenthesized)).toContain("![Plan](<https://example.com/a(1).png>)");
+        } finally {
+            parenthesized.destroy();
         }
     });
 });

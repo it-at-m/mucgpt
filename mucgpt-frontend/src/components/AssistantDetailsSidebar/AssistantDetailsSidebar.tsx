@@ -206,7 +206,6 @@ interface AssistantDetailsSidebarProps {
     onStartChat?: () => void;
     onOpenChatHistory?: () => void;
     onEdit?: () => void;
-    onDuplicate?: () => void;
     onExport?: () => void;
     onDelete?: () => void;
     onUnsubscribe?: () => void;
@@ -227,7 +226,6 @@ export const AssistantDetailsSidebar = ({
     onStartChat,
     onOpenChatHistory,
     onEdit,
-    onDuplicate,
     onExport,
     onDelete,
     onUnsubscribe,
@@ -313,7 +311,7 @@ export const AssistantDetailsSidebar = ({
     }, []);
 
     const primaryOwner = getPrimaryOwnerDetails(rawData);
-    const isOwned = assistant ? ownedAssistantIds.has(assistant.id) : false;
+    const isOwned = assistant ? ownedAssistantIds.has(assistant.id) || assistant.isOwnedAssistant === true : false;
     const isDeletedSnapshot = Boolean(assistant?.isDeletedSnapshot);
     const isLocalAssistant = Boolean(assistant?.isLocalAssistant);
     const isLegacyAssistant = assistant ? /^\d+$/.test(assistant.id) : false;
@@ -322,7 +320,10 @@ export const AssistantDetailsSidebar = ({
     const isPrivate = isLocalAssistant || !isVisible;
     const canEdit = isOwned && (isLocalAssistant || assistantState === "active" || assistantState === "pending_legal_review");
     const canDelete = isOwned && Boolean(onDelete);
-    const hasNeutralMenuActions = Boolean(onDuplicate || onExport);
+    // Owners keep export as a backup path; local assistants are the user's own browser-only
+    // data. Shared assistants must not be copyable (issue #1531).
+    const canExport = Boolean(onExport) && (isOwned || isLocalAssistant);
+    const hasNeutralMenuActions = canExport;
     const hasDangerMenuActions = canDelete || Boolean(canUnsubscribe && onUnsubscribe);
     const hasMoreOptions = hasNeutralMenuActions || hasDangerMenuActions;
 
@@ -364,6 +365,7 @@ export const AssistantDetailsSidebar = ({
                                 onMigrateLocal={onMigrateLocal}
                                 onOpenChatHistory={onOpenChatHistory}
                                 onEdit={canEdit ? onEdit : undefined}
+                                onExport={canExport ? onExport : undefined}
                                 onDelete={onDelete}
                             />
                         )}
@@ -519,12 +521,7 @@ export const AssistantDetailsSidebar = ({
                             </MenuTrigger>
                             <MenuPopover>
                                 <MenuList>
-                                    {onDuplicate && !isDeletedSnapshot && (
-                                        <MenuItem icon={<Copy20Regular />} onClick={onDuplicate}>
-                                            {t("components.community_assistants.duplicate")}
-                                        </MenuItem>
-                                    )}
-                                    {onExport && (
+                                    {canExport && onExport && (
                                         <MenuItem icon={<ArrowExportUp20Regular />} onClick={onExport}>
                                             {t("components.assistantsettingsdrawer.export")}
                                         </MenuItem>

@@ -46,6 +46,10 @@ ai_act_compliance_check_enabled: true
 # uses 4× this as request headroom). Both are exposed to the frontend via /config.
 canvas_content_max_chars: 262144
 canvas_editor_max_chars: 524288
+# Maximum size (bytes) of a single canvas image the export embeds or fetches
+# server-side; the frontend applies the same limit when it inlines approved
+# images, oversized images degrade to their description.
+canvas_export_image_max_bytes: 5242880
 # HTML tag names allowed inside canvas markdown (besides GFM). GFM cannot express
 # underline, so <u>text</u> is allowed by default; the canvas tools reject every
 # other raw HTML tag and the frontend sanitizer escapes it to literal text.
@@ -142,13 +146,39 @@ db:
   user: "admin"
   # Provide via environment variable MUCGPT_CORE_DB__PASSWORD instead of storing it here.
   # password: "admin"
+  # Per-process psycopg pools (documents and conversation persistence). The sum
+  # across replicas, including unpooled document-lock sessions, must stay below
+  # the server's max_connections. See docs/operations/documents.md.
+  pool_min_size: 4
+  pool_max_size: 20
+  # Seconds to wait for a pooled connection and to establish one.
+  pool_timeout: 30.0
+  connect_timeout: 10.0
+  # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
+  statement_timeout: 60.0
 
 # Document-library ingestion bounds (MUCGPT_CORE_DOCUMENTS__MAX_UPLOAD_BYTES, etc.).
 # Accepted extracted text is retained verbatim; original binaries are not stored.
 documents:
   max_upload_bytes: 104857600
   max_text_bytes: 5242880
+  parser_response_max_bytes: 10485760
   preview_max_chars: 1000
+  # Deadlines in seconds for a whole upload/deletion. cleanup_timeout bounds the
+  # cleanup after a failed upload and is additional to ingestion_timeout.
+  # See docs/operations/documents.md#document-operation-deadlines for sizing guidance.
+  # xberg_timeout remains the HTTP inactivity timeout; the ingestion deadline
+  # rejects late parse results but cannot interrupt a running decode worker.
+  ingestion_timeout: 300.0
+  deletion_timeout: 90.0
+  cleanup_timeout: 60.0
+  # Retry stale processing/deleting rows on an interval so their quota slots
+  # return without manual intervention. Rows are only reclaimed when no worker
+  # holds their document lock and they are older than the stale threshold.
+  recovery_enabled: true
+  recovery_interval_seconds: 300.0
+  recovery_stale_after_seconds: 900.0
+  recovery_batch_size: 50
   guardrails:
     # Detect personal data and secrets in extracted text. Flagged documents show
     # a warning and must be confirmed once before their text is stored. Findings

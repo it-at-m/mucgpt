@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantInfoLinkButton } from "./AssistantInfoLinkButton";
 import { ConfigContext } from "../../context/ConfigContext";
@@ -37,16 +37,18 @@ describe("AssistantInfoLinkButton", () => {
     });
 
     it("opens allowlisted hosts directly in a new tab without confirmation", () => {
+        const { result } = renderHook(() => useExternalLinkRequest());
         renderButton("https://trusted.example.com/info?q=1", ["trusted.example.com"]);
         fireEvent.click(screen.getByRole("link"));
         // The anchor's default behavior is untouched (jsdom does not navigate); no confirmation dialog appears.
-        expect(useExternalLinkRequestSnapshot()).toBeNull();
+        expect(result.current.url).toBeNull();
     });
 
     it("asks for confirmation before opening non-allowlisted hosts", async () => {
-        renderButton("https://foreign.example.com/info", ["trusted.example.com"]);
+        const { result } = renderHook(() => useExternalLinkRequest());
+        renderButton("https://foreign.example.com/info?private=1", ["trusted.example.com"]);
         fireEvent.click(screen.getByRole("link"));
-        await waitFor(() => expect(useExternalLinkRequestSnapshot()).toBe("https://foreign.example.com/info"));
+        await waitFor(() => expect(result.current).toEqual({ url: "https://foreign.example.com/info", strippedParams: true }));
         // Still nothing opened directly.
         expect(window.open).not.toHaveBeenCalled();
     });
@@ -81,13 +83,3 @@ describe("AssistantInfoLinkButton", () => {
         expect(tooltip.textContent).toBe("https://trusted.example.com/info");
     });
 });
-
-const useExternalLinkRequestSnapshot = (): string | null => {
-    let snapshot: string | null = null;
-    const Probe = () => {
-        snapshot = useExternalLinkRequest();
-        return null;
-    };
-    render(<Probe />);
-    return snapshot;
-};

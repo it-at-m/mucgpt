@@ -1,20 +1,16 @@
-import {
-    INLINE_IMAGE_SHAPE_RE,
-    classifyImageUrl,
-    classifyUrl,
-    describeLinkText,
-    destinationOf,
-    linkTextRedundant
-} from "../MarkdownRenderer/markdownLinkPolicy";
+import { armImageFailureReport } from "../MarkdownRenderer/imageApprovals";
+import { INLINE_IMAGE_SHAPE_RE, classifyImageUrl, describeLinkText, destinationOf, linkTextRedundant } from "../MarkdownRenderer/markdownLinkPolicy";
 
 /**
  * Canvas ingestion neutralization (issue #228): pasted rich text must not
  * carry live link/image markup into the document text; the link-mark pass
- * then re-creates marks for URLs that the policy allows. The flattened text
- * carries the policy URL (allowlisted host: full URL, otherwise sanitized)
- * so the displayed URL matches the later link mark. Blocked destinations
- * stay in their raw form, like in the chat policy. Stored revision JSON link
- * marks are re-classified by withPolicyLinkMarks in canvasLinkPolicy.ts.
+ * then re-creates marks for URLs that the policy allows. Link text keeps
+ * the pasted URL as written — only the later link mark (its click target)
+ * carries the sanitized URL. Image text uses the policy URL (allowlisted
+ * host: full URL, otherwise sanitized), since that is the URL the approval
+ * flow will fetch. Blocked destinations stay in their raw form, like in the
+ * chat policy. Stored revision JSON link marks are re-classified by
+ * withPolicyLinkMarks in canvasLinkPolicy.ts.
  */
 
 /**
@@ -65,11 +61,25 @@ const pasteReadyImages = (html: string, allowedDomains: readonly string[]): stri
             image.replaceWith(doc.createTextNode(describeLinkText(image.getAttribute("alt") ?? "", url)));
             return;
         }
+        // the paste is the user action for whitelisted images; a load failure
+        // right after it is worth a toast, later remounts stay silent
+        if (kind === "allowed") armImageFailureReport(url);
         image.setAttribute("src", url);
         image.setAttribute("alt", image.getAttribute("alt") ?? "");
         ["srcset", "sizes", "loading", "width", "height", "style", "class", "id"].forEach(attribute => image.removeAttribute(attribute));
     });
     return doc.body.innerHTML;
+};
+
+/**
+ * Markdown destination for an image: bare when the URL survives unquoted,
+ * angle-wrapped only when whitespace or parentheses would break a bare
+ * destination. `<`/`>` are percent-encoded because a raw `>` would end the
+ * destination early.
+ */
+export const markdownImageDestination = (url: string): string => {
+    const encoded = url.replace(/</g, "%3C").replace(/>/g, "%3E");
+    return !encoded || /[\s()]/.test(encoded) ? `<${encoded}>` : encoded;
 };
 
 /** URL path image extensions recognized when pasting a bare image URL. */
@@ -89,14 +99,21 @@ export const imagePasteMarkdown = (text: string, allowedDomains: readonly string
     if (markdownMatch) {
         const { kind, url } = classifyImageUrl(destinationOf(markdownMatch[2]), allowedDomains);
         if (kind === "blocked") return null;
-        return `![${markdownMatch[1]}](<${url}>)`;
+        // paste = the user action for whitelisted images (see pasteReadyImages)
+        if (kind === "allowed") armImageFailureReport(url);
+        return `![${markdownMatch[1]}](${markdownImageDestination(url)})`;
     }
     const bare = trimmed.match(BARE_URL_RE);
     if (!bare) return null;
     const { kind, url } = classifyImageUrl(bare[1], allowedDomains);
     if (kind === "blocked") return null;
     const pathPortion = url.split(/[?#]/)[0];
+    // arm only for links that actually become images: a plain-URL paste (no
+    // image extension) inserts without an image node and must neither arm
+    // nor clear a known-unviewable entry
     if (!pathPortion.match(IMAGE_PATH_EXTENSIONS)) return null;
+    // paste = the user action for whitelisted images (see pasteReadyImages)
+    if (kind === "allowed") armImageFailureReport(url);
     const file = pathPortion.split("/").pop() ?? "";
     let label = file;
     try {
@@ -106,7 +123,7 @@ export const imagePasteMarkdown = (text: string, allowedDomains: readonly string
     }
     // label characters that would terminate the label bracket
     label = label.replace(/[[\]()<>]/g, "");
-    return `![${label}](<${url}>)`;
+    return `![${label}](${markdownImageDestination(url)})`;
 };
 
 /**
@@ -121,8 +138,11 @@ export const flattenPastedLinks = (html: string, allowedDomains: readonly string
     const doc = new DOMParser().parseFromString(withPasteableImages, "text/html");
     doc.querySelectorAll("a").forEach(anchor => {
         const label = anchor.textContent ?? "";
-        const url = classifyUrl(anchor.getAttribute("href") ?? "", allowedDomains).url;
-        const text = linkTextRedundant(label, url) ? url || label : describeLinkText(label, url);
+        // The visible text shows the pasted URL as written; the link-mark
+        // pass marks it with the sanitized href, so only the click target
+        // loses query string, fragment and userinfo.
+        const href = anchor.getAttribute("href") ?? "";
+        const text = linkTextRedundant(label, href) ? href || label : describeLinkText(label, href);
         anchor.replaceWith(doc.createTextNode(text));
     });
     return doc.body.innerHTML;

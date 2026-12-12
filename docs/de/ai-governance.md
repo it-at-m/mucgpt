@@ -99,7 +99,7 @@ stateDiagram-v2
     inactive --> active: later approved version is appended
 ```
 
-Eine Administratorentscheidung hängt eine weitere unveränderliche Version an, statt die geprüfte Version zu verändern. Die Prüfwarteschlange ist über die Admin-API unter `GET /api/assistant/admin/assistant/review` verfügbar, und Entscheidungen werden mit `PATCH /api/assistant/admin/assistant/{assistant_id}/state` erfasst.
+Eine Administratorentscheidung hängt eine weitere unveränderliche Version an, statt die geprüfte Version zu verändern. Die Prüfwarteschlange ist über die Admin-API unter `GET /api/admin/assistant/review` verfügbar, und Entscheidungen werden mit `PATCH /api/admin/assistant/{assistant_id}/state` erfasst. Das Compose-Gateway leitet `/api/admin/**` ohne Umschreiben des Pfads an den Assistant-Service weiter.
 
 ### Unveränderte Prompts
 
@@ -150,7 +150,7 @@ Die in PostgreSQL gespeicherte Version ist die maßgebliche Quelle für das Comp
 
 - **Assistenten-Autoren**: Beschreiben Sie den beabsichtigten Einsatz genau, führen Sie die Prüfung für den aktuellen Prompt durch, lesen Sie die Feststellungen und bestätigen Sie vor dem Speichern, dass das Ergebnis geprüft wurde.
 - **Administratoren/rechtliche Prüfer**: Prüfen Sie bei aktivierter rechtlicher Prüfung jede Version in `pending_legal_review`, erfassen Sie eine Begründung und genehmigen oder deaktivieren Sie sie ausdrücklich. Die Genehmigung ist eine Governance-Entscheidung, kein automatisches Modellurteil.
-- **Dienstbetreiber**: Halten Sie das interne Aufgabenmodell, die Langfuse-Prompts, den Cache und die Observability-Konfiguration verfügbar und überwacht.
+- **Dienstbetreiber**: Halten Sie das interne Aufgabenmodell, die Langfuse-Prompts, den Cache und die [Observability-Konfiguration](./operations/observability.md) verfügbar und überwacht.
 - **Prompt-Verantwortliche**: Bewerten Sie Änderungen an Kategorie-Prompts gegen den Compliance-Datensatz, bevor Sie sie bereitstellen.
 
 Die Kategorie-Prompts werden im Prompt-Pool des core-service gepflegt und können mit dem in [`mucgpt-core-service/docs/compliance-experiments.md`](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md) dokumentierten Compliance-Experiment evaluiert werden.
@@ -172,3 +172,4 @@ Die mitgelieferten Kategorie-Prompts sind eine allgemeine Beispielimplementierun
 - [Erste Schritte: Konfigurationseinrichtung](operations/configuration.md)
 - [Compliance-Experiment und Evaluations-Workflow](https://github.com/it-at-m/mucgpt/blob/main/mucgpt-core-service/docs/compliance-experiments.md)
 - [Nutzerorientierter Funktionsüberblick](features.md)
+- [Einstellungsübersicht: alle Betriebseinstellungen](operations/feature-overview.md)

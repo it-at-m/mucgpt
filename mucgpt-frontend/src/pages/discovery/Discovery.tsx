@@ -18,13 +18,13 @@ import { AssistantDetailsSidebar, AssistantCardData } from "../../components/Ass
 import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
 import { PendingCreateDraftConfirmDialog } from "../../components/AssistantDialogs/shared/PendingCreateDraftConfirmDialog";
 import { useUnifiedHistory } from "../../components/UnifiedHistory";
-import { useDuplicateAssistant } from "./hooks/useDuplicateAssistant";
 import { useDiscoveryAssistantLists } from "./hooks/useDiscoveryAssistantLists";
 import { useMigrateLocalAssistant } from "../../hooks/useMigrateLocalAssistant";
 import { useOrphanedAssistantChats } from "../../hooks/useOrphanedAssistantChats";
 import { LocalAssistantStrategy, OwnedCommunityAssistantStrategy } from "../assistant/AssistantStrategy";
 import { downloadAssistantExport, mapAssistantToExportData, mapVersionToExportData } from "../../utils/assistant-export";
 import { isCompleteCommunityAssistantSnapshot, mapCommunitySnapshotToAssistant } from "../../utils/community-assistant-snapshots";
+import { isAssistantResponse, resolveAssistantData } from "../../utils/resolveAssistantData";
 import { getAssistantBadges, getAssistantInfoLink, isAssistantPrivate } from "../../utils/assistantCardDisplay";
 import { ApiError } from "../../api/fetch-utils";
 import { AssistantImportError, hasValidAssistantImportFilename, parseAssistantImport } from "../../utils/assistant-import";
@@ -41,8 +41,6 @@ import { resetMockScenarios } from "../../mocks/data/browser-scenario-seed";
 
 const communityAssistantStorageService = new CommunityAssistantStorageService(COMMUNITY_ASSISTANT_STORE);
 const assistantStorageService = new AssistantStorageService(ASSISTANT_STORE);
-const isAssistantResponse = (data: AssistantResponse | CommunityAssistantSnapshot): data is AssistantResponse =>
-    "latest_version" in data && data.latest_version != null && typeof data.latest_version.name === "string";
 
 const isMockMode = import.meta.env.MODE === "development";
 
@@ -120,15 +118,6 @@ const Discovery = () => {
         enabled: hasLoadedSuccessfully,
         communityAssistantStorageService
     });
-    const {
-        assistantToDuplicate,
-        showDuplicateConfirm,
-        isDuplicating,
-        setShowDuplicateConfirm,
-        requestDuplicateAssistant,
-        confirmDuplicateAssistant,
-        resolveAssistantData
-    } = useDuplicateAssistant();
 
     const {
         showMigrateConfirm: showLocalMigrateConfirm,
@@ -164,9 +153,20 @@ const Discovery = () => {
     };
 
     const exportAssistant = useCallback(async () => {
-        if (!selectedAssistant || selectedAssistant.isLocalAssistant) return;
+        if (!selectedAssistant) return;
 
         try {
+            if (selectedAssistant.isLocalAssistant) {
+                const localAssistant = selectedAssistant.rawData as Assistant | undefined;
+                if (!localAssistant) {
+                    throw new Error(t("components.import_assistant.import_invalid_format"));
+                }
+
+                downloadAssistantExport(mapAssistantToExportData(localAssistant), localAssistant.title);
+                showSuccess(t("components.assistantsettingsdrawer.export"), `${localAssistant.title}.json`);
+                return;
+            }
+
             try {
                 const assistantData = await getCommunityAssistantApi(selectedAssistant.id);
                 const lv = assistantData?.latest_version;
@@ -192,7 +192,11 @@ const Discovery = () => {
                 return;
             }
 
-            const assistantData = await resolveAssistantData(selectedAssistant.id, selectedAssistant.rawData as AssistantResponse | CommunityAssistantSnapshot);
+            const assistantData = await resolveAssistantData(
+                selectedAssistant.id,
+                communityAssistantStorageService,
+                selectedAssistant.rawData as AssistantResponse | CommunityAssistantSnapshot
+            );
             if ("latest_version" in assistantData && assistantData.latest_version) {
                 const lv = assistantData.latest_version;
                 downloadAssistantExport(mapVersionToExportData(lv), lv.name);
@@ -213,7 +217,7 @@ const Discovery = () => {
             const errorMessage = error instanceof Error ? error.message : "Export failed";
             showError(t("components.assistantsettingsdrawer.export"), errorMessage);
         }
-    }, [resolveAssistantData, selectedAssistant, showError, showSuccess, t]);
+    }, [selectedAssistant, showError, showSuccess, t]);
 
     const openImportedDraft = useCallback(
         (draft: CreateAssistantDraftValues) => {
@@ -325,7 +329,11 @@ const Discovery = () => {
                     return;
                 }
 
-                const resolvedData = await resolveAssistantData(assistant.id, assistant.rawData as AssistantResponse | CommunityAssistantSnapshot);
+                const resolvedData = await resolveAssistantData(
+                    assistant.id,
+                    communityAssistantStorageService,
+                    assistant.rawData as AssistantResponse | CommunityAssistantSnapshot
+                );
                 if (requestId !== latestRequestRef.current) return;
                 const resolvedTitle = isAssistantResponse(resolvedData) ? resolvedData.latest_version.name : resolvedData.title;
                 const resolvedDescription = isAssistantResponse(resolvedData) ? resolvedData.latest_version.description || "" : resolvedData.description || "";
@@ -793,17 +801,6 @@ const Discovery = () => {
                         onStartChat={startConversation}
                         onOpenChatHistory={openChatHistory}
                         onEdit={editAssistant}
-                        onDuplicate={() => {
-                            if (!selectedAssistant || selectedAssistant.isLocalAssistant) {
-                                return;
-                            }
-                            requestDuplicateAssistant({
-                                id: selectedAssistant.id,
-                                title: selectedAssistant.title,
-                                rawData: selectedAssistant.rawData as AssistantResponse | CommunityAssistantSnapshot,
-                                isDeletedSnapshot: selectedAssistant.isDeletedSnapshot
-                            });
-                        }}
                         onExport={exportAssistant}
                         onDelete={deleteAssistant}
                         onUnsubscribe={unsubscribeAssistant}
@@ -853,20 +850,6 @@ const Discovery = () => {
                 message={t("components.community_assistants.unsubscribe_confirm_message", { title: selectedAssistant?.title ?? "" })}
                 confirmLabel={t("components.community_assistants.unsubscribe")}
                 confirmIntent="danger"
-            />
-            <CloseConfirmationDialog
-                open={showDuplicateConfirm}
-                onOpenChange={setShowDuplicateConfirm}
-                onConfirmClose={confirmDuplicateAssistant}
-                confirmDisabled={isDuplicating}
-                title={t("components.community_assistants.duplicate_confirm_title")}
-                message={t(
-                    assistantToDuplicate?.isDeletedSnapshot
-                        ? "components.community_assistants.duplicate_confirm_message_deleted"
-                        : "components.community_assistants.duplicate_confirm_message",
-                    { title: assistantToDuplicate?.title ?? "" }
-                )}
-                confirmLabel={t("components.community_assistants.duplicate_confirm_action")}
             />
             <PendingCreateDraftConfirmDialog
                 open={pendingImportDraft !== null}

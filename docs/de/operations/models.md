@@ -1,8 +1,8 @@
 ---
-title: Modelle
+title: Sprachmodelle
 ---
 
-# Modelle
+# Sprachmodelle
 
 Verbindungseinstellungen (Typ, Endpoint, Zugangsdaten) liegen in einem `providers`-Abschnitt; jeder Modell-Eintrag verweist über `provider: <key>` auf einen Provider.
 
@@ -94,3 +94,5 @@ MUCGPT_CORE_MODELS='[
 - `creativity_{low,medium,high}_temperature`: Bildet abstrakte Kreativitätsstufen auf konkrete `temperature`-Werte ab (0.0 - 1.0 oder höher, je nach Modell). Standardwerte: low=0.0, medium=0.5, high=1.0.
 
 Ersetzen Sie die Platzhalterwerte durch Ihre tatsächliche Modellkonfiguration.
+
+Siehe auch: Die [Einstellungsübersicht](./feature-overview.md) listet alle Betriebseinstellungen und die zuständige Dokumentationsseite auf.

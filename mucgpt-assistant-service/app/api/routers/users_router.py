@@ -322,6 +322,7 @@ async def get_user_subscriptions(
                 id=assistant_id,
                 title=getattr(latest_version, "name", ""),
                 description=getattr(latest_version, "description", ""),
+                info_link=getattr(latest_version, "info_link", None),
                 updated_at=getattr(assistant, "updated_at", None),
                 subscriptions_count=getattr(assistant, "subscriptions_count", 0) or 0,
                 tags=latest_version.tags or [],

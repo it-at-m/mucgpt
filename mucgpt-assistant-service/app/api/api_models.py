@@ -28,19 +28,16 @@ def validate_info_link_url(value: str | None) -> str | None:
     if not value:
         return None
     if len(value) > INFO_LINK_MAX_LENGTH:
-        raise ValueError(
-            f"info_link must not exceed {INFO_LINK_MAX_LENGTH} characters"
-        )
+        raise ValueError(f"info_link must not exceed {INFO_LINK_MAX_LENGTH} characters")
     if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
-        raise ValueError(
-            "info_link must not contain whitespace or control characters"
-        )
+        raise ValueError("info_link must not contain whitespace or control characters")
     parsed = urlparse(value)
     if parsed.scheme != "https" or not parsed.netloc:
         raise ValueError(
             "info_link must be an absolute https URL, e.g. https://example.com/page"
         )
     return value
+
 
 AssistantListSortBy = Literal["title", "updated", "subscriptions"]
 AssistantListSortOrder = Literal["asc", "desc"]
@@ -763,7 +760,7 @@ class StatusResponse(BaseModel):
 
 
 class SubscriptionResponse(BaseModel):
-    """Simple response model for subscribed assistants containing only ID, name and description."""
+    """Simplified subscribed-assistant data for lists and cards."""
 
     id: str = Field(
         ...,
@@ -779,6 +776,10 @@ class SubscriptionResponse(BaseModel):
         ...,
         description="A brief description of the assistant's purpose",
         example="An AI assistant specialized in providing technical support for software issues",
+    )
+    info_link: str | None = Field(
+        None,
+        description="Optional external information link for the assistant",
     )
     updated_at: datetime | None = Field(
         None,

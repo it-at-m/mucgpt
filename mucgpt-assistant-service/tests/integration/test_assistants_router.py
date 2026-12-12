@@ -1,7 +1,6 @@
 import hashlib
 import importlib
 import uuid
-from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -3604,26 +3603,27 @@ def test_get_assistant_version_owner_access_without_hierarchical_permission(
 
 
 @pytest.mark.integration
-def test_create_assistant_with_info_link_roundtrip(sample_assistant_create):
-    """A stored info link is returned by the create response."""
+def test_create_assistant_with_info_link_roundtrip(
+    sample_assistant_create: AssistantCreate, test_client: TestClient
+) -> None:
+    """The create response and subsequent retrieval preserve the info link."""
     sample_assistant_create.info_link = "https://wiki.example.com/my-assistant"
 
-    created = AssistantCreate.model_validate(sample_assistant_create.model_dump())
-    assert created.info_link == "https://wiki.example.com/my-assistant"
-    # AssistantVersionResponse inherits the field and accepts it
-    version = AssistantVersionResponse(
-        id="a1",
-        version=1,
-        created_at=datetime.now(UTC),
-        name="n",
-        system_prompt="s",
-        info_link=created.info_link,
+    response = test_client.post(
+        "assistant/create", json=sample_assistant_create.model_dump(), headers=headers
     )
-    assert version.info_link == "https://wiki.example.com/my-assistant"
+    assert response.status_code == 200
+    created = AssistantResponse.model_validate(response.json())
+    assert created.latest_version.info_link == "https://wiki.example.com/my-assistant"
+
+    retrieved_response = test_client.get(f"assistant/{created.id}", headers=headers)
+    assert retrieved_response.status_code == 200
+    retrieved = AssistantResponse.model_validate(retrieved_response.json())
+    assert retrieved.latest_version.info_link == "https://wiki.example.com/my-assistant"
 
 
 @pytest.mark.integration
-def test_info_link_normalizes_whitespace_and_empty():
+def test_info_link_normalizes_whitespace_and_empty() -> None:
     created = AssistantCreate.model_validate(
         {"name": "n", "system_prompt": "s", "info_link": "  "}
     )
@@ -3645,7 +3645,7 @@ def test_info_link_normalizes_whitespace_and_empty():
     ],
 )
 @pytest.mark.integration
-def test_info_link_rejects_invalid_values(bad_link):
+def test_info_link_rejects_invalid_values(bad_link: str) -> None:
     with pytest.raises(ValueError):
         AssistantCreate.model_validate(
             {"name": "n", "system_prompt": "s", "info_link": bad_link}
@@ -3654,8 +3654,8 @@ def test_info_link_rejects_invalid_values(bad_link):
 
 @pytest.mark.integration
 def test_update_assistant_rejects_invalid_info_link(
-    created_assistant_for_update, test_client
-):
+    created_assistant_for_update: AssistantResponse, test_client: TestClient
+) -> None:
     assistant = created_assistant_for_update
 
     response = test_client.post(
@@ -3669,8 +3669,8 @@ def test_update_assistant_rejects_invalid_info_link(
 
 @pytest.mark.integration
 def test_update_assistant_sets_and_clears_info_link(
-    created_assistant_for_update, test_client
-):
+    created_assistant_for_update: AssistantResponse, test_client: TestClient
+) -> None:
     """A set info link persists into a new version and can be cleared again."""
     assistant = created_assistant_for_update
 
@@ -3685,22 +3685,34 @@ def test_update_assistant_sets_and_clears_info_link(
     assert updated.latest_version.info_link == "https://wiki.example.com/assistant"
     assert updated.latest_version.version == 2
 
-    clear_data = AssistantUpdate(version=2, info_link="")
+    # Omission preserves a previously stored link.
     response = test_client.post(
         f"assistant/{assistant.id}/update",
-        json=clear_data.model_dump(),
+        json={"version": 2, "name": "Renamed"},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    kept = AssistantResponse.model_validate(response.json())
+    assert kept.latest_version.info_link == "https://wiki.example.com/assistant"
+    assert kept.latest_version.version == 3
+
+    # An explicit empty value clears the link.
+    response = test_client.post(
+        f"assistant/{assistant.id}/update",
+        json={"version": 3, "info_link": ""},
         headers=headers,
     )
     assert response.status_code == 200
     cleared = AssistantResponse.model_validate(response.json())
     assert cleared.latest_version.info_link is None
-    assert cleared.latest_version.version == 3
+    assert cleared.latest_version.version == 4
 
-    # A partial update without info_link keeps it cleared
-    keep_data = AssistantUpdate(version=3, name="Renamed")
+    # Omission also preserves a cleared link.
     response = test_client.post(
-        f"assistant/{assistant.id}/update", json=keep_data.model_dump(), headers=headers
+        f"assistant/{assistant.id}/update",
+        json={"version": 4, "name": "Renamed again"},
+        headers=headers,
     )
     assert response.status_code == 200
-    kept = AssistantResponse.model_validate(response.json())
-    assert kept.latest_version.info_link is None
+    kept_cleared = AssistantResponse.model_validate(response.json())
+    assert kept_cleared.latest_version.info_link is None

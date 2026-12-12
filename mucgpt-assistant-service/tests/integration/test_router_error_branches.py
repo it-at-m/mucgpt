@@ -586,6 +586,7 @@ async def test_get_user_subscriptions_builds_response_for_latest_version(
     version = SimpleNamespace(
         name="Subscribed assistant",
         description="Useful work.",
+        info_link="https://wiki.example.com/subscribed",
         tags=["work"],
         state=AssistantState.ACTIVE,
     )
@@ -607,6 +608,7 @@ async def test_get_user_subscriptions_builds_response_for_latest_version(
 
     assert subscriptions[0].id == "assistant-1"
     assert subscriptions[0].title == "Subscribed assistant"
+    assert subscriptions[0].info_link == "https://wiki.example.com/subscribed"
     assert subscriptions[0].subscriptions_count == 3
 
 

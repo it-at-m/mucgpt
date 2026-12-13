@@ -989,7 +989,6 @@ i18n
                             delete_chats_action: "Seine Chats löschen",
                             more_options: "Weitere Optionen",
                             local_badge: "Lokal",
-                            accepted_badge: "Konform",
                             local_state_title: "Dieser lokale Assistent ist veraltet",
                             discovery_local_hint:
                                 "Dieser Assistent ist nur lokal in Ihrem Browser gesichert und geht verloren, falls Sie das Gerät wechseln. Sichern Sie ihn jetzt, damit er dauerhaft erhalten bleibt.",
@@ -2013,7 +2012,6 @@ i18n
                             delete_chats_action: "Delete its chats",
                             more_options: "More options",
                             local_badge: "Local",
-                            accepted_badge: "Compliant",
                             local_state_title: "This local assistant is deprecated",
                             discovery_local_hint:
                                 "This assistant is only saved locally in your browser and will be lost if you switch devices. Save it now so it remains available.",
@@ -3014,7 +3012,6 @@ i18n
                             pending_review_badge: "Ausstehend",
                             inactive_badge: "Deaktiviert",
                             featured_badge: "Empfohlen",
-                            accepted_badge: "Konform",
                             local_state_title: "Der lokale Assistent is veraltet",
                             discovery_local_hint:
                                 "Der Assistent is bloß lokal in deim Browser gesichert und geht verloren, wennst des Gerät wechselst. Sicher eam jetzt, damit a dauerhaft erhalten bleibt.",
@@ -4020,7 +4017,6 @@ i18n
                             pending_review_badge: "En attente",
                             inactive_badge: "Inactif",
                             featured_badge: "À la une",
-                            accepted_badge: "Conforme",
                             local_state_title: "Cet assistant local est obsolète",
                             discovery_local_hint:
                                 "Cet assistant est uniquement enregistré localement dans votre navigateur et sera perdu si vous changez d'appareil. Enregistrez-le maintenant pour le conserver durablement.",
@@ -5031,7 +5027,6 @@ i18n
                             pending_review_badge: "Очікує перевірки",
                             inactive_badge: "Неактивний",
                             featured_badge: "Рекомендований",
-                            accepted_badge: "Відповідає вимогам",
                             local_state_title: "Цей локальний асистент застарів",
                             discovery_local_hint:
                                 "Цей асистент збережено лише локально у вашому браузері, і він буде втрачений, якщо ви зміните пристрій. Збережіть його зараз, щоб він залишався доступним.",

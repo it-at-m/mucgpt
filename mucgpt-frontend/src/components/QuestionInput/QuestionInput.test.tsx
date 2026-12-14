@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { QuestionInput } from "./QuestionInput";
+import { GlobalToastProvider } from "../GlobalToastHandler/GlobalToastContext";
 import { TranscriptionContext, type ITranscription, type TranscriptionModelState, type TranscriptionStatus } from "../Transcription/TranscriptionContext";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -40,17 +41,19 @@ interface HarnessProps {
 const Harness = ({ transcription = {}, transcriptionDisabled = false }: HarnessProps) => {
     const [question, setQuestion] = useState("");
     return (
-        <TranscriptionContext.Provider value={{ ...baseTranscription, ...transcription }}>
-            <QuestionInput
-                onSend={() => {}}
-                disabled={false}
-                question={question}
-                setQuestion={setQuestion}
-                selectedTools={[]}
-                transcriptionDisabled={transcriptionDisabled}
-                hideDisclaimer
-            />
-        </TranscriptionContext.Provider>
+        <GlobalToastProvider>
+            <TranscriptionContext.Provider value={{ ...baseTranscription, ...transcription }}>
+                <QuestionInput
+                    onSend={() => {}}
+                    disabled={false}
+                    question={question}
+                    setQuestion={setQuestion}
+                    selectedTools={[]}
+                    transcriptionDisabled={transcriptionDisabled}
+                    hideDisclaimer
+                />
+            </TranscriptionContext.Provider>
+        </GlobalToastProvider>
     );
 };
 

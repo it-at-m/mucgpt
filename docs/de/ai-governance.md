@@ -96,10 +96,13 @@ stateDiagram-v2
     active --> active: changed prompt + passed result
     pending_legal_review --> active: administrator approves
     pending_legal_review --> inactive: administrator deactivates
-    inactive --> active: later approved version is appended
+    active --> inactive: administrator deactivates
+    inactive --> active: administrator reactivates
 ```
 
 Eine Administratorentscheidung hängt eine weitere unveränderliche Version an, statt die geprüfte Version zu verändern. Die Prüfwarteschlange ist über die Admin-API unter `GET /api/admin/assistant/review` verfügbar, und Entscheidungen werden mit `PATCH /api/admin/assistant/{assistant_id}/state` erfasst. Das Compose-Gateway leitet `/api/admin/**` ohne Umschreiben des Pfads an den Assistant-Service weiter.
+
+Derselbe Endpunkt erlaubt es Administratoren, den Status jederzeit zu ändern: eine aktive Version kann deaktiviert und eine inaktive Version wieder aktiviert werden, ohne auf die Prüfwarteschlange beschränkt zu sein. `pending_legal_review` wird ausschließlich durch die Compliance-Prüfung vergeben und kann nicht manuell gesetzt werden; ein unveränderter Status wird abgelehnt. Jede Änderung erfordert eine Begründung, die zusammen mit dem handelnden Konto auf der neuen Version und im Prüfprotokoll gespeichert wird. Diese Begründung gehört zu den Administrationsdaten und wird Nicht-Administratoren nicht ausgeliefert. Eine Deaktivierung blockiert die Nutzung, löscht aber weder Chats noch Abonnements oder die Konfiguration.
 
 ### Unveränderte Prompts
 
@@ -149,7 +152,7 @@ Die in PostgreSQL gespeicherte Version ist die maßgebliche Quelle für das Comp
 ## Betriebliche Verantwortlichkeiten
 
 - **Assistenten-Autoren**: Beschreiben Sie den beabsichtigten Einsatz genau, führen Sie die Prüfung für den aktuellen Prompt durch, lesen Sie die Feststellungen und bestätigen Sie vor dem Speichern, dass das Ergebnis geprüft wurde.
-- **Administratoren/rechtliche Prüfer**: Prüfen Sie bei aktivierter rechtlicher Prüfung jede Version in `pending_legal_review`, erfassen Sie eine Begründung und genehmigen oder deaktivieren Sie sie ausdrücklich. Die Genehmigung ist eine Governance-Entscheidung, kein automatisches Modellurteil.
+- **Administratoren/rechtliche Prüfer**: Prüfen Sie bei aktivierter rechtlicher Prüfung jede Version in `pending_legal_review`, erfassen Sie eine Begründung und genehmigen oder deaktivieren Sie sie ausdrücklich. Die Genehmigung ist eine Governance-Entscheidung, kein automatisches Modellurteil. Außerhalb der Warteschlange können Administratoren eine aktive Version auch deaktivieren, wenn Missbrauch oder eine zurückgezogene Freigabe bekannt wird, und sie wieder aktivieren, sobald das Anliegen geklärt ist — stets mit dokumentierter Begründung.
 - **Dienstbetreiber**: Halten Sie das interne Aufgabenmodell, die Langfuse-Prompts, den Cache und die [Observability-Konfiguration](./operations/observability.md) verfügbar und überwacht.
 - **Prompt-Verantwortliche**: Bewerten Sie Änderungen an Kategorie-Prompts gegen den Compliance-Datensatz, bevor Sie sie bereitstellen.
 

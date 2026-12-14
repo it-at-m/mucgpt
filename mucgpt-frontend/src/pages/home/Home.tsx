@@ -446,7 +446,7 @@ const Home = () => {
                                     id={assistant.id}
                                     title={assistant.title}
                                     description={assistant.description}
-                                    badges={getAssistantBadges(assistant, t, config?.ai_act_compliance_check_enabled)}
+                                    badges={getAssistantBadges(assistant, t)}
                                     metadataStartNode={<OwnerMetadataLink owner={assistant.metadataOwner} fallbackLabel={assistant.metadataFallbackLabel} />}
                                     subscriberCount={assistant.subscriberCount}
                                     isPrivate={isAssistantPrivate(assistant)}

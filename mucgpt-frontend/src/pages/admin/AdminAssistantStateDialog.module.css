@@ -1,0 +1,14 @@
+.surface {
+    width: min(100%, 560px);
+}
+
+.content {
+    display: grid;
+    gap: var(--spacingVerticalM);
+}
+
+@media (max-width: 520px) {
+    .surface {
+        width: calc(100% - var(--spacingHorizontalL));
+    }
+}

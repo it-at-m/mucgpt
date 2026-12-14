@@ -510,6 +510,7 @@ class MCPSourceConfig(BaseModel):
     group: str | None = None
     require_approval: bool = False
     data_classification: DataClassification = DEFAULT_DATA_CLASSIFICATION
+    allowed_tools: list[str] | None = None
     overrides: list[MCPToolOverride] | None = None
     run_limit: PositiveInt | None = None
 

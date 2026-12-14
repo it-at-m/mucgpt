@@ -267,8 +267,6 @@ class _ConfiguredLangChainDeepAgentGraph:
         The HITL interrupt only carries tool names and args, so the tool call ids
         come from the last AI message, which the middleware filters the same way.
         """
-        if not self.approval_tools:
-            return []
         state = await self.agent.aget_state(config)
         if not state.interrupts:
             return []
@@ -278,6 +276,8 @@ class _ConfiguredLangChainDeepAgentGraph:
             if isinstance(interrupt.value, dict)
             for request in interrupt.value.get("action_requests", [])
         ]
+        if not action_requests:
+            return []
         last_ai_message = next(
             (
                 message

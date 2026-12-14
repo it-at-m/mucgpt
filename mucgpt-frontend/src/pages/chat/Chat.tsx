@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
 import { AssistantSwitcher } from "../../components/AssistantSwitcher/AssistantSwitcher";
+import { EmptyChatAssistants } from "../../components/EmptyChatAssistants/EmptyChatAssistants";
 import { configureImageApprovals } from "../../components/MarkdownRenderer/imageApprovals";
 import { CHAT_STORE, CREATIVITY_LOW } from "../../constants";
 import { DBMessage, StorageService } from "../../service/storage";
@@ -952,6 +953,7 @@ const Chat = () => {
                 <ChatLayout
                     answers={answerList}
                     input={inputComponent}
+                    suggestions={<EmptyChatAssistants />}
                     showStarterPrompts={!lastQuestionRef.current}
                     header={lastQuestionRef.current ? headerChatName : <AssistantSwitcher selection={{ kind: "free" }} />}
                     welcomeMessage={welcomeMessage}

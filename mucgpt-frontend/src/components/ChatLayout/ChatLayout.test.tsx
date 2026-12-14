@@ -40,3 +40,17 @@ it("shows only the title for a free chat", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Projektplanung");
     expect(screen.queryByText("chat_header.assistant_prefix", { exact: false })).not.toBeInTheDocument();
 });
+
+it("shows the suggestions below the composer of an empty chat", () => {
+    renderLayout({ showStarterPrompts: true, input: <textarea aria-label="composer" />, suggestions: <p>Vorschläge</p> });
+
+    const composer = screen.getByRole("textbox", { name: "composer" });
+    const suggestions = screen.getByText("Vorschläge");
+    expect(composer.compareDocumentPosition(suggestions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("hides the suggestions once the chat has messages", () => {
+    renderLayout({ showStarterPrompts: false, suggestions: <p>Vorschläge</p> });
+
+    expect(screen.queryByText("Vorschläge")).not.toBeInTheDocument();
+});

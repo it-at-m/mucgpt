@@ -155,6 +155,12 @@ i18n
                             }
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Zuletzt genutzt",
+                        recommended_assistants: "Empfohlene Assistenten",
+                        all_assistants: "Alle Assistenten",
+                        recommended_badge: "Empfohlen"
+                    },
                     home: {
                         assistants: "Assistenten",
                         last_used: "Zuletzt verwendet",
@@ -1219,6 +1225,12 @@ i18n
                             }
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Recently used",
+                        recommended_assistants: "Recommended assistants",
+                        all_assistants: "All assistants",
+                        recommended_badge: "Recommended"
+                    },
                     home: {
                         assistants: "Assistants",
                         last_used: "Last used",
@@ -2236,6 +2248,12 @@ i18n
                             mark_featured: "Als empfohlen markieren"
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Zletzt gnutzt",
+                        recommended_assistants: "Empfohlene Assistentn",
+                        all_assistants: "Olle Assistentn",
+                        recommended_badge: "Empfohlen"
+                    },
                     home: {
                         assistants: "Assistentn",
                         last_used: "Zuletzt verwendet",
@@ -3250,6 +3268,12 @@ i18n
                             remove_featured: "Retirer de la une",
                             mark_featured: "Mettre à la une"
                         }
+                    },
+                    empty_chat: {
+                        recent_assistants: "Utilisés récemment",
+                        recommended_assistants: "Assistants recommandés",
+                        all_assistants: "Tous les assistants",
+                        recommended_badge: "Recommandé"
                     },
                     home: {
                         assistants: "Assistants",
@@ -4272,6 +4296,12 @@ i18n
                             remove_featured: "Зняти позначку «Рекомендовані»",
                             mark_featured: "Позначити як рекомендовані"
                         }
+                    },
+                    empty_chat: {
+                        recent_assistants: "Нещодавно використані",
+                        recommended_assistants: "Рекомендовані асистенти",
+                        all_assistants: "Усі асистенти",
+                        recommended_badge: "Рекомендовано"
                     },
                     home: {
                         assistants: "Асистенти",

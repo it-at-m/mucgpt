@@ -1335,7 +1335,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     onAgentRevise={insertCanvasReviseRequest}
                 >
                     <ChatLayout
-                        starterPrompts={starterPromptsComponent}
+                        suggestions={starterPromptsComponent}
                         answers={answerList}
                         input={inputComponent}
                         showStarterPrompts={!lastQuestion}

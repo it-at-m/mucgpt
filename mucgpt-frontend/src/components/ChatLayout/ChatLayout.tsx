@@ -8,7 +8,8 @@ import { SafeMarkdown } from "../MarkdownRenderer/SafeMarkdown";
 import { ChatDisclaimer } from "../ChatDisclaimer";
 
 interface Props {
-    starterPrompts?: ReactNode;
+    /** Shown below the composer of an empty chat, e.g. starter prompts or assistant suggestions. */
+    suggestions?: ReactNode;
     answers: ReactNode;
     input: ReactNode;
     showStarterPrompts: boolean;
@@ -28,7 +29,7 @@ interface Props {
 }
 
 export const ChatLayout = ({
-    starterPrompts,
+    suggestions,
     answers,
     input,
     showStarterPrompts,
@@ -193,18 +194,20 @@ export const ChatLayout = ({
                 <div className={styles.chatContainer}>
                     {showStarterPrompts ? (
                         <div className={styles.chatEmptyState} tabIndex={0}>
-                            {welcomeMessage &&
-                                (header_as_markdown ? (
-                                    <div className={styles.chatEmptyStateSubtitleMarkdown}>
-                                        <div className={styles.answerText}>
-                                            <SafeMarkdown>{welcomeMessage}</SafeMarkdown>
+                            <div className={styles.chatEmptyStateWelcome}>
+                                {welcomeMessage &&
+                                    (header_as_markdown ? (
+                                        <div className={styles.chatEmptyStateSubtitleMarkdown}>
+                                            <div className={styles.answerText}>
+                                                <SafeMarkdown>{welcomeMessage}</SafeMarkdown>
+                                            </div>
                                         </div>
-                                    </div>
-                                ) : (
-                                    <h2 className={styles.chatEmptyStateSubtitle}>{welcomeMessage}</h2>
-                                ))}
+                                    ) : (
+                                        <h2 className={styles.chatEmptyStateSubtitle}>{welcomeMessage}</h2>
+                                    ))}
+                            </div>
                             <div className={styles.chatEmptyStateInput}>{input}</div>
-                            {starterPrompts && <div className={styles.chatEmptyStateStarterPrompts}>{starterPrompts}</div>}
+                            <div className={styles.chatEmptyStateSuggestions}>{suggestions}</div>
                         </div>
                     ) : (
                         <ul

@@ -5,8 +5,7 @@ import type { DiscoveryCardBadge } from "../components/DiscoveryCard";
 
 export const getAssistantBadges = (
     assistant: Pick<AssistantCardData, "rawData" | "isLocalAssistant" | "isDeletedSnapshot">,
-    t: TFunction,
-    isComplianceCheckEnabled?: boolean
+    t: TFunction
 ): DiscoveryCardBadge[] => {
     const badges: DiscoveryCardBadge[] = [];
     const adminTags = "admin_tags" in assistant.rawData ? assistant.rawData.admin_tags || [] : [];

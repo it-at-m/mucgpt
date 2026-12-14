@@ -75,7 +75,6 @@ import { ReviewNavigationGuard } from "./ReviewNavigationGuard";
 import {
     ReviewTextEditor,
     type ReviewEditorFindingClick,
-    type ReviewEditorHistoryState,
     type ReviewEditorRedactedChipClick,
     type ReviewEditorRedaction,
     type ReviewEditorSelection,
@@ -95,6 +94,53 @@ type ReviewTask = {
 type MobilePane = "document" | "findings";
 
 type ReviewUndoEntry = { kind: "editor" } | { kind: "decisions"; prev: Record<number, ReviewDecision>; next: Record<number, ReviewDecision> };
+
+function resolveReviewClassifications(
+    config: ReturnType<typeof useConfigContext>,
+    snapshot: DocumentReviewSnapshot | undefined,
+    current: DocumentClassifications,
+    sameTask: boolean
+): { next: DocumentClassifications; valid: boolean } {
+    const needsReplacement = Boolean(snapshot?.source_confidentiality_level_id) && snapshot?.source_confidentiality_usable === false;
+    const serverSourceConfId = needsReplacement ? undefined : (snapshot?.source_confidentiality_level_id ?? undefined);
+    const recordedConf =
+        needsReplacement && snapshot?.source_confidentiality_level_id
+            ? findClassificationLevel(config, "confidentiality", snapshot.source_confidentiality_level_id)
+            : undefined;
+    const localConf =
+        sameTask && !serverSourceConfId && current.source_confidentiality_level_id
+            ? findClassificationLevel(config, "confidentiality", current.source_confidentiality_level_id)
+            : undefined;
+    const localConfValid = Boolean(localConf?.supported) && (!needsReplacement || !recordedConf || localConf!.value >= recordedConf.value);
+    const sourceConfId = serverSourceConfId ?? (localConfValid ? localConf!.id : undefined);
+
+    const serverSourcePdId = snapshot?.source_personal_data_level_id ?? undefined;
+    const localSourcePd =
+        sameTask && !serverSourcePdId && current.source_personal_data_level_id
+            ? findClassificationLevel(config, "personal_data", current.source_personal_data_level_id)
+            : undefined;
+    const sourcePdId = serverSourcePdId ?? (localSourcePd?.supported ? localSourcePd.id : undefined);
+    const sourcePdLevel = sourcePdId ? findClassificationLevel(config, "personal_data", sourcePdId) : undefined;
+    const localFinalPd =
+        sameTask && current.personal_data_level_id ? findClassificationLevel(config, "personal_data", current.personal_data_level_id) : undefined;
+    const finalPdId = localFinalPd?.supported ? localFinalPd.id : sourcePdLevel?.supported ? sourcePdLevel.id : undefined;
+
+    const next: DocumentClassifications = {
+        source_confidentiality_level_id: sourceConfId,
+        confidentiality_level_id: needsReplacement ? undefined : sourceConfId,
+        source_personal_data_level_id: sourcePdId,
+        personal_data_level_id: finalPdId
+    };
+
+    if (!snapshot) return { next, valid: true };
+    const options = {
+        replaceSourceConfidentiality: needsReplacement,
+        recordedSourceConfidentialityId: snapshot.source_confidentiality_level_id,
+        recordedSourcePersonalData: Boolean(snapshot.source_personal_data_level_id)
+    };
+    const valid = hasRequiredClassifications(config, next, true, options) && hasRequiredClassifications(config, next, false, options);
+    return { next, valid };
+}
 
 const decisionsEqual = (left: Record<number, ReviewDecision>, right: Record<number, ReviewDecision>) => {
     const leftKeys = Object.keys(left);
@@ -237,6 +283,10 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const [decisions, setDecisions] = useState<Record<number, ReviewDecision>>({});
     const [activeOccurrenceIndices, setActiveOccurrenceIndices] = useState<Set<number>>(() => new Set());
     const [classifications, setClassifications] = useState<DocumentClassifications>({});
+    const classificationsRef = useRef<DocumentClassifications>({});
+    useLayoutEffect(() => {
+        classificationsRef.current = classifications;
+    }, [classifications]);
     const [classificationStepDone, setClassificationStepDone] = useState(false);
     const [submittedRevision, setSubmittedRevision] = useState<string>();
     const [activeFindingIndex, setActiveFindingIndex] = useState<number | null>(null);
@@ -247,8 +297,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const [redoStack, setRedoStack] = useState<ReviewUndoEntry[]>([]);
     const undoStackRef = useRef<ReviewUndoEntry[]>([]);
     const redoStackRef = useRef<ReviewUndoEntry[]>([]);
-    const lastEditorUndoDepthRef = useRef(0);
-    const suppressEditorHistoryPushRef = useRef(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [activeSearchIndex, setActiveSearchIndex] = useState(0);
     const [manualRedactions, setManualRedactions] = useState<ReviewEditorRedaction[]>([]);
@@ -311,13 +359,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setManualRedactions([]);
         undoStackRef.current = [];
         redoStackRef.current = [];
-        lastEditorUndoDepthRef.current = 0;
         setUndoStack([]);
         setRedoStack([]);
         setErrorMessageKey(undefined);
         setFindingAnnouncement("");
 
-        const needsReplacement = Boolean(snapshot?.source_confidentiality_level_id) && snapshot?.source_confidentiality_usable === false;
         const previous = previousReviewRef.current;
         const sameTask = Boolean(active) && previous !== null && previous.resolve === active!.resolve;
         const sameReviewContext =
@@ -344,17 +390,10 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         }
 
         if (!sameReviewContext) {
-            const sourceConfId = needsReplacement ? undefined : (snapshot?.source_confidentiality_level_id ?? undefined);
-            const sourcePdId = snapshot?.source_personal_data_level_id ?? undefined;
-            const sourcePdLevel = sourcePdId ? findClassificationLevel(config, "personal_data", sourcePdId) : undefined;
-            setClassifications(current => ({
-                source_confidentiality_level_id: sameTask && needsReplacement ? current.source_confidentiality_level_id : sourceConfId,
-                // Auto-populate final confidentiality when the source is locked & usable.
-                confidentiality_level_id: sourceConfId,
-                source_personal_data_level_id: sourcePdId,
-                // Preserve any already-chosen final PD within the same review session; preselect when the source is already a supported level.
-                personal_data_level_id: sameTask ? current.personal_data_level_id : sourcePdLevel?.supported ? sourcePdLevel.id : undefined
-            }));
+            const { next, valid } = resolveReviewClassifications(config, snapshot, classificationsRef.current, sameTask);
+            classificationsRef.current = next;
+            setClassifications(next);
+            if (sameTask && !valid) setClassificationStepDone(false);
         }
     }, [active, config]);
 
@@ -588,33 +627,26 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setNewFindingsNotice(false);
     };
 
-    const handleEditorHistoryChange = (next: ReviewEditorHistoryState) => {
-        if (!suppressEditorHistoryPushRef.current && next.undoDepth > lastEditorUndoDepthRef.current) {
-            const addedCount = next.undoDepth - lastEditorUndoDepthRef.current;
-            const addedEntries: ReviewUndoEntry[] = Array.from({ length: addedCount }, () => ({ kind: "editor" }));
-            syncHistoryStacks([...undoStackRef.current, ...addedEntries], []);
-        }
-        lastEditorUndoDepthRef.current = next.undoDepth;
+    const handleEditorHistoryPush = () => {
+        syncHistoryStacks([...undoStackRef.current, { kind: "editor" }], []);
     };
 
     const handleUndo = (): boolean => {
         if (busy || undoStackRef.current.length === 0) return false;
         const nextUndo = undoStackRef.current.slice(0, -1);
         const entry = undoStackRef.current[undoStackRef.current.length - 1];
-        syncHistoryStacks(nextUndo, [...redoStackRef.current, entry]);
-        setPopover(null);
         if (entry.kind === "decisions") {
+            syncHistoryStacks(nextUndo, [...redoStackRef.current, entry]);
+            setPopover(null);
             setDecisions(entry.prev);
             setSubmittedRevision(undefined);
             setNewFindingsNotice(false);
-        } else {
-            suppressEditorHistoryPushRef.current = true;
-            try {
-                editorRef.current?.undo();
-            } finally {
-                suppressEditorHistoryPushRef.current = false;
-            }
+            return true;
         }
+        const applied = editorRef.current?.undo() ?? false;
+        if (!applied) return false;
+        syncHistoryStacks(nextUndo, [...redoStackRef.current, entry]);
+        setPopover(null);
         return true;
     };
 
@@ -622,20 +654,18 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         if (busy || redoStackRef.current.length === 0) return false;
         const nextRedo = redoStackRef.current.slice(0, -1);
         const entry = redoStackRef.current[redoStackRef.current.length - 1];
-        syncHistoryStacks([...undoStackRef.current, entry], nextRedo);
-        setPopover(null);
         if (entry.kind === "decisions") {
+            syncHistoryStacks([...undoStackRef.current, entry], nextRedo);
+            setPopover(null);
             setDecisions(entry.next);
             setSubmittedRevision(undefined);
             setNewFindingsNotice(false);
-        } else {
-            suppressEditorHistoryPushRef.current = true;
-            try {
-                editorRef.current?.redo();
-            } finally {
-                suppressEditorHistoryPushRef.current = false;
-            }
+            return true;
         }
+        const applied = editorRef.current?.redo() ?? false;
+        if (!applied) return false;
+        syncHistoryStacks([...undoStackRef.current, entry], nextRedo);
+        setPopover(null);
         return true;
     };
 
@@ -785,8 +815,19 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setRevisionConflict(false);
 
         const currentRedactionChanges = editorRef.current?.getFindingRedactionChanges(decisions) ?? [];
+        const survivingFindingSpans = editorRef.current?.getSurvivingFindingSpans() ?? [];
         const hasPendingDecisionEdits = currentRedactionChanges.length > 0;
         const hasUnconfirmedFindings = active.snapshot.occurrences.length > 0 && submittedRevision !== active.snapshot.revision;
+
+        const adoptSnapshot = (nextSnapshot: DocumentReviewSnapshot, nextDecisions: Record<number, ReviewDecision>, nextSubmittedRevision?: string) => {
+            const updatedTask = { ...task, snapshot: nextSnapshot };
+            queue.current[0] = updatedTask;
+            setActive(updatedTask);
+            setTextDraft(nextSnapshot.text);
+            setActiveOccurrenceIndices(new Set(nextSnapshot.occurrences.map((_, index) => index)));
+            setDecisions(nextDecisions);
+            setSubmittedRevision(nextSubmittedRevision);
+        };
 
         setBusy(true);
         setScanningTransition(dirty || hasUnconfirmedFindings);
@@ -801,24 +842,23 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
                 if (next.occurrences.length === 0) {
                     snapshotToConfirm = next;
-                    setActive({ ...task, snapshot: next });
-                    setTextDraft(next.text);
-                    setActiveOccurrenceIndices(new Set());
-                    setDecisions({});
-                    setSubmittedRevision(next.revision);
+                    adoptSnapshot(next, {}, next.revision);
                 } else {
-                    const preserved = preserveAcceptedDecisionsAfterEdit(task.snapshot, next, decisions);
+                    const preserved = preserveAcceptedDecisionsAfterEdit(task.snapshot, next, decisions, {
+                        survivingSpans: survivingFindingSpans,
+                        redactionChanges: currentRedactionChanges,
+                        submittedText: finalText
+                    });
                     const allRemainingAccepted = next.occurrences.every((_, index) => preserved[index] === "accept");
                     if (!allRemainingAccepted) {
                         // Unexpected new findings surfaced after editing: stay in review and highlight them
-                        setActive({ ...task, snapshot: next });
-                        setTextDraft(next.text);
-                        setActiveOccurrenceIndices(new Set(next.occurrences.map((_, index) => index)));
-                        setDecisions(preserved);
-                        setSubmittedRevision(undefined);
+                        adoptSnapshot(next, preserved, undefined);
                         setNewFindingsNotice(true);
                         return;
                     }
+                    // Adopt the saved revision and preserved decisions before sending the accept-only POST,
+                    // so a busy/transient failure retries only the outstanding decisions against `next.revision`.
+                    adoptSnapshot(next, preserved, undefined);
                     const acceptPayload: DocumentReviewDecision[] = next.occurrences.map((_, index) => ({
                         occurrence_index: index,
                         decision: "accept"
@@ -826,11 +866,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                     const confirmedNext = await submitDocumentReviewDecisionsApi(task.snapshot.id, next.revision, acceptPayload);
                     if (queue.current[0]?.resolve !== task.resolve) return;
                     snapshotToConfirm = confirmedNext;
-                    setActive({ ...task, snapshot: confirmedNext });
-                    setTextDraft(confirmedNext.text);
-                    setActiveOccurrenceIndices(new Set(confirmedNext.occurrences.map((_, index) => index)));
-                    setDecisions(preserved);
-                    setSubmittedRevision(confirmedNext.revision);
+                    adoptSnapshot(confirmedNext, preserved, confirmedNext.revision);
                 }
             } else if (hasUnconfirmedFindings) {
                 // Pure finding triage without manual edits -> POST /review/decisions
@@ -844,23 +880,17 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
                 if (redactedCount === 0 || next.occurrences.length === 0) {
                     snapshotToConfirm = next;
-                    setActive({ ...task, snapshot: next });
-                    setTextDraft(next.text);
-                    setActiveOccurrenceIndices(new Set(next.occurrences.map((_, index) => index)));
-                    setDecisions(redactedCount === 0 ? decisions : {});
-                    setSubmittedRevision(next.revision);
+                    adoptSnapshot(next, redactedCount === 0 ? decisions : {}, next.revision);
                 } else {
                     const preserved = preserveAcceptedDecisions(task.snapshot, next, decisions);
                     const allRemainingAccepted = next.occurrences.every((_, index) => preserved[index] === "accept");
                     if (!allRemainingAccepted) {
-                        setActive({ ...task, snapshot: next });
-                        setTextDraft(next.text);
-                        setActiveOccurrenceIndices(new Set(next.occurrences.map((_, index) => index)));
-                        setDecisions(preserved);
-                        setSubmittedRevision(undefined);
+                        adoptSnapshot(next, preserved, undefined);
                         setNewFindingsNotice(true);
                         return;
                     }
+                    // Adopt the redacted revision and preserved decisions before sending the accept-only POST.
+                    adoptSnapshot(next, preserved, undefined);
                     const acceptPayload: DocumentReviewDecision[] = next.occurrences.map((_, index) => ({
                         occurrence_index: index,
                         decision: "accept"
@@ -868,11 +898,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                     const confirmedNext = await submitDocumentReviewDecisionsApi(task.snapshot.id, next.revision, acceptPayload);
                     if (queue.current[0]?.resolve !== task.resolve) return;
                     snapshotToConfirm = confirmedNext;
-                    setActive({ ...task, snapshot: confirmedNext });
-                    setTextDraft(confirmedNext.text);
-                    setActiveOccurrenceIndices(new Set(confirmedNext.occurrences.map((_, index) => index)));
-                    setDecisions(preserved);
-                    setSubmittedRevision(confirmedNext.revision);
+                    adoptSnapshot(confirmedNext, preserved, confirmedNext.revision);
                 }
             }
 
@@ -1073,7 +1099,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     }, [groupedFindings, activeFindingIndex]);
 
     const renderAlertStrip = () => {
-        if (documentBusy && dirty) {
+        if (documentBusy) {
             return (
                 <div className={styles.alertStrip} data-testid="document-review-status">
                     <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
@@ -1526,7 +1552,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         formatRedactionLabel={formatRedactionLabel}
                                                         label={t("document_library.review_edit_text_label")}
                                                         disabled={busy || unsavedDeferConfirmOpen || blocker?.state === "blocked"}
-                                                        onHistoryChange={handleEditorHistoryChange}
+                                                        onHistoryPush={handleEditorHistoryPush}
                                                         onUndoRequest={() => handleUndoRef.current()}
                                                         onRedoRequest={() => handleRedoRef.current()}
                                                         onFindingClick={handleFindingClick}
@@ -1539,6 +1565,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                             setSubmittedRevision(undefined);
                                                             setNewFindingsNotice(false);
                                                             setFindingAnnouncement("");
+                                                            setPopover(current => (current?.kind === "chip" ? null : current));
                                                         }}
                                                     />
                                                 </div>

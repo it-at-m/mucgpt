@@ -3,17 +3,18 @@ import { redo, undo } from "@tiptap/pm/history";
 import { DOMParser } from "@tiptap/pm/model";
 import { expect, it } from "vitest";
 
-import type { SensitiveContentOccurrence } from "../../api/models";
+import type { DocumentReviewSnapshot, SensitiveContentOccurrence } from "../../api/models";
 import {
     buildFindingRedactionChanges,
     createReviewEditorState,
     getActiveFindingIndices,
+    getSurvivingFindingSpans,
     redactionOriginalAt,
     redactTextRange,
     reviewFindingSpans,
     reviewTransactionChanges
 } from "./ReviewTextEditor";
-import { applyReviewTextChanges, findTextMatches, GENERIC_REDACTION_TEXT, groupFindings } from "./reviewRedaction";
+import { applyReviewTextChanges, findTextMatches, GENERIC_REDACTION_TEXT, groupFindings, preserveAcceptedDecisionsAfterEdit } from "./reviewRedaction";
 
 const occurrence = (start: number, end: number, category: SensitiveContentOccurrence["category"] = "email"): SensitiveContentOccurrence => ({
     category,
@@ -223,4 +224,60 @@ it("keeps the source and editor synchronized across varied incremental edits", (
         state = state.apply(transaction);
         expect(source.replace(/\r\n?/g, "\n")).toBe(state.doc.textContent);
     }
+});
+
+it("preserves exact UTF-16 offsets in findTextMatches after Unicode case-folding characters and excludes markers", () => {
+    // U+0130 (İ) expands to two UTF-16 code units under .toLowerCase() ("i\u0307")
+    const text = "İstanbul [REDACTED: EMAIL] Alice and ALICE [REDACTED]";
+    const matches = findTextMatches(text, "alice");
+    expect(matches).toEqual([
+        { from: text.indexOf("Alice"), to: text.indexOf("Alice") + 5, text: "Alice" },
+        { from: text.indexOf("ALICE"), to: text.indexOf("ALICE") + 5, text: "ALICE" }
+    ]);
+    expect(findTextMatches(text, "email")).toEqual([]);
+    expect(findTextMatches(text, "redacted")).toEqual([]);
+});
+
+it("preserves accepted decisions only when the reviewed occurrence survives edits at its mapped range", () => {
+    const baseSnapshot = (text: string, occurrences: SensitiveContentOccurrence[]): DocumentReviewSnapshot => ({
+        id: "doc-1",
+        filename: "report.txt",
+        revision: "rev-1",
+        edited: false,
+        text,
+        original_text: text,
+        redacted: false,
+        edited_by: null,
+        edited_at: null,
+        occurrences,
+        findings: []
+    });
+
+    // Prefix edit shifts the intact finding mark -> acceptance is preserved
+    const original = baseSnapshot("Hello a@b.com", [occurrence(6, 13)]);
+    let state = createReviewEditorState(original.text, original.occurrences);
+    state = state.apply(state.tr.insertText("Note: ", 0, 0));
+    const shiftedNext = baseSnapshot("Note: Hello a@b.com", [occurrence(12, 19)]);
+    expect(
+        preserveAcceptedDecisionsAfterEdit(
+            original,
+            shiftedNext,
+            { 0: "accept" },
+            { survivingSpans: getSurvivingFindingSpans(state.doc), submittedText: shiftedNext.text }
+        )
+    ).toEqual({ 0: "accept" });
+
+    // Deleting the accepted occurrence and typing the same value elsewhere -> requires fresh review
+    let deletedState = createReviewEditorState(original.text, original.occurrences);
+    deletedState = deletedState.apply(deletedState.tr.delete(6, 13));
+    deletedState = deletedState.apply(deletedState.tr.insertText(" world a@b.com", deletedState.doc.content.size));
+    const reinsertedNext = baseSnapshot("Hello  world a@b.com", [occurrence(13, 20)]);
+    expect(
+        preserveAcceptedDecisionsAfterEdit(
+            original,
+            reinsertedNext,
+            { 0: "accept" },
+            { survivingSpans: getSurvivingFindingSpans(deletedState.doc), submittedText: reinsertedNext.text }
+        )
+    ).toEqual({});
 });

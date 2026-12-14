@@ -432,7 +432,9 @@ export const DocumentUploadDialog = ({
                                 </span>
                                 <div className={styles.actionButtons}>
                                     <Button appearance="secondary" onClick={hasMore ? onSkip : onCancel}>
-                                        {t(hasMore ? "document_library.classification_skip" : "document_library.classification_cancel")}
+                                        {hasMore
+                                            ? t("document_library.classification_skip")
+                                            : (cancelActionLabel ?? t("document_library.classification_cancel"))}
                                     </Button>
                                 </div>
                             </div>

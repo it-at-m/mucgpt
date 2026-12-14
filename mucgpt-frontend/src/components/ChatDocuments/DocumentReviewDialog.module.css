@@ -176,6 +176,11 @@
     background-color: var(--colorNeutralBackground1);
 }
 
+.documentSheet:focus-within {
+    border-color: var(--colorStrokeFocus2);
+    box-shadow: 0 0 0 1px var(--colorStrokeFocus2);
+}
+
 .reviewEditor {
     margin: 0;
     min-height: 14rem;
@@ -185,6 +190,10 @@
     line-height: 1.75;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+    outline: none;
+}
+
+.reviewEditor:focus-visible {
     outline: none;
 }
 

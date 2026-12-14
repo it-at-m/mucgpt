@@ -977,3 +977,111 @@ it("undoes and redoes sidebar finding decisions interleaved with editor edits", 
     expect(editor).toHaveTextContent("note email phone");
     expect(redoButton).toBeDisabled();
 });
+
+it("adopts the redacted revision before the accept-only POST and retries only the accept POST after a busy error", async () => {
+    const redactedSnapshot: DocumentReviewSnapshot = {
+        ...snapshot,
+        revision: "revision-2",
+        text: "[REDACTED: EMAIL, PHONE] phone",
+        occurrences: [{ ...snapshot.occurrences[2], start: 25, end: 30 }]
+    };
+    const acceptedSnapshot: DocumentReviewSnapshot = { ...redactedSnapshot, revision: "revision-3" };
+
+    vi.mocked(submitDocumentReviewDecisionsApi)
+        .mockResolvedValueOnce(redactedSnapshot)
+        .mockRejectedValueOnce(new ApiError("Document is busy.", 409))
+        .mockResolvedValueOnce(acceptedSnapshot);
+    vi.mocked(confirmDocumentReviewApi).mockResolvedValueOnce({ id: snapshot.id } as DocumentMetadata);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const sidebar = await screen.findByRole("complementary");
+
+    // Redact the two overlapping findings on "email", accept "phone"
+    const redactButtons = within(sidebar).getAllByRole("button", { name: "document_library.review_redact_short" });
+    const acceptButtons = within(sidebar).getAllByRole("button", { name: "document_library.review_accept_short" });
+    fireEvent.click(redactButtons[0]);
+    fireEvent.click(redactButtons[1]);
+    fireEvent.click(acceptButtons[2]);
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+
+    // 2nd POST fails with 409 busy -> shows busy notice, keeps Confirm enabled on adopted revision-2
+    expect(await screen.findByText("document_library.review_busy_notice")).toBeInTheDocument();
+    expect(submitDocumentReviewDecisionsApi).toHaveBeenCalledTimes(2);
+    expect(submitDocumentReviewDecisionsApi).toHaveBeenNthCalledWith(2, snapshot.id, "revision-2", [{ occurrence_index: 0, decision: "accept" }]);
+
+    // Retrying submits ONLY the accept-only POST against revision-2 (does not repeat revision-1 redaction)
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+    await waitFor(() => expect(confirmDocumentReviewApi).toHaveBeenCalledWith(snapshot.id, "revision-3"));
+    expect(submitDocumentReviewDecisionsApi).toHaveBeenCalledTimes(3);
+    expect(submitDocumentReviewDecisionsApi).toHaveBeenNthCalledWith(3, snapshot.id, "revision-2", [{ occurrence_index: 0, decision: "accept" }]);
+});
+
+it("preserves locally selected source classifications across rescans when server values are still empty", async () => {
+    const classifiedConfig = {
+        ...DEFAULT_APP_CONFIG,
+        classifications: {
+            confidentiality: {
+                levels: [
+                    { id: "public", value: 0, title: "Public", supported: true },
+                    { id: "internal", value: 1, title: "Internal", supported: true }
+                ]
+            },
+            personal_data: {
+                levels: [{ id: "none", value: 0, title: "No personal data", supported: true }]
+            }
+        }
+    };
+    const unclassifiedSnapshot: DocumentReviewSnapshot = {
+        ...snapshot,
+        source_confidentiality_level_id: null,
+        source_personal_data_level_id: null
+    };
+    const rescannedSnapshot: DocumentReviewSnapshot = {
+        ...unclassifiedSnapshot,
+        revision: "revision-2",
+        text: "x [REDACTED: EMAIL, PHONE] phone",
+        occurrences: [{ ...snapshot.occurrences[2], start: 27, end: 32 }]
+    };
+
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(unclassifiedSnapshot);
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValueOnce(rescannedSnapshot);
+    vi.mocked(submitDocumentReviewDecisionsApi).mockResolvedValueOnce({ ...rescannedSnapshot, revision: "revision-3" });
+    vi.mocked(confirmDocumentReviewApi).mockResolvedValueOnce({ id: snapshot.id } as DocumentMetadata);
+
+    render(
+        <ConfigContext.Provider value={classifiedConfig}>
+            <ReviewHarness />
+        </ConfigContext.Provider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Internal/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /No personal data/ }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_and_edit" }));
+
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    const sidebar = screen.getByRole("complementary");
+    fireEvent.paste(editor, { clipboardData: { getData: () => "x " } });
+    for (const button of within(sidebar).getAllByRole("button", { name: "document_library.review_redact_short" })) {
+        fireEvent.click(button);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+
+    // Rescan returned an unreviewed finding while server classification is still null:
+    // local classifications must stay preserved so the user can confirm after reviewing the remaining finding.
+    expect(await screen.findByText("document_library.review_new_findings_notice")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "document_library.review_accept_short" }));
+    const confirmBtn = screen.getByRole("button", { name: "document_library.review_confirm" });
+    expect(confirmBtn).toBeEnabled();
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() =>
+        expect(confirmDocumentReviewApi).toHaveBeenCalledWith(snapshot.id, "revision-3", {
+            source_confidentiality_level_id: "internal",
+            confidentiality_level_id: "internal",
+            source_personal_data_level_id: "none",
+            personal_data_level_id: "none"
+        })
+    );
+});

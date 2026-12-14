@@ -19,6 +19,22 @@ export type TextSearchMatch = {
     text: string;
 };
 
+export type SurvivingFindingSpan = {
+    from: number;
+    to: number;
+    indices: number[];
+};
+
+export function normalizedCodePointOffsets(text: string): number[] {
+    const characters = Array.from(text);
+    const offsets = [0];
+    characters.forEach((character, index) => {
+        const length = character === "\n" && characters[index - 1] === "\r" ? 0 : character === "\r" ? 1 : character.length;
+        offsets.push(offsets[index] + length);
+    });
+    return offsets;
+}
+
 export const GENERIC_REDACTION_TEXT = "[REDACTED]";
 
 /** Matches server-produced or manual redaction markers like `[REDACTED]` or `[REDACTED: EMAIL, PHONE]`. */
@@ -206,31 +222,68 @@ export const preserveAcceptedDecisions = (
 };
 
 /**
- * Preserves accepted decisions after a free-text edit + rescan by matching
- * identical occurrence keys (category, kind, confidence, detector, exact value)
- * up to the count previously accepted by the user.
+ * Preserves accepted decisions after a free-text edit + rescan only when each
+ * reviewed occurrence survived the edit intact and maps to its rescanned range.
  */
 export const preserveAcceptedDecisionsAfterEdit = (
     previous: DocumentReviewSnapshot,
     next: DocumentReviewSnapshot,
-    decisions: Record<number, ReviewDecision>
+    decisions: Record<number, ReviewDecision>,
+    options: {
+        survivingSpans: SurvivingFindingSpan[];
+        redactionChanges?: ReviewTextChange[];
+        submittedText?: string;
+    }
 ): Record<number, ReviewDecision> => {
+    if (options.submittedText !== undefined && normalizeReviewLineEndings(next.text) !== normalizeReviewLineEndings(options.submittedText)) {
+        return {};
+    }
+
     const previousCharacters = Array.from(previous.text);
     const nextCharacters = Array.from(next.text);
-    const acceptedCounts = new Map<string, number>();
-    previous.occurrences.forEach((occurrence, index) => {
-        if (decisions[index] !== "accept") return;
-        const key = getOccurrenceKey(previousCharacters, occurrence);
-        acceptedCounts.set(key, (acceptedCounts.get(key) ?? 0) + 1);
-    });
+    const previousOffsets = normalizedCodePointOffsets(previous.text);
+    const nextOffsets = normalizedCodePointOffsets(next.text);
+    const orderedRedactionChanges = [...(options.redactionChanges ?? [])].sort((left, right) => left.from - right.from || left.to - right.to);
+
+    const acceptedAtRange = new Map<string, number>();
+    for (const span of options.survivingSpans) {
+        const validIndices = span.indices.filter(index => previous.occurrences[index] !== undefined);
+        if (validIndices.length === 0) continue;
+        const originalSpanStart = Math.min(...validIndices.map(index => previousOffsets[previous.occurrences[index].start]));
+
+        for (const index of validIndices) {
+            if (decisions[index] !== "accept") continue;
+            const occurrence = previous.occurrences[index];
+            let expectedFrom = span.from + (previousOffsets[occurrence.start] - originalSpanStart);
+            let expectedTo = span.from + (previousOffsets[occurrence.end] - originalSpanStart);
+
+            let overlappedByRedaction = false;
+            let shift = 0;
+            for (const change of orderedRedactionChanges) {
+                if (change.from < expectedTo && change.to > expectedFrom) {
+                    overlappedByRedaction = true;
+                    break;
+                }
+                if (change.to <= expectedFrom) {
+                    shift += change.insert.length - (change.to - change.from);
+                }
+            }
+            if (overlappedByRedaction) continue;
+
+            expectedFrom += shift;
+            expectedTo += shift;
+            const key = `${expectedFrom}:${expectedTo}:${getOccurrenceKey(previousCharacters, occurrence)}`;
+            acceptedAtRange.set(key, (acceptedAtRange.get(key) ?? 0) + 1);
+        }
+    }
 
     const preserved: Record<number, ReviewDecision> = {};
     next.occurrences.forEach((occurrence, index) => {
-        const key = getOccurrenceKey(nextCharacters, occurrence);
-        const count = acceptedCounts.get(key) ?? 0;
+        const key = `${nextOffsets[occurrence.start]}:${nextOffsets[occurrence.end]}:${getOccurrenceKey(nextCharacters, occurrence)}`;
+        const count = acceptedAtRange.get(key) ?? 0;
         if (count === 0) return;
         preserved[index] = "accept";
-        acceptedCounts.set(key, count - 1);
+        acceptedAtRange.set(key, count - 1);
     });
     return preserved;
 };
@@ -265,27 +318,31 @@ export function findTextMatches(normalizedText: string, query: string): TextSear
     const needle = query.trim();
     if (!needle) return [];
 
-    const markerSpans: Array<{ from: number; to: number }> = [];
-    REDACTION_MARKER_PATTERN.lastIndex = 0;
-    let markerMatch: RegExpExecArray | null;
-    while ((markerMatch = REDACTION_MARKER_PATTERN.exec(normalizedText)) !== null) {
-        markerSpans.push({ from: markerMatch.index, to: markerMatch.index + markerMatch[0].length });
-    }
-
-    const lowerText = normalizedText.toLowerCase();
-    const lowerNeedle = needle.toLowerCase();
+    const escapedNeedle = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const searchPattern = new RegExp(escapedNeedle, "giu");
+    const markerPattern = new RegExp(REDACTION_MARKER_PATTERN.source, REDACTION_MARKER_PATTERN.flags);
     const matches: TextSearchMatch[] = [];
-    let cursor = 0;
-    while (cursor < lowerText.length) {
-        const idx = lowerText.indexOf(lowerNeedle, cursor);
-        if (idx === -1) break;
-        const to = idx + needle.length;
-        const insideMarker = markerSpans.some(span => idx < span.to && to > span.from);
-        if (!insideMarker) {
-            matches.push({ from: idx, to, text: normalizedText.slice(idx, to) });
+
+    const scanSegment = (segmentStart: number, segmentEnd: number) => {
+        if (segmentEnd <= segmentStart) return;
+        const segment = normalizedText.slice(segmentStart, segmentEnd);
+        searchPattern.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = searchPattern.exec(segment)) !== null) {
+            if (match[0].length === 0) break;
+            const from = segmentStart + match.index;
+            const to = from + match[0].length;
+            matches.push({ from, to, text: match[0] });
         }
-        cursor = to;
+    };
+
+    let segmentStart = 0;
+    let markerMatch: RegExpExecArray | null;
+    while ((markerMatch = markerPattern.exec(normalizedText)) !== null) {
+        scanSegment(segmentStart, markerMatch.index);
+        segmentStart = markerMatch.index + markerMatch[0].length;
     }
+    scanSegment(segmentStart, normalizedText.length);
     return matches;
 }
 

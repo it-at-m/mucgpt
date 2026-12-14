@@ -1,5 +1,5 @@
 import { baseKeymap } from "@tiptap/pm/commands";
-import { closeHistory, history, redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
+import { closeHistory, history, redo, undo, undoDepth } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { Schema, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -12,11 +12,13 @@ import {
     findTextMatches,
     GENERIC_REDACTION_TEXT,
     isRedactionMarker,
+    normalizedCodePointOffsets,
     parseRedactionMarkerCategories,
     REDACTION_MARKER_PATTERN,
     redactionMarker,
     type ReviewDecision,
-    type ReviewTextChange
+    type ReviewTextChange,
+    type SurvivingFindingSpan
 } from "./reviewRedaction";
 
 const schema = new Schema({
@@ -139,13 +141,6 @@ export type ReviewEditorRedactedChipClick = {
     rect: DOMRect;
 };
 
-export type ReviewEditorHistoryState = {
-    canUndo: boolean;
-    canRedo: boolean;
-    undoDepth: number;
-    redoDepth: number;
-};
-
 type DecorationMeta = {
     decisions: Record<number, ReviewDecision>;
     occurrences: SensitiveContentOccurrence[];
@@ -161,12 +156,7 @@ const decorationPluginKey = new PluginKey<DecorationMeta>("reviewDecorations");
 // code units, and the browser editor normalizes line endings to LF.
 export function reviewFindingSpans(text: string, occurrences: SensitiveContentOccurrence[]): Span[] {
     if (occurrences.length === 0) return [];
-    const characters = Array.from(text);
-    const offsets = [0];
-    characters.forEach((character, index) => {
-        const length = character === "\n" && characters[index - 1] === "\r" ? 0 : character === "\r" ? 1 : character.length;
-        offsets.push(offsets[index] + length);
-    });
+    const offsets = normalizedCodePointOffsets(text);
     const spans = occurrences
         .map((occurrence, index) => ({ start: offsets[occurrence.start], end: offsets[occurrence.end], indices: [index] }))
         .sort((a, b) => a.start - b.start || a.end - b.end);
@@ -180,30 +170,8 @@ export function reviewFindingSpans(text: string, occurrences: SensitiveContentOc
     }, []);
 }
 
-export function getActiveFindingIndices(doc: ProseMirrorNode): Set<number> {
-    const active = new Set<number>();
-    doc.forEach(node => {
-        const mark = node.marks.find(item => item.type === schema.marks.finding);
-        if (!mark) return;
-        for (const raw of String(mark.attrs.indices).split(" ")) {
-            const index = Number(raw);
-            if (!Number.isNaN(index)) active.add(index);
-        }
-    });
-    return active;
-}
-
-/**
- * Builds reverse-ordered editor changes that replace every still-intact finding
- * marked `"redact"` with its typed placeholder, so `applyReviewTextChanges`
- * preserves mixed source line endings.
- */
-export function buildFindingRedactionChanges(
-    doc: ProseMirrorNode,
-    occurrences: SensitiveContentOccurrence[],
-    decisions: Record<number, ReviewDecision>
-): ReviewTextChange[] {
-    const spans: Array<{ from: number; to: number; indices: number[] }> = [];
+export function getSurvivingFindingSpans(doc: ProseMirrorNode): SurvivingFindingSpan[] {
+    const spans: SurvivingFindingSpan[] = [];
     doc.forEach((node, offset) => {
         const mark = node.marks.find(item => item.type === schema.marks.finding);
         if (!mark) return;
@@ -218,7 +186,28 @@ export function buildFindingRedactionChanges(
             spans.push({ from: offset, to: offset + node.nodeSize, indices });
         }
     });
+    return spans;
+}
 
+export function getActiveFindingIndices(doc: ProseMirrorNode): Set<number> {
+    const active = new Set<number>();
+    for (const span of getSurvivingFindingSpans(doc)) {
+        for (const index of span.indices) active.add(index);
+    }
+    return active;
+}
+
+/**
+ * Builds reverse-ordered editor changes that replace every still-intact finding
+ * marked `"redact"` with its typed placeholder, so `applyReviewTextChanges`
+ * preserves mixed source line endings.
+ */
+export function buildFindingRedactionChanges(
+    doc: ProseMirrorNode,
+    occurrences: SensitiveContentOccurrence[],
+    decisions: Record<number, ReviewDecision>
+): ReviewTextChange[] {
+    const spans = getSurvivingFindingSpans(doc);
     const changes: ReviewTextChange[] = [];
     for (let index = spans.length - 1; index >= 0; index -= 1) {
         const span = spans[index];
@@ -231,23 +220,7 @@ export function buildFindingRedactionChanges(
 
 function buildDecorations(doc: ProseMirrorNode, meta: DecorationMeta): DecorationSet {
     const decorations: Decoration[] = [];
-    const findingSpans: Array<{ from: number; to: number; indices: number[] }> = [];
-
-    doc.forEach((node, offset) => {
-        const mark = node.marks.find(item => item.type === schema.marks.finding);
-        if (!mark) return;
-        const indices = String(mark.attrs.indices)
-            .split(" ")
-            .map(Number)
-            .filter(index => !Number.isNaN(index));
-        const key = indices.join(" ");
-        const previous = findingSpans.at(-1);
-        if (previous && previous.to === offset && previous.indices.join(" ") === key) {
-            previous.to += node.nodeSize;
-        } else {
-            findingSpans.push({ from: offset, to: offset + node.nodeSize, indices });
-        }
-    });
+    const findingSpans = getSurvivingFindingSpans(doc);
 
     for (const span of findingSpans) {
         const hasRedact = span.indices.some(index => meta.decisions[index] === "redact");
@@ -463,14 +436,15 @@ export function reviewTransactionChanges(transaction: Transaction): ReviewTextCh
 export type ReviewTextEditorHandle = {
     focusFinding: (index: number) => DOMRect | null;
     focusSearchMatch: (matchIndex: number) => void;
-    undo: () => void;
-    redo: () => void;
+    undo: () => boolean;
+    redo: () => boolean;
     closeHistoryGroup: () => void;
     redactRange: (from: number, to: number, replacement?: string) => string | null;
     redactAllMatches: (query: string, replacement?: string) => number;
     restoreRedaction: (from: number, to: number) => boolean;
     restoreRedactionGroup: (group: string) => number;
     getFindingRedactionChanges: (decisions: Record<number, ReviewDecision>) => ReviewTextChange[];
+    getSurvivingFindingSpans: () => SurvivingFindingSpan[];
 };
 
 type Props = {
@@ -484,7 +458,7 @@ type Props = {
     label: string;
     disabled: boolean;
     onChange: (changes: ReviewTextChange[], activeIndices: Set<number>) => void;
-    onHistoryChange?: (historyState: ReviewEditorHistoryState) => void;
+    onHistoryPush?: () => void;
     onUndoRequest?: () => boolean;
     onRedoRequest?: () => boolean;
     onFindingClick: (payload: ReviewEditorFindingClick) => void;
@@ -505,7 +479,7 @@ export function ReviewTextEditor({
     label,
     disabled,
     onChange,
-    onHistoryChange,
+    onHistoryPush,
     onUndoRequest,
     onRedoRequest,
     onFindingClick,
@@ -517,9 +491,10 @@ export function ReviewTextEditor({
     const container = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView>(null);
     const occurrencesRef = useRef(occurrences);
+    const replayingHistoryRef = useRef(false);
     const callbacks = useRef({
         onChange,
-        onHistoryChange,
+        onHistoryPush,
         onUndoRequest,
         onRedoRequest,
         onFindingClick,
@@ -532,7 +507,7 @@ export function ReviewTextEditor({
         occurrencesRef.current = occurrences;
         callbacks.current = {
             onChange,
-            onHistoryChange,
+            onHistoryPush,
             onUndoRequest,
             onRedoRequest,
             onFindingClick,
@@ -540,7 +515,7 @@ export function ReviewTextEditor({
             onRedactedChipClick,
             onRedactionsChange
         };
-    }, [occurrences, onChange, onHistoryChange, onUndoRequest, onRedoRequest, onFindingClick, onSelectionChange, onRedactedChipClick, onRedactionsChange]);
+    }, [occurrences, onChange, onHistoryPush, onUndoRequest, onRedoRequest, onFindingClick, onSelectionChange, onRedactedChipClick, onRedactionsChange]);
 
     const emitSelection = (editor: EditorView) => {
         const { from, to, empty } = editor.state.selection;
@@ -578,17 +553,6 @@ export function ReviewTextEditor({
         callbacks.current.onSelectionChange?.({ from, to, text: selected, rect, matchCount });
     };
 
-    const reportHistory = (state: EditorState) => {
-        const uDepth = undoDepth(state);
-        const rDepth = redoDepth(state);
-        callbacks.current.onHistoryChange?.({
-            canUndo: uDepth > 0,
-            canRedo: rDepth > 0,
-            undoDepth: uDepth,
-            redoDepth: rDepth
-        });
-    };
-
     useImperativeHandle(
         ref,
         () => ({
@@ -613,15 +577,27 @@ export function ReviewTextEditor({
             },
             undo() {
                 const editor = view.current;
-                if (!editor) return;
-                undo(editor.state, tr => editor.dispatch(tr));
-                editor.focus();
+                if (!editor) return false;
+                replayingHistoryRef.current = true;
+                try {
+                    const applied = undo(editor.state, tr => editor.dispatch(tr));
+                    if (applied) editor.focus();
+                    return applied;
+                } finally {
+                    replayingHistoryRef.current = false;
+                }
             },
             redo() {
                 const editor = view.current;
-                if (!editor) return;
-                redo(editor.state, tr => editor.dispatch(tr));
-                editor.focus();
+                if (!editor) return false;
+                replayingHistoryRef.current = true;
+                try {
+                    const applied = redo(editor.state, tr => editor.dispatch(tr));
+                    if (applied) editor.focus();
+                    return applied;
+                } finally {
+                    replayingHistoryRef.current = false;
+                }
             },
             closeHistoryGroup() {
                 const editor = view.current;
@@ -672,6 +648,11 @@ export function ReviewTextEditor({
                 const editor = view.current;
                 if (!editor) return [];
                 return buildFindingRedactionChanges(editor.state.doc, occurrencesRef.current, currentDecisions);
+            },
+            getSurvivingFindingSpans() {
+                const editor = view.current;
+                if (!editor) return [];
+                return getSurvivingFindingSpans(editor.state.doc);
             }
         }),
         [text]
@@ -704,11 +685,14 @@ export function ReviewTextEditor({
                 class: styles.reviewEditor
             },
             dispatchTransaction(transaction) {
+                const prevDepth = undoDepth(editor.state);
                 const result = editor.state.applyTransaction(transaction);
                 editor.updateState(result.state);
-                reportHistory(result.state);
                 const changes = result.transactions.flatMap(reviewTransactionChanges);
                 if (changes.length > 0) {
+                    if (!replayingHistoryRef.current && undoDepth(result.state) > prevDepth) {
+                        callbacks.current.onHistoryPush?.();
+                    }
                     callbacks.current.onChange(changes, getActiveFindingIndices(result.state.doc));
                     callbacks.current.onRedactionsChange?.(summarizeRedactions(result.state.doc));
                     callbacks.current.onSelectionChange?.(null);
@@ -766,7 +750,7 @@ export function ReviewTextEditor({
             }
         });
         view.current = editor;
-        reportHistory(editor.state);
+        replayingHistoryRef.current = false;
         return () => {
             editor.destroy();
             view.current = null;

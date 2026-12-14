@@ -1,0 +1,94 @@
+.triggerLabel {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.surface {
+    width: min(360px, calc(100vw - 32px));
+    padding: var(--spacingVerticalS) var(--spacingHorizontalS);
+    box-sizing: border-box;
+}
+
+.panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+}
+
+.scrollArea {
+    display: flex;
+    flex-direction: column;
+    max-height: min(360px, 50vh);
+    overflow-y: auto;
+}
+
+.groupHeader {
+    padding: var(--spacingVerticalS) var(--spacingHorizontalS) var(--spacingVerticalXS);
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    font-weight: var(--fontWeightSemibold);
+    line-height: var(--lineHeightBase200);
+}
+
+.option {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    min-height: 32px;
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    border-radius: var(--borderRadiusMedium);
+    color: var(--colorNeutralForeground1);
+    font-size: var(--fontSizeBase300);
+    line-height: var(--lineHeightBase300);
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.option[data-active="true"] {
+    background-color: var(--colorSubtleBackgroundHover);
+}
+
+/* The search field keeps focus, so the keyboard-active option needs its own focus indicator. */
+.option[data-keyboard-active="true"] {
+    outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+    outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+.option[aria-selected="true"] {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.optionIcon {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--colorNeutralForeground3);
+}
+
+.optionTitle {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.optionCheckmark {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 20px;
+    color: var(--colorBrandForeground1);
+}
+
+.note {
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+}
+
+.divider {
+    margin: var(--spacingVerticalXS) 0;
+    border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+}

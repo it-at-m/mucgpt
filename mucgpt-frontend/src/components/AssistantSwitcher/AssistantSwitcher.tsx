@@ -1,0 +1,270 @@
+import { Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip, makeStyles, useId, type PopoverProps } from "@fluentui/react-components";
+import { ArrowRight20Regular, Bot20Regular, Chat20Regular, Checkmark20Regular, ChevronDown20Regular, CompassNorthwest20Regular } from "@fluentui/react-icons";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+
+import { useAssistantPickerData, type PickerAssistant, type PickerAssistantSource } from "../../hooks/useAssistantPickerData";
+import { Button } from "../../ui/Button";
+import { SearchBox, type SearchBoxProps } from "../../ui/SearchBox";
+import styles from "./AssistantSwitcher.module.css";
+
+export type AssistantSwitcherSelection = { kind: "free" } | { kind: "assistant"; id: string; title: string };
+
+interface Props {
+    selection: AssistantSwitcherSelection;
+}
+
+interface SwitcherOption {
+    key: string;
+    kind: "free" | "assistant" | "discover";
+    title: string;
+    linkTo: string;
+}
+
+interface SwitcherSection {
+    id: string;
+    label?: string;
+    options: SwitcherOption[];
+}
+
+const MAX_RECENT = 3;
+const FREE_CHAT_KEY = "free";
+const DISCOVER_KEY = "discover";
+const STARTABLE_SOURCES = new Set<PickerAssistantSource>(["local", "owned", "subscribed"]);
+
+// The trigger sits in the page heading and must keep the heading's type instead of the button's.
+const useStyles = makeStyles({
+    trigger: {
+        fontSize: "inherit",
+        fontWeight: "inherit",
+        lineHeight: "inherit",
+        maxWidth: "100%",
+        minWidth: 0
+    }
+});
+
+const toOption = (assistant: PickerAssistant): SwitcherOption => ({
+    key: assistant.id,
+    kind: "assistant",
+    title: assistant.title,
+    linkTo: assistant.linkTo
+});
+
+const OPTION_ICONS = {
+    free: <Chat20Regular />,
+    assistant: <Bot20Regular />,
+    discover: <CompassNorthwest20Regular />
+} as const;
+
+/** Lets the user choose free chat or an assistant for an empty chat; the chat header shows it as its title. */
+export const AssistantSwitcher = ({ selection }: Props) => {
+    const { t } = useTranslation();
+    const classes = useStyles();
+    const navigate = useNavigate();
+    const [open, setOpen] = useState(false);
+    const label = selection.kind === "free" ? t("chat_header.free_chat") : selection.title;
+    const selectedKey = selection.kind === "free" ? FREE_CHAT_KEY : selection.id;
+
+    const handleOpenChange: PopoverProps["onOpenChange"] = (_, data) => setOpen(data.open);
+
+    const goTo = (path: string) => {
+        setOpen(false);
+        navigate(path);
+    };
+
+    const pick = (option: SwitcherOption) => {
+        if (option.kind === "discover") {
+            goTo(option.linkTo);
+            return;
+        }
+        if (option.key === selectedKey) {
+            setOpen(false);
+            return;
+        }
+        goTo(`${option.linkTo}?new=${Date.now()}`);
+    };
+
+    return (
+        <Popover open={open} onOpenChange={handleOpenChange} trapFocus positioning={{ position: "below", align: "center", offset: 4 }}>
+            <PopoverTrigger>
+                <Tooltip content={t("chat_header.switch_description")} relationship="description" positioning="below">
+                    <Button appearance="subtle" className={classes.trigger} icon={<ChevronDown20Regular />} iconPosition="after">
+                        <span className={styles.triggerLabel}>{label}</span>
+                    </Button>
+                </Tooltip>
+            </PopoverTrigger>
+            <PopoverSurface className={styles.surface} aria-label={t("chat_header.picker_label")}>
+                <SwitcherPanel selectedKey={selectedKey} onPick={pick} />
+            </PopoverSurface>
+        </Popover>
+    );
+};
+
+interface PanelProps {
+    selectedKey: string;
+    onPick: (option: SwitcherOption) => void;
+}
+
+const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
+    const { t } = useTranslation();
+    const { status, recent, own, subscribed } = useAssistantPickerData();
+    const [query, setQuery] = useState("");
+    const [activeKey, setActiveKey] = useState<string | null>(null);
+    const [isKeyboardActive, setIsKeyboardActive] = useState(false);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const listId = useId("assistant-switcher-list");
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+
+    const freeChatOption: SwitcherOption = useMemo(() => ({ key: FREE_CHAT_KEY, kind: "free", title: t("chat_header.free_chat"), linkTo: "/chat" }), [t]);
+    const discoverOption: SwitcherOption = useMemo(
+        () => ({ key: DISCOVER_KEY, kind: "discover", title: t("chat_header.discover_all"), linkTo: "/discovery" }),
+        [t]
+    );
+
+    const sections = useMemo<SwitcherSection[]>(() => {
+        if (normalizedQuery) {
+            const matches = [...own, ...subscribed].filter(assistant => assistant.title.toLocaleLowerCase().includes(normalizedQuery));
+            return [{ id: "results", options: matches.map(toOption) }];
+        }
+
+        const recentAssistants = recent.filter(assistant => STARTABLE_SOURCES.has(assistant.source)).slice(0, MAX_RECENT);
+        const recentIds = new Set(recentAssistants.map(assistant => assistant.id));
+        const withoutRecent = (assistants: PickerAssistant[]) => assistants.filter(assistant => !recentIds.has(assistant.id)).map(toOption);
+
+        return [
+            { id: "recent", label: t("chat_header.recent"), options: recentAssistants.map(toOption) },
+            { id: "own", label: t("chat_header.own"), options: withoutRecent(own) },
+            { id: "subscribed", label: t("chat_header.subscribed"), options: withoutRecent(subscribed) }
+        ].filter(section => section.options.length > 0);
+    }, [normalizedQuery, own, recent, subscribed, t]);
+
+    const options = useMemo(
+        () => [freeChatOption, ...sections.flatMap(section => section.options), discoverOption],
+        [discoverOption, freeChatOption, sections]
+    );
+    const hasNoResults = Boolean(normalizedQuery) && status === "ready" && sections.every(section => section.options.length === 0);
+
+    // Without a choice of the user, searching highlights the best match and browsing the current selection, so Enter takes the likely target.
+    const defaultActiveKey = normalizedQuery
+        ? (sections[0]?.options[0]?.key ?? FREE_CHAT_KEY)
+        : options.some(option => option.key === selectedKey)
+          ? selectedKey
+          : FREE_CHAT_KEY;
+    const effectiveActiveKey = activeKey !== null && options.some(option => option.key === activeKey) ? activeKey : defaultActiveKey;
+    const getOptionId = (key: string) => `${listId}-option-${key}`;
+
+    useEffect(() => {
+        searchRef.current?.focus();
+    }, []);
+
+    useEffect(() => {
+        if (!isKeyboardActive) return;
+        document.getElementById(getOptionId(effectiveActiveKey))?.scrollIntoView?.({ block: "nearest" });
+    }, [effectiveActiveKey, isKeyboardActive]);
+
+    const handleQueryChange: SearchBoxProps["onChange"] = (_, data) => {
+        setQuery(data.value);
+        setIsKeyboardActive(true);
+        setActiveKey(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        const currentIndex = options.findIndex(option => option.key === effectiveActiveKey);
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const nextIndex = event.key === "ArrowDown" ? Math.min(currentIndex + 1, options.length - 1) : Math.max(currentIndex - 1, 0);
+            setActiveKey(options[nextIndex].key);
+            setIsKeyboardActive(true);
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            onPick(options[currentIndex]);
+        }
+    };
+
+    const renderOption = (option: SwitcherOption) => {
+        const isSelected = option.key === selectedKey;
+        const isActive = option.key === effectiveActiveKey;
+        return (
+            <div
+                key={option.key}
+                id={getOptionId(option.key)}
+                role="option"
+                aria-selected={isSelected}
+                className={styles.option}
+                data-active={isActive}
+                data-keyboard-active={isActive && isKeyboardActive}
+                // Keeps focus in the search field, which owns the keyboard interaction.
+                onMouseDown={event => event.preventDefault()}
+                onMouseMove={() => {
+                    setActiveKey(option.key);
+                    setIsKeyboardActive(false);
+                }}
+                onClick={() => onPick(option)}
+            >
+                <span className={styles.optionIcon} aria-hidden>
+                    {OPTION_ICONS[option.kind]}
+                </span>
+                <span className={styles.optionTitle}>{option.title}</span>
+                <span className={option.kind === "discover" ? styles.optionIcon : styles.optionCheckmark} aria-hidden>
+                    {option.kind === "discover" ? <ArrowRight20Regular /> : isSelected && <Checkmark20Regular />}
+                </span>
+            </div>
+        );
+    };
+
+    return (
+        <div className={styles.panel}>
+            <SearchBox
+                ref={searchRef}
+                appearance="subtle"
+                value={query}
+                onChange={handleQueryChange}
+                onKeyDown={handleKeyDown}
+                placeholder={t("chat_header.search_placeholder")}
+                aria-label={t("chat_header.search_placeholder")}
+                role="combobox"
+                aria-expanded
+                aria-controls={listId}
+                aria-autocomplete="list"
+                aria-activedescendant={getOptionId(effectiveActiveKey)}
+            />
+            <div id={listId} role="listbox" aria-label={t("chat_header.picker_label")}>
+                <div className={styles.scrollArea}>
+                    {renderOption(freeChatOption)}
+                    {sections.map(section =>
+                        section.label ? (
+                            <div key={section.id} role="group" aria-labelledby={`${listId}-${section.id}`}>
+                                <div id={`${listId}-${section.id}`} role="presentation" className={styles.groupHeader}>
+                                    {section.label}
+                                </div>
+                                {section.options.map(renderOption)}
+                            </div>
+                        ) : (
+                            section.options.map(renderOption)
+                        )
+                    )}
+                    {/* Notes are disabled options because a listbox may only contain options, and only options are announced while browsing it. */}
+                    {status === "loading" && (
+                        <div role="option" aria-disabled aria-selected={false} className={styles.note}>
+                            <Spinner size="tiny" label={t("chat_header.loading")} />
+                        </div>
+                    )}
+                    {status === "error" && (
+                        <div role="option" aria-disabled aria-selected={false} className={styles.note}>
+                            {t("chat_header.load_error")}
+                        </div>
+                    )}
+                    {hasNoResults && (
+                        <div role="option" aria-disabled aria-selected={false} className={styles.note}>
+                            {t("chat_header.no_results")}
+                        </div>
+                    )}
+                </div>
+                {/* Outside the scroll area, so discovery stays in view however long the list gets. */}
+                <div className={styles.divider} aria-hidden />
+                {renderOption(discoverOption)}
+            </div>
+        </div>
+    );
+};

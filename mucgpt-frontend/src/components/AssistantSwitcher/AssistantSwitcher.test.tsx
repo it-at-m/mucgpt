@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { AssistantPickerData, PickerAssistant, PickerAssistantSource } from "../../hooks/useAssistantPickerData";
+import { AssistantSwitcher, type AssistantSwitcherSelection } from "./AssistantSwitcher";
+
+vi.mock("react-i18next", () => {
+    const t = (key: string) => key;
+    return { useTranslation: () => ({ t, i18n: { language: "DE", resolvedLanguage: "DE" } }) };
+});
+
+const pickerData = vi.hoisted(() => ({ current: undefined as unknown as AssistantPickerData }));
+vi.mock("../../hooks/useAssistantPickerData", () => ({ useAssistantPickerData: () => pickerData.current }));
+
+const ROUTES: Record<PickerAssistantSource, string> = {
+    local: "/assistant",
+    owned: "/owned/communityassistant",
+    subscribed: "/communityassistant",
+    community: "/communityassistant",
+    orphaned: "/deleted/communityassistant"
+};
+
+const assistant = (id: string, title: string, source: PickerAssistantSource, lastUsed = 0): PickerAssistant =>
+    ({ id, title, source, lastUsed, linkTo: `${ROUTES[source]}/${id}`, description: "", rawData: {}, subscriberCount: 0 }) as PickerAssistant;
+
+const localNotes = assistant("local-notes", "Notizen", "local", 300);
+const ownLetters = assistant("own-letters", "Briefe schreiben", "owned", 200);
+const ownProtocol = assistant("own-protocol", "Protokoll", "owned");
+const subMeeting = assistant("sub-meeting", "Meeting Minutes", "subscribed", 100);
+const subPolicy = assistant("sub-policy", "Policy Explainer", "subscribed");
+const formerCommunity = assistant("former", "Ehemals abonniert", "community", 400);
+
+const readyData = (): AssistantPickerData => ({
+    status: "ready",
+    recent: [formerCommunity, localNotes, ownLetters, subMeeting],
+    own: [ownLetters, localNotes, ownProtocol],
+    subscribed: [subMeeting, subPolicy]
+});
+
+const CurrentLocation = () => {
+    const location = useLocation();
+    return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+};
+
+const renderSwitcher = (selection: AssistantSwitcherSelection = { kind: "free" }) =>
+    render(
+        <MemoryRouter initialEntries={["/chat"]}>
+            <h1>
+                <AssistantSwitcher selection={selection} />
+            </h1>
+            <Routes>
+                <Route path="*" element={<CurrentLocation />} />
+            </Routes>
+        </MemoryRouter>
+    );
+
+const openSwitcher = async (name = "chat_header.free_chat") => {
+    await userEvent.click(screen.getByRole("button", { name }));
+    return screen.findByRole("listbox");
+};
+
+const optionNames = (container: HTMLElement) =>
+    within(container)
+        .getAllByRole("option")
+        .filter(option => option.getAttribute("aria-disabled") !== "true")
+        .map(option => option.textContent);
+
+const DISCOVER = "chat_header.discover_all";
+
+const location = () => screen.getByTestId("location").textContent;
+
+beforeEach(() => {
+    pickerData.current = readyData();
+});
+
+describe("AssistantSwitcher", () => {
+    it("shows the current selection as the trigger label", () => {
+        renderSwitcher({ kind: "assistant", id: "sub-meeting", title: "Meeting Minutes" });
+
+        expect(screen.getByRole("button", { name: "Meeting Minutes" })).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("opens with a focused search and lists free chat, recently used, own and subscribed assistants", async () => {
+        renderSwitcher();
+        const listbox = await openSwitcher();
+
+        expect(screen.getByRole("combobox", { name: "chat_header.search_placeholder" })).toHaveFocus();
+        expect(optionNames(listbox)).toEqual([
+            "chat_header.free_chat",
+            "Notizen",
+            "Briefe schreiben",
+            "Meeting Minutes",
+            "Protokoll",
+            "Policy Explainer",
+            DISCOVER
+        ]);
+
+        const recent = within(listbox).getByRole("group", { name: "chat_header.recent" });
+        expect(optionNames(recent)).toEqual(["Notizen", "Briefe schreiben", "Meeting Minutes"]);
+        expect(optionNames(within(listbox).getByRole("group", { name: "chat_header.own" }))).toEqual(["Protokoll"]);
+        expect(optionNames(within(listbox).getByRole("group", { name: "chat_header.subscribed" }))).toEqual(["Policy Explainer"]);
+    });
+
+    it("limits the recently used section to three assistants", async () => {
+        pickerData.current = { ...readyData(), recent: [localNotes, ownLetters, subMeeting, ownProtocol] };
+        renderSwitcher();
+        const listbox = await openSwitcher();
+
+        expect(optionNames(within(listbox).getByRole("group", { name: "chat_header.recent" }))).toEqual(["Notizen", "Briefe schreiben", "Meeting Minutes"]);
+        expect(optionNames(within(listbox).getByRole("group", { name: "chat_header.own" }))).toEqual(["Protokoll"]);
+    });
+
+    it("marks the current assistant as selected", async () => {
+        renderSwitcher({ kind: "assistant", id: "sub-policy", title: "Policy Explainer" });
+        const listbox = await openSwitcher("Policy Explainer");
+
+        expect(within(listbox).getByRole("option", { name: "Policy Explainer" })).toHaveAttribute("aria-selected", "true");
+        expect(within(listbox).getByRole("option", { name: "chat_header.free_chat" })).toHaveAttribute("aria-selected", "false");
+    });
+
+    it("filters own and subscribed assistants into one flat list while searching", async () => {
+        renderSwitcher();
+        const listbox = await openSwitcher();
+
+        await userEvent.type(screen.getByRole("combobox"), "PRO");
+
+        expect(within(listbox).queryByRole("group")).not.toBeInTheDocument();
+        expect(optionNames(listbox)).toEqual(["chat_header.free_chat", "Protokoll", DISCOVER]);
+    });
+
+    it("shows an empty state when no assistant matches the search", async () => {
+        renderSwitcher();
+        const listbox = await openSwitcher();
+
+        await userEvent.type(screen.getByRole("combobox"), "xyz");
+
+        expect(optionNames(listbox)).toEqual(["chat_header.free_chat", DISCOVER]);
+        expect(within(listbox).getByRole("option", { name: "chat_header.no_results" })).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("starts a new chat with the picked assistant on its own route", async () => {
+        renderSwitcher();
+        await openSwitcher();
+
+        await userEvent.click(screen.getByRole("option", { name: "Protokoll" }));
+
+        expect(location()).toMatch(/^\/owned\/communityassistant\/own-protocol\?new=\d+$/);
+        await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    });
+
+    it("starts a new free chat from an assistant chat", async () => {
+        renderSwitcher({ kind: "assistant", id: "local-notes", title: "Notizen" });
+        await openSwitcher("Notizen");
+
+        await userEvent.click(screen.getByRole("option", { name: "chat_header.free_chat" }));
+
+        expect(location()).toMatch(/^\/chat\?new=\d+$/);
+    });
+
+    it("only closes when the current selection is picked again", async () => {
+        renderSwitcher();
+        await openSwitcher();
+
+        await userEvent.click(screen.getByRole("option", { name: "chat_header.free_chat" }));
+
+        expect(location()).toBe("/chat");
+        await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    });
+
+    it("moves through the options with the arrow keys and picks with Enter", async () => {
+        renderSwitcher();
+        await openSwitcher();
+        const search = screen.getByRole("combobox");
+
+        expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "chat_header.free_chat" }).id);
+        await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+        expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Briefe schreiben" }).id);
+        await userEvent.keyboard("{ArrowUp}");
+        expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Notizen" }).id);
+
+        await userEvent.keyboard("{Enter}");
+
+        expect(location()).toMatch(/^\/assistant\/local-notes\?new=\d+$/);
+    });
+
+    it("picks the first search match with Enter", async () => {
+        renderSwitcher();
+        await openSwitcher();
+
+        await userEvent.type(screen.getByRole("combobox"), "policy{Enter}");
+
+        expect(location()).toMatch(/^\/communityassistant\/sub-policy\?new=\d+$/);
+    });
+
+    // Fluent's focus restorer needs real browser focus events, so returning focus to the trigger is verified in the browser.
+    it("closes with Escape without switching", async () => {
+        renderSwitcher();
+        await openSwitcher();
+
+        await userEvent.keyboard("{Escape}");
+
+        await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+        expect(location()).toBe("/chat");
+    });
+
+    it("opens the assistant discovery as the last entry", async () => {
+        renderSwitcher();
+        await openSwitcher();
+
+        await userEvent.click(screen.getByRole("option", { name: DISCOVER }));
+
+        expect(location()).toBe("/discovery");
+    });
+
+    it("reaches the assistant discovery with the arrow keys", async () => {
+        renderSwitcher();
+        await openSwitcher();
+
+        await userEvent.keyboard("{ArrowDown>10/}");
+        expect(screen.getByRole("combobox")).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: DISCOVER }).id);
+        await userEvent.keyboard("{Enter}");
+
+        expect(location()).toBe("/discovery");
+    });
+
+    it("keeps free chat available while the assistants load or fail to load", async () => {
+        pickerData.current = { status: "error", recent: [], own: [], subscribed: [] };
+        renderSwitcher();
+        const listbox = await openSwitcher();
+
+        expect(optionNames(listbox)).toEqual(["chat_header.free_chat", DISCOVER]);
+        expect(within(listbox).getByRole("option", { name: "chat_header.load_error" })).toHaveAttribute("aria-disabled", "true");
+    });
+});

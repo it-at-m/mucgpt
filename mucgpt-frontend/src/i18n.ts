@@ -33,6 +33,20 @@ i18n
                         go_to_tutorials_aria: "Zu Tutorials und Anleitungen navigieren",
                         go_to_tutorials: "Tutorials"
                     },
+                    chat_header: {
+                        free_chat: "Freier Chat",
+                        switch_description: "Assistent wechseln",
+                        picker_label: "Assistent auswählen",
+                        search_placeholder: "Assistenten suchen",
+                        recent: "Zuletzt genutzt",
+                        own: "Eigene Assistenten",
+                        subscribed: "Abonnierte Assistenten",
+                        no_results: "Keine passenden Assistenten gefunden",
+                        loading: "Assistenten werden geladen …",
+                        load_error: "Assistenten konnten nicht geladen werden.",
+                        discover_all: "Alle Assistenten entdecken",
+                        assistant_prefix: "Assistent:"
+                    },
                     app_sidebar: {
                         home: "Startseite",
                         assistants: "Assistenten",
@@ -1081,6 +1095,20 @@ i18n
                         go_to_tutorials_aria: "Go to tutorials and guides",
                         go_to_tutorials: "Tutorials"
                     },
+                    chat_header: {
+                        free_chat: "Free chat",
+                        switch_description: "Switch assistant",
+                        picker_label: "Choose an assistant",
+                        search_placeholder: "Search assistants",
+                        recent: "Recently used",
+                        own: "My assistants",
+                        subscribed: "Subscribed assistants",
+                        no_results: "No matching assistants found",
+                        loading: "Loading assistants …",
+                        load_error: "Assistants could not be loaded.",
+                        discover_all: "Discover all assistants",
+                        assistant_prefix: "Assistant:"
+                    },
                     app_sidebar: {
                         home: "Home",
                         assistants: "Assistants",
@@ -2112,6 +2140,20 @@ i18n
                         go_to_tutorials_aria: "Zu de Tutorials und Anleitungen navigiern",
                         go_to_tutorials: "Tutorials"
                     },
+                    chat_header: {
+                        free_chat: "Freier Chat",
+                        switch_description: "Assistent wechsln",
+                        picker_label: "Assistent aussuacha",
+                        search_placeholder: "Assistentn suacha",
+                        recent: "Zletzt gnutzt",
+                        own: "Eigene Assistentn",
+                        subscribed: "Abonnierte Assistentn",
+                        no_results: "Koane passendn Assistentn gfundn",
+                        loading: "Assistentn wern glodn …",
+                        load_error: "Assistentn ham ned glodn wern kenna.",
+                        discover_all: "Olle Assistentn entdeckn",
+                        assistant_prefix: "Assistent:"
+                    },
                     app_sidebar: {
                         home: "Home",
                         assistants: "Assistentn",
@@ -3110,6 +3152,20 @@ i18n
                         create_assistant: "Créer un assistant",
                         go_to_tutorials_aria: "Aller aux tutoriels et guides",
                         go_to_tutorials: "Tutoriels"
+                    },
+                    chat_header: {
+                        free_chat: "Chat libre",
+                        switch_description: "Changer d’assistant",
+                        picker_label: "Choisir un assistant",
+                        search_placeholder: "Rechercher des assistants",
+                        recent: "Utilisés récemment",
+                        own: "Mes assistants",
+                        subscribed: "Assistants abonnés",
+                        no_results: "Aucun assistant correspondant",
+                        loading: "Chargement des assistants …",
+                        load_error: "Les assistants n’ont pas pu être chargés.",
+                        discover_all: "Découvrir tous les assistants",
+                        assistant_prefix: "Assistant :"
                     },
                     app_sidebar: {
                         home: "Accueil",
@@ -4114,6 +4170,20 @@ i18n
                         go_to_tutorials: "Навчальні матеріали",
                         create_assistant: "Створити асистента",
                         nutzungsbedingungen: "Умови використання"
+                    },
+                    chat_header: {
+                        free_chat: "Вільний чат",
+                        switch_description: "Змінити асистента",
+                        picker_label: "Вибрати асистента",
+                        search_placeholder: "Шукати асистентів",
+                        recent: "Нещодавно використані",
+                        own: "Мої асистенти",
+                        subscribed: "Підписані асистенти",
+                        no_results: "Відповідних асистентів не знайдено",
+                        loading: "Завантаження асистентів …",
+                        load_error: "Не вдалося завантажити асистентів.",
+                        discover_all: "Переглянути всіх асистентів",
+                        assistant_prefix: "Асистент:"
                     },
                     app_sidebar: {
                         home: "Головна",

@@ -1238,10 +1238,15 @@ async def test_accepted_secret_stays_masked_when_redaction_changes_scan_context(
         "email",
         "high_entropy_secret",
     }
+    first_email_index = next(
+        index
+        for index, occurrence in enumerate(snapshot.occurrences)
+        if occurrence.category == "email"
+    )
     decisions = [
         {
             "occurrence_index": index,
-            "decision": "redact" if occurrence.category == "email" else "accept",
+            "decision": "redact" if index == first_email_index else "accept",
         }
         for index, occurrence in enumerate(snapshot.occurrences)
     ]
@@ -1262,7 +1267,16 @@ async def test_accepted_secret_stays_masked_when_redaction_changes_scan_context(
     assert (
         redacted.text[remaining_emails[0].start : remaining_emails[0].end] == "c@d.de"
     )
-    published = await review.confirm(user(), pending.id, redacted.revision)
+    all_accepted = await review.submit_decisions(
+        user(),
+        pending.id,
+        redacted.revision,
+        [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(redacted.occurrences))
+        ],
+    )
+    published = await review.confirm(user(), pending.id, all_accepted.revision)
 
     assert secret not in published.preview
     assert "[REDACTED: HIGH_ENTROPY_SECRET]" in published.preview
@@ -1282,6 +1296,41 @@ async def test_accepted_secret_stays_masked_when_redaction_changes_scan_context(
     )
     republished = await review.confirm(user(), published.id, accepted_again.revision)
     assert secret not in republished.preview
+
+
+@pytest.mark.asyncio
+async def test_expanded_redaction_over_limit_leaves_review_draft_unchanged(ingestion):
+    service, sessions, store, parser = ingestion
+    text = "Contact user@example.org"
+    parser.parse.return_value = text
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    snapshot = await services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    ).start_or_resume(user(), pending.id)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions),
+        DocumentConfig(max_text_bytes=len(text)),
+    )
+    row_before = sessions.rows()[0]
+    namespace = get_document_namespace(user().user_id)
+    draft_key = row_before.review_state["draft_storage_key"]
+
+    with pytest.raises(services.DocumentSizeExceededError):
+        await review.submit_decisions(
+            user(),
+            pending.id,
+            snapshot.revision,
+            [
+                {"occurrence_index": index, "decision": "redact"}
+                for index in range(len(snapshot.occurrences))
+            ],
+        )
+
+    row_after = sessions.rows()[0]
+    draft = store.get(namespace, draft_key)
+    assert row_after.review_state == row_before.review_state
+    assert draft is not None and draft.value["content"] == text
 
 
 @pytest.mark.asyncio

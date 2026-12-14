@@ -47,6 +47,19 @@ it("uploads a file as multipart FormData without a manual Content-Type", async (
     expect((init?.headers as Headers).get("Content-Type")).toBeNull();
 });
 
+it("sends source classifications with the file before parsing", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: "doc-1" }), { status: 202 }));
+
+    await uploadDocumentApi(new File(["hello"], "hello.pdf"), undefined, {
+        source_confidentiality_level_id: "internal",
+        source_personal_data_level_id: "personal"
+    });
+
+    const body = fetchMock.mock.calls[0][1]?.body as FormData;
+    expect(body.get("source_confidentiality_level_id")).toBe("internal");
+    expect(body.get("source_personal_data_level_id")).toBe("personal");
+});
+
 it("passes the abort signal to the upload request", async () => {
     const controller = new AbortController();
     fetchMock.mockImplementation(

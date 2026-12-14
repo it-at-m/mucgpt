@@ -17,6 +17,7 @@ import { buildAssistantCreateResponse, buildOwnersDetailedFromOwnerIds, buildCha
 import { CREATIVITY_HIGH, CREATIVITY_MEDIUM } from "../constants";
 import type {
     AssistantAuditEvent,
+    DocumentClassificationIssue,
     DocumentLibraryEntry,
     DocumentReviewDecision,
     DocumentReviewSnapshot,
@@ -154,24 +155,34 @@ const CONFIG_RESPONSE: ApplicationConfig = {
         confidentiality: {
             levels: [
                 {
-                    id: "public",
+                    id: "level-1",
                     value: 0,
-                    title: "Öffentlich",
-                    description: "Daten, die für die Veröffentlichung freigegeben sind.",
-                    info_url: "https://intranet.example.org/datenklassifikation#oeffentlich",
+                    title: "Beispielstufe 1",
+                    description: "Frei zugängliche Inhalte.",
+                    info_url: "https://example.org/classification-example#level-1",
                     icon: "globe",
                     color: "neutral",
                     supported: true
                 },
                 {
-                    id: "internal",
+                    id: "level-2",
                     value: 1,
-                    title: "Intern",
-                    description: "Daten für den internen Dienstgebrauch.",
-                    info_url: "https://intranet.example.org/datenklassifikation#intern",
+                    title: "Beispielstufe 2",
+                    description: "Teaminterne Inhalte.",
+                    info_url: "https://example.org/classification-example#level-2",
                     icon: "shield",
                     color: "info",
                     supported: true
+                },
+                {
+                    id: "level-3",
+                    value: 2,
+                    title: "Beispielstufe 3",
+                    description: "Eingeschränkte Inhalte.",
+                    info_url: "https://example.org/classification-example#level-3",
+                    icon: "lock-closed",
+                    color: "warning",
+                    supported: false
                 }
             ]
         },
@@ -180,9 +191,9 @@ const CONFIG_RESPONSE: ApplicationConfig = {
                 {
                     id: "none",
                     value: 0,
-                    title: "Keine personenbezogenen Daten",
-                    description: "Inhalte ohne Bezug zu einer natürlichen Person.",
-                    info_url: "https://intranet.example.org/datenschutz#keine",
+                    title: "Keine enthalten",
+                    description: "Beispieloption ohne Personenbezug.",
+                    info_url: "https://example.org/privacy-example#none",
                     icon: "person",
                     color: "neutral",
                     supported: true
@@ -190,12 +201,12 @@ const CONFIG_RESPONSE: ApplicationConfig = {
                 {
                     id: "personal",
                     value: 1,
-                    title: "Personenbezogene Daten",
-                    description: "Inhalte mit Bezug zu einer natürlichen Person.",
-                    info_url: "https://intranet.example.org/datenschutz#personenbezogen",
-                    icon: "person",
+                    title: "Enthalten",
+                    description: "Beispieloption mit Personenbezug.",
+                    info_url: "https://example.org/privacy-example#personal",
+                    icon: "lock-closed",
                     color: "warning",
-                    supported: true
+                    supported: false
                 }
             ]
         }
@@ -741,8 +752,125 @@ async function parseUploadHandler({ request }: { request: Request }) {
 const MOCK_DOCUMENT_LIMIT = 10;
 const MOCK_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 const MOCK_UNSUPPORTED_DOCUMENT_EXTENSIONS = [".exe", ".zip", ".mp4"];
-const mockDocuments: DocumentLibraryEntry[] = [];
-const mockDocumentText = new Map<string, string>();
+const MOCK_BINARY_DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".odt", ".ods", ".odp"];
+
+const INITIAL_MOCK_TEXTS: Record<string, string> = {
+    "mock-doc-1":
+        "Projektbericht 2026\n\nZusammenfassung:\nAlle Meilensteine im ersten Halbjahr wurden planmäßig erreicht. Die Auswertung der Nutzungszahlen zeigt eine deutliche Entlastung bei wiederkehrenden Routineaufgaben.\n\nNächste Schritte:\n1. Abschluss der Pilotphase\n2. Dokumentation der Ergebnisse\n3. Vorbereitung der nächsten Ausbaustufe",
+    "mock-doc-2":
+        "Stellungnahme zum Entwurf\n\nDie vorgeschlagene Struktur ist nachvollziehbar und deckt alle relevanten Punkte ab. Rückfragen zum Dokument können über team@example.org eingereicht werden.\n\nHinweis: Personenbezogene Angaben wurden vorab geprüft.",
+    "mock-doc-3":
+        "Protokoll der Abstimmung vom 04.12.2026\n\nTOP 1: Aktueller Stand der Dokumentenverwaltung.\nTOP 2: Offene Rückmeldungen aus dem Testbetrieb (Kontakt: kontakt@example.org).\nTOP 3: Zeitplan für die kommenden Releases.",
+    "mock-doc-4": "Altbestand Bericht\n\nÜbersicht der Kennzahlen aus dem Vorjahr.\nBereich A: 124 Vorgänge\nBereich B: 89 Vorgänge\nBereich C: 215 Vorgänge"
+};
+
+const mockDocuments: DocumentLibraryEntry[] = [
+    {
+        id: "mock-doc-1",
+        filename: "Projektbericht_2026.pdf",
+        mime_type: "application/pdf",
+        original_size: 248320,
+        text_length: INITIAL_MOCK_TEXTS["mock-doc-1"].length,
+        preview: INITIAL_MOCK_TEXTS["mock-doc-1"].slice(0, 200),
+        preview_kind: "initial_excerpt",
+        path: "/documents/mock-doc-1.txt",
+        created_at: "2026-12-10T09:15:00.000Z",
+        status: "ready",
+        source_confidentiality_level_id: "level-2",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: "level-2",
+        personal_data_level_id: "none",
+        attachable: true,
+        classification_issue: null,
+        guardrails: {
+            sensitive_content: {
+                findings: [],
+                occurrences: [],
+                confirmed_at: "2026-12-10T09:16:00.000Z",
+                redacted: false
+            }
+        }
+    },
+    {
+        id: "mock-doc-2",
+        filename: "Stellungnahme_Entwurf.docx",
+        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        original_size: 86016,
+        text_length: INITIAL_MOCK_TEXTS["mock-doc-2"].length,
+        preview: INITIAL_MOCK_TEXTS["mock-doc-2"].slice(0, 200),
+        preview_kind: "initial_excerpt",
+        path: "/documents/mock-doc-2.txt",
+        created_at: "2026-12-08T14:30:00.000Z",
+        status: "ready",
+        source_confidentiality_level_id: "level-1",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: "level-1",
+        personal_data_level_id: "none",
+        attachable: true,
+        classification_issue: null,
+        guardrails: {
+            sensitive_content: {
+                findings: [{ category: "email", kind: "pii", confidence: "certain", count: 1 }],
+                occurrences: [],
+                confirmed_at: "2026-12-08T14:32:00.000Z",
+                redacted: false
+            }
+        }
+    },
+    {
+        id: "mock-doc-3",
+        filename: "Protokoll_Abstimmung.pdf",
+        mime_type: "application/pdf",
+        original_size: 1249280,
+        text_length: null,
+        preview: null,
+        preview_kind: null,
+        path: "/documents/mock-doc-3.txt",
+        created_at: "2026-12-04T11:05:00.000Z",
+        status: "pending_review",
+        source_confidentiality_level_id: "level-2",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: null,
+        personal_data_level_id: null,
+        attachable: null,
+        classification_issue: null,
+        guardrails: {
+            sensitive_content: {
+                findings: [{ category: "email", kind: "pii", confidence: "certain", count: 1 }],
+                occurrences: [],
+                confirmed_at: null,
+                redacted: false
+            }
+        }
+    },
+    {
+        id: "mock-doc-4",
+        filename: "Altbestand_Bericht.xlsx",
+        mime_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        original_size: 421888,
+        text_length: INITIAL_MOCK_TEXTS["mock-doc-4"].length,
+        preview: INITIAL_MOCK_TEXTS["mock-doc-4"].slice(0, 200),
+        preview_kind: "initial_excerpt",
+        path: "/documents/mock-doc-4.txt",
+        created_at: "2026-11-18T16:40:00.000Z",
+        status: "ready",
+        source_confidentiality_level_id: "old-level",
+        source_personal_data_level_id: "none",
+        confidentiality_level_id: "old-level",
+        personal_data_level_id: "none",
+        attachable: false,
+        classification_issue: "removed",
+        guardrails: {
+            sensitive_content: {
+                findings: [],
+                occurrences: [],
+                confirmed_at: "2026-11-18T16:42:00.000Z",
+                redacted: false
+            }
+        }
+    }
+];
+const mockDocumentText = new Map<string, string>(Object.entries(INITIAL_MOCK_TEXTS));
 const mockPublishedReviewRevisions = new Map<string, string>();
 const mockReviews = new Map<
     string,
@@ -810,6 +938,25 @@ const mockFindings = (occurrences: SensitiveContentOccurrence[]): SensitiveConte
             .values()
     );
 
+/** Mirrors the backend's source classification gate, which runs before any parsing. */
+function mockSourceClassificationError(formData: FormData): { message: string; reason: DocumentClassificationIssue } | null {
+    const dimensions = [
+        ["confidentiality", "source_confidentiality_level_id"],
+        ["personal_data", "source_personal_data_level_id"]
+    ] as const;
+    for (const [dimension, field] of dimensions) {
+        const levels = CONFIG_RESPONSE.classifications?.[dimension].levels ?? [];
+        if (levels.length === 0) continue;
+        const levelId = String(formData.get(field) || "");
+        if (!levelId) return { message: `A ${dimension} classification is required.`, reason: "unclassified" };
+        const level = levels.find(candidate => candidate.id === levelId);
+        if (!level) return { message: `The selected ${dimension} classification is unknown.`, reason: "removed" };
+        const trusted = dimension === "personal_data" && (CONFIG_RESPONSE.trusted_document_remediation_personal_data_levels ?? []).includes(level.id);
+        if (!level.supported && !trusted) return { message: `The source ${dimension} classification is not supported.`, reason: "retired" };
+    }
+    return null;
+}
+
 /** Mocked document library upload: mirrors the backend's quota, size and format rejections. */
 export async function uploadDocumentHandler({ request }: { request: Request }) {
     await delay(1500);
@@ -818,6 +965,10 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
     const file = formData.get("file");
     if (!(file instanceof File)) {
         return HttpResponse.json({ detail: "No file provided" }, { status: 422 });
+    }
+    const classificationError = mockSourceClassificationError(formData);
+    if (classificationError) {
+        return HttpResponse.json({ detail: classificationError }, { status: 422 });
     }
     if (mockDocuments.length >= MOCK_DOCUMENT_LIMIT) {
         return HttpResponse.json({ detail: "Document library limit of 10 reached" }, { status: 409 });
@@ -829,7 +980,12 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
         return HttpResponse.json({ detail: "Parser does not support the document format." }, { status: 415 });
     }
 
-    const text = await file.text();
+    const isBinaryExtension = MOCK_BINARY_DOCUMENT_EXTENSIONS.some(extension => file.name.toLowerCase().endsWith(extension));
+    const rawText = await file.text();
+    const looksBinary = isBinaryExtension || rawText.includes("\u0000");
+    const text = looksBinary
+        ? `Beispielhaft extrahierter Text aus „${file.name}“ (Mock-Modus).\n\nAbschnitt 1: Zusammenfassung der wichtigsten Inhalte für die lokale Entwicklung.\nAbschnitt 2: Hinweis auf eine Beispiel-Kontaktadresse: beispiel@example.org.`
+        : rawText;
     if (!text.trim()) {
         return HttpResponse.json({ detail: "Document extraction returned no usable text." }, { status: 422 });
     }
@@ -848,6 +1004,12 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
         path: `/documents/${id}.txt`,
         created_at: new Date().toISOString(),
         status: "pending_review",
+        source_confidentiality_level_id: String(formData.get("source_confidentiality_level_id") || "") || null,
+        source_personal_data_level_id: String(formData.get("source_personal_data_level_id") || "") || null,
+        confidentiality_level_id: null,
+        personal_data_level_id: null,
+        attachable: null,
+        classification_issue: null,
         guardrails: {
             sensitive_content: {
                 findings,
@@ -874,6 +1036,10 @@ function makeMockReview(
     editedAt: string | null = null
 ): DocumentReviewSnapshot {
     mockReviewRevision += 1;
+    const confidentialityLevels = CONFIG_RESPONSE.classifications?.confidentiality.levels ?? [];
+    const sourceConfidentialityUsable =
+        !document.source_confidentiality_level_id ||
+        confidentialityLevels.some(level => level.id === document.source_confidentiality_level_id && level.supported);
     return {
         id: document.id,
         filename: document.filename,
@@ -885,8 +1051,19 @@ function makeMockReview(
         redacted,
         edited,
         edited_by: editedBy,
-        edited_at: editedAt
+        edited_at: editedAt,
+        source_confidentiality_level_id: document.source_confidentiality_level_id ?? null,
+        source_personal_data_level_id: document.source_personal_data_level_id ?? null,
+        source_confidentiality_usable: sourceConfidentialityUsable
     };
+}
+
+const initialPendingDocument = mockDocuments.find(document => document.id === "mock-doc-3");
+if (initialPendingDocument) {
+    const pendingText = INITIAL_MOCK_TEXTS["mock-doc-3"];
+    const pendingOccurrences = mockScan(pendingText);
+    const pendingSnapshot = makeMockReview(initialPendingDocument, pendingText, pendingOccurrences, false);
+    mockReviews.set("mock-doc-3", { snapshot: pendingSnapshot, mode: "new" });
 }
 
 export async function startMockDocumentReview(documentId: string) {
@@ -903,6 +1080,8 @@ export async function startMockDocumentReview(documentId: string) {
     document.text_length = null;
     document.preview = null;
     document.preview_kind = null;
+    document.attachable = null;
+    document.classification_issue = null;
     mockReviews.set(documentId, { snapshot, mode: "manual", previous, decisionsRevision: occurrences.length ? undefined : snapshot.revision });
     return HttpResponse.json(snapshot);
 }
@@ -956,20 +1135,39 @@ export async function submitMockDocumentReview({ request, params }: { request: R
     const characters = Array.from(review.snapshot.text);
     const spans = redactIndices
         .map(index => review.snapshot.occurrences[index])
-        .map(occurrence => [occurrence.start, occurrence.end] as [number, number])
-        .sort((left, right) => left[0] - right[0]);
-    const merged: [number, number][] = [];
-    for (const [start, end] of spans) {
+        .map(occurrence => ({
+            start: occurrence.start,
+            end: occurrence.end,
+            categories: new Set<string>([occurrence.category])
+        }))
+        .sort((left, right) => left.start - right.start || left.end - right.end);
+    const merged: { start: number; end: number; categories: Set<string> }[] = [];
+    for (const span of spans) {
         const last = merged.at(-1);
-        if (last && start <= last[1]) last[1] = Math.max(last[1], end);
-        else merged.push([start, end]);
+        if (last && span.start < last.end) {
+            last.end = Math.max(last.end, span.end);
+            span.categories.forEach(category => last.categories.add(category));
+        } else {
+            merged.push(span);
+        }
+    }
+    for (const group of merged) {
+        review.snapshot.occurrences.forEach(occurrence => {
+            if (group.start < occurrence.end && group.end > occurrence.start) {
+                group.categories.add(occurrence.category);
+            }
+        });
     }
     const redactedCharacters: string[] = [];
     let cursor = 0;
-    for (const [start, end] of merged) {
-        while (cursor < start) redactedCharacters.push(characters[cursor++]);
-        redactedCharacters.push("[REDACTED]");
-        cursor = end;
+    for (const group of merged) {
+        while (cursor < group.start) redactedCharacters.push(characters[cursor++]);
+        const label = [...group.categories]
+            .sort()
+            .map(category => category.toUpperCase())
+            .join(", ");
+        redactedCharacters.push(label ? `[REDACTED: ${label}]` : "[REDACTED]");
+        cursor = group.end;
     }
     while (cursor < characters.length) redactedCharacters.push(characters[cursor++]);
     const updatedText = redactedCharacters.join("");
@@ -992,7 +1190,13 @@ export async function submitMockDocumentReview({ request, params }: { request: R
 
 export async function confirmMockDocumentReview({ request, params }: { request: Request; params: Record<string, unknown> }) {
     const documentId = params.documentId as string;
-    const body = (await request.json()) as { revision: string };
+    const body = (await request.json()) as {
+        revision: string;
+        source_confidentiality_level_id?: string;
+        source_personal_data_level_id?: string;
+        confidentiality_level_id?: string;
+        personal_data_level_id?: string;
+    };
     const review = mockReviews.get(documentId);
     if (!review) {
         const ready = mockDocuments.find(item => item.id === documentId);
@@ -1004,7 +1208,49 @@ export async function confirmMockDocumentReview({ request, params }: { request: 
     if (review.snapshot.occurrences.length && review.decisionsRevision !== body.revision)
         return HttpResponse.json({ detail: "Resolve each finding before confirming the document." }, { status: 422 });
     const document = mockDocuments.find(item => item.id === documentId)!;
+    const nextSourceConfidentiality = body.source_confidentiality_level_id ?? document.source_confidentiality_level_id ?? null;
+    const nextSourcePersonalData = body.source_personal_data_level_id ?? document.source_personal_data_level_id ?? null;
+    const nextFinalConfidentiality = body.confidentiality_level_id ?? nextSourceConfidentiality;
+    const nextFinalPersonalData = body.personal_data_level_id ?? null;
+
+    const confidentialityLevels = CONFIG_RESPONSE.classifications?.confidentiality.levels ?? [];
+    if (confidentialityLevels.length > 0) {
+        if (!nextFinalConfidentiality) {
+            return HttpResponse.json({ detail: { message: "A final confidentiality classification is required.", reason: "unclassified" } }, { status: 422 });
+        }
+        const finalConf = confidentialityLevels.find(level => level.id === nextFinalConfidentiality);
+        if (!finalConf) {
+            return HttpResponse.json({ detail: { message: "The selected confidentiality classification is unknown.", reason: "removed" } }, { status: 422 });
+        }
+        if (!finalConf.supported) {
+            return HttpResponse.json({ detail: { message: "The final confidentiality classification is not supported.", reason: "retired" } }, { status: 422 });
+        }
+        if (nextSourceConfidentiality && finalConf.id !== nextSourceConfidentiality) {
+            return HttpResponse.json({ detail: { message: "Confidentiality cannot be changed during document review." } }, { status: 422 });
+        }
+    }
+
+    const personalDataLevels = CONFIG_RESPONSE.classifications?.personal_data.levels ?? [];
+    if (personalDataLevels.length > 0) {
+        if (!nextFinalPersonalData) {
+            return HttpResponse.json({ detail: { message: "A final personal-data classification is required.", reason: "unclassified" } }, { status: 422 });
+        }
+        const finalPd = personalDataLevels.find(level => level.id === nextFinalPersonalData);
+        if (!finalPd) {
+            return HttpResponse.json({ detail: { message: "The selected personal-data classification is unknown.", reason: "removed" } }, { status: 422 });
+        }
+        if (!finalPd.supported) {
+            return HttpResponse.json({ detail: { message: "The final personal-data classification is not supported.", reason: "retired" } }, { status: 422 });
+        }
+    }
+
+    document.source_confidentiality_level_id = nextSourceConfidentiality;
+    document.source_personal_data_level_id = nextSourcePersonalData;
+    document.confidentiality_level_id = nextFinalConfidentiality;
+    document.personal_data_level_id = nextFinalPersonalData;
     document.status = "ready";
+    document.attachable = true;
+    document.classification_issue = null;
     document.text_length = review.snapshot.text.length;
     document.preview = review.snapshot.text.slice(0, 200);
     document.preview_kind = "initial_excerpt";

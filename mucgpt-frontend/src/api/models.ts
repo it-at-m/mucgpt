@@ -111,6 +111,8 @@ export type DocumentGuardrails = {
     sensitive_content: SensitiveContentGuardrail;
 };
 
+export type DocumentClassificationIssue = "unclassified" | "removed" | "retired" | "reranked" | "unknown";
+
 export type DocumentMetadata = {
     id: string;
     filename: string;
@@ -122,6 +124,12 @@ export type DocumentMetadata = {
     path: string;
     created_at: string;
     guardrails: DocumentGuardrails;
+    source_confidentiality_level_id?: string | null;
+    source_personal_data_level_id?: string | null;
+    confidentiality_level_id?: string | null;
+    personal_data_level_id?: string | null;
+    attachable?: boolean | null;
+    classification_issue?: DocumentClassificationIssue | null;
 };
 
 export type DocumentLibraryEntry = Omit<DocumentMetadata, "text_length" | "preview" | "preview_kind"> & {
@@ -149,6 +157,16 @@ export type DocumentReviewSnapshot = {
     edited: boolean;
     edited_by: string | null;
     edited_at: string | null;
+    source_confidentiality_level_id?: string | null;
+    source_personal_data_level_id?: string | null;
+    source_confidentiality_usable?: boolean;
+};
+
+export type DocumentClassifications = {
+    source_confidentiality_level_id?: string | null;
+    source_personal_data_level_id?: string | null;
+    confidentiality_level_id?: string | null;
+    personal_data_level_id?: string | null;
 };
 
 export type DocumentReviewDecision = {
@@ -236,6 +254,8 @@ export interface ApplicationConfig {
     ai_act_compliance_check_enabled: boolean;
     /** Deployment-defined classification catalogs; missing or empty when unconfigured. */
     classifications?: Classifications;
+    /** Personal-data source levels explicitly approved for trusted remediation. */
+    trusted_document_remediation_personal_data_levels?: string[];
     /** Maximum persisted canvas content length (characters). */
     canvas_content_max_chars: number;
     /** Maximum canvas editor input length (characters). */

@@ -87,8 +87,13 @@ export { applyReviewTextChanges, preserveAcceptedDecisions, shouldUseReviewEdito
 type ReviewTask = {
     snapshot: DocumentReviewSnapshot;
     resolve: (document: DocumentMetadata | PendingDocumentReviewReference | null) => void;
+    allowDiscardUpload: boolean;
     signal?: AbortSignal;
     abortHandler?: () => void;
+};
+
+type ReviewDocumentOptions = {
+    allowDiscardUpload?: boolean;
 };
 
 type MobilePane = "document" | "findings";
@@ -495,63 +500,70 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         };
     }, [scope]);
 
-    const reviewDocument = useCallback(async (documentId: string, signal?: AbortSignal): Promise<DocumentMetadata | PendingDocumentReviewReference | null> => {
-        const generation = scopeGeneration.current;
-        const snapshot = await startDocumentReviewApi(documentId);
-        return new Promise(resolve => {
-            if (generation !== scopeGeneration.current || signal?.aborted) {
-                if (signal?.aborted) {
-                    void cancelDocumentReviewApi(documentId)
-                        .then(() => onReviewCancelledRef.current?.(documentId))
-                        .catch(error => console.error("Failed to cancel document review:", error));
-                }
-                resolve(null);
-                return;
-            }
-            const task: ReviewTask = { snapshot, resolve, signal };
-            if (signal) {
-                task.abortHandler = () => {
-                    const index = queue.current.indexOf(task);
-                    if (index === -1) return;
-                    queue.current.splice(index, 1);
-                    signal.removeEventListener("abort", task.abortHandler!);
-                    if (index === 0) {
-                        setActive(queue.current[0]);
-                        setUnsavedDeferConfirmOpen(false);
-                        setDecisions({});
-                        setSubmittedRevision(undefined);
-                        setError(false);
-                        setErrorMessageKey(undefined);
-                        setNewFindingsNotice(false);
-                        setDocumentBusy(false);
-                        setRevisionConflict(false);
-                        setConflictedDraft(undefined);
-                        setEditorSeed(undefined);
-                        setBusy(false);
-                        setScanningTransition(false);
+    const reviewDocument = useCallback(
+        async (
+            documentId: string,
+            signal?: AbortSignal,
+            options?: ReviewDocumentOptions
+        ): Promise<DocumentMetadata | PendingDocumentReviewReference | null> => {
+            const generation = scopeGeneration.current;
+            const snapshot = await startDocumentReviewApi(documentId);
+            return new Promise(resolve => {
+                if (generation !== scopeGeneration.current || signal?.aborted) {
+                    if (signal?.aborted) {
+                        void cancelDocumentReviewApi(documentId)
+                            .then(() => onReviewCancelledRef.current?.(documentId))
+                            .catch(error => console.error("Failed to cancel document review:", error));
                     }
-                    void cancelDocumentReviewApi(documentId)
-                        .then(() => onReviewCancelledRef.current?.(documentId))
-                        .catch(error => console.error("Failed to cancel document review:", error));
                     resolve(null);
-                };
-                signal.addEventListener("abort", task.abortHandler, { once: true });
-            }
-            queue.current.push(task);
-            if (queue.current.length === 1) {
-                setActive(task);
-                setUnsavedDeferConfirmOpen(false);
-                setDecisions({});
-                setSubmittedRevision(undefined);
-                setError(false);
-                setErrorMessageKey(undefined);
-                setNewFindingsNotice(false);
-                setDocumentBusy(false);
-                setRevisionConflict(false);
-                setConflictedDraft(undefined);
-            }
-        });
-    }, []);
+                    return;
+                }
+                const task: ReviewTask = { snapshot, resolve, allowDiscardUpload: options?.allowDiscardUpload ?? true, signal };
+                if (signal) {
+                    task.abortHandler = () => {
+                        const index = queue.current.indexOf(task);
+                        if (index === -1) return;
+                        queue.current.splice(index, 1);
+                        signal.removeEventListener("abort", task.abortHandler!);
+                        if (index === 0) {
+                            setActive(queue.current[0]);
+                            setUnsavedDeferConfirmOpen(false);
+                            setDecisions({});
+                            setSubmittedRevision(undefined);
+                            setError(false);
+                            setErrorMessageKey(undefined);
+                            setNewFindingsNotice(false);
+                            setDocumentBusy(false);
+                            setRevisionConflict(false);
+                            setConflictedDraft(undefined);
+                            setEditorSeed(undefined);
+                            setBusy(false);
+                            setScanningTransition(false);
+                        }
+                        void cancelDocumentReviewApi(documentId)
+                            .then(() => onReviewCancelledRef.current?.(documentId))
+                            .catch(error => console.error("Failed to cancel document review:", error));
+                        resolve(null);
+                    };
+                    signal.addEventListener("abort", task.abortHandler, { once: true });
+                }
+                queue.current.push(task);
+                if (queue.current.length === 1) {
+                    setActive(task);
+                    setUnsavedDeferConfirmOpen(false);
+                    setDecisions({});
+                    setSubmittedRevision(undefined);
+                    setError(false);
+                    setErrorMessageKey(undefined);
+                    setNewFindingsNotice(false);
+                    setDocumentBusy(false);
+                    setRevisionConflict(false);
+                    setConflictedDraft(undefined);
+                }
+            });
+        },
+        []
+    );
 
     const finish = useCallback((document: DocumentMetadata | PendingDocumentReviewReference | null) => {
         const current = queue.current.shift();
@@ -706,6 +718,17 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             const next = { ...current };
             for (const { index } of activeFindingList) {
                 if (next[index] === undefined) next[index] = "accept";
+            }
+            return next;
+        });
+        setPopover(null);
+    };
+
+    const resetAllDecisions = () => {
+        applyDecisionsChange(current => {
+            const next = { ...current };
+            for (const { index } of activeFindingList) {
+                delete next[index];
             }
             return next;
         });
@@ -1636,13 +1659,13 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                             color={openFindingCount === 0 ? "success" : "brand"}
                                                             aria-hidden="true"
                                                         />
-                                                        {openFindingCount > 0 && (
-                                                            <div className={styles.bulkRow}>
-                                                                <div className={styles.segmentedControl} role="group">
+                                                        <div className={styles.bulkRow} role="group">
+                                                            {openFindingCount > 0 ? (
+                                                                <>
                                                                     <Button
                                                                         size="small"
-                                                                        appearance="subtle"
-                                                                        className={dialogStyles.segmentButton}
+                                                                        appearance="secondary"
+                                                                        className={styles.bulkActionButton}
                                                                         disabled={busy}
                                                                         onClick={redactAllOpen}
                                                                     >
@@ -1650,16 +1673,26 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                                     </Button>
                                                                     <Button
                                                                         size="small"
-                                                                        appearance="subtle"
-                                                                        className={dialogStyles.segmentButton}
+                                                                        appearance="secondary"
+                                                                        className={styles.bulkActionButton}
                                                                         disabled={busy}
                                                                         onClick={acceptAllOpen}
                                                                     >
                                                                         {t("document_library.review_accept_all_open")}
                                                                     </Button>
-                                                                </div>
-                                                            </div>
-                                                        )}
+                                                                </>
+                                                            ) : (
+                                                                <Button
+                                                                    size="small"
+                                                                    appearance="subtle"
+                                                                    className={styles.bulkActionButton}
+                                                                    disabled={busy}
+                                                                    onClick={resetAllDecisions}
+                                                                >
+                                                                    {t("document_library.review_reset_all_decisions")}
+                                                                </Button>
+                                                            )}
+                                                        </div>
                                                     </>
                                                 )}
                                             </div>
@@ -1813,15 +1846,17 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                         <Button ref={cancelButton} size="medium" appearance="subtle" disabled={busy} onClick={requestDeferReview}>
                                             {t("document_library.review_later")}
                                         </Button>
-                                        <Button
-                                            size="medium"
-                                            appearance="subtle"
-                                            className={dialogStyles.dangerGhost}
-                                            disabled={busy}
-                                            onClick={() => void discardUpload()}
-                                        >
-                                            {t("document_library.review_discard_upload")}
-                                        </Button>
+                                        {active.allowDiscardUpload && (
+                                            <Button
+                                                size="medium"
+                                                appearance="subtle"
+                                                className={dialogStyles.dangerGhost}
+                                                disabled={busy}
+                                                onClick={() => void discardUpload()}
+                                            >
+                                                {t("document_library.review_discard_upload")}
+                                            </Button>
+                                        )}
                                     </div>
 
                                     <div className={styles.footerRight}>

@@ -391,7 +391,15 @@
 }
 
 .bulkRow {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
     padding-top: var(--spacingVerticalXXS);
+}
+
+.bulkActionButton {
+    flex: 1;
+    min-width: 0;
 }
 
 /* Open list — no boxy card borders, just calm rows separated by hairlines */

@@ -1085,3 +1085,32 @@ it("preserves locally selected source classifications across rescans when server
         })
     );
 });
+
+it("hides discard upload when re-editing an existing document and lets bulk decisions be reset", async () => {
+    function ExistingDocHarness() {
+        const { reviewDocument, dialog } = useDocumentReview();
+        return (
+            <>
+                <button onClick={() => void reviewDocument("document-1", undefined, { allowDiscardUpload: false })}>Edit existing</button>
+                {dialog}
+            </>
+        );
+    }
+
+    render(<ExistingDocHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit existing" }));
+    const sidebar = await screen.findByRole("complementary");
+
+    // Existing ready documents must not offer "Cancel upload"
+    expect(screen.queryByRole("button", { name: "document_library.review_discard_upload" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_later" })).toBeInTheDocument();
+
+    // Bulk redact -> switches bulk bar to "Reset all" -> clicking resets all decisions
+    fireEvent.click(within(sidebar).getByRole("button", { name: "document_library.review_redact_all_open" }));
+    const resetAll = within(sidebar).getByRole("button", { name: "document_library.review_reset_all_decisions" });
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
+
+    fireEvent.click(resetAll);
+    expect(within(sidebar).getByRole("button", { name: "document_library.review_redact_all_open" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+});

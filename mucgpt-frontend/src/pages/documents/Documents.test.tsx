@@ -118,7 +118,7 @@ it("preserves only explicitly accepted matching findings after a redacted rescan
         result[index] = acceptedIndices.has(index) ? "accept" : "redact";
         return result;
     }, {});
-    const redactedText = values.map((value, index) => `Phone ${acceptedIndices.has(index) ? value : "[REDACTED]"}`).join("\n");
+    const redactedText = values.map((value, index) => `Phone ${acceptedIndices.has(index) ? value : "[REDACTED: PHONE]"}`).join("\n");
     const remainingOccurrences = values
         .filter((_, index) => acceptedIndices.has(index))
         .map(value => {
@@ -147,6 +147,49 @@ it("preserves only explicitly accepted matching findings after a redacted rescan
     expect(preserveAcceptedDecisions(previous, next, decisions)).toEqual({ 0: "accept", 1: "accept", 2: "accept", 3: "accept", 4: "accept" });
 });
 
+it("preserves accepted findings when an older backend returns generic redaction markers", () => {
+    const text = "11112222abc3333";
+    const occurrences = [
+        { ...reviewSnapshot().occurrences[0], start: 0, end: 4 },
+        { ...reviewSnapshot().occurrences[0], start: 4, end: 8 },
+        { ...reviewSnapshot().occurrences[0], category: "email" as const, start: 11, end: 15 }
+    ];
+    const previous = { ...reviewSnapshot(), text, occurrences };
+    const nextText = "[REDACTED]abc3333";
+    const nextStart = nextText.indexOf("3333");
+    const next = {
+        ...previous,
+        text: nextText,
+        occurrences: [{ ...occurrences[2], start: nextStart, end: nextStart + 4 }],
+        revision: "legacy-revision"
+    };
+
+    expect(preserveAcceptedDecisions(previous, next, { 0: "redact", 1: "redact", 2: "accept" })).toEqual({ 0: "accept" });
+});
+
+it("matches combined typed markers for overlapping selected and accepted findings", () => {
+    const text = "overlapping-value then 555-1234";
+    const firstValueEnd = "overlapping-value".length;
+    const laterStart = text.indexOf("555-1234");
+    const occurrences = [
+        { ...reviewSnapshot().occurrences[0], category: "email" as const, start: 0, end: firstValueEnd },
+        { ...reviewSnapshot().occurrences[0], start: 5, end: firstValueEnd },
+        { ...reviewSnapshot().occurrences[0], start: laterStart, end: laterStart + 8 }
+    ];
+    const previous = { ...reviewSnapshot(), text, occurrences };
+    const marker = "[REDACTED: EMAIL, PHONE]";
+    const nextText = `${marker}${text.slice(firstValueEnd)}`;
+    const nextStart = nextText.indexOf("555-1234");
+    const next = {
+        ...previous,
+        text: nextText,
+        occurrences: [{ ...occurrences[2], start: nextStart, end: nextStart + 8 }],
+        revision: "combined-marker-revision"
+    };
+
+    expect(preserveAcceptedDecisions(previous, next, { 0: "redact", 1: "accept", 2: "accept" })).toEqual({ 0: "accept" });
+});
+
 it("preserves accepted occurrences using code-point offsets after emoji", () => {
     const text = "🙂 Phone 555-1234";
     const characters = Array.from(text);
@@ -169,15 +212,17 @@ it("allows deleting stale processing documents so a crash cannot block the quota
 });
 
 it("deletes a document only after the confirmation", async () => {
+    const user = userEvent.setup();
     vi.mocked(listDocumentsApi).mockResolvedValue([entry()]);
     vi.mocked(deleteDocumentApi).mockResolvedValue();
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "document_library.delete" }));
+    await user.click(await screen.findByRole("button", { name: "document_library.more_actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "common.delete" }));
     expect(screen.getByText("document_library.delete_confirm_message")).toBeInTheDocument();
     expect(deleteDocumentApi).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.delete_confirm_action" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.delete", hidden: true }));
     await waitFor(() => expect(deleteDocumentApi).toHaveBeenCalledWith("ready"));
 });
 
@@ -279,8 +324,6 @@ it("keeps a flagged upload pending when review is deferred", async () => {
     expect(reviewDialog).toBeInTheDocument();
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
     await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later", hidden: true }));
-    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
     expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
@@ -319,11 +362,10 @@ it("publishes a pending upload only after its owner confirms review", async () =
     });
 
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
-    await user.click(within(reviewDialog).getByRole("radio", { name: "document_library.review_accept" }));
-    expect(within(reviewDialog).queryByRole("button", { name: "document_library.review_confirm" })).not.toBeInTheDocument();
+    expect(within(reviewDialog).getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_accept_short" }));
     expect(saved).toHaveLength(0);
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
-    await user.click(await within(reviewDialog).findByRole("button", { name: "document_library.review_confirm" }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_confirm" }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(confirmDocumentReviewApi).toHaveBeenCalledWith(filename, "r2-test");
@@ -357,11 +399,13 @@ it("shows finding progress and navigates between findings", async () => {
 
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
     expect(within(reviewDialog).getByText("document_library.review_findings_progress")).toBeInTheDocument();
-    const [firstFinding, secondFinding] = within(reviewDialog)
-        .getAllByRole("button", { name: "document_library.review_occurrence", hidden: true })
-        .filter(button => button.closest("[data-finding-index]"));
-    expect(firstFinding).toHaveAttribute("aria-current", "location");
+    const firstFinding = reviewDialog.querySelector<HTMLElement>('[data-finding-index="0"] button')!;
+    const secondFinding = reviewDialog.querySelector<HTMLElement>('[data-finding-index="1"] button')!;
+    expect(firstFinding).not.toHaveAttribute("aria-current");
     expect(secondFinding).not.toHaveAttribute("aria-current");
+
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_next_unreviewed", hidden: true }));
+    expect(firstFinding).toHaveAttribute("aria-current", "location");
 
     await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_next_unreviewed", hidden: true }));
     expect(secondFinding).toHaveAttribute("aria-current", "location");
@@ -370,7 +414,7 @@ it("shows finding progress and navigates between findings", async () => {
     expect(firstFinding).toHaveAttribute("aria-current", "location");
 });
 
-it("returns from the final review step to findings without losing decisions", async () => {
+it("enables release only after all findings are decided and allows switching decisions", async () => {
     vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "Flagged.txt", filename: "Flagged.txt", status: "pending_review" });
     const user = userEvent.setup();
@@ -381,15 +425,16 @@ it("returns from the final review step to findings without losing decisions", as
     });
 
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
-    await user.click(within(reviewDialog).getByRole("radio", { name: "document_library.review_accept" }));
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
-    await within(reviewDialog).findByText("document_library.review_final_intro");
+    const confirmBtn = within(reviewDialog).getByRole("button", { name: "document_library.review_confirm" });
+    expect(confirmBtn).toBeDisabled();
 
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_back" }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_redact_short" }));
+    expect(within(reviewDialog).getByRole("button", { name: "document_library.review_redact_short" })).toHaveAttribute("aria-pressed", "true");
+    expect(confirmBtn).toBeEnabled();
 
-    expect(within(reviewDialog).getByTestId("document-review-status")).toHaveTextContent("document_library.review_decisions_ready");
-    expect(within(reviewDialog).getByRole("radio", { name: "document_library.review_accept" })).toBeChecked();
-    expect(within(reviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" })).toBeEnabled();
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_accept_short" }));
+    expect(within(reviewDialog).getByRole("button", { name: "document_library.review_accept_short" })).toHaveAttribute("aria-pressed", "true");
+    expect(confirmBtn).toBeEnabled();
 });
 
 it("lets the user reload the current review after a save error", async () => {
@@ -404,8 +449,8 @@ it("lets the user reload the current review after a save error", async () => {
     });
 
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
-    await user.click(within(reviewDialog).getByRole("radio", { name: "document_library.review_accept" }));
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_accept_short" }));
+    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_confirm" }));
     await user.click(await within(reviewDialog).findByRole("button", { name: "document_library.review_reload" }));
 
     await waitFor(() => expect(getDocumentReviewApi).toHaveBeenCalledWith("Flagged.txt"));
@@ -436,11 +481,13 @@ it("clears a previous action error when retrying a library review", async () => 
     renderPage();
     await screen.findByText("Policy.txt");
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.more_actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "document_library.review_and_edit" }));
     await screen.findByText("document_library.review_error");
-    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_action" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.more_actions" })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_action" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.more_actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "document_library.review_and_edit" }));
     await screen.findByRole("dialog");
 
     expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
@@ -583,14 +630,12 @@ it("queues pending document reviews and advances when one is deferred", async ()
     const firstDialog = await screen.findByRole("dialog");
     expect(startDocumentReviewApi).toHaveBeenCalledWith("A.txt");
     await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_later", hidden: true }));
-    await user.click(within(firstDialog).getByRole("button", { name: "document_library.review_later_confirm", hidden: true }));
 
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("B.txt"));
     const secondDialog = screen.getAllByRole("dialog", { hidden: true }).at(-1)!;
     expect(screen.getByRole("button", { name: "document_library.upload", hidden: true })).not.toHaveFocus();
 
     await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_later", hidden: true }));
-    await user.click(within(secondDialog).getByRole("button", { name: "document_library.review_later_confirm", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
 });
@@ -663,7 +708,6 @@ it("keeps a deferred legacy document and resumes its pending upload without dupl
     await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
     const reviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
     await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later" }));
-    await user.click(within(reviewDialog).getByRole("button", { name: "document_library.review_later_confirm" }));
 
     await waitFor(() => {
         const [stored] = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -674,13 +718,234 @@ it("keeps a deferred legacy document and resumes its pending upload without dupl
     renderPage();
     await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
     const resumedReviewDialog = await screen.findByRole("dialog", { name: "document_library.review_title" });
-    await user.click(within(resumedReviewDialog).getByRole("radio", { name: "document_library.review_accept" }));
-    await user.click(within(resumedReviewDialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
-    await user.click(await within(resumedReviewDialog).findByRole("button", { name: "document_library.review_confirm" }));
+    await user.click(within(resumedReviewDialog).getByRole("button", { name: "document_library.review_accept_short" }));
+    await user.click(within(resumedReviewDialog).getByRole("button", { name: "document_library.review_confirm" }));
 
     await waitFor(() => expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([]));
     expect(uploadDocumentApi).toHaveBeenCalledOnce();
     expect(startDocumentReviewApi).toHaveBeenNthCalledWith(1, "Flagged.txt");
     expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "Flagged.txt");
     expect(confirmDocumentReviewApi).toHaveBeenCalledOnce();
+});
+
+it("opens the upload classification dialog when migrating a legacy document with classifications configured", async () => {
+    const user = userEvent.setup();
+    const key = "MUCGPT_PARSED_DOCUMENTS_V1";
+    localStorage.setItem(
+        key,
+        JSON.stringify([
+            {
+                id: "old",
+                name: "Alt.txt",
+                content: "text",
+                size: 4,
+                mimeType: "text/plain",
+                lastModified: 0,
+                fileSignature: "old",
+                parsedAt: "2026-09-14"
+            }
+        ])
+    );
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({
+        ...entry({ id: "migrated", filename: "Alt.txt" }),
+        text_length: 4,
+        preview: "text",
+        preview_kind: "initial_excerpt"
+    });
+    render(
+        <ConfigContext.Provider
+            value={{
+                ...DEFAULT_APP_CONFIG,
+                document_processing_enabled: true,
+                classifications: {
+                    confidentiality: {
+                        levels: [{ id: "internal", value: 1, title: "Intern", supported: true }]
+                    },
+                    personal_data: { levels: [] }
+                }
+            }}
+        >
+            <MemoryRouter>
+                <Documents />
+            </MemoryRouter>
+        </ConfigContext.Provider>
+    );
+
+    await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Alt.txt")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("radio", { name: /^Intern/ }));
+    await user.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+
+    await waitFor(() =>
+        expect(uploadDocumentApi).toHaveBeenCalledWith(expect.any(File), expect.any(AbortSignal), {
+            source_confidentiality_level_id: "internal"
+        })
+    );
+});
+
+it("clears persisted pendingReviewDocumentId after server cancellation of a legacy migration", async () => {
+    const user = userEvent.setup();
+    const key = "MUCGPT_PARSED_DOCUMENTS_V1";
+    localStorage.setItem(
+        key,
+        JSON.stringify([
+            {
+                id: "old-cancel",
+                name: "CancelMe.txt",
+                content: "text",
+                size: 4,
+                mimeType: "text/plain",
+                lastModified: 0,
+                fileSignature: "old-cancel",
+                parsedAt: "2026-09-14"
+            }
+        ])
+    );
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
+    vi.mocked(uploadDocumentApi).mockResolvedValue({ id: "staged-cancel-id", filename: "CancelMe.txt", status: "pending_review" });
+    let resolveStartReview!: (value: Awaited<ReturnType<typeof startDocumentReviewApi>>) => void;
+    vi.mocked(startDocumentReviewApi).mockReturnValueOnce(new Promise(resolve => (resolveStartReview = resolve)));
+    let resolveCancelReview!: () => void;
+    vi.mocked(cancelDocumentReviewApi).mockReturnValueOnce(new Promise<void>(resolve => (resolveCancelReview = resolve)));
+
+    render(
+        <ConfigContext.Provider
+            value={{
+                ...DEFAULT_APP_CONFIG,
+                document_processing_enabled: true,
+                classifications: {
+                    confidentiality: {
+                        levels: [{ id: "internal", value: 1, title: "Intern", supported: true }]
+                    },
+                    personal_data: { levels: [] }
+                }
+            }}
+        >
+            <MemoryRouter>
+                <Documents />
+            </MemoryRouter>
+        </ConfigContext.Provider>
+    );
+
+    await user.click(await screen.findByRole("button", { name: "document_library.legacy_migrate_aria" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: /^Intern/ }));
+    await user.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+
+    // Upload completed and persisted the staged review ID; review initialization is still in flight.
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("staged-cancel-id"));
+    expect(JSON.parse(localStorage.getItem(key) || "[]")[0].pendingReviewDocumentId).toBe("staged-cancel-id");
+
+    // User cancels while review initialization is in flight.
+    await user.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+    // ID stays persisted until server cancellation actually completes.
+    resolveStartReview({
+        id: "staged-cancel-id",
+        filename: "CancelMe.txt",
+        original_text: "text",
+        text: "text",
+        occurrences: [],
+        findings: [],
+        revision: "rev-1",
+        redacted: false,
+        edited: false,
+        edited_by: null,
+        edited_at: null
+    });
+    await waitFor(() => expect(cancelDocumentReviewApi).toHaveBeenCalledWith("staged-cancel-id"));
+    expect(JSON.parse(localStorage.getItem(key) || "[]")[0].pendingReviewDocumentId).toBe("staged-cancel-id");
+
+    await act(async () => resolveCancelReview());
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(key) || "[]")[0].pendingReviewDocumentId).toBeUndefined());
+});
+
+it("displays classification badges, contextual reclassify action, and overflow menu actions", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listDocumentsApi).mockResolvedValue([
+        entry({
+            id: "doc-ready",
+            filename: "Report.pdf",
+            source_confidentiality_level_id: "internal",
+            confidentiality_level_id: "internal",
+            source_personal_data_level_id: "none",
+            personal_data_level_id: "none",
+            attachable: true
+        }),
+        entry({
+            id: "doc-retired",
+            filename: "LegacySecret.pdf",
+            source_confidentiality_level_id: "secret",
+            confidentiality_level_id: "secret",
+            source_personal_data_level_id: "none",
+            personal_data_level_id: "none",
+            attachable: false,
+            classification_issue: "retired"
+        })
+    ]);
+    render(
+        <ConfigContext.Provider
+            value={{
+                ...DEFAULT_APP_CONFIG,
+                document_processing_enabled: true,
+                classifications: {
+                    confidentiality: {
+                        levels: [
+                            { id: "internal", value: 1, title: "Intern", icon: "shield", color: "info", supported: true },
+                            { id: "secret", value: 2, title: "Vertraulich", icon: "lock-closed", color: "warning", supported: false }
+                        ]
+                    },
+                    personal_data: {
+                        levels: [{ id: "none", value: 0, title: "Keine enthalten", icon: "person", color: "neutral", supported: true }]
+                    }
+                }
+            }}
+        >
+            <MemoryRouter>
+                <Documents />
+            </MemoryRouter>
+        </ConfigContext.Provider>
+    );
+
+    const readyRow = (await screen.findByText("Report.pdf")).closest("li")!;
+    const confidentialityBadge = within(readyRow).getByText("Intern");
+    expect(within(readyRow).getByText("Intern")).toBeInTheDocument();
+    // The level, description and source-to-final change are only in the tooltip, so the badge must be focusable.
+    expect(confidentialityBadge).toHaveAttribute("tabindex", "0");
+    expect(within(readyRow).getByText("Keine enthalten")).toBeInTheDocument();
+    expect(within(readyRow).getByRole("button", { name: "document_library.new_chat_aria" })).toBeEnabled();
+
+    const retiredRow = screen.getByText("LegacySecret.pdf").closest("li")!;
+    expect(within(retiredRow).getByText("document_library.classification_issue_retired")).toBeInTheDocument();
+    expect(within(retiredRow).getByRole("button", { name: "document_library.reclassify_action" })).toBeEnabled();
+    expect(within(retiredRow).queryByRole("button", { name: "document_library.new_chat_aria" })).not.toBeInTheDocument();
+
+    await user.click(within(readyRow).getByRole("button", { name: "document_library.more_actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "document_library.review_and_edit" }));
+    await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("doc-ready"));
+});
+
+it("hides the sensitive content warning once findings are confirmed", async () => {
+    const emailFinding = [{ category: "email" as const, kind: "pii" as const, confidence: "certain" as const, count: 1 }];
+    vi.mocked(listDocumentsApi).mockResolvedValue([
+        entry({
+            id: "confirmed",
+            filename: "Confirmed.docx",
+            guardrails: { sensitive_content: { findings: emailFinding, occurrences: [], confirmed_at: "2026-12-08T14:32:00.000Z", redacted: false } }
+        }),
+        entry({
+            id: "unconfirmed",
+            filename: "Unconfirmed.docx",
+            guardrails: { sensitive_content: { findings: emailFinding, occurrences: [], confirmed_at: null, redacted: false } }
+        })
+    ]);
+    renderPage();
+
+    const confirmedRow = (await screen.findByText("Confirmed.docx")).closest("li")!;
+    expect(within(confirmedRow).queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
+
+    const unconfirmedRow = screen.getByText("Unconfirmed.docx").closest("li")!;
+    expect(within(unconfirmedRow).getByText("document_library.guardrails_badge")).toBeInTheDocument();
 });

@@ -5,11 +5,13 @@ export class ApiError extends Error {
     status: number;
     redirectUrl?: string;
     retryAfter?: number;
-    constructor(message: string, status: number, redirectUrl?: string, retryAfter?: number) {
+    reason?: string;
+    constructor(message: string, status: number, redirectUrl?: string, retryAfter?: number, reason?: string) {
         super(message);
         this.status = status;
         this.redirectUrl = redirectUrl;
         this.retryAfter = retryAfter;
+        this.reason = reason;
         this.name = "ApiError";
     }
 }
@@ -185,6 +187,7 @@ export async function handleApiRequest<T>(request: () => Promise<Response>, defa
             const errorData = await response.json().catch(() => ({}));
             let message = errorData.message || `${defaultErrorMessage}: ${response.statusText}`;
             let redirectUrl = errorData.redirect_url;
+            let reason: string | undefined;
 
             if (errorData.detail) {
                 if (typeof errorData.detail === "string") {
@@ -192,11 +195,12 @@ export async function handleApiRequest<T>(request: () => Promise<Response>, defa
                 } else if (typeof errorData.detail === "object") {
                     message = errorData.detail.message || message;
                     redirectUrl = errorData.detail.redirect_url || redirectUrl;
+                    reason = typeof errorData.detail.reason === "string" ? errorData.detail.reason : undefined;
                 }
             }
 
             const retryAfter = Number(response.headers.get("Retry-After"));
-            throw new ApiError(message, response.status, redirectUrl, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
+            throw new ApiError(message, response.status, redirectUrl, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined, reason);
         }
 
         const parsedResponse = await handleResponse(response);

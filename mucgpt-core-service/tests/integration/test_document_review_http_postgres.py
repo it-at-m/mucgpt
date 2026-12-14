@@ -150,7 +150,7 @@ async def test_flagged_upload_is_redacted_and_published_only_after_review(
         )
         assert redacted.status_code == 200
         redacted_snapshot = redacted.json()
-        assert redacted_snapshot["text"] == "Contact: [REDACTED]"
+        assert redacted_snapshot["text"] == "Contact: [REDACTED: EMAIL]"
         assert redacted_snapshot["redacted"] is True
         assert redacted_snapshot["occurrences"] == []
         assert redacted_snapshot["findings"] == []
@@ -167,7 +167,7 @@ async def test_flagged_upload_is_redacted_and_published_only_after_review(
             json={"revision": redacted_snapshot["revision"]},
         )
         assert published.status_code == 200
-        assert published.json()["text_length"] == len("Contact: [REDACTED]")
+        assert published.json()["text_length"] == len("Contact: [REDACTED: EMAIL]")
         guardrail = published.json()["guardrails"]["sensitive_content"]
         assert guardrail["confirmed_at"]
         assert guardrail["redacted"] is True
@@ -180,12 +180,12 @@ async def test_flagged_upload_is_redacted_and_published_only_after_review(
         assert row.storage_key != original_draft_key
         stored = await store.aget(namespace, row.storage_key)
         assert stored is not None
-        assert stored.value["content"] == "Contact: [REDACTED]"
+        assert stored.value["content"] == "Contact: [REDACTED: EMAIL]"
         published_body = await store.aget(
             namespace, get_document_storage_key(document_id)
         )
         assert published_body is not None
-        assert published_body.value["content"] == "Contact: [REDACTED]"
+        assert published_body.value["content"] == "Contact: [REDACTED: EMAIL]"
 
         # Publication makes the redacted body available through the normal chat path.
         document_path = get_document_path(document_id)
@@ -202,7 +202,7 @@ async def test_flagged_upload_is_redacted_and_published_only_after_review(
             )
             | {"document_ids": [document_id]}
         )
-        assert "Contact: [REDACTED]" in final_text(events)
+        assert "Contact: [REDACTED: EMAIL]" in final_text(events)
         assert "first@example.org" not in final_text(events)
 
 
@@ -348,14 +348,14 @@ async def test_cancelling_redacted_re_review_restores_previously_published_versi
             },
         )
         assert redacted.status_code == 200
-        assert redacted.json()["text"] == "Contact: [REDACTED]"
+        assert redacted.json()["text"] == "Contact: [REDACTED: EMAIL]"
         during = await _catalog_document(harness.owner.user_id, document_id)
         assert during is not None and during.status == "pending_review"
         redacted_draft_key = during.review_state["draft_storage_key"]
         assert redacted_draft_key != previous_key
         redacted_draft = await store.aget(namespace, redacted_draft_key)
         assert redacted_draft is not None
-        assert redacted_draft.value["content"] == "Contact: [REDACTED]"
+        assert redacted_draft.value["content"] == "Contact: [REDACTED: EMAIL]"
 
         cancelled = await harness.client.delete(f"/v1/documents/{document_id}/review")
         assert cancelled.status_code == 204

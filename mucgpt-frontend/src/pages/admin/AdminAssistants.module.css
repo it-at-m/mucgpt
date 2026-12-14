@@ -266,6 +266,20 @@
     justify-self: start;
 }
 
+.cardActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingVerticalS) var(--spacingHorizontalS);
+}
+
+@media (max-width: 600px) {
+    .cardActions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}
+
 .loadMore {
     justify-content: center;
     padding: var(--spacingVerticalL) 0;

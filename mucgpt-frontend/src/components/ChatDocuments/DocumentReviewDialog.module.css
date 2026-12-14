@@ -283,7 +283,7 @@
 }
 
 .searchMatch {
-    background-color: var(--app-canvas-selection-background);
+    background-color: var(--colorBrandBackground2);
     border-bottom: var(--strokeWidthThick) solid var(--colorBrandStroke1);
     border-radius: 2px;
 }

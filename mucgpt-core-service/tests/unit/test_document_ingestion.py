@@ -1738,6 +1738,31 @@ async def test_text_edit_enforces_extracted_text_constraints(ingestion, text, er
 
 
 @pytest.mark.asyncio
+async def test_submit_decisions_enforces_text_byte_limit(ingestion):
+    service, sessions, _, parser = ingestion
+    service.settings = DocumentConfig(max_text_bytes=12)
+    parser.parse.return_value = "a@b.de"
+    pending = await service.ingest_document(user(), upload())
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+    assert len(snapshot.occurrences) == 1
+
+    with pytest.raises(services.DocumentSizeExceededError):
+        await review.submit_decisions(
+            user(),
+            pending.id,
+            snapshot.revision,
+            [{"occurrence_index": 0, "decision": "redact"}],
+        )
+
+    unchanged = await review.get_review(user(), pending.id)
+    assert unchanged.text == snapshot.text
+    assert unchanged.revision == snapshot.revision
+
+
+@pytest.mark.asyncio
 async def test_text_edit_scan_failure_leaves_the_previous_revision_unchanged(
     ingestion, monkeypatch
 ):

@@ -1034,6 +1034,7 @@ it("preserves locally selected source classifications across rescans when server
 
     vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(unclassifiedSnapshot);
     vi.mocked(saveDocumentReviewTextApi).mockResolvedValueOnce(rescannedSnapshot);
+    vi.mocked(cancelDocumentReviewApi).mockResolvedValueOnce(undefined);
     vi.mocked(submitDocumentReviewDecisionsApi).mockResolvedValueOnce({ ...rescannedSnapshot, revision: "revision-3" });
     vi.mocked(confirmDocumentReviewApi).mockResolvedValueOnce({ id: snapshot.id } as DocumentMetadata);
 
@@ -1101,4 +1102,44 @@ it("does not offer upload cancellation when editing an existing document and let
     fireEvent.click(resetAll);
     expect(within(sidebar).getByRole("button", { name: "document_library.review_redact_all_open" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
+});
+
+it("aborts and cancels review even after a saved edit adopts a new snapshot with findings", async () => {
+    const controller = new AbortController();
+    const onResult = vi.fn();
+    const rescannedSnapshot: DocumentReviewSnapshot = {
+        ...snapshot,
+        revision: "revision-2",
+        text: "x [REDACTED: EMAIL, PHONE] phone",
+        occurrences: [{ ...snapshot.occurrences[2], start: 27, end: 32 }]
+    };
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValueOnce(rescannedSnapshot);
+    vi.mocked(cancelDocumentReviewApi).mockResolvedValueOnce(undefined);
+
+    function AbortAfterSaveHarness() {
+        const { reviewDocument, dialog } = useDocumentReview();
+        return (
+            <>
+                <button onClick={() => void reviewDocument("document-1", controller.signal).then(onResult)}>Open review</button>
+                {dialog}
+            </>
+        );
+    }
+
+    render(<AbortAfterSaveHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    const sidebar = screen.getByRole("complementary");
+
+    fireEvent.paste(editor, { clipboardData: { getData: () => "x " } });
+    fireEvent.click(within(sidebar).getByRole("button", { name: "document_library.review_redact_all_open" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+
+    // Save adopted revision-2 and surfaced new findings
+    expect(await screen.findByText("document_library.review_new_findings_notice")).toBeInTheDocument();
+
+    // Aborting must still find the adopted task by resolve identity, cancel on server, and resolve to null
+    controller.abort();
+    await waitFor(() => expect(cancelDocumentReviewApi).toHaveBeenCalledWith("document-1"));
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith(null));
 });

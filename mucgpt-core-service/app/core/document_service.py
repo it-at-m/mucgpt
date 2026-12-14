@@ -1786,6 +1786,7 @@ class DocumentReviewService:
                 updated_text = _redact_occurrences(
                     text.text, occurrences, redacted_indices
                 )
+                validate_document_text(updated_text, self.settings)
                 report = await to_thread.run_sync(
                     scan_document_text,
                     updated_text,

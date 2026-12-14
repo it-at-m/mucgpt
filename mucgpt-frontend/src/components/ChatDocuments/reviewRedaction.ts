@@ -195,20 +195,34 @@ export const preserveAcceptedDecisions = (
     if (!typedMarkers && !genericMarkers) return {};
     const appliedGroups = typedMarkers ? redactionGroups : legacyRedactionGroups;
 
+    const groupDeltas = appliedGroups.map(group => ({
+        start: group.start,
+        end: group.end,
+        delta: (genericMarkers ? GENERIC_REDACTION_TEXT.length : redactionMarker(group.categories).length) - (group.end - group.start)
+    }));
+    const acceptedOccurrences = previous.occurrences
+        .filter((_, index) => decisions[index] === "accept")
+        .sort((left, right) => left.start - right.start || left.end - right.end);
+
     const acceptedCounts = new Map<string, number>();
-    previous.occurrences.forEach((occurrence, index) => {
-        if (decisions[index] !== "accept") return;
-        let adjustedStart = occurrence.start;
-        for (const group of appliedGroups) {
-            if (group.start < occurrence.end && group.end > occurrence.start) return;
-            if (group.end <= occurrence.start) {
-                const markerLength = genericMarkers ? GENERIC_REDACTION_TEXT.length : redactionMarker(group.categories).length;
-                adjustedStart += markerLength - (group.end - group.start);
+    let groupIndex = 0;
+    let runningDelta = 0;
+    for (const occurrence of acceptedOccurrences) {
+        while (groupIndex < groupDeltas.length && groupDeltas[groupIndex].end <= occurrence.start) {
+            runningDelta += groupDeltas[groupIndex].delta;
+            groupIndex += 1;
+        }
+        let intersectsRedaction = false;
+        for (let candidate = groupIndex; candidate < groupDeltas.length && groupDeltas[candidate].start < occurrence.end; candidate += 1) {
+            if (groupDeltas[candidate].end > occurrence.start) {
+                intersectsRedaction = true;
+                break;
             }
         }
-        const key = `${adjustedStart}:${getOccurrenceKey(previousCharacters, occurrence)}`;
+        if (intersectsRedaction) continue;
+        const key = `${occurrence.start + runningDelta}:${getOccurrenceKey(previousCharacters, occurrence)}`;
         acceptedCounts.set(key, (acceptedCounts.get(key) ?? 0) + 1);
-    });
+    }
 
     const preserved: Record<number, ReviewDecision> = {};
     next.occurrences.forEach((occurrence, index) => {

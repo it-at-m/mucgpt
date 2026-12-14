@@ -321,6 +321,8 @@ async def submit_document_review_decisions(
         raise HTTPException(404, detail=str(exc)) from exc
     except (DocumentProcessingError, DocumentReviewConflictError) as exc:
         raise HTTPException(409, detail=str(exc)) from exc
+    except DocumentSizeExceededError as exc:
+        raise HTTPException(413, detail=str(exc)) from exc
     except InvalidDocumentReviewDecisionsError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
     except DocumentReviewUnavailableError as exc:

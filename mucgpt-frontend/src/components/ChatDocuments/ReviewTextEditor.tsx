@@ -434,7 +434,7 @@ export function reviewTransactionChanges(transaction: Transaction): ReviewTextCh
 }
 
 export type ReviewTextEditorHandle = {
-    focusFinding: (index: number) => DOMRect | null;
+    focusFinding: (index: number, focusEditor?: boolean) => DOMRect | null;
     focusSearchMatch: (matchIndex: number) => void;
     undo: () => boolean;
     redo: () => boolean;
@@ -556,7 +556,7 @@ export function ReviewTextEditor({
     useImperativeHandle(
         ref,
         () => ({
-            focusFinding(index) {
+            focusFinding(index, focusEditor = false) {
                 const editor = view.current;
                 const target = editor?.dom.querySelector<HTMLElement>(`[data-occurrence-indices~="${index}"]`);
                 if (!editor || !target) return null;
@@ -565,6 +565,7 @@ export function ReviewTextEditor({
                     const from = editor.posAtDOM(target, 0);
                     const to = Math.min(editor.state.doc.content.size, from + (target.textContent?.length ?? 0));
                     editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to)));
+                    if (focusEditor) editor.focus();
                 } catch {
                     // Position lookup can fail in synthetic environments; scrolling still succeeded.
                 }

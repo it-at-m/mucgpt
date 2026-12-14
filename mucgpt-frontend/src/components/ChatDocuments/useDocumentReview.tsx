@@ -481,69 +481,63 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         };
     }, [scope]);
 
-    const reviewDocument = useCallback(
-        async (
-            documentId: string,
-            signal?: AbortSignal
-        ): Promise<DocumentMetadata | PendingDocumentReviewReference | null> => {
-            const generation = scopeGeneration.current;
-            const snapshot = await startDocumentReviewApi(documentId);
-            return new Promise(resolve => {
-                if (generation !== scopeGeneration.current || signal?.aborted) {
-                    if (signal?.aborted) {
-                        void cancelDocumentReviewApi(documentId)
-                            .then(() => onReviewCancelledRef.current?.(documentId))
-                            .catch(error => console.error("Failed to cancel document review:", error));
+    const reviewDocument = useCallback(async (documentId: string, signal?: AbortSignal): Promise<DocumentMetadata | PendingDocumentReviewReference | null> => {
+        const generation = scopeGeneration.current;
+        const snapshot = await startDocumentReviewApi(documentId);
+        return new Promise(resolve => {
+            if (generation !== scopeGeneration.current || signal?.aborted) {
+                if (signal?.aborted) {
+                    void cancelDocumentReviewApi(documentId)
+                        .then(() => onReviewCancelledRef.current?.(documentId))
+                        .catch(error => console.error("Failed to cancel document review:", error));
+                }
+                resolve(null);
+                return;
+            }
+            const task: ReviewTask = { snapshot, resolve, signal };
+            if (signal) {
+                task.abortHandler = () => {
+                    const index = queue.current.findIndex(item => item.resolve === resolve);
+                    if (index === -1) return;
+                    queue.current.splice(index, 1);
+                    signal.removeEventListener("abort", task.abortHandler!);
+                    if (index === 0) {
+                        setActive(queue.current[0]);
+                        setUnsavedDeferConfirmOpen(false);
+                        setDecisions({});
+                        setSubmittedRevision(undefined);
+                        setError(false);
+                        setErrorMessageKey(undefined);
+                        setNewFindingsNotice(false);
+                        setDocumentBusy(false);
+                        setRevisionConflict(false);
+                        setConflictedDraft(undefined);
+                        setEditorSeed(undefined);
+                        setBusy(false);
+                        setScanningTransition(false);
                     }
+                    void cancelDocumentReviewApi(documentId)
+                        .then(() => onReviewCancelledRef.current?.(documentId))
+                        .catch(error => console.error("Failed to cancel document review:", error));
                     resolve(null);
-                    return;
-                }
-                const task: ReviewTask = { snapshot, resolve, signal };
-                if (signal) {
-                    task.abortHandler = () => {
-                        const index = queue.current.indexOf(task);
-                        if (index === -1) return;
-                        queue.current.splice(index, 1);
-                        signal.removeEventListener("abort", task.abortHandler!);
-                        if (index === 0) {
-                            setActive(queue.current[0]);
-                            setUnsavedDeferConfirmOpen(false);
-                            setDecisions({});
-                            setSubmittedRevision(undefined);
-                            setError(false);
-                            setErrorMessageKey(undefined);
-                            setNewFindingsNotice(false);
-                            setDocumentBusy(false);
-                            setRevisionConflict(false);
-                            setConflictedDraft(undefined);
-                            setEditorSeed(undefined);
-                            setBusy(false);
-                            setScanningTransition(false);
-                        }
-                        void cancelDocumentReviewApi(documentId)
-                            .then(() => onReviewCancelledRef.current?.(documentId))
-                            .catch(error => console.error("Failed to cancel document review:", error));
-                        resolve(null);
-                    };
-                    signal.addEventListener("abort", task.abortHandler, { once: true });
-                }
-                queue.current.push(task);
-                if (queue.current.length === 1) {
-                    setActive(task);
-                    setUnsavedDeferConfirmOpen(false);
-                    setDecisions({});
-                    setSubmittedRevision(undefined);
-                    setError(false);
-                    setErrorMessageKey(undefined);
-                    setNewFindingsNotice(false);
-                    setDocumentBusy(false);
-                    setRevisionConflict(false);
-                    setConflictedDraft(undefined);
-                }
-            });
-        },
-        []
-    );
+                };
+                signal.addEventListener("abort", task.abortHandler, { once: true });
+            }
+            queue.current.push(task);
+            if (queue.current.length === 1) {
+                setActive(task);
+                setUnsavedDeferConfirmOpen(false);
+                setDecisions({});
+                setSubmittedRevision(undefined);
+                setError(false);
+                setErrorMessageKey(undefined);
+                setNewFindingsNotice(false);
+                setDocumentBusy(false);
+                setRevisionConflict(false);
+                setConflictedDraft(undefined);
+            }
+        });
+    }, []);
 
     const finish = useCallback((document: DocumentMetadata | PendingDocumentReviewReference | null) => {
         const current = queue.current.shift();
@@ -566,17 +560,21 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopover(null);
     }, []);
 
+    const effectiveOccurrenceIndices = useMemo(() => (dirty ? activeOccurrenceIndices : undefined), [dirty, activeOccurrenceIndices]);
+
     const groupedFindings = useMemo(
-        () => (active ? groupFindings(findingCharacters, active.snapshot.occurrences, activeOccurrenceIndices) : []),
-        [active, findingCharacters, activeOccurrenceIndices]
+        () => (active ? groupFindings(findingCharacters, active.snapshot.occurrences, effectiveOccurrenceIndices) : []),
+        [active, findingCharacters, effectiveOccurrenceIndices]
     );
 
     const activeFindingList = useMemo(
         () =>
             active
-                ? active.snapshot.occurrences.map((occurrence, index) => ({ occurrence, index })).filter(({ index }) => activeOccurrenceIndices.has(index))
+                ? active.snapshot.occurrences
+                      .map((occurrence, index) => ({ occurrence, index }))
+                      .filter(({ index }) => !effectiveOccurrenceIndices || effectiveOccurrenceIndices.has(index))
                 : [],
-        [active, activeOccurrenceIndices]
+        [active, effectiveOccurrenceIndices]
     );
 
     const searchMatches = useMemo(() => findTextMatches(textDraft.replace(/\r\n?/g, "\n"), searchQuery), [textDraft, searchQuery]);
@@ -610,6 +608,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const applyDecisionsChange = (updater: (current: Record<number, ReviewDecision>) => Record<number, ReviewDecision>) => {
+        if (busy) return;
         const next = updater(decisions);
         if (decisionsEqual(decisions, next)) return;
         editorRef.current?.closeHistoryGroup();
@@ -716,7 +715,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const handleRedactSelection = (all: boolean) => {
-        if (!popover || popover.kind !== "selection") return;
+        if (busy || !popover || popover.kind !== "selection") return;
         const { from, to, text } = popover;
         editorRef.current?.closeHistoryGroup();
         if (all) editorRef.current?.redactAllMatches(text);
@@ -725,6 +724,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const handleRedactSearchAll = () => {
+        if (busy) return;
         const needle = searchQuery.trim();
         if (!needle) return;
         editorRef.current?.closeHistoryGroup();
@@ -873,9 +873,10 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 }
             } else if (hasUnconfirmedFindings) {
                 // Pure finding triage without manual edits -> POST /review/decisions
+                if (task.snapshot.occurrences.some((_, index) => decisions[index] === undefined)) return;
                 const reviewDecisions: DocumentReviewDecision[] = task.snapshot.occurrences.map((_, index) => ({
                     occurrence_index: index,
-                    decision: decisions[index] ?? "accept"
+                    decision: decisions[index]!
                 }));
                 const redactedCount = reviewDecisions.filter(item => item.decision === "redact").length;
                 const next = await submitDocumentReviewDecisionsApi(task.snapshot.id, task.snapshot.revision, reviewDecisions);
@@ -1001,7 +1002,8 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
     const focusFinding = (index: number, openPopover = true) => {
         setActiveFindingIndex(index);
-        if (mobilePane === "findings") {
+        const switchedFromMobileFindings = mobilePane === "findings";
+        if (switchedFromMobileFindings) {
             setMobilePane("document");
         }
         if (active && active.snapshot.occurrences[index]) {
@@ -1011,7 +1013,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         }
         scrollSidebarFindingIntoView(index);
         window.requestAnimationFrame(() => {
-            const rect = editorRef.current?.focusFinding(index);
+            const rect = editorRef.current?.focusFinding(index, switchedFromMobileFindings);
             if (!openPopover || !rect || (rect.width === 0 && rect.height === 0)) return;
             // The scroll event from focusFinding is dispatched before the next frame's callbacks,
             // so opening the popover there keeps the text region's scroll dismissal from closing it.
@@ -1032,6 +1034,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const focusPreviousUnreviewedFinding = () => stepFinding(-1);
 
     const handleFindingClick = ({ indices, rect }: ReviewEditorFindingClick) => {
+        if (busy) return;
         const unresolved = indices.filter(index => decisions[index] === undefined);
         const candidates = unresolved.length > 0 ? unresolved : indices;
         const chosen = (activeFindingIndex !== null ? candidates.find(index => index > activeFindingIndex) : undefined) ?? candidates[0];
@@ -1043,7 +1046,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const handleSelectionChange = (selection: ReviewEditorSelection | null) => {
-        if (!selection) {
+        if (busy || !selection) {
             setPopover(current => (current?.kind === "selection" ? null : current));
             return;
         }
@@ -1058,6 +1061,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const handleRedactedChipClick = ({ from, to, marker, originalText, rect }: ReviewEditorRedactedChipClick) => {
+        if (busy) return;
         setPopover({ kind: "chip", from, to, marker, originalText, rect });
     };
 
@@ -1159,7 +1163,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const renderFloatingPopover = () => {
-        if (!popover || !active) return null;
+        if (!popover || !active || busy) return null;
 
         let body = null;
         if (popover.kind === "finding") {
@@ -1183,6 +1187,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                         <Button
                             size="small"
                             appearance="subtle"
+                            disabled={busy}
                             onClick={() => {
                                 setDecisionForIndices(popover.indices, undefined);
                                 setPopover(null);
@@ -1193,6 +1198,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                         <Button
                             size="small"
                             appearance="subtle"
+                            disabled={busy}
                             onClick={() => {
                                 setDecisionForIndices(popover.indices, "accept");
                                 setPopover(null);
@@ -1209,6 +1215,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                         <Button
                             size="small"
                             appearance="primary"
+                            disabled={busy}
                             onClick={() => {
                                 setDecisionForIndices(popover.indices, "redact");
                                 setPopover(null);
@@ -1220,6 +1227,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                             <Button
                                 size="small"
                                 appearance="subtle"
+                                disabled={busy}
                                 onClick={() => {
                                     setDecisionForIndices(matchingGroup.indices, "redact");
                                     setPopover(null);
@@ -1231,6 +1239,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                         <Button
                             size="small"
                             appearance={isAccepted ? "secondary" : "subtle"}
+                            disabled={busy}
                             onClick={() => {
                                 setDecisionForIndices(popover.indices, "accept");
                                 setPopover(null);
@@ -1244,11 +1253,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         } else if (popover.kind === "selection") {
             body = (
                 <div className={styles.popoverActions}>
-                    <Button size="small" appearance="primary" onClick={() => handleRedactSelection(false)}>
+                    <Button size="small" appearance="primary" disabled={busy} onClick={() => handleRedactSelection(false)}>
                         {t("document_library.review_redact_short")}
                     </Button>
                     {popover.matchCount > 1 && (
-                        <Button size="small" appearance="subtle" onClick={() => handleRedactSelection(true)}>
+                        <Button size="small" appearance="subtle" disabled={busy} onClick={() => handleRedactSelection(true)}>
                             {t("document_library.review_selection_redact_all", { count: popover.matchCount })}
                         </Button>
                     )}
@@ -1265,7 +1274,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                         <Button
                             size="small"
                             appearance="subtle"
+                            disabled={busy}
                             onClick={() => {
+                                if (busy) return;
                                 editorRef.current?.closeHistoryGroup();
                                 editorRef.current?.restoreRedaction(popover.from, popover.to);
                                 setPopover(null);

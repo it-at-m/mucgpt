@@ -60,6 +60,10 @@ type Props = {
     primaryActionLabel?: string;
     /** Optional label override for the cancel button during the classify phase. */
     cancelActionLabel?: string;
+    /** Optional label override for the retry button in the error phase. */
+    retryActionLabel?: string;
+    /** Blocks cancelling and dismissing while the dialog must wait for a pending result. */
+    cancelDisabled?: boolean;
     /** Treat any unsupported level as blocked (used when confirming final classification after upload). */
     disallowUnsupported?: boolean;
 };
@@ -229,6 +233,8 @@ export const DocumentUploadDialog = ({
     classifyHint,
     primaryActionLabel,
     cancelActionLabel,
+    retryActionLabel,
+    cancelDisabled = false,
     disallowUnsupported = false
 }: Props) => {
     const { t } = useTranslation();
@@ -321,7 +327,7 @@ export const DocumentUploadDialog = ({
             open
             modalType="modal"
             onOpenChange={(_, data) => {
-                if (!data.open) onCancel();
+                if (!data.open && !cancelDisabled) onCancel();
             }}
         >
             <DialogSurface aria-labelledby={titleId} className={fluentStyles.surface}>
@@ -445,7 +451,7 @@ export const DocumentUploadDialog = ({
                                 )}
 
                                 {phase === "uploading" && (
-                                    <Button appearance="secondary" onClick={hasMore ? onSkip : onCancel}>
+                                    <Button appearance="secondary" disabled={cancelDisabled} onClick={hasMore ? onSkip : onCancel}>
                                         {t(hasMore ? "document_library.classification_skip" : "common.cancel")}
                                     </Button>
                                 )}
@@ -461,7 +467,7 @@ export const DocumentUploadDialog = ({
                                             </Button>
                                         ) : (
                                             <Button appearance="primary" onClick={onRetry}>
-                                                {t("document_library.upload_retry")}
+                                                {retryActionLabel ?? t("document_library.upload_retry")}
                                             </Button>
                                         )}
                                     </>

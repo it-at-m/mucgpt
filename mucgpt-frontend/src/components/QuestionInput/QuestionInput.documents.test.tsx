@@ -17,6 +17,7 @@ import type { Classifications, DocumentLibraryEntry, DocumentMetadata } from "..
 import { DEFAULT_APP_CONFIG } from "../../constants";
 import { ConfigContext } from "../../context/ConfigContext";
 import type { ChatDocument, LibraryChatDocument } from "../ChatDocuments/documentSelection";
+import { GlobalToastProvider, useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 import { QuestionInput } from "./QuestionInput";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -63,6 +64,14 @@ const attached = ({ status = "ready", usedInChat = false }: { status?: "ready" |
 
 const onSend = vi.fn();
 
+const ToastProbe = () => (
+    <ul aria-label="toasts">
+        {useGlobalToastContext().toasts.map(toast => (
+            <li key={toast.id}>{`${toast.type}: ${toast.title} ${toast.message ?? ""}`}</li>
+        ))}
+    </ul>
+);
+
 const Harness = ({
     initialData = [],
     conversationKey,
@@ -76,18 +85,21 @@ const Harness = ({
     const [data, setData] = useState(initialData);
     return (
         <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, document_processing_enabled: true, classifications }}>
-            <QuestionInput
-                onSend={onSend}
-                disabled={false}
-                question={question}
-                setQuestion={setQuestion}
-                selectedTools={[]}
-                documents={data}
-                setDocuments={setData}
-                usageConversationKey={conversationKey}
-                transcriptionDisabled
-                hideDisclaimer
-            />
+            <GlobalToastProvider>
+                <ToastProbe />
+                <QuestionInput
+                    onSend={onSend}
+                    disabled={false}
+                    question={question}
+                    setQuestion={setQuestion}
+                    selectedTools={[]}
+                    documents={data}
+                    setDocuments={setData}
+                    usageConversationKey={conversationKey}
+                    transcriptionDisabled
+                    hideDisclaimer
+                />
+            </GlobalToastProvider>
         </ConfigContext.Provider>
     );
 };
@@ -158,7 +170,11 @@ describe("QuestionInput sensitive documents", () => {
         expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
         if (!confirm) {
             expect(screen.queryByText("Antrag.txt")).not.toBeInTheDocument();
-            expect(announce).toHaveBeenCalledWith("document_library.review_deferred_to_library", { polite: true });
+            expect(
+                within(screen.getByRole("list", { name: "toasts" })).getByText(
+                    "info: document_library.review_deferred_title document_library.review_deferred_message"
+                )
+            ).toBeInTheDocument();
         }
     });
 

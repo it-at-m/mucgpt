@@ -35,9 +35,86 @@ const schema = new Schema({
                 }
             ],
             toDOM: mark => ["mark", { class: styles.occurrence, "data-occurrence-indices": mark.attrs.indices }, 0]
+        },
+        // Ties a manual redaction marker to the exact text it replaced and to the action that created it,
+        // so both follow edits and undo history.
+        redaction: {
+            attrs: { original: {}, group: {} },
+            inclusive: false,
+            toDOM: () => ["span", 0]
         }
     }
 });
+
+type RedactionOrigin = { original: string; group: string };
+type RedactionChip = RedactionOrigin & { from: number; to: number };
+
+export type ReviewEditorRedaction = { group: string; originalText: string; count: number };
+
+export function redactTextRange(tr: Transaction, from: number, to: number, replacement: string, group: string): string {
+    const original = tr.doc.textBetween(from, to);
+    tr.replaceWith(from, to, schema.text(replacement, [schema.marks.redaction.create({ original, group })]));
+    return original;
+}
+
+/** Returns the origin only when the whole range belongs to manual redactions of one original and one action. */
+function redactionAt(doc: ProseMirrorNode, from: number, to: number): RedactionOrigin | undefined {
+    if (from >= to || to > doc.content.size) return undefined;
+    let origin: RedactionOrigin | undefined;
+    let consistent = true;
+    doc.nodesBetween(from, to, node => {
+        const mark = node.marks.find(item => item.type === schema.marks.redaction);
+        if (!mark || (origin && (mark.attrs.original !== origin.original || mark.attrs.group !== origin.group))) consistent = false;
+        else origin = { original: String(mark.attrs.original), group: String(mark.attrs.group) };
+    });
+    return consistent ? origin : undefined;
+}
+
+export function redactionOriginalAt(doc: ProseMirrorNode, from: number, to: number): string | undefined {
+    return redactionAt(doc, from, to)?.original;
+}
+
+function redactionChips(doc: ProseMirrorNode): RedactionChip[] {
+    const chips: RedactionChip[] = [];
+    const pattern = new RegExp(REDACTION_MARKER_PATTERN.source, REDACTION_MARKER_PATTERN.flags);
+    for (const match of doc.textContent.matchAll(pattern)) {
+        const from = match.index;
+        const to = from + match[0].length;
+        const origin = redactionAt(doc, from, to);
+        if (origin) chips.push({ ...origin, from, to });
+    }
+    return chips;
+}
+
+/** Manual redactions still present in the document, grouped by the action that created them. */
+export function summarizeRedactions(doc: ProseMirrorNode): ReviewEditorRedaction[] {
+    const groups = new Map<string, ReviewEditorRedaction>();
+    for (const chip of redactionChips(doc)) {
+        const entry = groups.get(chip.group);
+        if (entry) entry.count += 1;
+        else groups.set(chip.group, { group: chip.group, originalText: chip.original, count: 1 });
+    }
+    return [...groups.values()];
+}
+
+function restoreChips(tr: Transaction, chips: RedactionChip[]): number {
+    for (const chip of [...chips].sort((left, right) => right.from - left.from)) {
+        tr.replaceWith(chip.from, chip.to, schema.text(chip.original));
+    }
+    return chips.length;
+}
+
+export function restoreRedactionGroup(tr: Transaction, group: string): number {
+    return restoreChips(
+        tr,
+        redactionChips(tr.doc).filter(chip => chip.group === group)
+    );
+}
+
+export function restoreRedactionAt(tr: Transaction, from: number, to: number): boolean {
+    const origin = redactionAt(tr.doc, from, to);
+    return origin ? restoreChips(tr, [{ ...origin, from, to }]) > 0 : false;
+}
 
 type Span = { start: number; end: number; indices: number[] };
 
@@ -58,6 +135,7 @@ export type ReviewEditorRedactedChipClick = {
     from: number;
     to: number;
     marker: string;
+    originalText?: string;
     rect: DOMRect;
 };
 
@@ -390,7 +468,8 @@ export type ReviewTextEditorHandle = {
     closeHistoryGroup: () => void;
     redactRange: (from: number, to: number, replacement?: string) => string | null;
     redactAllMatches: (query: string, replacement?: string) => number;
-    replaceRange: (from: number, to: number, text: string) => void;
+    restoreRedaction: (from: number, to: number) => boolean;
+    restoreRedactionGroup: (group: string) => number;
     getFindingRedactionChanges: (decisions: Record<number, ReviewDecision>) => ReviewTextChange[];
 };
 
@@ -411,6 +490,7 @@ type Props = {
     onFindingClick: (payload: ReviewEditorFindingClick) => void;
     onSelectionChange?: (selection: ReviewEditorSelection | null) => void;
     onRedactedChipClick?: (payload: ReviewEditorRedactedChipClick) => void;
+    onRedactionsChange?: (redactions: ReviewEditorRedaction[]) => void;
     ref?: Ref<ReviewTextEditorHandle>;
 };
 
@@ -431,17 +511,36 @@ export function ReviewTextEditor({
     onFindingClick,
     onSelectionChange,
     onRedactedChipClick,
+    onRedactionsChange,
     ref
 }: Props) {
     const container = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView>(null);
     const occurrencesRef = useRef(occurrences);
-    const callbacks = useRef({ onChange, onHistoryChange, onUndoRequest, onRedoRequest, onFindingClick, onSelectionChange, onRedactedChipClick });
+    const callbacks = useRef({
+        onChange,
+        onHistoryChange,
+        onUndoRequest,
+        onRedoRequest,
+        onFindingClick,
+        onSelectionChange,
+        onRedactedChipClick,
+        onRedactionsChange
+    });
 
     useLayoutEffect(() => {
         occurrencesRef.current = occurrences;
-        callbacks.current = { onChange, onHistoryChange, onUndoRequest, onRedoRequest, onFindingClick, onSelectionChange, onRedactedChipClick };
-    }, [occurrences, onChange, onHistoryChange, onUndoRequest, onRedoRequest, onFindingClick, onSelectionChange, onRedactedChipClick]);
+        callbacks.current = {
+            onChange,
+            onHistoryChange,
+            onUndoRequest,
+            onRedoRequest,
+            onFindingClick,
+            onSelectionChange,
+            onRedactedChipClick,
+            onRedactionsChange
+        };
+    }, [occurrences, onChange, onHistoryChange, onUndoRequest, onRedoRequest, onFindingClick, onSelectionChange, onRedactedChipClick, onRedactionsChange]);
 
     const emitSelection = (editor: EditorView) => {
         const { from, to, empty } = editor.state.selection;
@@ -532,8 +631,8 @@ export function ReviewTextEditor({
             redactRange(from, to, replacement = GENERIC_REDACTION_TEXT) {
                 const editor = view.current;
                 if (!editor || from >= to || to > editor.state.doc.content.size) return null;
-                const original = editor.state.doc.textBetween(from, to);
-                const tr = editor.state.tr.insertText(replacement, from, to);
+                const tr = editor.state.tr;
+                const original = redactTextRange(tr, from, to, replacement, crypto.randomUUID());
                 editor.dispatch(tr);
                 callbacks.current.onSelectionChange?.(null);
                 return original;
@@ -544,19 +643,30 @@ export function ReviewTextEditor({
                 const matches = findTextMatches(editor.state.doc.textContent, query);
                 if (matches.length === 0) return 0;
                 const tr = editor.state.tr;
+                const group = crypto.randomUUID();
                 for (let index = matches.length - 1; index >= 0; index -= 1) {
                     const match = matches[index];
-                    tr.insertText(replacement, match.from, match.to);
+                    redactTextRange(tr, match.from, match.to, replacement, group);
                 }
                 editor.dispatch(tr);
                 callbacks.current.onSelectionChange?.(null);
                 return matches.length;
             },
-            replaceRange(from, to, replacement) {
+            restoreRedaction(from, to) {
                 const editor = view.current;
-                if (!editor || from >= to || to > editor.state.doc.content.size) return;
-                const tr = editor.state.tr.insertText(replacement, from, to);
+                if (!editor) return false;
+                const tr = editor.state.tr;
+                if (!restoreRedactionAt(tr, from, to)) return false;
                 editor.dispatch(tr);
+                return true;
+            },
+            restoreRedactionGroup(group) {
+                const editor = view.current;
+                if (!editor) return 0;
+                const tr = editor.state.tr;
+                const count = restoreRedactionGroup(tr, group);
+                if (count > 0) editor.dispatch(tr);
+                return count;
             },
             getFindingRedactionChanges(currentDecisions) {
                 const editor = view.current;
@@ -600,6 +710,7 @@ export function ReviewTextEditor({
                 const changes = result.transactions.flatMap(reviewTransactionChanges);
                 if (changes.length > 0) {
                     callbacks.current.onChange(changes, getActiveFindingIndices(result.state.doc));
+                    callbacks.current.onRedactionsChange?.(summarizeRedactions(result.state.doc));
                     callbacks.current.onSelectionChange?.(null);
                 }
             },
@@ -610,7 +721,7 @@ export function ReviewTextEditor({
                 return true;
             },
             handleDOMEvents: {
-                click(_view, event) {
+                click(editorView, event) {
                     const targetElement = event.target instanceof Element ? event.target : null;
                     if (!targetElement) return false;
 
@@ -633,6 +744,7 @@ export function ReviewTextEditor({
                                 from,
                                 to,
                                 marker: chipEl.textContent ?? GENERIC_REDACTION_TEXT,
+                                originalText: redactionOriginalAt(editorView.state.doc, from, to),
                                 rect: chipEl.getBoundingClientRect()
                             });
                         }

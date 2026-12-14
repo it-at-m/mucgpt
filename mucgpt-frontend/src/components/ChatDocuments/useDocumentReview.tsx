@@ -20,7 +20,6 @@ import {
 } from "@fluentui/react-components";
 import {
     ArrowDown16Regular,
-    ArrowLeft20Regular,
     ArrowRedo20Regular,
     ArrowSync20Regular,
     ArrowUndo20Regular,
@@ -28,8 +27,7 @@ import {
     Checkmark12Regular,
     Checkmark20Regular,
     CheckmarkCircle16Regular,
-    CheckmarkCircle20Regular,
-    Dismiss20Regular
+    CheckmarkCircle20Regular
 } from "@fluentui/react-icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -55,6 +53,7 @@ import type {
 import { useConfigContext } from "../../context/ConfigContext";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { CloseConfirmationDialog } from "../AssistantDialogs/shared/CloseConfirmationDialog";
 import { SearchBox } from "../../ui/SearchBox";
 import { classificationLevels, findClassificationLevel } from "../../utils/classification";
 import { EdelweissSpinner } from "../EdelweissSpinner";
@@ -65,7 +64,6 @@ import { DocumentUploadDialog } from "./DocumentUploadDialog";
 import {
     applyReviewTextChanges,
     findTextMatches,
-    GENERIC_REDACTION_TEXT,
     getOccurrenceText,
     groupFindings,
     preserveAcceptedDecisions,
@@ -79,6 +77,7 @@ import {
     type ReviewEditorFindingClick,
     type ReviewEditorHistoryState,
     type ReviewEditorRedactedChipClick,
+    type ReviewEditorRedaction,
     type ReviewEditorSelection,
     type ReviewTextEditorHandle
 } from "./ReviewTextEditor";
@@ -95,15 +94,7 @@ type ReviewTask = {
 
 type MobilePane = "document" | "findings";
 
-type ManualRedactionRecord = {
-    id: string;
-    originalText: string;
-    count: number;
-};
-
-type ReviewUndoEntry =
-    | { kind: "editor"; manualRedaction?: ManualRedactionRecord }
-    | { kind: "decisions"; prev: Record<number, ReviewDecision>; next: Record<number, ReviewDecision> };
+type ReviewUndoEntry = { kind: "editor" } | { kind: "decisions"; prev: Record<number, ReviewDecision>; next: Record<number, ReviewDecision> };
 
 const decisionsEqual = (left: Record<number, ReviewDecision>, right: Record<number, ReviewDecision>) => {
     const leftKeys = Object.keys(left);
@@ -187,6 +178,46 @@ const useFluentDialogStyles = makeStyles({
             backgroundColor: tokens.colorSubtleBackgroundPressed,
             ...shorthands.borderColor("transparent")
         }
+    },
+    // Segments sit on a NeutralBackground3 track, where Fluent's subtle hover colour would be invisible.
+    segmentButton: {
+        minWidth: 0,
+        color: tokens.colorNeutralForeground2,
+        fontWeight: tokens.fontWeightMedium,
+        ":hover": {
+            color: tokens.colorNeutralForeground1,
+            backgroundColor: tokens.colorNeutralBackground1
+        },
+        ":hover:active": {
+            color: tokens.colorNeutralForeground1,
+            backgroundColor: tokens.colorNeutralBackground1Pressed
+        }
+    },
+    segmentRedactActive: {
+        color: tokens.colorBrandForeground1,
+        backgroundColor: tokens.colorBrandBackground2,
+        fontWeight: tokens.fontWeightSemibold,
+        ":hover": {
+            color: tokens.colorBrandForeground1,
+            backgroundColor: tokens.colorBrandBackground2Hover
+        },
+        ":hover:active": {
+            color: tokens.colorBrandForeground1,
+            backgroundColor: tokens.colorBrandBackground2Pressed
+        }
+    },
+    segmentAcceptActive: {
+        color: tokens.colorStatusSuccessForeground1,
+        backgroundColor: tokens.colorStatusSuccessBackground1,
+        fontWeight: tokens.fontWeightSemibold,
+        ":hover": {
+            color: tokens.colorStatusSuccessForeground1,
+            backgroundColor: tokens.colorStatusSuccessBackground2
+        },
+        ":hover:active": {
+            color: tokens.colorStatusSuccessForeground1,
+            backgroundColor: tokens.colorStatusSuccessBackground2
+        }
     }
 });
 
@@ -212,7 +243,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const [textDraft, setTextDraft] = useState("");
     const [editorVersion, setEditorVersion] = useState(0);
     const [editorSeed, setEditorSeed] = useState<{ documentId: string; revision: string; text: string }>();
-    const [historyState, setHistoryState] = useState<ReviewEditorHistoryState>({ canUndo: false, canRedo: false, undoDepth: 0, redoDepth: 0 });
     const [undoStack, setUndoStack] = useState<ReviewUndoEntry[]>([]);
     const [redoStack, setRedoStack] = useState<ReviewUndoEntry[]>([]);
     const undoStackRef = useRef<ReviewUndoEntry[]>([]);
@@ -221,8 +251,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const suppressEditorHistoryPushRef = useRef(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [activeSearchIndex, setActiveSearchIndex] = useState(0);
-    const [manualRedactions, setManualRedactions] = useState<ManualRedactionRecord[]>([]);
-    const [manualChipOriginals, setManualChipOriginals] = useState<string[]>([]);
+    const [manualRedactions, setManualRedactions] = useState<ReviewEditorRedaction[]>([]);
     const [popover, setPopover] = useState<FloatingPopoverState | null>(null);
     const [popoverPos, setPopoverPos] = useState<{ top: number; left: number } | null>(null);
 
@@ -244,11 +273,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const [searchFocusRequest, setSearchFocusRequest] = useState(0);
     const findingListRegion = useRef<HTMLDivElement>(null);
     const cancelButton = useRef<HTMLButtonElement>(null);
-    const keepReviewingButton = useRef<HTMLButtonElement>(null);
     const hadCancelConfirmation = useRef(false);
 
     const dirty = Boolean(active) && textDraft !== active!.snapshot.text;
-    const hasUnsavedWork = dirty || conflictedDraft !== undefined;
+    const hasUnsubmittedDecisions = Boolean(active) && Object.keys(decisions).length > 0 && submittedRevision !== active!.snapshot.revision;
+    const hasUnsavedWork = dirty || hasUnsubmittedDecisions || conflictedDraft !== undefined;
     const findingCharacters = useMemo(() => (active?.snapshot.occurrences.length ? Array.from(active.snapshot.text) : []), [active?.snapshot]);
     const editorSeedForActive =
         active && editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision ? editorSeed : undefined;
@@ -280,7 +309,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setSearchQuery("");
         setActiveSearchIndex(0);
         setManualRedactions([]);
-        setManualChipOriginals([]);
         undoStackRef.current = [];
         redoStackRef.current = [];
         lastEditorUndoDepthRef.current = 0;
@@ -301,12 +329,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
         previousReviewRef.current = active
             ? {
-                resolve: active.resolve,
-                text: active.snapshot.text,
-                sourceConfidentiality: active.snapshot.source_confidentiality_level_id,
-                sourcePersonalData: active.snapshot.source_personal_data_level_id,
-                sourceConfidentialityUsable: active.snapshot.source_confidentiality_usable
-            }
+                  resolve: active.resolve,
+                  text: active.snapshot.text,
+                  sourceConfidentiality: active.snapshot.source_confidentiality_level_id,
+                  sourcePersonalData: active.snapshot.source_personal_data_level_id,
+                  sourceConfidentialityUsable: active.snapshot.source_confidentiality_usable
+              }
             : null;
 
         if (!sameTask) {
@@ -338,8 +366,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     }, [active, editorSeedForActive, textDraft]);
 
     useEffect(() => {
-        if (unsavedDeferConfirmOpen) keepReviewingButton.current?.focus();
-        else if (hadCancelConfirmation.current) cancelButton.current?.focus();
+        if (!unsavedDeferConfirmOpen && hadCancelConfirmation.current) cancelButton.current?.focus();
         hadCancelConfirmation.current = unsavedDeferConfirmOpen;
     }, [unsavedDeferConfirmOpen]);
 
@@ -562,11 +589,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const handleEditorHistoryChange = (next: ReviewEditorHistoryState) => {
-        setHistoryState(prev =>
-            prev.canUndo === next.canUndo && prev.canRedo === next.canRedo && prev.undoDepth === next.undoDepth && prev.redoDepth === next.redoDepth
-                ? prev
-                : next
-        );
         if (!suppressEditorHistoryPushRef.current && next.undoDepth > lastEditorUndoDepthRef.current) {
             const addedCount = next.undoDepth - lastEditorUndoDepthRef.current;
             const addedEntries: ReviewUndoEntry[] = Array.from({ length: addedCount }, () => ({ kind: "editor" }));
@@ -586,10 +608,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             setSubmittedRevision(undefined);
             setNewFindingsNotice(false);
         } else {
-            if (entry.manualRedaction) {
-                const targetId = entry.manualRedaction.id;
-                setManualRedactions(current => current.filter(item => item.id !== targetId));
-            }
             suppressEditorHistoryPushRef.current = true;
             try {
                 editorRef.current?.undo();
@@ -611,10 +629,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             setSubmittedRevision(undefined);
             setNewFindingsNotice(false);
         } else {
-            if (entry.manualRedaction) {
-                const restored = entry.manualRedaction;
-                setManualRedactions(current => (current.some(item => item.id === restored.id) ? current : [...current, restored]));
-            }
             suppressEditorHistoryPushRef.current = true;
             try {
                 editorRef.current?.redo();
@@ -668,35 +682,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopover(null);
     };
 
-    const attachManualRedactionToLatestUndo = (record: ManualRedactionRecord) => {
-        const current = undoStackRef.current;
-        const last = current[current.length - 1];
-        if (last?.kind === "editor") {
-            syncHistoryStacks([...current.slice(0, -1), { ...last, manualRedaction: record }], redoStackRef.current);
-        }
-    };
-
     const handleRedactSelection = (all: boolean) => {
         if (!popover || popover.kind !== "selection") return;
         const { from, to, text } = popover;
         editorRef.current?.closeHistoryGroup();
-        if (all) {
-            const count = editorRef.current?.redactAllMatches(text) ?? 0;
-            if (count > 0) {
-                const record: ManualRedactionRecord = { id: crypto.randomUUID(), originalText: text, count };
-                setManualRedactions(current => [...current, record]);
-                setManualChipOriginals(current => [...current, ...Array.from({ length: count }, () => text)]);
-                attachManualRedactionToLatestUndo(record);
-            }
-        } else {
-            const replaced = editorRef.current?.redactRange(from, to);
-            if (replaced) {
-                const record: ManualRedactionRecord = { id: crypto.randomUUID(), originalText: replaced, count: 1 };
-                setManualRedactions(current => [...current, record]);
-                setManualChipOriginals(current => [...current, replaced]);
-                attachManualRedactionToLatestUndo(record);
-            }
-        }
+        if (all) editorRef.current?.redactAllMatches(text);
+        else editorRef.current?.redactRange(from, to);
         setPopover(null);
     };
 
@@ -706,10 +697,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         editorRef.current?.closeHistoryGroup();
         const count = editorRef.current?.redactAllMatches(needle) ?? 0;
         if (count > 0) {
-            const record: ManualRedactionRecord = { id: crypto.randomUUID(), originalText: needle, count };
-            setManualRedactions(current => [...current, record]);
-            setManualChipOriginals(current => [...current, ...Array.from({ length: count }, () => needle)]);
-            attachManualRedactionToLatestUndo(record);
             setSearchQuery("");
             setActiveSearchIndex(0);
             setPopover(null);
@@ -763,19 +750,19 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             ...current,
             ...(needsConfInput
                 ? {
-                    source_confidentiality_level_id: next.source_confidentiality_level_id,
-                    confidentiality_level_id: replaceSourceConfidentiality ? undefined : next.source_confidentiality_level_id
-                }
+                      source_confidentiality_level_id: next.source_confidentiality_level_id,
+                      confidentiality_level_id: replaceSourceConfidentiality ? undefined : next.source_confidentiality_level_id
+                  }
                 : {}),
             ...(needsPdInput
                 ? pdMissingSource
                     ? {
-                        source_personal_data_level_id: next.source_personal_data_level_id,
-                        personal_data_level_id: next.source_personal_data_level_id
-                    }
+                          source_personal_data_level_id: next.source_personal_data_level_id,
+                          personal_data_level_id: next.source_personal_data_level_id
+                      }
                     : {
-                        personal_data_level_id: next.source_personal_data_level_id
-                    }
+                          personal_data_level_id: next.source_personal_data_level_id
+                      }
                 : {})
         }));
     };
@@ -1016,9 +1003,10 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         scrollSidebarFindingIntoView(index);
         window.requestAnimationFrame(() => {
             const rect = editorRef.current?.focusFinding(index);
-            if (openPopover && rect && (rect.width > 0 || rect.height > 0)) {
-                setPopover({ kind: "finding", indices: [index], rect });
-            }
+            if (!openPopover || !rect || (rect.width === 0 && rect.height === 0)) return;
+            // The scroll event from focusFinding is dispatched before the next frame's callbacks,
+            // so opening the popover there keeps the text region's scroll dismissal from closing it.
+            window.requestAnimationFrame(() => setPopover({ kind: "finding", indices: [index], rect }));
         });
     };
 
@@ -1060,8 +1048,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         });
     };
 
-    const handleRedactedChipClick = ({ from, to, marker, rect }: ReviewEditorRedactedChipClick) => {
-        const originalText = marker === GENERIC_REDACTION_TEXT ? manualChipOriginals.at(-1) : undefined;
+    const handleRedactedChipClick = ({ from, to, marker, originalText, rect }: ReviewEditorRedactedChipClick) => {
         setPopover({ kind: "chip", from, to, marker, originalText, rect });
     };
 
@@ -1270,7 +1257,8 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                             size="small"
                             appearance="subtle"
                             onClick={() => {
-                                editorRef.current?.replaceRange(popover.from, popover.to, popover.originalText!);
+                                editorRef.current?.closeHistoryGroup();
+                                editorRef.current?.restoreRedaction(popover.from, popover.to);
                                 setPopover(null);
                             }}
                         >
@@ -1325,7 +1313,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                         void submitAndConfirm();
                     }
                 }}
+                retryActionLabel={revisionConflict ? t("document_library.review_reload") : undefined}
                 onRetry={() => {
+                    if (revisionConflict) {
+                        void reload();
+                        return;
+                    }
                     setError(false);
                     setErrorMessageKey(undefined);
                     void submitAndConfirm();
@@ -1333,11 +1326,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 onChangeClassification={
                     errorMessageKey
                         ? () => {
-                            setError(false);
-                            setErrorMessageKey(undefined);
-                        }
+                              setError(false);
+                              setErrorMessageKey(undefined);
+                          }
                         : undefined
                 }
+                cancelDisabled={busy}
                 onSkip={deferReview}
                 onCancel={deferReview}
             />
@@ -1393,15 +1387,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                             </Caption1>
                                         </div>
                                     </div>
-
-                                    <Button
-                                        className={styles.headerClose}
-                                        appearance="subtle"
-                                        icon={<Dismiss20Regular />}
-                                        aria-label={t("document_library.review_close")}
-                                        disabled={busy}
-                                        onClick={requestDeferReview}
-                                    />
                                 </header>
 
                                 <DialogContent className={dialogStyles.content}>
@@ -1547,6 +1532,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         onFindingClick={handleFindingClick}
                                                         onSelectionChange={handleSelectionChange}
                                                         onRedactedChipClick={handleRedactedChipClick}
+                                                        onRedactionsChange={setManualRedactions}
                                                         onChange={(changes, nextActiveIndices) => {
                                                             setTextDraft(current => applyReviewTextChanges(current, changes, active.snapshot.text));
                                                             setActiveOccurrenceIndices(nextActiveIndices);
@@ -1607,9 +1593,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         <Caption1>
                                                             {activeFindingList.length > 0
                                                                 ? t("document_library.review_findings_progress", {
-                                                                    reviewed: reviewedCount,
-                                                                    count: activeFindingList.length
-                                                                })
+                                                                      reviewed: reviewedCount,
+                                                                      count: activeFindingList.length
+                                                                  })
                                                                 : t("document_library.review_no_findings")}
                                                         </Caption1>
                                                     </div>
@@ -1626,22 +1612,24 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         {openFindingCount > 0 && (
                                                             <div className={styles.bulkRow}>
                                                                 <div className={styles.segmentedControl} role="group">
-                                                                    <button
-                                                                        type="button"
-                                                                        className={styles.segmentButton}
+                                                                    <Button
+                                                                        size="small"
+                                                                        appearance="subtle"
+                                                                        className={dialogStyles.segmentButton}
                                                                         disabled={busy}
                                                                         onClick={redactAllOpen}
                                                                     >
                                                                         {t("document_library.review_redact_all_open")}
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        className={styles.segmentButton}
+                                                                    </Button>
+                                                                    <Button
+                                                                        size="small"
+                                                                        appearance="subtle"
+                                                                        className={dialogStyles.segmentButton}
                                                                         disabled={busy}
                                                                         onClick={acceptAllOpen}
                                                                     >
                                                                         {t("document_library.review_accept_all_open")}
-                                                                    </button>
+                                                                    </Button>
                                                                 </div>
                                                             </div>
                                                         )}
@@ -1715,32 +1703,34 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                                         category: categoryLabel
                                                                     })}
                                                                 >
-                                                                    <button
-                                                                        type="button"
+                                                                    <Button
+                                                                        size="small"
+                                                                        appearance="subtle"
                                                                         className={mergeClasses(
-                                                                            styles.segmentButton,
-                                                                            allRedacted && styles.segmentButtonRedactActive
+                                                                            dialogStyles.segmentButton,
+                                                                            allRedacted && dialogStyles.segmentRedactActive
                                                                         )}
+                                                                        icon={allRedacted ? <Checkmark12Regular /> : undefined}
                                                                         aria-pressed={allRedacted}
                                                                         disabled={busy}
                                                                         onClick={() => setDecisionForIndices(group.indices, "redact")}
                                                                     >
-                                                                        {allRedacted && <Checkmark12Regular aria-hidden="true" />}
                                                                         {t("document_library.review_redact_short")}
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
+                                                                    </Button>
+                                                                    <Button
+                                                                        size="small"
+                                                                        appearance="subtle"
                                                                         className={mergeClasses(
-                                                                            styles.segmentButton,
-                                                                            allAccepted && styles.segmentButtonAcceptActive
+                                                                            dialogStyles.segmentButton,
+                                                                            allAccepted && dialogStyles.segmentAcceptActive
                                                                         )}
+                                                                        icon={allAccepted ? <Checkmark12Regular /> : undefined}
                                                                         aria-pressed={allAccepted}
                                                                         disabled={busy}
                                                                         onClick={() => setDecisionForIndices(group.indices, "accept")}
                                                                     >
-                                                                        {allAccepted && <Checkmark12Regular aria-hidden="true" />}
                                                                         {t("document_library.review_accept_short")}
-                                                                    </button>
+                                                                    </Button>
                                                                 </div>
                                                             </div>
                                                         );
@@ -1753,7 +1743,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                             {t("document_library.review_manual_section", { count: manualRedactedPendingCount })}
                                                         </Caption1Strong>
                                                         {manualRedactions.map(item => (
-                                                            <div key={item.id} className={styles.manualChipRow}>
+                                                            <div key={item.group} className={styles.manualChipRow}>
                                                                 <Caption1 className={styles.manualChipText} title={item.originalText}>
                                                                     {item.originalText}
                                                                     {item.count > 1 ? ` (${item.count}×)` : ""}
@@ -1761,30 +1751,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                                 <Button
                                                                     size="small"
                                                                     appearance="subtle"
-                                                                    disabled={busy || !historyState.canUndo}
+                                                                    disabled={busy}
                                                                     onClick={() => {
-                                                                        const top = undoStackRef.current[undoStackRef.current.length - 1];
-                                                                        if (top?.kind === "editor" && top.manualRedaction?.id === item.id) {
-                                                                            handleUndo();
-                                                                            return;
-                                                                        }
-                                                                        suppressEditorHistoryPushRef.current = true;
-                                                                        try {
-                                                                            editorRef.current?.undo();
-                                                                        } finally {
-                                                                            suppressEditorHistoryPushRef.current = false;
-                                                                        }
-                                                                        const lastEditorIdx = undoStackRef.current.findLastIndex(
-                                                                            entry => entry.kind === "editor"
-                                                                        );
-                                                                        if (lastEditorIdx !== -1) {
-                                                                            const nextUndo = [
-                                                                                ...undoStackRef.current.slice(0, lastEditorIdx),
-                                                                                ...undoStackRef.current.slice(lastEditorIdx + 1)
-                                                                            ];
-                                                                            syncHistoryStacks(nextUndo, []);
-                                                                        }
-                                                                        setManualRedactions(current => current.filter(entry => entry.id !== item.id));
+                                                                        editorRef.current?.closeHistoryGroup();
+                                                                        editorRef.current?.restoreRedactionGroup(item.group);
+                                                                        setPopover(null);
                                                                     }}
                                                                 >
                                                                     {t("document_library.review_undo")}
@@ -1810,102 +1781,72 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                     )}
                                 </DialogContent>
 
-                                {/* Navigation / Close Confirmation Bar */}
-                                {blocker?.state === "blocked" ? (
-                                    <div className={styles.confirmBar} role="status" aria-live="polite" data-testid="document-review-status">
-                                        <Caption1>
-                                            <strong>{t("document_library.review_leave_title")}</strong> {t("document_library.review_unsaved_warning")}
-                                        </Caption1>
-                                        <div className={styles.confirmBarActions}>
-                                            <Button
-                                                autoFocus
-                                                size="small"
-                                                appearance="secondary"
-                                                icon={<ArrowLeft20Regular />}
-                                                disabled={busy}
-                                                onClick={() => {
-                                                    blocker.reset();
-                                                    textRegion.current?.focus();
-                                                }}
-                                            >
-                                                {t("document_library.review_keep_reviewing")}
-                                            </Button>
-                                            <Button
-                                                size="small"
-                                                appearance="secondary"
-                                                tone="danger"
-                                                icon={<Dismiss20Regular />}
-                                                disabled={busy}
-                                                onClick={() => blocker.proceed()}
-                                            >
-                                                {t("document_library.review_leave_confirm")}
-                                            </Button>
-                                        </div>
+                                <footer className={styles.footer} data-testid="document-review-actions">
+                                    <div className={styles.footerLeft}>
+                                        <Button ref={cancelButton} size="medium" appearance="subtle" disabled={busy} onClick={requestDeferReview}>
+                                            {t("document_library.review_later")}
+                                        </Button>
+                                        <Button
+                                            size="medium"
+                                            appearance="subtle"
+                                            className={dialogStyles.dangerGhost}
+                                            disabled={busy}
+                                            onClick={() => void discardUpload()}
+                                        >
+                                            {t("document_library.review_discard_upload")}
+                                        </Button>
                                     </div>
-                                ) : unsavedDeferConfirmOpen ? (
-                                    <div className={styles.confirmBar} role="status" aria-live="polite" data-testid="document-review-status">
-                                        <Caption1>
-                                            {t("document_library.review_later_confirmation_message")} {t("document_library.review_unsaved_warning")}
-                                        </Caption1>
-                                        <div className={styles.confirmBarActions}>
-                                            <Button
-                                                ref={keepReviewingButton}
-                                                size="small"
-                                                appearance="secondary"
-                                                disabled={busy}
-                                                onClick={() => setUnsavedDeferConfirmOpen(false)}
-                                            >
-                                                {t("document_library.review_keep_reviewing")}
-                                            </Button>
-                                            <Button
-                                                size="small"
-                                                appearance="primary"
-                                                disabled={busy}
-                                                onClick={() => {
-                                                    setUnsavedDeferConfirmOpen(false);
-                                                    deferReview();
-                                                }}
-                                            >
-                                                {t("document_library.review_later_confirm")}
-                                            </Button>
-                                        </div>
+
+                                    <div className={styles.footerRight}>
+                                        {openFindingCount > 0 && (
+                                            <Caption1 className={styles.footerHint}>
+                                                {t("document_library.review_open_remaining", { count: openFindingCount })}
+                                            </Caption1>
+                                        )}
+
+                                        <Button
+                                            size="medium"
+                                            appearance="primary"
+                                            icon={<Checkmark20Regular />}
+                                            disabled={busy || !canConfirm}
+                                            onClick={() => void submitAndConfirm()}
+                                        >
+                                            {t("document_library.review_confirm")}
+                                        </Button>
                                     </div>
-                                ) : (
-                                    <footer className={styles.footer} data-testid="document-review-actions">
-                                        <div className={styles.footerLeft}>
-                                            <Button ref={cancelButton} size="medium" appearance="subtle" disabled={busy} onClick={requestDeferReview}>
-                                                {t("document_library.review_later")}
-                                            </Button>
-                                            <Button
-                                                size="medium"
-                                                appearance="subtle"
-                                                className={dialogStyles.dangerGhost}
-                                                disabled={busy}
-                                                onClick={() => void discardUpload()}
-                                            >
-                                                {t("document_library.review_discard_upload")}
-                                            </Button>
-                                        </div>
+                                </footer>
 
-                                        <div className={styles.footerRight}>
-                                            {openFindingCount > 0 && (
-                                                <Caption1 className={styles.footerHint}>
-                                                    {t("document_library.review_open_remaining", { count: openFindingCount })}
-                                                </Caption1>
-                                            )}
-
-                                            <Button
-                                                size="medium"
-                                                appearance="primary"
-                                                icon={<Checkmark20Regular />}
-                                                disabled={busy || !canConfirm}
-                                                onClick={() => void submitAndConfirm()}
-                                            >
-                                                {t("document_library.review_confirm")}
-                                            </Button>
-                                        </div>
-                                    </footer>
-                                )}
+                                <CloseConfirmationDialog
+                                    open={blocker?.state === "blocked"}
+                                    onOpenChange={() => undefined}
+                                    onCancel={() => {
+                                        if (blocker?.state !== "blocked") return;
+                                        blocker.reset();
+                                        textRegion.current?.focus();
+                                    }}
+                                    onConfirmClose={() => {
+                                        if (blocker?.state === "blocked") blocker.proceed();
+                                    }}
+                                    title={t("document_library.review_leave_title")}
+                                    message={t("document_library.review_discard_message")}
+                                    cancelLabel={t("document_library.review_keep_reviewing")}
+                                    confirmLabel={t("document_library.review_leave_confirm")}
+                                    confirmIntent="danger"
+                                    confirmDisabled={busy}
+                                    initialFocus="cancel"
+                                />
+                                <CloseConfirmationDialog
+                                    open={unsavedDeferConfirmOpen}
+                                    onOpenChange={setUnsavedDeferConfirmOpen}
+                                    onConfirmClose={deferReview}
+                                    title={t("document_library.review_discard_title")}
+                                    message={t("document_library.review_discard_message")}
+                                    cancelLabel={t("document_library.review_keep_reviewing")}
+                                    confirmLabel={t("document_library.review_discard_confirm")}
+                                    confirmIntent="danger"
+                                    confirmDisabled={busy}
+                                    initialFocus="cancel"
+                                />
                             </DialogBody>
                         </DialogSurface>
                     </Dialog>

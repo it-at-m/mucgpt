@@ -134,8 +134,9 @@ it("synchronizes text highlights, floating popover, and grouped findings in both
     const overlappingHighlight = document.querySelector<HTMLElement>('[data-occurrence-indices="0 1"]')!;
     fireEvent.click(overlappingHighlight);
 
-    // Floating popover opens for the clicked finding
+    // Floating popover opens for the clicked finding and its sidebar row becomes current
     expect(screen.getByRole("toolbar", { name: "document_library.review_step_review" })).toBeInTheDocument();
+    expect(document.querySelector('[data-finding-index="0"] button')).toHaveAttribute("aria-current", "location");
 
     const thirdFinding = document.querySelector<HTMLElement>('[data-finding-index="2"] button');
     expect(thirdFinding).not.toBeNull();
@@ -235,6 +236,77 @@ it("supports always-visible search and bulk redaction of custom terms like names
     await waitFor(() => expect(confirmDocumentReviewApi).toHaveBeenCalledWith("review-1", "revision-2"));
 });
 
+it("restores the clicked generic redaction chip with its own original text", async () => {
+    const chipSnapshot: DocumentReviewSnapshot = {
+        ...snapshot,
+        text: "Alice met Bob. [REDACTED]",
+        original_text: "Alice met Bob. [REDACTED]",
+        occurrences: []
+    };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(chipSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = await screen.findByPlaceholderText("document_library.review_search_placeholder");
+    for (const term of ["Alice", "Bob"]) {
+        fireEvent.change(searchInput, { target: { value: term } });
+        fireEvent.click(screen.getByRole("button", { name: "document_library.review_search_redact_one" }));
+    }
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(editor).toHaveTextContent("[REDACTED] met [REDACTED]. [REDACTED]");
+
+    const chips = () => Array.from(editor.querySelectorAll<HTMLElement>("[data-redacted-chip]"));
+    const popover = () => screen.getByRole("toolbar", { name: "document_library.review_step_review" });
+
+    fireEvent.click(chips()[2]);
+    expect(within(popover()).queryByRole("button", { name: "document_library.review_undo" })).not.toBeInTheDocument();
+
+    fireEvent.click(chips()[0]);
+    expect(within(popover()).getByText("Alice")).toBeInTheDocument();
+    fireEvent.click(within(popover()).getByRole("button", { name: "document_library.review_undo" }));
+    expect(editor).toHaveTextContent("Alice met [REDACTED]. [REDACTED]");
+    const sidebar = screen.getByRole("complementary");
+    expect(within(sidebar).queryByText("Alice")).not.toBeInTheDocument();
+    expect(within(sidebar).getByText("Bob")).toBeInTheDocument();
+
+    fireEvent.click(chips()[0]);
+    expect(within(popover()).getByText("Bob")).toBeInTheDocument();
+});
+
+it("keeps the manual redaction list in sync with the text and restores the chosen entry", async () => {
+    const listSnapshot: DocumentReviewSnapshot = {
+        ...snapshot,
+        text: "Alice met Bob and alice.",
+        original_text: "Alice met Bob and alice.",
+        occurrences: []
+    };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(listSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = await screen.findByPlaceholderText("document_library.review_search_placeholder");
+    fireEvent.change(searchInput, { target: { value: "alice" } });
+    fireEvent.click(screen.getByRole("button", { name: "Redact all 2" }));
+    fireEvent.change(searchInput, { target: { value: "Bob" } });
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_search_redact_one" }));
+
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    const sidebar = screen.getByRole("complementary");
+    expect(editor).toHaveTextContent("[REDACTED] met [REDACTED] and [REDACTED].");
+    expect(within(sidebar).getByText("Alice (2×)")).toBeInTheDocument();
+
+    const aliceRow = within(sidebar).getByText("Alice (2×)").parentElement!;
+    fireEvent.click(within(aliceRow).getByRole("button", { name: "document_library.review_undo" }));
+    expect(editor).toHaveTextContent("Alice met [REDACTED] and alice.");
+    expect(within(sidebar).queryByText(/Alice/)).not.toBeInTheDocument();
+    expect(within(sidebar).getByText("Bob")).toBeInTheDocument();
+
+    const toolbarUndo = screen.getAllByRole("button", { name: "document_library.review_undo" }).find(button => !sidebar.contains(button))!;
+    fireEvent.click(toolbarUndo);
+    expect(editor).toHaveTextContent("[REDACTED] met [REDACTED] and [REDACTED].");
+    expect(within(sidebar).getByText("Alice (2×)")).toBeInTheDocument();
+});
+
 it("auto-saves direct plain-text edits on Step 1 -> Step 2 transition without blocking sidebar controls", async () => {
     const editedSnapshot: DocumentReviewSnapshot = {
         ...snapshot,
@@ -301,8 +373,8 @@ it("defers immediately when clean, warns on unsaved edits, and cancels directly 
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     await screen.findByRole("dialog");
 
-    // Clean review: clicking close defers directly without an extra confirmation step
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_close" }));
+    // Clean review: "Review later" defers directly without an extra confirmation step
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
     expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" });
@@ -312,19 +384,103 @@ it("defers immediately when clean, warns on unsaved edits, and cancels directly 
     const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
     fireEvent.paste(editor, { clipboardData: { getData: () => "draft " } });
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
-    expect(screen.getByTestId("document-review-status")).toHaveTextContent("document_library.review_unsaved_warning");
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later_confirm" }));
+    expect(await screen.findByText("document_library.review_discard_message")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_keep_reviewing" }));
+    await waitFor(() => expect(screen.queryByText("document_library.review_discard_title")).not.toBeInTheDocument());
+    expect(editor).toHaveTextContent("draft email phone");
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_discard_confirm" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
 
-    // Reopen and choose "Cancel upload" directly from footer -> cancels review and notifies callback
-    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    // Reopen and choose "Cancel upload" directly from footer -> cancels review and notifies callback.
+    // jsdom runs Fluent without motion, so the closed nested dialog can leave the harness aria-hidden.
+    fireEvent.click(screen.getByRole("button", { name: "Open review", hidden: true }));
     await screen.findByRole("dialog");
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_upload" }));
 
     await waitFor(() => expect(cancelDocumentReviewApi).toHaveBeenCalledWith("review-1"));
     expect(onCancelled).toHaveBeenCalledWith("review-1");
     expect(onResult).toHaveBeenLastCalledWith(null);
+});
+
+it("warns before deferring when finding decisions have not been submitted", async () => {
+    const onResult = vi.fn();
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const sidebar = await screen.findByRole("complementary");
+
+    fireEvent.click(within(sidebar).getAllByRole("button", { name: "document_library.review_redact_short" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+
+    expect(await screen.findByText("document_library.review_discard_title")).toBeInTheDocument();
+    expect(onResult).not.toHaveBeenCalled();
+});
+
+const classificationConfig = {
+    ...DEFAULT_APP_CONFIG,
+    classifications: {
+        confidentiality: {
+            levels: [
+                { id: "public", value: 0, title: "Public", supported: true },
+                { id: "internal", value: 1, title: "Internal", supported: true }
+            ]
+        },
+        personal_data: { levels: [] }
+    }
+};
+const unclassifiedSnapshot: DocumentReviewSnapshot = { ...snapshot, occurrences: [], findings: [], source_confidentiality_level_id: null };
+
+it("offers a reload instead of a stale retry after a revision conflict during classification", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(unclassifiedSnapshot);
+    vi.mocked(confirmDocumentReviewApi).mockRejectedValueOnce(new ApiError("The document changed while it was being reviewed.", 409));
+    vi.mocked(getDocumentReviewApi).mockResolvedValueOnce({
+        ...unclassifiedSnapshot,
+        revision: "revision-2",
+        occurrences: [snapshot.occurrences[2]]
+    });
+
+    render(
+        <ConfigContext.Provider value={classificationConfig}>
+            <ReviewHarness />
+        </ConfigContext.Provider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Internal/ }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload" }));
+    await waitFor(() => expect(getDocumentReviewApi).toHaveBeenCalledWith("review-1"));
+    expect(confirmDocumentReviewApi).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_and_edit" }));
+    expect(await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).toBeInTheDocument();
+    expect(confirmDocumentReviewApi).toHaveBeenCalledTimes(1);
+});
+
+it("blocks cancelling a classification-only review while publication is pending", async () => {
+    const onResult = vi.fn();
+    let publish!: (document: DocumentMetadata) => void;
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(unclassifiedSnapshot);
+    vi.mocked(confirmDocumentReviewApi).mockReturnValueOnce(new Promise(resolve => (publish = resolve)));
+
+    render(
+        <ConfigContext.Provider value={classificationConfig}>
+            <ReviewHarness onResult={onResult} />
+        </ConfigContext.Provider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Internal/ }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+
+    const cancel = await screen.findByRole("button", { name: "common.cancel" });
+    expect(cancel).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onResult).not.toHaveBeenCalled();
+
+    await act(async () => publish({ id: "review-1" } as DocumentMetadata));
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith({ id: "review-1" }));
 });
 
 it("preserves whitespace from native edits when rescanning", async () => {

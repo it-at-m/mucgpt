@@ -8,10 +8,12 @@ import {
     buildFindingRedactionChanges,
     createReviewEditorState,
     getActiveFindingIndices,
+    redactionOriginalAt,
+    redactTextRange,
     reviewFindingSpans,
     reviewTransactionChanges
 } from "./ReviewTextEditor";
-import { applyReviewTextChanges, findTextMatches, groupFindings } from "./reviewRedaction";
+import { applyReviewTextChanges, findTextMatches, GENERIC_REDACTION_TEXT, groupFindings } from "./reviewRedaction";
 
 const occurrence = (start: number, end: number, category: SensitiveContentOccurrence["category"] = "email"): SensitiveContentOccurrence => ({
     category,
@@ -104,6 +106,50 @@ it("groups identical findings while preserving order and all occurrence indices"
         { key: "email\u0000a@b.de", category: "email", value: "a@b.de", indices: [0, 2] },
         { key: "phone\u0000555-1234", category: "phone", value: "555-1234", indices: [1] }
     ]);
+});
+
+it("ties each generic redaction chip to its own original text through edits and history", () => {
+    let state = createReviewEditorState("Alice met Bob", []);
+    const chipRange = (occurrence: number) => {
+        const text = state.doc.textContent;
+        let from = -1;
+        for (let index = 0; index <= occurrence; index += 1) from = text.indexOf(GENERIC_REDACTION_TEXT, from + 1);
+        return [from, from + GENERIC_REDACTION_TEXT.length] as const;
+    };
+    const redact = (from: number, to: number) => {
+        const tr = state.tr;
+        redactTextRange(tr, from, to, GENERIC_REDACTION_TEXT, `group-${from}`);
+        state = state.apply(tr);
+    };
+    const applyHistory = (command: typeof undo) =>
+        command(state, transaction => {
+            state = state.apply(transaction);
+        });
+
+    redact(10, 13);
+    redact(0, 5);
+    expect(state.doc.textContent).toBe("[REDACTED] met [REDACTED]");
+    expect(redactionOriginalAt(state.doc, ...chipRange(0))).toBe("Alice");
+    expect(redactionOriginalAt(state.doc, ...chipRange(1))).toBe("Bob");
+
+    state = state.apply(state.tr.insertText("Hi ", 0));
+    state = state.apply(state.tr.insertText("!", state.doc.content.size));
+    expect(redactionOriginalAt(state.doc, ...chipRange(0))).toBe("Alice");
+    expect(redactionOriginalAt(state.doc, ...chipRange(1))).toBe("Bob");
+
+    const [restoreFrom, restoreTo] = chipRange(0);
+    state = state.apply(state.tr.insertText("Alice", restoreFrom, restoreTo));
+    expect(state.doc.textContent).toBe("Hi Alice met [REDACTED]!");
+    expect(redactionOriginalAt(state.doc, state.doc.textContent.indexOf("Alice"), state.doc.textContent.indexOf("Alice") + 5)).toBeUndefined();
+    expect(redactionOriginalAt(state.doc, ...chipRange(0))).toBe("Bob");
+
+    expect(applyHistory(undo)).toBe(true);
+    expect(redactionOriginalAt(state.doc, ...chipRange(0))).toBe("Alice");
+    expect(applyHistory(redo)).toBe(true);
+    expect(redactionOriginalAt(state.doc, ...chipRange(0))).toBe("Bob");
+
+    state = state.apply(state.tr.insertText(` ${GENERIC_REDACTION_TEXT}`, state.doc.content.size));
+    expect(redactionOriginalAt(state.doc, ...chipRange(1))).toBeUndefined();
 });
 
 it("finds case-insensitive search matches outside existing redaction markers", () => {

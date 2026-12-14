@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatc
 import { useTranslation } from "react-i18next";
 
 import { isPendingDocumentReviewReference, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 import type { DocumentLibraryEntry } from "../../api/models";
 import {
     createPendingUpload,
@@ -34,6 +35,7 @@ export interface DuplicateUpload {
 export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispatch<SetStateAction<ChatDocument[]>>, conversationKey?: string) => {
     const { t } = useTranslation();
     const { announce } = useAnnounce();
+    const { showInfo } = useGlobalToastContext();
     const [duplicateUploads, setDuplicateUploads] = useState<DuplicateUpload[]>([]);
     const { reviewDocument, dialog: reviewDialog, isOpen: isReviewOpen } = useDocumentReview(conversationKey);
 
@@ -66,11 +68,11 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
             } else {
                 if (pendingId) setDocuments(current => current.filter(entry => entry.id !== pendingId));
                 if (outcome.status === "deferred") {
-                    announce(t("document_library.review_deferred_to_library", { name: outcome.file.name }), { polite: true });
+                    showInfo(t("document_library.review_deferred_title", { name: outcome.file.name }), t("document_library.review_deferred_message"));
                 }
             }
         },
-        [announce, setDocuments, t]
+        [announce, setDocuments, showInfo, t]
     );
 
     const { classificationRequired, uploadFilesWithDialog, uploadDialog } = useDocumentUploadDialog({
@@ -112,7 +114,7 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                     if (controller.signal.aborted || uploadGeneration !== conversationGenerationRef.current) return;
                     if (isPendingDocumentReviewReference(document)) {
                         setDocuments(current => current.filter(entry => entry.id !== pending.id));
-                        announce(t("document_library.review_deferred_to_library", { name: pending.name }), { polite: true });
+                        showInfo(t("document_library.review_deferred_title", { name: pending.name }), t("document_library.review_deferred_message"));
                         return;
                     }
                     setDocuments(current => current.map(entry => (entry.id === pending.id ? toChatDocument(document) : entry)));
@@ -133,7 +135,7 @@ export const useChatDocuments = (documents: ChatDocument[], setDocuments: Dispat
                 }
             })();
         },
-        [announce, reviewDocument, setDocuments, t]
+        [announce, reviewDocument, setDocuments, showInfo, t]
     );
 
     const attachFiles = useCallback(

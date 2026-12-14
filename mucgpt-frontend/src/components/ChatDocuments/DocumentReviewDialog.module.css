@@ -53,10 +53,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.headerClose {
-    flex-shrink: 0;
-}
-
 /* Status / Error Banner strip (only rendered for errors/conflicts/new findings) */
 
 .alertStrip {
@@ -484,63 +480,6 @@
     background-color: var(--colorNeutralBackground3);
 }
 
-.segmentButton {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--spacingHorizontalXS);
-    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
-    border: 0;
-    border-radius: var(--borderRadiusSmall);
-    background: transparent;
-    color: var(--colorNeutralForeground2);
-    font-family: var(--fontFamilyBase);
-    font-size: var(--fontSizeBase200);
-    line-height: var(--lineHeightBase200);
-    font-weight: var(--fontWeightMedium);
-    cursor: pointer;
-    transition:
-        background-color var(--durationFaster) var(--curveEasyEase),
-        color var(--durationFaster) var(--curveEasyEase);
-}
-
-.segmentButton:hover:not(:disabled) {
-    color: var(--colorNeutralForeground1);
-    background-color: var(--colorNeutralBackground1);
-}
-
-.segmentButton:focus-visible {
-    outline: 2px solid var(--colorStrokeFocus2);
-    outline-offset: 1px;
-}
-
-.segmentButton:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-}
-
-.segmentButtonRedactActive {
-    background-color: var(--colorBrandBackground2);
-    color: var(--colorBrandForeground1);
-    font-weight: var(--fontWeightSemibold);
-}
-
-.segmentButtonRedactActive:hover:not(:disabled) {
-    background-color: var(--colorBrandBackground2Hover);
-    color: var(--colorBrandForeground1);
-}
-
-.segmentButtonAcceptActive {
-    background-color: var(--colorStatusSuccessBackground1);
-    color: var(--colorStatusSuccessForeground1);
-    font-weight: var(--fontWeightSemibold);
-}
-
-.segmentButtonAcceptActive:hover:not(:disabled) {
-    background-color: var(--colorStatusSuccessBackground2);
-    color: var(--colorStatusSuccessForeground1);
-}
-
 .cleanSidebarState {
     display: flex;
     flex-direction: column;
@@ -630,27 +569,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.confirmBar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacingVerticalS) var(--spacingHorizontalM);
-    padding: var(--spacingVerticalM) var(--spacingHorizontalXL);
-    border-top: var(--strokeWidthThin) solid var(--colorStatusWarningBorder1);
-    background-color: var(--colorStatusWarningBackground1);
-    color: var(--colorNeutralForeground1);
-    flex-shrink: 0;
-}
-
-.confirmBarActions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--spacingHorizontalS);
-    margin-inline-start: auto;
-}
-
 /* Busy Overlay during automatic background scan between Step 1 -> Step 2 */
 
 .scanningOverlay {
@@ -684,8 +602,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .findingGroupRow,
-    .segmentButton {
+    .findingGroupRow {
         transition: none;
     }
 }
@@ -731,8 +648,7 @@
         display: none;
     }
 
-    .footer,
-    .confirmBar {
+    .footer {
         padding: var(--spacingVerticalS) var(--spacingHorizontalL);
     }
 }

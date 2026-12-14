@@ -3,8 +3,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.tools import StructuredTool
+from mcp.types import Tool as MCPTool
 
 from agent.tools import tool_metadata
+from agent.tools.mcp import CachedMCPTool, McpLoader
+from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
 
 headers = {
     "Authorization": "Bearer dummy_access_token",
@@ -59,3 +63,55 @@ def test_tools_list_includes_loaded_mcp_tool(
     }
     assert loader.await_args is not None
     assert loader.await_args.kwargs["force_reload"] is True
+
+
+@pytest.mark.integration
+def test_tools_list_obeys_source_allowlist_on_cached_tools(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = MCPSourceConfig(
+        url="http://mcp.example/sse",
+        transport=MCPTransport.SSE,
+        allowed_tools=["permitted"],
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "_mcp_settings",
+        MCPConfig(sources={"documents": source}),
+    )
+    monkeypatch.setattr(
+        "agent.tools.mcp.RedisCache.get_object",
+        AsyncMock(
+            return_value={
+                "documents": [
+                    CachedMCPTool(
+                        tool=MCPTool(name="permitted", input_schema={"type": "object"}),
+                        server_info=None,
+                    ),
+                    CachedMCPTool(
+                        tool=MCPTool(name="denied", input_schema={"type": "object"}),
+                        server_info=None,
+                    ),
+                ]
+            }
+        ),
+    )
+    monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: object())
+
+    async def wrap_tool(raw_tool: MCPTool, _client: object) -> StructuredTool:
+        return StructuredTool(
+            name=raw_tool.name,
+            description=raw_tool.description or "",
+            args_schema={"type": "object", "properties": {}},
+            coroutine=AsyncMock(),
+        )
+
+    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
+
+    response = test_client.get("/v1/tools", headers=headers)
+
+    assert response.status_code == 200
+    mcp_tool_ids = {
+        tool["id"] for tool in response.json()["tools"] if tool["mcp_source"]
+    }
+    assert mcp_tool_ids == {"permitted"}

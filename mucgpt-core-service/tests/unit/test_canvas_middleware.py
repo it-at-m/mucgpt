@@ -109,6 +109,31 @@ def test_all_canvas_base_tools_survive_allowlist_filtering() -> None:
     assert kept == ["canvas_edit", "canvas_read"]
 
 
+def test_group_selection_fails_closed_when_only_saved_member_is_unavailable() -> None:
+    allowed = SimpleNamespace(name="allowed", metadata={"mcp_group": "shared"})
+    request = _model_request(
+        [HumanMessage(content="hi")],
+        {},
+        context=RequestContext(enabled_tools=["blocked"]),
+        tools=[allowed],
+    )
+
+    assert _filter_request_tools(request).tools == []
+
+
+def test_group_selection_expands_from_a_permitted_saved_member() -> None:
+    first = SimpleNamespace(name="first", metadata={"mcp_group": "shared"})
+    second = SimpleNamespace(name="second", metadata={"mcp_group": "shared"})
+    request = _model_request(
+        [HumanMessage(content="hi")],
+        {},
+        context=RequestContext(enabled_tools=["first"]),
+        tools=[first, second],
+    )
+
+    assert _filter_request_tools(request).tools == [first, second]
+
+
 def test_tool_call_injection_adds_hidden_canvas_state() -> None:
     context = RequestContext(canvas=CanvasState(content="doc", selection=None))
     request = _tool_request("canvas_write", {"content": "x"}, context)

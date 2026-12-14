@@ -23,7 +23,7 @@ from agent.middleware import (
     ToolStatusMiddleware,
 )
 from agent.state_models.default_state import DefaultAgentState
-from agent.tool_limits import ToolRunLimitMiddleware, tool_run_limit_middleware
+from agent.tool_limits import MultiToolRunLimitMiddleware, tool_run_limit_middleware
 from agent.tools.approval import data_classification, requires_approval
 from agent.tools.mcp import McpBearerAuthProvider
 from config.settings import DataClassification
@@ -47,7 +47,7 @@ CHECKPOINT_DURABILITY: Durability = "exit"
 _APPROVAL_DECISIONS: InterruptOnConfig = {"allowed_decisions": ["approve", "reject"]}
 
 
-def _approval_config(limiter: ToolRunLimitMiddleware | None) -> InterruptOnConfig:
+def _approval_config(limiter: MultiToolRunLimitMiddleware | None) -> InterruptOnConfig:
     if limiter is None:
         return _APPROVAL_DECISIONS
     # Approval runs before the limiter counts the call: don't ask for a call it
@@ -102,7 +102,7 @@ class _ConfiguredLangChainDeepAgentGraph:
                 ToolStatusMiddleware(),
                 ToolErrorMiddleware(),
                 TokenUsageMiddleware(),
-                *run_limits.values(),
+                *([run_limits] if run_limits is not None else []),
             ],  # type: ignore
             system_prompt=default_prompt.content,
             debug=self.debug,
@@ -115,8 +115,7 @@ class _ConfiguredLangChainDeepAgentGraph:
             backend=backend,
             permissions=permissions,
             interrupt_on={
-                name: _approval_config(run_limits.get(name))
-                for name in self.approval_tools
+                name: _approval_config(run_limits) for name in self.approval_tools
             }
             or None,
         )
@@ -293,8 +292,8 @@ class _ConfiguredLangChainDeepAgentGraph:
             if tool_call["name"] in self.approval_tools
             # Over-budget calls were not interrupted (see _approval_config).
             and (
-                (limiter := self.run_limits.get(tool_call["name"])) is None
-                or limiter.allows(state.values, tool_call)
+                self.run_limits is None
+                or self.run_limits.allows(state.values, tool_call)
             )
         ]
         requested_names = [request["name"] for request in action_requests]

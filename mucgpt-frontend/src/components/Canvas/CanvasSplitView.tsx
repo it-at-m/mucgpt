@@ -15,6 +15,10 @@ interface Props {
     /** Backend conversation id for server requests; defaults to conversationId. */
     serverConversationId?: string;
     readOnly?: boolean;
+    /** Chat title used as the export file base name. */
+    chatTitle?: string;
+    /** Optional name prefix (e.g. assistant name) joined with the chat title. */
+    titlePrefix?: string;
     children: ReactNode;
     onInsertIntoChat?: (markdown: string) => void;
     onAgentRevise?: (markdown: string) => void;
@@ -31,7 +35,17 @@ const useIsNarrowLayout = () => {
     return isNarrow;
 };
 
-export const CanvasSplitView = ({ controller, conversationId, serverConversationId, readOnly = false, children, onInsertIntoChat, onAgentRevise }: Props) => {
+export const CanvasSplitView = ({
+    controller,
+    conversationId,
+    serverConversationId,
+    readOnly = false,
+    chatTitle,
+    titlePrefix,
+    children,
+    onInsertIntoChat,
+    onAgentRevise
+}: Props) => {
     const { t } = useTranslation();
     const isNarrow = useIsNarrowLayout();
     const split = useSplitView();
@@ -42,6 +56,8 @@ export const CanvasSplitView = ({ controller, conversationId, serverConversation
             conversationId={conversationId}
             serverConversationId={serverConversationId}
             readOnly={readOnly}
+            chatTitle={chatTitle}
+            titlePrefix={titlePrefix}
             onInsertIntoChat={onInsertIntoChat}
             onAgentRevise={onAgentRevise}
         />

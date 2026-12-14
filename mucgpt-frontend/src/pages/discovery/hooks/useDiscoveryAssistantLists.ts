@@ -149,19 +149,18 @@ export const useDiscoveryAssistantLists = ({
                     limit: 500
                 };
 
-                const shouldFetchOwnedAssistants = myAssistantFilter !== "subscribed";
                 const shouldFetchSubscribedAssistants = myAssistantFilter !== "owned";
 
-                const ownedAssistantsPromise = shouldFetchOwnedAssistants
-                    ? getOwnedCommunityAssistants(
-                          {
-                              ...listQuery,
-                              sort_by: backendMyAssistantsSort,
-                              sort_order: myAssistantsSortOrder
-                          },
-                          { signal: abortController.signal }
-                      )
-                    : Promise.resolve([] as AssistantResponse[]);
+                // Ownership drives actions in the details sidebar as well as filtering,
+                // so it must remain available when the subscribed filter is selected.
+                const ownedAssistantsPromise = getOwnedCommunityAssistants(
+                    {
+                        ...listQuery,
+                        sort_by: backendMyAssistantsSort,
+                        sort_order: myAssistantsSortOrder
+                    },
+                    { signal: abortController.signal }
+                );
 
                 const subscriptionsPromise = shouldFetchSubscribedAssistants
                     ? getUserSubscriptionsApi(

@@ -70,6 +70,8 @@ developers added through the pgAdmin UI.
 
 The demo credentials above are intentionally provided only for the isolated local environment. They are public example credentials and must not be used as production credentials or reused in test environments.
 
+> The demo users are also what the [Playwright E2E suite](../docs/development/e2e-testing.md) logs in with; it targets the running stack at `http://localhost:8083`.
+
 ## Using Docker instead of Podman
 
 The Compose stack targets rootless Podman. Docker (including inside WSL2) needs three adjustments in `docker-compose.yml`:

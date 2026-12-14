@@ -15,10 +15,20 @@ interface AssistantStateCalloutProps {
     onMigrateLocal?: () => void;
     onOpenChatHistory?: () => void;
     onEdit?: () => void;
+    onExport?: () => void;
     onDelete?: () => void;
 }
 
-export const AssistantStateCallout = ({ state, context, onSubscribe, onMigrateLocal, onOpenChatHistory, onEdit, onDelete }: AssistantStateCalloutProps) => {
+export const AssistantStateCallout = ({
+    state,
+    context,
+    onSubscribe,
+    onMigrateLocal,
+    onOpenChatHistory,
+    onEdit,
+    onExport,
+    onDelete
+}: AssistantStateCalloutProps) => {
     const { t } = useTranslation();
     const isChat = context === "chat";
 
@@ -89,6 +99,11 @@ export const AssistantStateCallout = ({ state, context, onSubscribe, onMigrateLo
         isUnavailable && onEdit && (
             <Button key="edit" appearance="outline" icon={<Edit20Regular />} onClick={onEdit}>
                 {t("common.edit")}
+            </Button>
+        ),
+        state === "local" && onExport && (
+            <Button key="export" appearance="outline" icon={<ArrowExportUp20Regular />} onClick={onExport}>
+                {t("components.assistantsettingsdrawer.export")}
             </Button>
         ),
         isOutdated && onOpenChatHistory && (

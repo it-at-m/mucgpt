@@ -229,6 +229,8 @@ _canvas_settings = get_settings()
 # CANVAS_EDITOR_MAX_CHARS, which the export endpoint grows by 4× headroom).
 CANVAS_CONTENT_MAX_CHARS = _canvas_settings.canvas_content_max_chars
 CANVAS_EDITOR_MAX_CHARS = _canvas_settings.canvas_editor_max_chars
+# Maximum size (bytes) of a single image the export converters accept.
+CANVAS_EXPORT_IMAGE_MAX_BYTES = _canvas_settings.canvas_export_image_max_bytes
 # HTML tag names allowed inside canvas markdown (e.g. <u> for underline).
 CANVAS_ALLOWED_HTML_TAGS: frozenset[str] = frozenset(
     _canvas_settings.canvas_allowed_html_tags
@@ -1037,6 +1039,10 @@ class ConfigResponse(BaseModel):
     canvas_editor_max_chars: int = Field(
         default=CANVAS_EDITOR_MAX_CHARS,
         description="Maximum canvas editor input length in characters.",
+    )
+    canvas_export_image_max_bytes: int = Field(
+        default=CANVAS_EXPORT_IMAGE_MAX_BYTES,
+        description="Maximum size in bytes of a single canvas image the export embeds; oversized images degrade to their description.",
     )
     canvas_allowed_html_tags: list[str] = Field(
         default_factory=lambda: sorted(CANVAS_ALLOWED_HTML_TAGS),

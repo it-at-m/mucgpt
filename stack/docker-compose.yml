@@ -11,7 +11,7 @@ services:
       - POSTGRES_USER=admin
       - POSTGRES_PASSWORD=admin
       - POSTGRES_HOST_AUTH_METHOD=trust
-      - PGDATA=/var/lib/postgresql/data/pgdata
+      - PGDATA=/var/lib/postgresql/pgdata
     ports:
       - "5432:5432"
     healthcheck: &healthcheck
@@ -23,7 +23,7 @@ services:
     security_opt: &security_settings
       - no-new-privileges:true
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
     networks:
       - internal
 
@@ -33,7 +33,7 @@ services:
       - POSTGRES_DB=checkpoints
       - POSTGRES_USER=admin
       - POSTGRES_PASSWORD=admin
-      - PGDATA=/var/lib/postgresql/data/pgdata
+      - PGDATA=/var/lib/postgresql/pgdata
     ports:
       - "5433:5432"
     healthcheck:
@@ -44,7 +44,7 @@ services:
       start_period: 60s
     security_opt: *security_settings
     volumes:
-      - checkpoint-postgres-data:/var/lib/postgresql/data
+      - checkpoint-postgres-data:/var/lib/postgresql
     networks:
       - internal
 

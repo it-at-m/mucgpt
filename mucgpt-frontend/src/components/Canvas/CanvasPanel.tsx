@@ -36,11 +36,24 @@ interface Props {
     /** Backend conversation id for server requests; defaults to conversationId. */
     serverConversationId?: string;
     readOnly?: boolean;
+    /** Chat title used as the export file base name. */
+    chatTitle?: string;
+    /** Optional name prefix (e.g. assistant name) joined with the chat title. */
+    titlePrefix?: string;
     onInsertIntoChat?: (markdown: string) => void;
     onAgentRevise?: (markdown: string) => void;
 }
 
-export const CanvasPanel = ({ controller, conversationId, serverConversationId, readOnly = false, onInsertIntoChat, onAgentRevise }: Props) => {
+export const CanvasPanel = ({
+    controller,
+    conversationId,
+    serverConversationId,
+    readOnly = false,
+    chatTitle,
+    titlePrefix,
+    onInsertIntoChat,
+    onAgentRevise
+}: Props) => {
     const { t } = useTranslation();
     const [isVersionsOpen, setIsVersionsOpen] = useState(false);
     const [isEmpty, setIsEmpty] = useState(true);
@@ -299,7 +312,14 @@ export const CanvasPanel = ({ controller, conversationId, serverConversationId, 
 
     return (
         <section className={styles.panel} aria-label={t("canvas.panel_title")}>
-            <CanvasToolbar editor={controller.editor} controller={controller} onOpenVersions={() => setIsVersionsOpen(true)} disabled={isLocked} />
+            <CanvasToolbar
+                editor={controller.editor}
+                controller={controller}
+                onOpenVersions={() => setIsVersionsOpen(true)}
+                disabled={isLocked}
+                chatTitle={chatTitle}
+                titlePrefix={titlePrefix}
+            />
             {clipNotice && <MessageBar intent="warning">{t("canvas.limit_paste_clipped", { limit: limits.editorLimitChars.toLocaleString() })}</MessageBar>}
             {rejectNotice && <MessageBar intent="warning">{t("canvas.limit_reject_blocked")}</MessageBar>}
             {!clipNotice && overLimit && <MessageBar intent="warning">{t("canvas.limit_warning")}</MessageBar>}

@@ -46,6 +46,10 @@ ai_act_compliance_check_enabled: true
 # uses 4× this as request headroom). Both are exposed to the frontend via /config.
 canvas_content_max_chars: 262144
 canvas_editor_max_chars: 524288
+# Maximum size (bytes) of a single canvas image the export embeds or fetches
+# server-side; the frontend applies the same limit when it inlines approved
+# images, oversized images degrade to their description.
+canvas_export_image_max_bytes: 5242880
 # HTML tag names allowed inside canvas markdown (besides GFM). GFM cannot express
 # underline, so <u>text</u> is allowed by default; the canvas tools reject every
 # other raw HTML tag and the frontend sanitizer escapes it to literal text.

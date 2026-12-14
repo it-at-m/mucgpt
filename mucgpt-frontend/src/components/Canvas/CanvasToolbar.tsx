@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { Button, makeStyles, mergeClasses, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, tokens, Tooltip } from "@fluentui/react-components";
 import {
@@ -29,8 +30,10 @@ import { exportCanvasApi, type ExportTarget } from "../../api/core-client";
 import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 import { EdelweissSpinner } from "../EdelweissSpinner";
 import type { CanvasController } from "../../hooks/useCanvasController";
+import { useCanvasLimits } from "./canvasLimits";
 import { inlineApprovedImages, markdownForExport } from "./canvasImageExport";
 import { useConfigContext } from "../../context/ConfigContext";
+import { sanitizeFilenamePart } from "../../utils/filename";
 import styles from "./CanvasToolbar.module.css";
 
 interface Props {
@@ -38,6 +41,10 @@ interface Props {
     controller: CanvasController;
     onOpenVersions: () => void;
     disabled: boolean;
+    /** Chat title used as the export file base name; falls back to "Canvas" when absent. */
+    chatTitle?: string;
+    /** Optional name prefix (e.g. assistant name) joined with the title part. */
+    titlePrefix?: string;
 }
 
 const tooltipPositioning = "above";
@@ -71,14 +78,33 @@ const useActiveStyles = makeStyles({
     }
 });
 
-export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: Props) => {
+// The failure-reason <ul> inside a toast message: default list margins would
+// spread the bullet list away from its intro sentence.
+const useFailureListStyles = makeStyles({
+    list: {
+        marginTop: 0,
+        marginBottom: 0,
+        paddingLeft: tokens.spacingHorizontalL
+    }
+});
+
+export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, chatTitle, titlePrefix }: Props) => {
     const { t } = useTranslation();
     const { allowed_link_domains: allowedDomains } = useConfigContext();
-    const { showError, showSuccess } = useGlobalToastContext();
+    const limits = useCanvasLimits();
+    const { showError, showSuccess, showWarning } = useGlobalToastContext();
     const headingStyles = useHeadingStyles();
     const activeStyles = useActiveStyles();
+    const failureListStyles = useFailureListStyles();
     const activeClass = activeStyles.active;
     const [isExporting, setIsExporting] = useState<ExportTarget | null>(null);
+
+    const exportBaseName = () => {
+        const unnamed = !chatTitle || chatTitle === t("components.history.unnamed_chat");
+        const titlePart = (unnamed ? "" : sanitizeFilenamePart(chatTitle)) || "Canvas";
+        const prefix = sanitizeFilenamePart(titlePrefix ?? "");
+        return prefix ? `${prefix} - ${titlePart}` : titlePart;
+    };
 
     const state = useEditorState({
         editor,
@@ -112,9 +138,11 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = "canvas.md";
+        const fileName = `${exportBaseName()}.md`;
+        anchor.download = fileName;
         anchor.click();
         URL.revokeObjectURL(url);
+        showSuccess(t("canvas.toolbar.export_started", { filename: fileName }));
     };
 
     // backend conversion via /v1/export; the converters consume the HTML serialization
@@ -122,14 +150,46 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled }: 
         if (!editor) return;
         setIsExporting(target);
         try {
-            const blob = await exportCanvasApi(await inlineApprovedImages(editor.getHTML(), target, allowedDomains), target);
+            const { html, rejectedImages, failedImages, oversizedImages } = await inlineApprovedImages(
+                editor.getHTML(),
+                target,
+                allowedDomains,
+                limits.exportImageMaxBytes
+            );
+            const { blob, imageFailures } = await exportCanvasApi(html, target);
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
             anchor.href = url;
-            anchor.download = `canvas.${EXPORT_FILE_EXTENSIONS[target]}`;
+            const fileName = `${exportBaseName()}.${EXPORT_FILE_EXTENSIONS[target]}`;
+            anchor.download = fileName;
             anchor.click();
             URL.revokeObjectURL(url);
-            showSuccess(t("canvas.toolbar.export_started"));
+            // Backend counts plus frontend-only failures; the sets are
+            // disjoint because frontend-degraded images degrade before
+            // submission and stay invisible to the backend.
+            const failureCounts: Array<[string, number]> = [
+                ["forbidden", imageFailures.forbidden + [...new Set(rejectedImages)].length],
+                ["unsupported", imageFailures.unsupported],
+                ["too_large", imageFailures.tooLarge + [...new Set(oversizedImages)].length],
+                ["error", imageFailures.error],
+                ["load_failed", [...new Set(failedImages)].length]
+            ];
+            const counted = failureCounts.filter(([, count]) => count > 0);
+            if (counted.length > 0) {
+                const message: ReactNode = (
+                    <>
+                        <div>{t("canvas.toolbar.export_images_failed_intro")}</div>
+                        <ul className={failureListStyles.list}>
+                            {counted.map(([reason, count]) => (
+                                <li key={reason}>{t(`canvas.toolbar.export_images_failure_${reason}`, { count })}</li>
+                            ))}
+                        </ul>
+                    </>
+                );
+                showWarning(t("canvas.toolbar.export_images_failed_title", { filename: fileName }), message);
+            } else {
+                showSuccess(t("canvas.toolbar.export_started", { filename: fileName }));
+            }
         } catch (error) {
             console.error(`Canvas export to ${target} failed:`, error);
             showError(t("canvas.toolbar.export_failed"), t("canvas.toolbar.export_failed_message", { target: target.toUpperCase() }));

@@ -28,7 +28,12 @@ def _payload() -> dict:
 def test_export_streams_converted_file_with_download_headers():
     with patch(
         "api.routers.export_router.convert_export",
-        return_value=(b"PDFBYTES", "application/pdf", "canvas.pdf"),
+        return_value=(
+            b"PDFBYTES",
+            "application/pdf",
+            "canvas.pdf",
+            {"forbidden": 0, "unsupported": 0, "too_large": 0, "error": 0},
+        ),
     ) as convert:
         response = _client().post("/v1/export", json=_payload())
 
@@ -38,9 +43,30 @@ def test_export_streams_converted_file_with_download_headers():
     assert (
         response.headers["content-disposition"] == 'attachment; filename="canvas.pdf"'
     )
+    assert response.headers["x-mucgpt-image-embed-failures"] == (
+        "forbidden=0,unsupported=0,too_large=0,error=0"
+    )
     request = convert.call_args.args[0]
     assert isinstance(request, ExportRequest)
     assert request.target == "pdf"
+
+
+def test_export_reports_image_embed_failures():
+    with patch(
+        "api.routers.export_router.convert_export",
+        return_value=(
+            b"PDFBYTES",
+            "application/pdf",
+            "canvas.pdf",
+            {"forbidden": 1, "unsupported": 0, "too_large": 2, "error": 0},
+        ),
+    ):
+        response = _client().post("/v1/export", json=_payload())
+
+    assert response.status_code == 200
+    assert response.headers["x-mucgpt-image-embed-failures"] == (
+        "forbidden=1,unsupported=0,too_large=2,error=0"
+    )
 
 
 def test_export_failure_returns_502():

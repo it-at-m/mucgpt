@@ -142,6 +142,7 @@ async def get_config(user_info=Depends(authenticate_user)) -> ConfigResponse:
         owner_profile_url_template=settings.owner_profile_url_template,
         canvas_content_max_chars=settings.canvas_content_max_chars,
         canvas_editor_max_chars=settings.canvas_editor_max_chars,
+        canvas_export_image_max_bytes=settings.canvas_export_image_max_bytes,
         canvas_allowed_html_tags=sorted(settings.canvas_allowed_html_tags),
         allowed_link_domains=sorted(settings.allowed_link_domains),
     )

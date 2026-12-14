@@ -168,23 +168,3 @@
     flex-shrink: 0;
     width: 100%;
 }
-
-.newChatDialogContent {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacingVerticalL);
-}
-
-.newChatDialogSubtitle {
-    color: var(--colorNeutralForeground2);
-}
-
-.newChatCards {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--spacingHorizontalM);
-}
-
-.newChatCard {
-    flex: 1 1 240px;
-}

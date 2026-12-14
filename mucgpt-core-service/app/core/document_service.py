@@ -387,9 +387,9 @@ def document_review_revision(
     return "r1-" + hashlib.sha256(payload.encode()).hexdigest()
 
 
-def _redact_occurrences(
+def _redaction_spans(
     text: str, occurrences: list[dict[str, Any]], indices: set[int]
-) -> str:
+) -> list[tuple[int, int, str]]:
     spans: list[tuple[int, int, set[str]]] = []
     for index in sorted(indices):
         occurrence = occurrences[index]
@@ -457,15 +457,109 @@ def _redact_occurrences(
             candidate_index += 1
         merged[group_index] = (start, end, combined_categories)
 
+    return [
+        (
+            start,
+            end,
+            f"[REDACTED: {', '.join(category.upper() for category in sorted(categories))}]"
+            if categories
+            else "[REDACTED]",
+        )
+        for start, end, categories in merged
+    ]
+
+
+def _apply_redaction_spans(text: str, spans: list[tuple[int, int, str]]) -> str:
     parts: list[str] = []
     cursor = 0
-    for start, end, categories in merged:
-        label = ", ".join(category.upper() for category in sorted(categories))
-        marker = f"[REDACTED: {label}]" if label else "[REDACTED]"
+    for start, end, marker in spans:
         parts.extend((text[cursor:start], marker))
         cursor = end
     parts.append(text[cursor:])
     return "".join(parts)
+
+
+def _rebase_occurrences(
+    occurrences: list[dict[str, Any]], spans: list[tuple[int, int, str]]
+) -> list[dict[str, Any]]:
+    """Keep surviving parts of known findings at their offsets in redacted text."""
+    deltas = [(end, len(marker) - (end - start)) for start, end, marker in spans]
+
+    def adjusted_offset(offset: int) -> int:
+        return offset + sum(delta for end, delta in deltas if end <= offset)
+
+    rebased: list[dict[str, Any]] = []
+    for occurrence in occurrences:
+        start, end = occurrence.get("start"), occurrence.get("end")
+        if not isinstance(start, int) or not isinstance(end, int) or start >= end:
+            continue
+
+        # Redactions can overlap a finding without removing all of it. Keep
+        # each surviving segment masked rather than relying on a rescan to
+        # recognize the fragment in its new context.
+        cursor = start
+        surviving_segments: list[tuple[int, int]] = []
+        for redaction_start, redaction_end, _ in spans:
+            if redaction_end <= cursor:
+                continue
+            if redaction_start >= end:
+                break
+            if cursor < redaction_start:
+                surviving_segments.append((cursor, min(redaction_start, end)))
+            cursor = max(cursor, redaction_end)
+            if cursor >= end:
+                break
+        if cursor < end:
+            surviving_segments.append((cursor, end))
+
+        for segment_start, segment_end in surviving_segments:
+            rebased.append(
+                {
+                    **occurrence,
+                    "start": adjusted_offset(segment_start),
+                    "end": adjusted_offset(segment_end),
+                }
+            )
+    return rebased
+
+
+def _merge_occurrences(
+    rescanned: Sequence[SensitiveContentOccurrence],
+    preserved: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Combine rebased findings with rescanned findings without duplicates."""
+    by_occurrence: dict[tuple[int, int, str, str, str], SensitiveContentOccurrence] = {}
+    for raw_occurrence in [*preserved, *rescanned]:
+        occurrence = SensitiveContentOccurrence.model_validate(raw_occurrence)
+        key = (
+            occurrence.start,
+            occurrence.end,
+            occurrence.category,
+            occurrence.kind,
+            occurrence.confidence,
+        )
+        # Rescan entries follow preserved entries, so fresh provenance wins
+        # when both describe the same finding at the same location.
+        by_occurrence[key] = occurrence
+
+    ordered = sorted(
+        by_occurrence.values(),
+        key=lambda item: (
+            item.start,
+            item.end,
+            item.provenance.detector,
+            item.category,
+            item.kind,
+            item.confidence,
+        ),
+    )
+    return [item.model_dump() for item in ordered]
+
+
+def _redact_occurrences(
+    text: str, occurrences: list[dict[str, Any]], indices: set[int]
+) -> str:
+    return _apply_redaction_spans(text, _redaction_spans(text, occurrences, indices))
 
 
 @dataclass(frozen=True)
@@ -1059,16 +1153,25 @@ class DocumentReviewService:
                 text,
                 self.settings.guardrails.sensitive_content,
             )
-            occurrences = (
-                []
-                if report is None
-                else [item.model_dump() for item in report.occurrences]
-            )
+            existing_guardrail = (row.guardrails or {}).get("sensitive_content", {})
+            occurrences = []
+            findings: list[dict[str, Any]] = []
+            if report is not None:
+                occurrences = _merge_occurrences(
+                    report.occurrences,
+                    list(existing_guardrail.get("occurrences") or []),
+                )
+                combined_report = SensitiveContentReport(
+                    occurrences=tuple(
+                        SensitiveContentOccurrence.model_validate(item)
+                        for item in occurrences
+                    )
+                )
+                findings = [item.model_dump() for item in combined_report.findings]
             revision = document_review_revision(
                 user_info.user_id, document_id, text, occurrences
             )
             draft_key = get_document_review_storage_key(document_id)
-            existing_guardrail = (row.guardrails or {}).get("sensitive_content", {})
             state = {
                 "mode": "manual",
                 "draft_storage_key": draft_key,
@@ -1076,9 +1179,7 @@ class DocumentReviewService:
                 "draft_cleanup_keys": [],
                 "revision": revision,
                 "occurrences": occurrences,
-                "findings": []
-                if report is None
-                else [item.model_dump() for item in report.findings],
+                "findings": findings,
                 "scan_enabled": report is not None,
                 "redacted": bool(existing_guardrail.get("redacted", False)),
                 "edited": False,
@@ -1300,9 +1401,10 @@ class DocumentReviewService:
             if not isinstance(draft_key, str):
                 raise DocumentStorageError("Review draft is unavailable")
             if redacted_indices:
-                updated_text = _redact_occurrences(
+                redaction_spans = _redaction_spans(
                     text.text, occurrences, redacted_indices
                 )
+                updated_text = _apply_redaction_spans(text.text, redaction_spans)
                 report = await to_thread.run_sync(
                     scan_document_text,
                     updated_text,
@@ -1310,7 +1412,16 @@ class DocumentReviewService:
                 )
                 if report is None:
                     raise DocumentScanError("Document review scan failed. Retry.")
-                occurrences = [item.model_dump() for item in report.occurrences]
+                occurrences = _merge_occurrences(
+                    report.occurrences,
+                    _rebase_occurrences(occurrences, redaction_spans),
+                )
+                combined_report = SensitiveContentReport(
+                    occurrences=tuple(
+                        SensitiveContentOccurrence.model_validate(item)
+                        for item in occurrences
+                    )
+                )
                 previous_draft_key = draft_key
                 draft_key = get_document_review_storage_key(document_id)
                 original_key = state.get("original_storage_key", previous_draft_key)
@@ -1336,7 +1447,9 @@ class DocumentReviewService:
                         )
                     state["original_storage_key"] = draft_key
                 state["occurrences"] = occurrences
-                state["findings"] = [item.model_dump() for item in report.findings]
+                state["findings"] = [
+                    item.model_dump() for item in combined_report.findings
+                ]
                 state["revision"] = document_review_revision(
                     user_info.user_id, document_id, updated_text, occurrences
                 )

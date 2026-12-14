@@ -601,7 +601,20 @@ class AssistantStateUpdate(BaseModel):
     state: AssistantState
     expected_state: AssistantState
     version: int = Field(ge=1)
-    reason: str | None = Field(None, max_length=2000)
+    reason: str = Field(
+        ...,
+        max_length=2000,
+        description="Mandatory justification recorded on the appended version and audit event.",
+        examples=["Deactivated after reports of misuse."],
+    )
+
+    @field_validator("reason")
+    @classmethod
+    def _require_non_blank_reason(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("A reason is required for administrative state changes")
+        return stripped
 
 
 class AdminTagsUpdate(BaseModel):

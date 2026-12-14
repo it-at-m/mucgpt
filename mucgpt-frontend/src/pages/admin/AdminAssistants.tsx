@@ -4,7 +4,6 @@ import {
     Avatar,
     Body1,
     Body2,
-    Button,
     Card,
     Dialog,
     DialogActions,
@@ -25,7 +24,17 @@ import {
     Title1,
     Title3
 } from "@fluentui/react-components";
-import { ArrowResetRegular, ArrowSyncRegular, DismissRegular, Eye24Regular, EyeOff24Regular, People24Regular, PeopleRegular } from "@fluentui/react-icons";
+import {
+    ArrowClockwiseRegular,
+    ArrowResetRegular,
+    ArrowSyncRegular,
+    CircleOffRegular,
+    DismissRegular,
+    Eye24Regular,
+    EyeOff24Regular,
+    People24Regular,
+    PeopleRegular
+} from "@fluentui/react-icons";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
@@ -36,14 +45,17 @@ import {
     getAdminAssistantsApi,
     getAssistantAuditEventsApi,
     updateAssistantAdminTagsApi,
-    updateAssistantOwnersApi
+    updateAssistantOwnersApi,
+    updateAssistantStateApi
 } from "../../api/assistant-client";
 import { type AdminTag, type AssistantAuditEvent, type AssistantResponse, type AssistantState, type OwnerDetailsResponse } from "../../api/models";
 import { ApiError } from "../../api/fetch-utils";
+import { Button } from "../../ui/Button";
 import { AssistantDetailsSidebar, type AssistantCardData } from "../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
 import { AssistantInfoLinkButton } from "../../components/AssistantInfoLink";
 import { getPrimaryOwnerDetails, OwnerMetadataLink } from "../../components/OwnerMetadataLink/OwnerMetadataLink";
 import DepartmentTreeDropdown from "../../components/DepartmentTreeDropdown/DepartmentTreeDropdown";
+import { AdminAssistantStateDialog, type AdminAssistantStateTarget } from "./AdminAssistantStateDialog";
 import { UserContext } from "../layout/UserContextProvider";
 import styles from "./AdminAssistants.module.css";
 
@@ -100,6 +112,10 @@ const AdminAssistants = () => {
     const [ownerIds, setOwnerIds] = useState<string[]>([]);
     const [isSavingOwners, setIsSavingOwners] = useState(false);
     const [ownerUpdateError, setOwnerUpdateError] = useState<string | null>(null);
+    const [stateAssistant, setStateAssistant] = useState<{ assistant: AssistantResponse; targetState: AdminAssistantStateTarget } | null>(null);
+    const [isSavingState, setIsSavingState] = useState(false);
+    const [stateUpdateError, setStateUpdateError] = useState<string | null>(null);
+    const [stateConflictMessage, setStateConflictMessage] = useState<string | null>(null);
     const [auditEvents, setAuditEvents] = useState<AssistantAuditEvent[]>([]);
     const [hasMoreAuditEvents, setHasMoreAuditEvents] = useState(false);
     const [isLoadingMoreAuditEvents, setIsLoadingMoreAuditEvents] = useState(false);
@@ -221,6 +237,12 @@ const AdminAssistants = () => {
         loadAuditEvents(assistant.id);
     };
 
+    const reloadList = () => {
+        setAssistants([]);
+        setHasMore(false);
+        setRefreshKey(current => current + 1);
+    };
+
     const toggleFeatured = async (assistant: AssistantResponse) => {
         const adminTags: AdminTag[] = assistant.admin_tags.includes("featured") ? [] : ["featured"];
         setUpdatingAssistantId(assistant.id);
@@ -228,9 +250,7 @@ const AdminAssistants = () => {
         try {
             const updated = await updateAssistantAdminTagsApi(assistant.id, { admin_tags: adminTags });
             setSelectedAssistant(current => (current?.id === updated.id ? { ...current, rawData: updated } : current));
-            setAssistants([]);
-            setHasMore(false);
-            setRefreshKey(current => current + 1);
+            reloadList();
         } catch (updateError) {
             setError(
                 updateError instanceof Error ? updateError.message : t("admin.assistants.featured_update_failed", "The Featured tag could not be updated.")
@@ -281,6 +301,57 @@ const AdminAssistants = () => {
         auditRequestController.current?.abort();
         auditRequestVersion.current += 1;
         setIsDetailsOpen(false);
+    };
+
+    const openStateDialog = (assistant: AssistantResponse) => {
+        setStateAssistant({ assistant, targetState: assistant.latest_version.state === "inactive" ? "active" : "inactive" });
+        setStateUpdateError(null);
+        setStateConflictMessage(null);
+    };
+
+    const closeStateDialog = () => {
+        if (isSavingState) return;
+        setStateAssistant(null);
+        setStateUpdateError(null);
+    };
+
+    const changeAssistantState = async (reason: string) => {
+        if (!stateAssistant) return;
+        const { assistant, targetState } = stateAssistant;
+        const version = assistant.latest_version;
+        setIsSavingState(true);
+        setStateUpdateError(null);
+        setStateConflictMessage(null);
+        try {
+            const updated = await updateAssistantStateApi(assistant.id, {
+                state: targetState,
+                expected_state: version.state ?? "active",
+                version: version.version,
+                reason
+            });
+            setSelectedAssistant(current => (current?.id === updated.id ? { ...current, rawData: updated } : current));
+            setStateAssistant(null);
+            if (selectedAssistant?.id === updated.id) loadAuditEvents(updated.id);
+            // A state filter can exclude the assistant now, so the loaded page and the
+            // backend offsets no longer match. Reload the current query from the start
+            // instead of patching the card, otherwise "load more" would skip entries.
+            reloadList();
+        } catch (updateError) {
+            if (updateError instanceof ApiError && updateError.status === 403) {
+                navigate("/unauthorized");
+                return;
+            }
+            if (updateError instanceof ApiError && updateError.status === 409) {
+                setStateAssistant(null);
+                // Kept separate from the list error so the reload below does not clear it.
+                setStateConflictMessage(t("admin.assistants.state_update_conflict"));
+                reloadList();
+                return;
+            }
+            setStateUpdateError(updateError instanceof Error ? updateError.message : t("admin.assistants.state_update_failed"));
+        } finally {
+            setIsSavingState(false);
+        }
     };
 
     const handleDetailsSlotTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
@@ -484,6 +555,11 @@ const AdminAssistants = () => {
                             <MessageBarBody>{error}</MessageBarBody>
                         </MessageBar>
                     )}
+                    {stateConflictMessage && (
+                        <MessageBar intent="warning" className={styles.message}>
+                            <MessageBarBody>{stateConflictMessage}</MessageBarBody>
+                        </MessageBar>
+                    )}
                     {isLoading ? (
                         <LoadingState label={t("common.loading")} />
                     ) : assistants.length === 0 ? (
@@ -583,20 +659,35 @@ const AdminAssistants = () => {
                                                                 {t("admin.assistants.open_legal_review")}
                                                             </Button>
                                                         )}
-                                                        <Button
-                                                            appearance="secondary"
-                                                            onClick={() => void toggleFeatured(assistant)}
-                                                            disabled={updatingAssistantId === assistant.id}
-                                                        >
-                                                            {updatingAssistantId === assistant.id
-                                                                ? t("common.loading")
-                                                                : assistant.admin_tags.includes("featured")
-                                                                  ? t("admin.assistants.remove_featured", "Remove Featured")
-                                                                  : t("admin.assistants.mark_featured", "Mark as Featured")}
-                                                        </Button>
-                                                        <Button appearance="secondary" icon={<PeopleRegular />} onClick={() => openOwnerDialog(assistant)}>
-                                                            {t("admin.assistants.manage_owners", "Manage owners")}
-                                                        </Button>
+                                                        <div className={styles.cardActions}>
+                                                            <Button
+                                                                appearance="secondary"
+                                                                onClick={() => void toggleFeatured(assistant)}
+                                                                disabled={updatingAssistantId === assistant.id}
+                                                            >
+                                                                {updatingAssistantId === assistant.id
+                                                                    ? t("common.loading")
+                                                                    : assistant.admin_tags.includes("featured")
+                                                                      ? t("admin.assistants.remove_featured", "Remove Featured")
+                                                                      : t("admin.assistants.mark_featured", "Mark as Featured")}
+                                                            </Button>
+                                                            <Button appearance="secondary" icon={<PeopleRegular />} onClick={() => openOwnerDialog(assistant)}>
+                                                                {t("admin.assistants.manage_owners", "Manage owners")}
+                                                            </Button>
+                                                            {version.state !== "pending_legal_review" && (
+                                                                <Button
+                                                                    appearance="secondary"
+                                                                    tone={version.state === "inactive" ? undefined : "danger"}
+                                                                    icon={version.state === "inactive" ? <ArrowClockwiseRegular /> : <CircleOffRegular />}
+                                                                    onClick={() => openStateDialog(assistant)}
+                                                                    disabled={isSavingState}
+                                                                >
+                                                                    {version.state === "inactive"
+                                                                        ? t("admin.assistants.reactivate")
+                                                                        : t("admin.assistants.deactivate")}
+                                                                </Button>
+                                                            )}
+                                                        </div>
                                                     </Card>
                                                 );
                                             })}
@@ -694,6 +785,18 @@ const AdminAssistants = () => {
                     </DialogBody>
                 </DialogSurface>
             </Dialog>
+            {stateAssistant && (
+                <AdminAssistantStateDialog
+                    open
+                    assistantId={stateAssistant.assistant.id}
+                    assistantName={stateAssistant.assistant.latest_version.name}
+                    targetState={stateAssistant.targetState}
+                    isSaving={isSavingState}
+                    error={stateUpdateError}
+                    onClose={closeStateDialog}
+                    onConfirm={reason => void changeAssistantState(reason)}
+                />
+            )}
         </div>
     );
 };

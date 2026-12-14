@@ -101,3 +101,27 @@ it("attaches a library document from the submenu", async () => {
 
     expect(onToggleDocument).toHaveBeenCalledWith(document, true);
 });
+
+it("hides the sensitive-content submenu hint for confirmed documents", async () => {
+    const emailFinding = [{ category: "email" as const, kind: "pii" as const, confidence: "certain" as const, count: 1 }];
+    vi.mocked(listDocumentsApi).mockResolvedValue([
+        entry({
+            id: "confirmed",
+            filename: "Confirmed.docx",
+            guardrails: { sensitive_content: { findings: emailFinding, occurrences: [], confirmed_at: "2026-12-08T14:32:00.000Z" } }
+        }),
+        entry({
+            id: "unconfirmed",
+            filename: "Unconfirmed.docx",
+            guardrails: { sensitive_content: { findings: emailFinding, occurrences: [], confirmed_at: null } }
+        })
+    ]);
+    openMenu();
+
+    fireEvent.click(await screen.findByRole("menuitem", { name: "document_library.select_from_library" }));
+    const confirmedItem = await screen.findByRole("menuitemcheckbox", { name: /Confirmed\.docx/ });
+    const unconfirmedItem = screen.getByRole("menuitemcheckbox", { name: /Unconfirmed\.docx/ });
+
+    expect(confirmedItem).not.toHaveTextContent("document_library.guardrails_menu_hint");
+    expect(unconfirmedItem).toHaveTextContent("document_library.guardrails_menu_hint");
+});

@@ -480,7 +480,7 @@ const Discovery = () => {
             title={assistant.title}
             description={assistant.description}
             infoLinkHref={getAssistantInfoLink(assistant)}
-            badges={getAssistantBadges(assistant, t, isComplianceCheckEnabled)}
+            badges={getAssistantBadges(assistant, t)}
             metadataStartNode={<OwnerMetadataLink owner={getPrimaryOwnerDetails(assistant.rawData)} fallbackLabel={getMetadataFallbackLabel(assistant)} />}
             subscriberCount={assistant.subscriptions}
             isPrivate={isAssistantPrivate(assistant)}

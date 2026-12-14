@@ -66,6 +66,40 @@ ersetzt nur die `levels`-Liste dieser Dimension. Um beide Dimensionen zu leeren,
 beide Listen leer setzen. Einzelne Listeneinträge lassen sich nicht separat
 überschreiben.
 
+### Katalog-Snapshots und Änderungen
+
+Beim Start speichert der Core-Service den konfigurierten Katalog als
+unveränderlichen Snapshot. Ein Snapshot ist über die **Bedeutung** des Katalogs
+identifiziert: welche Stufen existieren, ihre `id`, ihr `value` (Rang) und ihr
+`supported`-Flag. Titel, Beschreibungen, `info_url`, Icons, Farben und die
+Listenreihenfolge sind Darstellung. Änderungen daran erzeugen keinen Snapshot,
+beeinflussen gespeicherte Klassifizierungen nicht und brauchen keine Migration.
+
+Snapshots halten gespeicherte Klassifizierungen interpretierbar: Ein Consumer
+merkt sich den Snapshot, gegen den er klassifiziert hat, und löst diesen Katalog
+später wieder auf. `/config` liefert den Katalog der laufenden Bereitstellung,
+während eines Rollouts können Replicas daher kurzzeitig unterschiedliche Labels
+anzeigen.
+
+Es gibt keinen Generationszähler und keinen Aktivierungsschritt. Die Registrierung
+ist über Replicas und Neustarts hinweg idempotent, und ein Rollback der
+Konfiguration ist ein gewöhnlicher Konfigurations-Rollback, der einen
+bestehenden Snapshot wieder auflöst.
+
+Eine neue Stufe hinzuzufügen ist additiv und macht gespeicherte Daten nie
+ungültig; der Service protokolliert die hinzugefügten IDs. Das Entfernen einer
+Stufe, die Änderung ihres Rangs oder das Außerbetriebsetzen ändert die Bedeutung
+gespeicherter Zuordnungen. Diese Fälle werden beim Start protokolliert, und
+Consumer müssen solche Zuordnungen als nicht konfiguriert bzw. nicht verfügbar
+behandeln, bis die betroffenen Daten erneut klassifiziert sind. `supported: false`
+ist dem Löschen vorzuziehen: bestehende Zuordnungen bleiben lesbar und behalten
+ihre Bedeutung, und nur neue Zuordnungen werden blockiert. Das Außerbetriebsetzen
+erhält jedoch nicht die Anhängbarkeit: Ein Dokument, dessen **endgültige**
+Klassifizierung eine außer Betrieb gesetzte Stufe verwendet, wird bis zur
+Neuklassifizierung durch die besitzende Person unanhängbar. Prüfen Sie daher vor
+dem Außerbetriebsetzen einer Stufe die betroffenen Dokumente. Eine Stufen-ID erst
+löschen, wenn keine gespeicherte Zuordnung sie mehr referenziert.
+
 ## Eigenschaften einer Stufe
 
 | Feld          | Erforderlich | Beschreibung                                                                                                                                                                            |
@@ -125,19 +159,31 @@ tolerieren.
   Icon, Farbe und Listenreihenfolge können sich ändern, ohne gespeicherte Daten
   zu beeinflussen.
 - `value` ist der **Rang**. Er bestimmt Sortierung und Vergleiche wie "dieses
-  Tool darf Daten bis Stufe X erhalten". Werte müssen eindeutig sein und dürfen
-  nie für eine andere Bedeutung wiederverwendet werden, auch nicht nach dem
-  Außerbetriebsetzen einer Stufe.
-- Eine Neunummerierung verschiebt den Rang gespeicherter Stufenwerte. Nur mit
-  einer Datenmigration durchführen, wenn gespeicherte Werte existieren.
+  Tool darf Daten bis Stufe X erhalten". Den Rang einer bestehenden Stufen-ID
+  nie ändern: für einen anderen Rang eine neue ID anlegen, denn gespeicherte
+  Zuordnungen behalten ihre Bedeutung nur bei stabilem Rang. Werte müssen
+  eindeutig sein und dürfen nie für eine andere Bedeutung wiederverwendet
+  werden, auch nicht nach dem Außerbetriebsetzen einer Stufe.
 - Das Entfernen einer Stufe hinterlässt gespeicherte Zuordnungen mit einer `id`,
   die nicht mehr im Katalog steht. Clients müssen solche Werte als "nicht
   konfiguriert" anzeigen und dürfen nicht auf eine andere Stufe zurückfallen.
   `supported: false` ist dem Löschen vorzuziehen.
 
 `supported: false` hält eine Stufe für bestehende Zuordnungen lesbar, schließt
-sie aber von neuen Zuordnungen und von Verarbeitung aus, die eine ausdrücklich
-freigegebene Stufe voraussetzt.
+sie aber von neuen endgültigen Zuordnungen und von Verarbeitung aus, die eine
+ausdrücklich freigegebene Stufe voraussetzt. Bei Dokumenten darf eine nicht
+unterstützte personenbezogene Ausgangsstufe für die Prüfung ausgewählt werden,
+damit die besitzende Person die Daten entfernen kann. Parser und temporärer
+Prüfspeicher müssen für alle konfigurierten personenbezogenen Ausgangsstufen
+freigegeben sein; siehe [Dokumentklassifizierung](./documents.md#dokumentklassifizierung).
+
+Entfernen, Umrangieren oder Außerbetriebsetzen einer Vertraulichkeitsstufe macht
+betroffene Dokumente bis zur Neuklassifizierung durch die besitzende Person
+unanhängbar. Die Neuklassifizierung erfolgt über eine neue Prüfung mit einer
+unterstützten Ersatzstufe; ein administrativer Override existiert nicht, und ein
+nicht anhängbares Dokument ist kein Datenverlust. Bereiten Sie solche
+Katalogänderungen daher vor und prüfen Sie vorab, welche Dokumente betroffen
+sind; siehe [Dokumentklassifizierung](./documents.md#dokumentklassifizierung).
 
 ## Assistant-Service
 

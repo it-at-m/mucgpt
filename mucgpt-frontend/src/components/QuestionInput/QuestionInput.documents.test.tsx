@@ -13,10 +13,11 @@ import {
     uploadDocumentApi
 } from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
-import type { DocumentLibraryEntry, DocumentMetadata } from "../../api/models";
+import type { Classifications, DocumentLibraryEntry, DocumentMetadata } from "../../api/models";
 import { DEFAULT_APP_CONFIG } from "../../constants";
 import { ConfigContext } from "../../context/ConfigContext";
 import type { ChatDocument, LibraryChatDocument } from "../ChatDocuments/documentSelection";
+import { GlobalToastProvider, useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 import { QuestionInput } from "./QuestionInput";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -63,23 +64,42 @@ const attached = ({ status = "ready", usedInChat = false }: { status?: "ready" |
 
 const onSend = vi.fn();
 
-const Harness = ({ initialData = [], conversationKey }: { initialData?: ChatDocument[]; conversationKey?: string }) => {
+const ToastProbe = () => (
+    <ul aria-label="toasts">
+        {useGlobalToastContext().toasts.map(toast => (
+            <li key={toast.id}>{`${toast.type}: ${toast.title} ${toast.message ?? ""}`}</li>
+        ))}
+    </ul>
+);
+
+const Harness = ({
+    initialData = [],
+    conversationKey,
+    classifications
+}: {
+    initialData?: ChatDocument[];
+    conversationKey?: string;
+    classifications?: Classifications;
+}) => {
     const [question, setQuestion] = useState("Frage");
     const [data, setData] = useState(initialData);
     return (
-        <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, document_processing_enabled: true }}>
-            <QuestionInput
-                onSend={onSend}
-                disabled={false}
-                question={question}
-                setQuestion={setQuestion}
-                selectedTools={[]}
-                documents={data}
-                setDocuments={setData}
-                usageConversationKey={conversationKey}
-                transcriptionDisabled
-                hideDisclaimer
-            />
+        <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, document_processing_enabled: true, classifications }}>
+            <GlobalToastProvider>
+                <ToastProbe />
+                <QuestionInput
+                    onSend={onSend}
+                    disabled={false}
+                    question={question}
+                    setQuestion={setQuestion}
+                    selectedTools={[]}
+                    documents={data}
+                    setDocuments={setData}
+                    usageConversationKey={conversationKey}
+                    transcriptionDisabled
+                    hideDisclaimer
+                />
+            </GlobalToastProvider>
         </ConfigContext.Provider>
     );
 };
@@ -102,7 +122,7 @@ const flaggedUpload = (): DocumentMetadata =>
             sensitive_content: {
                 findings: [{ category: "iban", kind: "pii", confidence: "certain", count: 2 }],
                 occurrences: [],
-                confirmed_at: null
+                confirmed_at: "2026-11-02T10:00:00.000Z"
             }
         }
     }) as DocumentMetadata;
@@ -138,20 +158,23 @@ describe("QuestionInput sensitive documents", () => {
         dropFiles([new File(["text"], "Antrag.txt")]);
         const dialog = await screen.findByRole("dialog");
         if (confirm) {
-            fireEvent.click(within(dialog).getByRole("radio", { name: "document_library.review_accept" }));
-            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_apply_decisions" }));
-            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_confirm" }));
+            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_accept_short" }));
+            fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_confirm" }));
         } else {
             fireEvent.click(within(dialog).getByRole("button", { name: "document_library.review_later" }));
-            fireEvent.click(await within(dialog).findByRole("button", { name: "document_library.review_later_confirm" }));
         }
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-        await waitFor(() => expect(Boolean(screen.queryByText("document_library.guardrails_badge"))).toBe(confirm));
+        await waitFor(() => expect(Boolean(screen.queryByText("Antrag.txt"))).toBe(confirm));
+        expect(screen.queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
         expect(confirmDocumentReviewApi).toHaveBeenCalledTimes(confirm ? 1 : 0);
         expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
         if (!confirm) {
             expect(screen.queryByText("Antrag.txt")).not.toBeInTheDocument();
-            expect(announce).toHaveBeenCalledWith("document_library.review_deferred_to_library", { polite: true });
+            expect(
+                within(screen.getByRole("list", { name: "toasts" })).getByText(
+                    "info: document_library.review_deferred_title document_library.review_deferred_message"
+                )
+            ).toBeInTheDocument();
         }
     });
 
@@ -193,7 +216,7 @@ describe("QuestionInput sensitive documents", () => {
         expect(startDocumentReviewApi).toHaveBeenNthCalledWith(2, "pending-document");
     });
 
-    it("allows a saved flagged document in a second chat and exposes badge details on focus", async () => {
+    it("allows a saved confirmed document in a second chat without showing a warning badge", () => {
         render(
             <Harness
                 conversationKey="second"
@@ -202,10 +225,20 @@ describe("QuestionInput sensitive documents", () => {
         );
         expect(sendButton()).toBeEnabled();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(screen.queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
+    });
+
+    it("exposes badge details on focus when sensitive findings are unconfirmed", () => {
+        render(
+            <Harness
+                conversationKey="second"
+                initialData={[{ ...attached(), status: "ready", confirmed: false, sensitiveFindings: flaggedUpload().guardrails.sensitive_content.findings! }]}
+            />
+        );
         const badge = screen.getByText("document_library.guardrails_badge");
         badge.focus();
         expect(badge).toHaveFocus();
-        expect(badge).toHaveTextContent("document_library.guardrails_badge_confirmed");
+        expect(badge).toHaveTextContent("document_library.guardrails_badge_hint");
     });
 
     it("shows no warning for clean documents", () => {
@@ -529,5 +562,58 @@ describe("QuestionInput documents", () => {
 
         expect(screen.queryByText("document_library.duplicate_title")).not.toBeInTheDocument();
         expect(uploadDocumentApi).not.toHaveBeenCalled();
+    });
+
+    it("shows a pending chip during classification lookup, ignores rapid duplicate drops, and clears it on cancel", async () => {
+        const classifications: Classifications = {
+            confidentiality: { levels: [{ id: "public", value: 0, title: "Public", supported: true }] },
+            personal_data: { levels: [] }
+        };
+        let finishList: (documents: DocumentLibraryEntry[]) => void = () => {};
+        vi.mocked(listDocumentsApi).mockReturnValue(new Promise(resolve => (finishList = resolve)));
+        render(<Harness classifications={classifications} />);
+
+        const file = new File(["hello"], "Report.txt", { type: "text/plain", lastModified: 100 });
+        dropFiles([file]);
+        dropFiles([new File(["hello"], "Report.txt", { type: "text/plain", lastModified: 100 })]);
+
+        expect(screen.getAllByText("Report.txt")).toHaveLength(1);
+        expect(screen.getByText("document_library.chip_processing")).toBeInTheDocument();
+        expect(sendButton()).toBeDisabled();
+        expect(listDocumentsApi).toHaveBeenCalledTimes(1);
+
+        await act(async () => finishList([]));
+
+        const dialog = await screen.findByRole("dialog");
+        // Cancel closes the dialog, removes the pending chip, and allows dropping the same file again.
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.queryByText("Report.txt")).not.toBeInTheDocument();
+        expect(sendButton()).toBeEnabled();
+
+        vi.mocked(listDocumentsApi).mockResolvedValueOnce([]);
+        dropFiles([file]);
+        expect(listDocumentsApi).toHaveBeenCalledTimes(2);
+        expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("replaces the pending chip in-place after classification upload completes", async () => {
+        const classifications: Classifications = {
+            confidentiality: { levels: [{ id: "public", value: 0, title: "Public", supported: true }] },
+            personal_data: { levels: [] }
+        };
+        vi.mocked(uploadDocumentApi).mockResolvedValue(libraryEntry({ id: "doc-classified", filename: "Brief.txt" }) as DocumentMetadata);
+        render(<Harness classifications={classifications} />);
+
+        dropFiles([new File(["hello"], "Brief.txt", { type: "text/plain", lastModified: 200 })]);
+
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("radio", { name: "Public" }));
+        fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
+
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.getAllByText("Brief.txt")).toHaveLength(1);
+        expect(screen.queryByText("document_library.chip_processing")).not.toBeInTheDocument();
+        expect(sendButton()).toBeEnabled();
     });
 });

@@ -42,6 +42,8 @@ Tool selections are still stored by tool name, while users select MCP tools by g
 
 Administrators can inspect configured sources and their discovered tool names with `GET /api/backend/v1/admin/mcp/sources` (direct core-service URL: `/api/v1/admin/mcp/sources`). The response includes tools excluded by `allowed_tools`, their permitted state, and explicitly configured allowlist entries not present in discovery. It is read-only and does not change policies. Discovery is performed for the requesting administrator; a source that forwards user tokens may advertise a different inventory for another user. A source marked `unavailable` could not be confirmed in the returned discovery data, while `available` with no tools is a successful empty inventory. Admin inventory metadata uses a separate Redis cache namespace from ordinary tool loading.
 
+The core database now has internal storage for persistent administrator selections, but runtime enforcement and a write interface are not part of this release yet. Stored rows do not affect tool availability until those are introduced.
+
 ## Authentication
 
 Source credentials are configured per MCP source:

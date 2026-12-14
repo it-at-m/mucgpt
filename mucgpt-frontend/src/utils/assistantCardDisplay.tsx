@@ -5,8 +5,7 @@ import type { DiscoveryCardBadge } from "../components/DiscoveryCard";
 
 export const getAssistantBadges = (
     assistant: Pick<AssistantCardData, "rawData" | "isLocalAssistant" | "isDeletedSnapshot">,
-    t: TFunction,
-    isComplianceCheckEnabled?: boolean
+    t: TFunction
 ): DiscoveryCardBadge[] => {
     const badges: DiscoveryCardBadge[] = [];
     const adminTags = "admin_tags" in assistant.rawData ? assistant.rawData.admin_tags || [] : [];
@@ -21,13 +20,15 @@ export const getAssistantBadges = (
         });
     }
 
-    if (isComplianceCheckEnabled && assistantState === "pending_legal_review") {
+    // A deactivated version is unavailable for use regardless of the compliance
+    // feature flag, so its badge must not depend on the flag either.
+    if (assistantState === "pending_legal_review") {
         badges.push({
             label: t("components.community_assistants.pending_review_badge"),
             icon: <Clock16Regular aria-hidden="true" />,
             tone: "warning"
         });
-    } else if (isComplianceCheckEnabled && assistantState === "inactive") {
+    } else if (assistantState === "inactive") {
         badges.push({
             label: t("components.community_assistants.inactive_badge"),
             icon: <CircleOff16Regular aria-hidden="true" />,

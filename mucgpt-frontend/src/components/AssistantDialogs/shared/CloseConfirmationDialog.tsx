@@ -7,12 +7,18 @@ interface CloseConfirmationDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onConfirmClose: () => void;
+    /** Called when the dialog is dismissed without confirming (cancel button, Escape or backdrop). */
+    onCancel?: () => void;
     /** Override the dialog title. Defaults to the "close dialog" i18n string. */
     title?: string;
     /** Override the dialog body text. Defaults to the "close dialog" i18n string. */
     message?: string;
     /** Override the confirm button label. Defaults to `common.close`. */
     confirmLabel?: string;
+    /** Override the cancel button label. Defaults to `common.cancel`. */
+    cancelLabel?: string;
+    /** Button focused when the dialog opens. Use "cancel" when confirming discards work. */
+    initialFocus?: "confirm" | "cancel";
     /** Disable the confirm button (e.g. while an action is in flight). */
     confirmDisabled?: boolean;
     /** Render the confirm action with destructive styling. */
@@ -28,9 +34,12 @@ export const CloseConfirmationDialog = ({
     open,
     onOpenChange,
     onConfirmClose,
+    onCancel,
     title,
     message,
     confirmLabel,
+    cancelLabel,
+    initialFocus = "confirm",
     confirmDisabled,
     confirmIntent = "default",
     secondaryAction
@@ -38,8 +47,9 @@ export const CloseConfirmationDialog = ({
     const { t } = useTranslation();
 
     const handleCancel = useCallback(() => {
+        onCancel?.();
         onOpenChange(false);
-    }, [onOpenChange]);
+    }, [onCancel, onOpenChange]);
 
     const handleSecondaryAction = useCallback(() => {
         onOpenChange(false);
@@ -56,26 +66,34 @@ export const CloseConfirmationDialog = ({
     }, [confirmDisabled, onOpenChange, onConfirmClose]);
 
     const confirmButtonRef = useRef<HTMLButtonElement>(null);
+    const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
         if (open) {
             // Kleines Timeout stellt sicher, dass das Dialog-Rendering abgeschlossen ist
             const timer = setTimeout(() => {
-                confirmButtonRef.current?.focus();
+                (initialFocus === "cancel" ? cancelButtonRef : confirmButtonRef).current?.focus();
             }, 50);
             return () => clearTimeout(timer);
         }
-    }, [open]);
+    }, [open, initialFocus]);
 
     return (
-        <Dialog open={open} onOpenChange={(_event, data) => onOpenChange(data.open)} inertTrapFocus>
+        <Dialog
+            open={open}
+            onOpenChange={(_event, data) => {
+                if (!data.open) onCancel?.();
+                onOpenChange(data.open);
+            }}
+            inertTrapFocus
+        >
             <DialogSurface>
                 <DialogBody>
                     <DialogTitle>{title ?? t("components.assistant_editor.discard_title")}</DialogTitle>
                     <DialogContent>{message ?? t("components.assistant_editor.discard_message")}</DialogContent>
                     <DialogActions>
-                        <Button appearance="secondary" onClick={handleCancel}>
-                            {t("common.cancel")}
+                        <Button ref={cancelButtonRef} appearance="secondary" onClick={handleCancel}>
+                            {cancelLabel ?? t("common.cancel")}
                         </Button>
                         {secondaryAction && (
                             <Button appearance="secondary" onClick={handleSecondaryAction}>

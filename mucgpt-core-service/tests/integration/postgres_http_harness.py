@@ -30,6 +30,7 @@ from api.routers import chat_router, document_router
 from config.model_provider import ModelRegistry, ModelsConfigurationException
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
+from core.classification_policy import register_catalog, reset_registered_catalog
 from core.persistance_helpers import PersistanceHelpers
 from core.virtual_file_system_helper import FileStoreManager
 from database.document_catalog import DocumentCatalogManager
@@ -149,15 +150,25 @@ class PostgresHttpHarness:
         }
 
     async def upload_document(
-        self, filename: str = "example.txt", content: bytes = b"source"
+        self,
+        filename: str = "example.txt",
+        content: bytes = b"source",
+        *,
+        classifications: dict[str, str] | None = None,
     ) -> httpx.Response:
         """Upload a multipart document through the production document router."""
         return await self.client.post(
             "/v1/documents",
             files={"file": (filename, content, "text/plain")},
+            data=classifications or {},
         )
 
-    async def confirm_document_upload(self, upload: httpx.Response) -> httpx.Response:
+    async def confirm_document_upload(
+        self,
+        upload: httpx.Response,
+        *,
+        final_classifications: dict[str, str] | None = None,
+    ) -> httpx.Response:
         """Confirm every finding to publish an upload for unrelated lifecycle tests."""
         if upload.status_code != 202:
             return upload
@@ -183,15 +194,23 @@ class PostgresHttpHarness:
             revision = decisions.json()["revision"]
         return await self.client.post(
             f"/v1/documents/{document_id}/review/confirm",
-            json={"revision": revision},
+            json={"revision": revision, **(final_classifications or {})},
         )
 
     async def upload_confirmed_document(
-        self, filename: str = "example.txt", content: bytes = b"source"
+        self,
+        filename: str = "example.txt",
+        content: bytes = b"source",
+        *,
+        classifications: dict[str, str] | None = None,
+        final_classifications: dict[str, str] | None = None,
     ) -> httpx.Response:
         """Upload and owner-confirm extracted text for tests that need a ready file."""
         return await self.confirm_document_upload(
-            await self.upload_document(filename, content)
+            await self.upload_document(
+                filename, content, classifications=classifications
+            ),
+            final_classifications=final_classifications,
         )
 
     async def chat_events(self, body: dict[str, Any]) -> list[dict[str, Any]]:
@@ -307,6 +326,9 @@ async def postgres_http_harness(
             await PersistanceHelpers.init(database.settings)
             await FileStoreManager.init(database.settings)
             await DocumentCatalogManager.init(database.settings)
+            await register_catalog(
+                DocumentCatalogManager.get_session_factory(), database.settings
+            )
 
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://testserver"
@@ -332,6 +354,7 @@ async def postgres_http_harness(
             # Match production shutdown order: catalog sessions may be in
             # document cleanup paths, then the document store, then chat state.
             cleanup_errors: list[BaseException] = []
+            reset_registered_catalog()
             for close in (
                 DocumentCatalogManager.close,
                 FileStoreManager.close,

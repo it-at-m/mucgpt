@@ -64,6 +64,46 @@ section: `{}` keeps every configured level, and a dimension key replaces only
 that dimension's `levels` list. To clear both dimensions, set both lists to
 empty. Individual list entries cannot be overridden separately.
 
+### Catalog snapshots and change handling
+
+At startup the core service stores the configured catalog as an immutable
+snapshot. A snapshot is identified by the catalog's **meaning**: which levels
+exist, their `id`, their `value` (rank) and their `supported` flag. Titles,
+descriptions, `info_url`, icons, colors and the list order are presentation.
+Changing them does not create a snapshot, never affects stored classifications
+and needs no migration.
+
+Snapshots keep stored classifications interpretable: a consumer records the
+snapshot it classified against and resolves that catalog later. `/config`
+serves the catalog of the running deployment, so a rollout may briefly show
+different labels on different replicas.
+
+There is no generation counter and no activation step. Registration is
+idempotent across replicas and restarts, and rolling back the configuration is
+an ordinary configuration rollback that resolves an existing snapshot again.
+
+Adding a level is additive and never invalidates stored data; the service logs
+the added ids. Removing a level, changing its rank or retiring it changes what
+stored assignments mean. Those cases are logged at startup, and consumers must
+treat such assignments as unconfigured or unavailable until the affected data is
+classified again. Documents whose **final** classification uses a removed,
+retired or re-ranked level become unavailable for attachment; historical
+snapshots stay available and the service never substitutes another level. The
+owning user reclassifies such a document by starting a new review and selecting
+a supported replacement, which is recorded with the active snapshot; see
+[Document classification](./documents.md#document-classification). Until then
+the document stays stored but unattachable. Consequently, prepare a catalog
+change before rolling it out: check which documents a removal, retirement or
+rank change affects, because they need an owner review afterwards. The service
+offers no administrative override, and an unattachable document must not be
+mistaken for data loss. Prefer `supported: false` over deleting a level:
+existing assignments stay readable and keep their meaning, and only new
+assignments are blocked. Retirement does not preserve attachment eligibility: a
+document whose **final** classification uses a retired level becomes
+unattachable until its owner reclassifies it, so check affected documents before
+retiring a level. Delete the level id only once no stored assignment references
+it.
+
 ## Level properties
 
 | Field         | Required | Description                                                                                                                                                                  |
@@ -121,17 +161,20 @@ Clients must treat the field as optional and tolerate empty level lists.
   reference a level by `id`. Titles, descriptions, icons, colors and the list
   order can change without affecting stored data.
 - `value` is the **rank**. It defines ordering and comparisons such as "this
-  tool may receive data up to level X". Values must be unique and must never be
-  reused for a different meaning, even after a level is retired.
-- Renumbering shifts the rank of persisted level values. Only do it with a data
-  migration if stored values exist.
+  tool may receive data up to level X". Never change the rank of an existing
+  level ID: create a new ID for a different rank, because stored assignments
+  keep their meaning only while the rank stays stable. Values must be unique and
+  must never be reused for a different meaning, even after a level is retired.
 - Removing a level leaves stored assignments pointing at an `id` no longer in
   the catalog. Clients must render such values as unconfigured instead of
   falling back to another level. Prefer `supported: false` over deletion.
 
 `supported: false` keeps a level readable for existing assignments but excludes
-it from new assignments and from processing that requires an explicitly approved
-level.
+it from new final assignments and from processing that requires an explicitly
+approved level. Document uploads are an exception: an unsupported personal-data
+source level may be selected so the owner can remove that data during review.
+The parser and temporary review storage must be approved for every configured
+personal-data source level; see [Document classification](./documents.md#document-classification).
 
 ## Assistant service
 

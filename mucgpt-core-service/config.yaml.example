@@ -340,6 +340,7 @@ mcp:
       # group: "Wissensdatenbank"  # optional: group for all tools of this server (default: the source id)
       # require_approval: false  # optional: the user confirms each call before it is sent (default: false)
       # data_classification: "public"  # optional: highest data level the tools may receive: public | internal | confidential (default: public)
+      # allowed_tools: ["search", "fetch"]  # optional: exact MCP tool names; omitted/null allows all, [] disables this source
       # run_limit: 4  # optional: per-tool calls per turn; default is 10; null = unlimited
        # overrides:  # optional: customize metadata and call limits for a discovered tool name
        #   - name: "searchConfluenceUsingCql"

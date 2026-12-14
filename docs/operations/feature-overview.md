@@ -41,6 +41,7 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 | Setting                                | Service | Default                          | What it controls                             | Details         |
 | -------------------------------------- | ------- | -------------------------------- | -------------------------------------------- | --------------- |
 | `mcp.sources`, `mcp.cache_ttl`         | core    | no sources / 12 h                | external MCP tool servers and tool cache     | [MCP](./mcp.md) |
+| `mcp.sources.*.allowed_tools`           | core    | all discovered tools             | permitted MCP tool names per source           | [MCP](./mcp.md) |
 | `mcp.sources.*.run_limit`, `overrides` | core    | 10 calls per user turn, per tool | MCP tool call budgets                        | [MCP](./mcp.md) |
 | `models[].deep_agent.*`                | core    | per model; `read_file`/`grep` 20 | Deep Agents built-in tools and their budgets | [MCP](./mcp.md) |
 

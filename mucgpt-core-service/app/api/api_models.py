@@ -643,6 +643,31 @@ class ToolListResponse(BaseModel):
     )
 
 
+class AdminMCPToolInfo(BaseModel):
+    """Discovered MCP tool metadata and its deployment allowlist state."""
+
+    name: str
+    description: str
+    permitted: bool
+
+
+class AdminMCPSourceInfo(BaseModel):
+    """Read-only inventory for one configured MCP source."""
+
+    id: str
+    display_name: str | None
+    discovery_status: Literal["available", "unavailable"]
+    allowlist_configured: bool
+    tools: list[AdminMCPToolInfo]
+    missing_allowed_tools: list[str] | None
+
+
+class AdminMCPSourceListResponse(BaseModel):
+    """MCP inventory response returned to administrators."""
+
+    sources: list[AdminMCPSourceInfo]
+
+
 class AssistantDraftRequest(BaseModel):
     """Request model for generating an assistant draft from a prompt seed.
 

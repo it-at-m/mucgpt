@@ -189,14 +189,14 @@ export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next
     const appliedGroups = typedMarkers ? redactionGroups : legacyRedactionGroups;
 
     const acceptedCounts = new Map<string, number>();
+    const markerLengths = appliedGroups.map(group => (genericMarkers ? GENERIC_REDACTION_TEXT.length : redactionMarker(group.categories).length));
     previous.occurrences.forEach((occurrence, index) => {
         if (decisions[index] !== "accept") return;
         let adjustedStart = occurrence.start;
-        for (const group of appliedGroups) {
+        for (const [groupIndex, group] of appliedGroups.entries()) {
             if (group.start < occurrence.end && group.end > occurrence.start) return;
             if (group.end <= occurrence.start) {
-                const markerLength = genericMarkers ? GENERIC_REDACTION_TEXT.length : redactionMarker(group.categories).length;
-                adjustedStart += markerLength - (group.end - group.start);
+                adjustedStart += markerLengths[groupIndex] - (group.end - group.start);
             }
         }
         const key = `${adjustedStart}:${getOccurrenceKey(previousCharacters, occurrence)}`;

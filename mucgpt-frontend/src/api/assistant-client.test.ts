@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     createCommunityAssistantApi,
     deleteCommunityAssistantApi,
-    duplicateCommunityAssistantApi,
     getAdminAssistantsApi,
     getAllCommunityAssistantsApi,
     getAssistantAuditEventsApi,
@@ -144,14 +143,6 @@ describe("request shapes", () => {
         expect(url).toBe("/api/assistant/create");
         expect(init?.method).toBe("POST");
         expect(JSON.parse(String(init?.body))).toEqual(input);
-    });
-
-    it("duplicates an assistant via POST without body", async () => {
-        await duplicateCommunityAssistantApi("a-9");
-        const [url, init] = lastCall();
-        expect(url).toBe("/api/assistant/a-9/duplicate");
-        expect(init?.method).toBe("POST");
-        expect(init?.body).toBeUndefined();
     });
 
     it("reads, updates and deletes community assistants", async () => {

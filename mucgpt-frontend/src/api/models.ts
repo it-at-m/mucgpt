@@ -240,6 +240,8 @@ export interface ApplicationConfig {
     canvas_content_max_chars: number;
     /** Maximum canvas editor input length (characters). */
     canvas_editor_max_chars: number;
+    /** Maximum size in bytes of a single canvas image the export embeds; oversized images degrade to their description. */
+    canvas_export_image_max_bytes: number;
     /** HTML tag names allowed inside canvas markdown (e.g. "u"); everything else is escaped to literal text by the canvas sanitizer. */
     canvas_allowed_html_tags: string[];
     /** Glob-style host patterns ('*' matches any character sequence, everything else is literal) whose links render clickable without URL sanitization (full match on the URL hostname). Other links lose query string, fragment and userinfo but stay clickable. */

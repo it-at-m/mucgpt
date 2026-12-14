@@ -1,0 +1,145 @@
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
+
+const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? "http://localhost:9000";
+
+const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument hoch";
+
+type SendTarget = Page | Locator;
+
+function resolveComposer(target: SendTarget): Locator {
+  // Playwright exports Page/Locator only as types, so instanceof is impossible
+  // with the public API; structural check: only Page has goto().
+  return "goto" in target ? target.getByPlaceholder(COMPOSER_PLACEHOLDER) : target;
+}
+
+type MockStep = { text?: string; toolCall?: { name: string; args: object } };
+type MockAnswer = string | { reply?: string; toolCall?: { name: string; args: object } };
+
+type StructuredDecision = { decision: "new_title" | "keep_title"; title: string | null };
+
+function toSteps(answer: MockAnswer): MockStep[] {
+  if (typeof answer === "string") return [{ text: answer }];
+  const steps: MockStep[] = [];
+  if (answer.toolCall) steps.push({ toolCall: answer.toolCall });
+  steps.push({ text: answer.reply ?? "" });
+  return steps;
+}
+
+/**
+ * Builds a title that passes the core's validation (max 4 words, 48 chars):
+ * the short ID first, then at most the first 2 words of the requested title.
+ * The short ID is the identifier tests assert on; trailing title text may be
+ * truncated or normalized by the core.
+ */
+function buildTitle(shortId: string, title: string): StructuredDecision {
+  return {
+    decision: "new_title",
+    title: [shortId, ...title.split(/\s+/).slice(0, 2)].join(" "),
+  };
+}
+
+/**
+ * Mock-LLM client for the fake-llm compose service. Answers are registered
+ * per question under a random UUID that gets embedded into the sent chat
+ * message, so parallel tests cannot influence each other. Background model
+ * calls (compliance checks, drafts) are answered by request shape and need
+ * no registration; chat titles are keyed to the chat turn's token via
+ * expectChatTurn or expectChatTitle.
+ */
+class FakeLLM {
+  readonly #tokens = new Map<string, string>();
+
+  async #register(body: object): Promise<void> {
+    const response = await fetch(`${FAKE_LLM_URL}/admin/scenarios`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(response.ok, `fake-llm scenario registration failed: ${response.status}`).toBe(true);
+  }
+
+  async expectReply(question: string, answer: MockAnswer): Promise<void> {
+    const token = crypto.randomUUID();
+    await this.#register({ token, steps: toSteps(answer) });
+    this.#tokens.set(question, token);
+  }
+
+  /**
+   * Registers the chat turn with an atomic token: answer steps and the next
+   * generated title land under the same UUID, so a title always applies to
+   * exactly the turn that sent its message. Without a `title`, the turn
+   * keeps the current chat title (an explicit decision that also prevents
+   * the next unregistered title turn from replaying this turn's steps).
+   * Returns the turn's short ID for chat-list assertions.
+   */
+  async expectChatTurn(question: string, turn: { answer: MockAnswer; title?: string | null }): Promise<string | undefined> {
+    const token = crypto.randomUUID();
+    const shortId = token.slice(0, 8);
+    const decision: StructuredDecision = turn.title
+      ? buildTitle(shortId, turn.title)
+      : { decision: "keep_title", title: null };
+    await this.#register({
+      token,
+      steps: toSteps(turn.answer),
+      structured: decision,
+    });
+    this.#tokens.set(question, token);
+    return turn.title ? shortId : undefined;
+  }
+
+  async expectChatTitle(question: string, title: string): Promise<string> {
+    const token = this.#tokens.get(question);
+    if (!token) throw new Error(`no chat turn registered for question: ${question} (call expectReply first)`);
+    await this.#register({ token, structured: buildTitle(token.slice(0, 8), title) });
+    return token.slice(0, 8);
+  }
+
+  /**
+   * Registers the parsed JSON for a tokenless structured-output call keyed
+   * by the langchain schema name (e.g. compliance checks from the assistant
+   * editor). Any structured call whose schema matches gets these args.
+   * Registrations are global to the mock server, so register and use them
+   * within a single test.
+   */
+  async expectStructured(schemaName: string, args: object): Promise<void> {
+    await this.#register({ name: schemaName, structured: args });
+  }
+
+  /**
+   * Prepares a compliance-screened prompt: the returned string embeds a
+   * turn token, and the mock answers every structured compliance call whose
+   * messages contain that token with the given decision (keyed like chat
+   * titles, so parallel tests stay isolated). The test places the returned
+   * string into the relevant UI field (e.g. the assistant's system prompt)
+   * and triggers the check itself; the helper knows nothing about the flow
+   * around it.
+   */
+  async expectCompliance(description: string, decision: "passed" | "high_risk_detected"): Promise<string> {
+    const token = crypto.randomUUID();
+    await this.#register({ token, structured: { verdict: decision } });
+    return `${description} (mock: ${token})`;
+  }
+
+  async send(target: SendTarget, question: string): Promise<void> {
+    const token = this.#tokens.get(question);
+    if (!token) throw new Error(`no answer registered for question: ${question}`);
+    const composer = resolveComposer(target);
+    // The token goes first: the title prompt truncates the question after
+    // 2000 characters and would cut a trailing token off a long question.
+    await composer.fill(`(mock: ${token}) ${question}`);
+    await composer.press("Enter");
+  }
+
+  async ask(target: SendTarget, question: string, answer: MockAnswer): Promise<void> {
+    await this.expectReply(question, answer);
+    await this.send(target, question);
+  }
+}
+
+export const test = base.extend<{ llm: FakeLLM }>({
+  llm: async ({}, use) => {
+    await use(new FakeLLM());
+  },
+});
+
+export { expect };

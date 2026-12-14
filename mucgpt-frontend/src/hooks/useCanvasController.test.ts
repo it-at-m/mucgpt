@@ -1447,7 +1447,8 @@ describe("agent change review", () => {
     it("reviews a paragraph edit that introduces an image and keeps the image on accept and reject", () => {
         const harness = renderController();
         harness.render(undefined);
-        const image = "![Bild](<https://example.com/bild.png>)";
+        // The serializer emits bare destinations for URLs that need no wrapping.
+        const image = "![Bild](https://example.com/bild.png)";
 
         runCanvasTurn(harness, "Ein Paragraf ohne Bild.", "Ein Paragraf mit ![Bild](https://example.com/bild.png) im Text.");
         // The image makes the paragraph non-inline-diffable: one whole-block decision.

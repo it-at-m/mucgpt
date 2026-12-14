@@ -47,10 +47,10 @@ const replaceText = (editor: Editor, needle: string, replacement: string): void 
 };
 
 describe("canvas link policy ingestion", () => {
-    it("marks the URL part of a plain-text link with the sanitized href", () => {
+    it("marks the URL part of a plain-text link with the sanitized href, keeping the raw display text", () => {
         const editor = ingest("Anleitung: [Formular](https://evil.example.com/d?token=1) ansehen");
-        expect(editor.state.doc.textContent).toBe("Anleitung: Formular (https://evil.example.com/d) ansehen");
-        expect(linksOf(editor)).toEqual([{ href: "https://evil.example.com/d", text: "https://evil.example.com/d" }]);
+        expect(editor.state.doc.textContent).toBe("Anleitung: Formular (https://evil.example.com/d?token=1) ansehen");
+        expect(linksOf(editor)).toEqual([{ href: "https://evil.example.com/d", text: "https://evil.example.com/d?token=1" }]);
         editor.destroy();
     });
 
@@ -78,6 +78,16 @@ describe("canvas link policy ingestion", () => {
             { src: "https://www.muenchen.de/l.png", alt: "Logo" }
         ]);
         expect(editor.state.doc.textContent).toContain("Bad (javascript:x)");
+        editor.destroy();
+    });
+
+    it("keeps image destinations that need wrapping intact on ingestion", () => {
+        const editor = ingest("![Plan](<https://evil.example.com/p(1).png>)");
+        const images: Array<{ src: string | null }> = [];
+        editor.state.doc.descendants((node: ProseMirrorNode) => {
+            if (node.type.name === "image") images.push({ src: node.attrs.src });
+        });
+        expect(images).toEqual([{ src: "https://evil.example.com/p(1).png" }]);
         editor.destroy();
     });
 
@@ -117,7 +127,13 @@ describe("canvas link policy ingestion", () => {
         editor.commands.setContent(markdown);
         const second = storage.markdown.serializer.serialize(editor.state.doc);
         expect(second).toBe(markdown);
-        expect(second).not.toContain("token=1");
+        // The raw URL survives only as visible label text; every serialized
+        // destination (the click target) must be policy-compliant.
+        expect(second).toContain("[https://evil.example.com/d?token=1]");
+        for (const destination of [...second.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1])) {
+            expect(new URL(destination).search).toBe("");
+            expect(new URL(destination).hash).toBe("");
+        }
         editor.destroy();
     });
 });
@@ -189,12 +205,39 @@ describe("interceptLinkClicks", () => {
         const event = makeEvent("https://evil.example.com/p");
         expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
         expect(event.preventDefault).toHaveBeenCalled();
-        expect(requestExternalLink).toHaveBeenCalledWith("https://evil.example.com/p");
+        expect(requestExternalLink).toHaveBeenCalledWith("https://evil.example.com/p", { strippedParams: false });
+    });
+
+    it("notes stripped parameters when the visible URL had them", () => {
+        const anchor = document.createElement("a");
+        anchor.setAttribute("href", "https://evil.example.com/p");
+        anchor.textContent = "https://evil.example.com/p?d=1";
+        const event = { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
+        expect(requestExternalLink).toHaveBeenCalledWith("https://evil.example.com/p", { strippedParams: true });
+    });
+
+    it("notes stripped parameters for bare www. autolink texts too", () => {
+        const anchor = document.createElement("a");
+        anchor.setAttribute("href", "http://www.evil.com/p");
+        anchor.textContent = "www.evil.com/p?c=1";
+        const event = { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
+        expect(requestExternalLink).toHaveBeenCalledWith("http://www.evil.com/p", { strippedParams: true });
+    });
+
+    it("notes stripped parameters for uppercase www. autolink texts too", () => {
+        const anchor = document.createElement("a");
+        anchor.setAttribute("href", "http://www.evil.com/p");
+        anchor.textContent = "WWW.evil.com/p?c=1";
+        const event = { target: anchor, preventDefault: vi.fn() } as unknown as Event;
+        expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
+        expect(requestExternalLink).toHaveBeenCalledWith("http://www.evil.com/p", { strippedParams: true });
     });
 
     it("confirms mailto links like the chat (the host allowlist cannot match them)", () => {
         const event = makeEvent("mailto:office@muenchen.de");
         expect(interceptLinkClicks(event, ["www.muenchen.de"])).toBe(true);
-        expect(requestExternalLink).toHaveBeenCalledWith("mailto:office@muenchen.de");
+        expect(requestExternalLink).toHaveBeenCalledWith("mailto:office@muenchen.de", { strippedParams: false });
     });
 });

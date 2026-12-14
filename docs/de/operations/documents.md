@@ -24,7 +24,63 @@ Bedeutung:
 
 - `parser_backend`: Legt den verwendeten Parser fest (`none` zum Deaktivieren oder `xberg`).
 - `xberg_url`: Verweist auf Ihren Xberg-Parsing-Dienst.
-- `xberg_timeout`: Timeout für die Ausführung in Sekunden.
+- `xberg_timeout`: HTTP-Inaktivitäts-Timeout für eine Parseranfrage in Sekunden.
+- `parse_timeout`: Frist für eine einzelne `/v1/parse`-Anfrage (Standard: 180 Sekunden); ein später eintreffendes Ergebnis wird verworfen. Uploads in der Dokumentenbibliothek werden stattdessen durch `documents.ingestion_timeout` begrenzt. Die Antwort wird in einem Worker-Thread dekodiert, der nicht unterbrochen werden kann. Daher kann die Anfrage auch nach Ablauf der Frist noch laufen; die Antwortgrößenbegrenzung begrenzt den Arbeitsumfang, nicht die Laufzeit. Eine Parserantwort über `documents.parser_response_max_bytes` führt zu HTTP 502.
+
+## Fristen für Dokumentoperationen
+
+Die Einstellungen unter `documents` begrenzen das Einlesen und Löschen von Dokumenten in der Dokumentenbibliothek jeweils mit einer Frist pro Vorgang:
+
+- `ingestion_timeout` umfasst den gesamten Upload: Größenprüfung, Sperrerwerb, Reservierung im Katalog, Parsen und Scannen, Speicherung und Veröffentlichung. Der Standardwert beträgt 300 Sekunden. Bemessen Sie ihn anhand beobachteter Uploadzeiten mit ausreichendem Puffer.
+- `deletion_timeout` umfasst Eigentumsprüfungen, Sperrerwerb, Katalogänderungen und das Entfernen aller Dokumentdatensätze aus dem Speicher. Der Standardwert beträgt 90 Sekunden.
+- `cleanup_timeout` begrenzt Ausgleichsmaßnahmen nach jedem Fehler, sobald der Upload reserviert wurde. Dazu zählen auch eine abgelaufene Uploadfrist, Parser- oder Speicherfehler und ein Abbruch durch den Aufrufer. Diese Frist kommt zu `ingestion_timeout` hinzu und ist nicht darin enthalten; sie kann daher auch die Antwortzeit verlängern. Der Standardwert beträgt 60 Sekunden.
+- `parser_response_max_bytes` begrenzt die von Xberg gelesene Antwortgröße. `xberg_timeout` ist ein HTTP-Inaktivitäts-Timeout. `ingestion_timeout` begrenzt jede Uploadphase, die Antwort kann dennoch länger dauern: etwa durch einen nicht unterbrechbaren Parser-Thread, eine stockende Datenbank beim Abschluss oder das separate Zeitbudget für Ausgleichsmaßnahmen.
+
+Das Schreiben eines Dokumentinhalts und die Prüfung seines Katalogstatus laufen in derselben PostgreSQL-Transaktion. Das Beziehen einer Verbindung aus dem Pool einschließlich Verbindungsprüfung ist durch die verbleibende Zeit begrenzt. Nach dem Ausleihen der Verbindung begrenzt der Writer den Schreibvorgang auf den kleineren Wert aus `ingestion_timeout` und dem verbleibenden Zeitbudget. Der Schreib-Task bricht sich dann selbst ab, damit ein Stillstand zwischen Anweisungen nicht über die Frist hinausläuft; zusätzlich gilt für jede Anweisung ein serverseitiges Limit. Bei einem Abbruch wird die Transaktion zurückgerollt und die Katalogzeilensperre freigegeben. Ein vom Server verzögerter Commit-Abschluss ist durch keine dieser beiden Fristen abgedeckt. Kann ein Writer nicht abgebrochen werden, bleibt seine Katalogzeile bis zur Abstimmung bestehen. Löschen und Wiederherstellung werden mit diesem Schreibvorgang serialisiert: Sie können die Zeile nicht entfernen, solange ein Schreibvorgang aktiv ist, der die Prüfung bereits bestanden hat. Ein späterer Schreibvorgang wird abgewiesen, sobald die Zeile nicht mehr den Status `processing` hat. Nach einem Timeout kann die verborgene Zeile den Status `processing` oder `deleting` behalten; beide Zustände belegen bis zum erfolgreichen Aufräumen weiterhin einen Platz.
+
+Halten Sie Proxy- und Ingress-Timeouts deutlich über `ingestion_timeout + cleanup_timeout`, damit die Clientverbindung während des begrenzten Aufräumens möglichst bestehen bleibt. Ein Zeitpuffer verringert lediglich das Risiko: Ein nicht unterbrechbarer Parserlauf oder eine nicht erreichbare Datenbank kann die Antwort über jede konfigurierte Frist hinaus verzögern. Der Service kann nicht garantieren, dass ein Proxy die Verbindung offen hält. Die Fristen verwerfen verspätete Ergebnisse und begrenzen serverseitige Arbeit; sie garantieren keine maximale Antwortzeit. Die dedizierte PostgreSQL-Verbindung für Advisory Locks und ihre Abfrage haben jeweils ein festes Timeout von 10 Sekunden.
+
+## Automatische Wiederherstellung veralteter Dokumentzeilen
+
+Jede Dokumentzeile belegt einen von zehn Plätzen in der Bibliothek, auch wenn sie den Status `processing` oder `deleting` hat. Beim Aufräumen wird ein Platz daher erst freigegeben, wenn der gespeicherte Text entfernt wurde. Ist der Dokumentenspeicher nicht verfügbar, bleibt die Zeile bestehen und Upload oder Löschung schlagen fehl. Ohne Wiederherstellung würde die Person auch nach Verfügbarkeit des Speichers am Limit bleiben.
+
+Der Core-Service sucht regelmäßig nach solchen Zeilen und schließt ihre Verarbeitung ab:
+
+- `recovery_enabled` (Standard: `true`) aktiviert oder deaktiviert den Hintergrundlauf.
+- `recovery_interval_seconds` (Standard: 300) legt den Abstand zwischen den Durchläufen fest.
+- `recovery_stale_after_seconds` (Standard: 900) bestimmt, wie alt eine Zeile sein muss, bevor sie bearbeitet werden darf. Der Wert sollte über `cleanup_timeout` liegen, damit ein noch ausstehender Speichervorgang nicht mit der Wiederherstellung konkurriert.
+- `recovery_batch_size` (Standard: 50) begrenzt, wie viele Zeilen ein Durchlauf untersucht.
+
+Ein Durchlauf übernimmt eine Zeile erst nach Erwerb ihrer dokumentbezogenen Advisory Lock. Ein laufender Upload oder eine laufende Löschung wird dadurch nicht unterbrochen; eine belegte Zeile wird übersprungen und später erneut versucht. Jede Zeile wird innerhalb von `deletion_timeout` bereinigt. So gibt eine stockende Löschung im Speicher die Sperre frei, statt den restlichen Durchlauf zu blockieren. Veraltete Zeilen mit Status `processing` werden zuerst auf `deleting` gesetzt und anschließend wie ein fehlgeschlagener Upload bereinigt. Die Katalogzeilensperre schützt außerdem vor einem Schreibvorgang, der seine Advisory Lock bereits überlebt hat. Die Wiederherstellung löscht nur Schlüssel, die zum jeweiligen Dokument gehören; fehlerhafte oder fremde Schlüssel werden protokolliert und nicht verändert. Plätze werden erst freigegeben, wenn alle bekannten Inhalte erfolgreich gelöscht wurden. Ein anhaltender Speicherfehler lässt die Zeile bestehen; der nächste Versuch erfolgt in einem späteren Durchlauf.
+
+Das Zeitfenster der Durchläufe rotiert: Pro Durchlauf werden höchstens `recovery_batch_size` Zeilen untersucht, aber der Startpunkt verschiebt sich. Die Menge der berechtigten Zeilen wird zu Beginn jedes Durchlaufs festgelegt. So können neu veraltete Zeilen Wiederholungsversuche für ältere, belegte oder fehlerhafte Zeilen nicht dauerhaft verdrängen. Eine Zeile, deren Bereinigung immer wieder fehlschlägt, kann den gesamten Stapel nicht dauerhaft belegen und neuere veraltete Zeilen aushungern.
+
+Ein Durchlauf protokolliert eine Zusammenfassung, wenn er Zeilen untersucht hat. Fehler für einzelne Zeilen enthalten die Dokument-ID und die Ausnahme. Für die Wiederherstellung wird kein Parser benötigt; sie funktioniert daher auch mit `parser_backend: "none"`.
+
+## Größe der PostgreSQL-Pools und Diagnose
+
+Der Core-Service betreibt einen Prozess pro Container und hält die folgenden PostgreSQL-Ressourcen. Sie werden alle unter `db` konfiguriert:
+
+| Ressource                                | Verbindungen                                   | `application_name`      |
+| ---------------------------------------- | ---------------------------------------------- | ----------------------- |
+| Dokumentenspeicher-Pool                  | `pool_min_size` bis `pool_max_size` (4 bis 20) | `mucgpt-document-store` |
+| Pool für Gesprächsspeicherung            | `pool_min_size` bis `pool_max_size`            | `mucgpt-conversations`  |
+| Chats-/Canvas-Engine (SQLAlchemy)        | 5 Pool-Verbindungen + 10 Überlaufverbindungen  | `mucgpt-chats`          |
+| Dokumentkatalog-Engine (SQLAlchemy)      | 5 Pool-Verbindungen + 10 Überlaufverbindungen  | `mucgpt-catalog`        |
+| Verbindungen für Dokument-Advisory-Locks | eine pro laufendem Dokumentvorgang             | `mucgpt-document-lock`  |
+
+Nur die beiden psycopg-Pools verwenden `pool_min_size` und `pool_max_size`. Die SQLAlchemy-Engines behalten jeweils ihren Standardpool von 5 Verbindungen plus 10 Überlaufverbindungen. Ein kleineres `pool_max_size` reduziert deshalb nicht die Anzahl der Verbindungen für Katalog oder Chats/Canvas.
+
+Zwei Einstellungen begrenzen, wie lange ein Dokumentvorgang auf eine PostgreSQL-Verbindung wartet:
+
+- `db.pool_timeout` (Standard: 30) legt fest, wie lange ein Vorgang auf eine Poolverbindung wartet, bevor er fehlschlägt. Ein kleinerer Wert führt schneller zum Fehler, sollte aber nicht unter der Zeit liegen, die eine gesunde Datenbank zum Bereitstellen einer Verbindung benötigt.
+- `db.connect_timeout` (Standard: 10) begrenzt einen Verbindungsversuch, damit ein Pool-Worker nicht unbegrenzt hängen bleibt und den Pool unbemerkt verkleinert.
+- `db.statement_timeout` (Standard: 60) begrenzt einzelne Katalog- oder Gesprächsanweisungen. Dadurch können Sperrwartezeiten oder langsame Abfragen den Pool nicht unbegrenzt belegen. Der Timeout umfasst nicht den Abschluss einer Transaktion: Aufgeschobene Constraints werden beim `COMMIT` außerhalb des Anweisungslimits ausgeführt, und SQLAlchemy wartet auf den Abschluss der Transaktion, selbst wenn die Anfrage abgebrochen wurde. Eine beim Abschluss stockende Datenbank kann die Antwort daher über ihre Frist hinaus verzögern; bei einem getrennten Kommunikationspartner helfen nur Keepalives.
+- `pool_max_size` (Standard: 20) und `pool_min_size` (Standard: 4) legen die Größe beider psycopg-Pools fest. Ein `pool_min_size` über `pool_max_size` wird beim Laden der Einstellungen abgewiesen. Die Gesamtkapazität gilt pro Replikat. Halten Sie die Summe über alle Replikate einschließlich der nicht gepoolten Sperrverbindungen unter `max_connections` des Servers.
+
+Die Dokumentenspeicher- und Gesprächspools verwenden TCP-Keepalives (`keepalives_idle` 60 s, `keepalives_interval` 10 s, `keepalives_count` 6). Verbindungen zu nicht mehr erreichbaren Gegenstellen schlagen dadurch nach etwa zwei Minuten fehl, statt eine Poolverbindung und ihre Transaktion unbegrenzt zu belegen. Ein serverseitiges Anweisungstimeout kann nicht greifen, wenn die Verbindung selbst ausgefallen ist.
+
+Kann ein Vorgang innerhalb von `pool_timeout` keine Verbindung aus dem Dokumentenspeicher-Pool beziehen, protokolliert der Core-Service einen Fehler mit Vorgangsname und aktuellen Poolzählern (`pool_size`, `pool_available`, `requests_waiting`, `requests_errors` usw.). So lässt sich ein ausgelasteter Pool von einer nicht erreichbaren Datenbank unterscheiden, ohne Dokumentinhalte einzusehen. Die Zähler werden nur im Fehlerfall ausgegeben. Für eine Live-Ansicht verwenden Sie `pg_stat_activity` und filtern nach den oben genannten `application_name`-Werten.
 
 ## Dokumentprüfung und Guardrails für sensible Inhalte
 

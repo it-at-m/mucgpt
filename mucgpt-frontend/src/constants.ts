@@ -49,6 +49,7 @@ export const DEFAULT_APP_CONFIG: ApplicationConfig = {
     },
     canvas_content_max_chars: 256 * 1024,
     canvas_editor_max_chars: 512 * 1024,
+    canvas_export_image_max_bytes: 5 * 1024 * 1024,
     canvas_allowed_html_tags: ["u"],
     allowed_link_domains: [],
     faq_url: "https://ki.muenchen.de",

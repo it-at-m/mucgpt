@@ -13,7 +13,7 @@ import styles from "./MarkdownRenderer.module.css";
  */
 export const ExternalLinkDialog = () => {
     const { t } = useTranslation();
-    const pendingUrl = useExternalLinkRequest();
+    const { url: pendingUrl, strippedParams } = useExternalLinkRequest();
     const [remember, setRemember] = useState(false);
 
     const close = () => {
@@ -37,6 +37,13 @@ export const ExternalLinkDialog = () => {
                     <DialogContent>
                         <p>{t("external_link.description")}</p>
                         {pendingUrl && <span className={styles.externalLinkUrl}>{pendingUrl}</span>}
+                        {pendingUrl && strippedParams && (
+                            <p className={styles.linkUrl}>
+                                {t("external_link.stripped_params")}
+                                <br />
+                                {t("external_link.stripped_params_detail")}
+                            </p>
+                        )}
                         <Checkbox label={t("external_link.allow_session")} checked={remember} onChange={(_, data) => setRemember(!!data.checked)} />
                     </DialogContent>
                     <DialogActions>

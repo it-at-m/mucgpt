@@ -1220,6 +1220,120 @@ async def test_accepted_sensitive_value_is_excluded_from_document_previews(inges
 
 
 @pytest.mark.asyncio
+async def test_accepted_secret_stays_masked_when_redaction_changes_scan_context(
+    ingestion,
+):
+    service, sessions, store, parser = ingestion
+    secret = "aB3dE5gH7jK9mN2pQ4sT6vW8yZ1cF0xR"
+    text = f"token a@b.de{' ' * 13}{secret}\nContact c@d.de"
+    parser.parse.return_value = text
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    snapshot = await review.start_or_resume(user(), pending.id)
+
+    assert {item.category for item in snapshot.occurrences} >= {
+        "email",
+        "high_entropy_secret",
+    }
+    first_email_index = next(
+        index
+        for index, occurrence in enumerate(snapshot.occurrences)
+        if occurrence.category == "email"
+    )
+    decisions = [
+        {
+            "occurrence_index": index,
+            "decision": "redact" if index == first_email_index else "accept",
+        }
+        for index, occurrence in enumerate(snapshot.occurrences)
+    ]
+
+    redacted = await review.submit_decisions(
+        user(), pending.id, snapshot.revision, decisions
+    )
+
+    assert "[REDACTED: EMAIL]" in redacted.text
+    accepted_secret = next(
+        item for item in redacted.occurrences if item.category == "high_entropy_secret"
+    )
+    assert redacted.text[accepted_secret.start : accepted_secret.end] == secret
+    remaining_emails = [
+        item for item in redacted.occurrences if item.category == "email"
+    ]
+    assert len(remaining_emails) == 1
+    assert (
+        redacted.text[remaining_emails[0].start : remaining_emails[0].end] == "c@d.de"
+    )
+    all_accepted = await review.submit_decisions(
+        user(),
+        pending.id,
+        redacted.revision,
+        [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(redacted.occurrences))
+        ],
+    )
+    published = await review.confirm(user(), pending.id, all_accepted.revision)
+
+    assert secret not in published.preview
+    assert "[REDACTED: HIGH_ENTROPY_SECRET]" in published.preview
+    stored = store.get(get_document_namespace(user().user_id), published.storage_key)
+    assert stored is not None and stored.value["content"] == redacted.text
+
+    rereview = await review.start_or_resume(user(), published.id)
+    assert any(item.category == "high_entropy_secret" for item in rereview.occurrences)
+    accepted_again = await review.submit_decisions(
+        user(),
+        published.id,
+        rereview.revision,
+        [
+            {"occurrence_index": index, "decision": "accept"}
+            for index in range(len(rereview.occurrences))
+        ],
+    )
+    republished = await review.confirm(user(), published.id, accepted_again.revision)
+    assert secret not in republished.preview
+
+
+@pytest.mark.asyncio
+async def test_expanded_redaction_over_limit_leaves_review_draft_unchanged(ingestion):
+    service, sessions, store, parser = ingestion
+    text = "Contact user@example.org"
+    parser.parse.return_value = text
+    pending = await service.ingest_document(user(), upload())
+    assert isinstance(pending, services.PendingDocumentReviewReference)
+    snapshot = await services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    ).start_or_resume(user(), pending.id)
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions),
+        DocumentConfig(max_text_bytes=len(text)),
+    )
+    row_before = sessions.rows()[0]
+    namespace = get_document_namespace(user().user_id)
+    draft_key = row_before.review_state["draft_storage_key"]
+
+    with pytest.raises(services.DocumentSizeExceededError):
+        await review.submit_decisions(
+            user(),
+            pending.id,
+            snapshot.revision,
+            [
+                {"occurrence_index": index, "decision": "redact"}
+                for index in range(len(snapshot.occurrences))
+            ],
+        )
+
+    row_after = sessions.rows()[0]
+    draft = store.get(namespace, draft_key)
+    assert row_after.review_state == row_before.review_state
+    assert draft is not None and draft.value["content"] == text
+
+
+@pytest.mark.asyncio
 async def test_manual_rereview_without_scanning_preserves_known_preview_mask(ingestion):
     service, sessions, _, parser = ingestion
     parser.parse.return_value = "Contact user@example.org for assistance."
@@ -1900,6 +2014,35 @@ def test_overlapping_redactions_preserve_all_entity_types():
     result = services._redact_occurrences(text, occurrences, {0})
 
     assert result == "[REDACTED: EMAIL, PHONE]"
+
+
+def test_rebase_occurrences_keeps_surviving_segments_maskable():
+    text = "leftSECRETright"
+    occurrences = [
+        {
+            "category": "high_entropy_secret",
+            "kind": "secret",
+            "confidence": "likely",
+            "start": 0,
+            "end": len(text),
+            "provenance": {
+                "guardrail": "sensitive_content",
+                "detector": "high_entropy_secret",
+            },
+        }
+    ]
+    spans = services._redaction_spans(
+        text, [{"category": "email", "start": 4, "end": 10}], {0}
+    )
+
+    updated_text = services._apply_redaction_spans(text, spans)
+    rebased = services._rebase_occurrences(occurrences, spans)
+
+    assert updated_text == "left[REDACTED: EMAIL]right"
+    assert [updated_text[item["start"] : item["end"]] for item in rebased] == [
+        "left",
+        "right",
+    ]
 
 
 def test_adjacent_redactions_keep_separate_entity_markers():

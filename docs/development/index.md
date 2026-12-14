@@ -9,6 +9,7 @@ This section documents MUCGPT for contributors and maintainers: the development 
 | Page                                                    | Contents                                                                   |
 | ------------------------------------------------------- | -------------------------------------------------------------------------- |
 | [Development guide](workflow.md)                        | uv workflow, tests, linting, type checking, releases, license tooling      |
+| [E2E testing](e2e-testing.md)                           | Playwright suite against the local Compose stack, login browser state      |
 | [AG-UI streaming](ag-ui-streaming.md)                   | How a chat run streams AG-UI events from the core service to the frontend  |
 | [Deep-Agent runtime](deep-agent-runtime.md)             | Agent construction per request, middleware, and the agent loop             |
 | [Tools & MCP](tools-mcp.md)                             | Tool sources, per-user loading, selection and approval                     |

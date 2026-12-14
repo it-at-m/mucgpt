@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useContext, useCallback, useReducer, useMemo } from "react";
-import { AskResponse, Assistant, AssistantResponse, ChatResponse } from "../../api";
+import { AskResponse, Assistant, ChatResponse } from "../../api";
 import { Answer } from "../../components/Answer";
 import { QuestionInput } from "../../components/QuestionInput";
 import { useTranslation } from "react-i18next";
@@ -39,7 +39,6 @@ import {
     mapCommunitySnapshotToAssistant,
     upsertCommunityAssistantSnapshot
 } from "../../utils/community-assistant-snapshots";
-import { useDuplicateAssistant } from "../discovery/hooks/useDuplicateAssistant";
 import { useMigrateLocalAssistant } from "../../hooks/useMigrateLocalAssistant";
 import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
 import {
@@ -85,7 +84,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const { showError, showSuccess, showWarning } = useGlobalToastContext();
 
     // Destructuring for easier access
-    const { answers, creativity, systemPrompt, active_chat } = chatState;
+    const { answers, creativity, systemPrompt, active_chat, allChats } = chatState;
 
     // References
     const activeChatRef = useRef(active_chat);
@@ -112,6 +111,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         return active_chat.startsWith(prefix) ? active_chat.slice(prefix.length) : active_chat;
     }, [active_chat, assistant_id]);
     const canvas = useCanvasController(active_chat, canvasServerConversationId);
+    const activeChatName = useMemo(() => allChats.find(chat => chat.id === active_chat)?.name, [active_chat, allChats]);
     const canvasRef = useRef(canvas);
     canvasRef.current = canvas;
     const isLegacyAssistant = /^\d+$/.test(assistant_id);
@@ -123,7 +123,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     // Context
     const { LLM, setLLM, availableLLMs } = useContext(LLMContext);
     const { t } = useTranslation();
-    const { refreshHistory: refreshUnifiedHistory } = useUnifiedHistory();
+    const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
 
@@ -153,8 +153,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const isLocalAssistant = strategy instanceof LocalAssistantStrategy;
     // Missing config, lapsed subscription, or revoked access: history stays viewable, but the chat is read-only.
     const historyReadOnly = isDeletedAssistant || isUnsubscribed || isAssistantMissing || isAccessRevoked;
-    const { assistantToDuplicate, showDuplicateConfirm, isDuplicating, setShowDuplicateConfirm, requestDuplicateAssistant, confirmDuplicateAssistant } =
-        useDuplicateAssistant();
     // Sync info drawer state to body class so Layout.module.css can offset the footer
     useEffect(() => {
         document.body.classList.toggle("info-drawer-open", isInfoDrawerOpen);
@@ -590,6 +588,19 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             refreshUnifiedHistory();
         });
     }, [assistantStorageService, assistant_id, refreshUnifiedHistory]);
+
+    // A sidebar rename only bumps refreshVersion; re-read the local cache so
+    // the canvas export follows the new title without a refresh loop.
+    useEffect(() => {
+        if (!refreshVersion) return;
+        let cancelled = false;
+        assistantStorageService.getAllChatForAssistant(assistant_id).then(chats => {
+            if (!cancelled && chats) dispatch({ type: "SET_ALL_CHATS", payload: chats });
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [refreshVersion, assistantStorageService, assistant_id]);
 
     // Starter prompts, follow-ups and regenerate bypass the composer's send button, so they check the attachments here.
     const ensureDocumentsSendable = useCallback(() => {
@@ -1119,6 +1130,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                             state="local"
                             context="chat"
                             onMigrateLocal={() => setShowLocalMigrateConfirm(true)}
+                            onExport={exportAssistant}
                             onDelete={() => setShowDeleteConfirm(true)}
                         />
                     </div>
@@ -1192,8 +1204,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         canEdit,
         navigate,
         setShowLocalMigrateConfirm,
-        requestDuplicateAssistant,
         performSubscribe,
+        exportAssistant,
         assistant_id,
         assistantConfig,
         isLoading,
@@ -1301,6 +1313,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     conversationId={active_chat}
                     serverConversationId={canvasServerConversationId}
                     readOnly={historyReadOnly}
+                    chatTitle={activeChatName}
+                    titlePrefix={assistantConfig.title}
                     onInsertIntoChat={insertCanvasSelectionIntoChat}
                     onAgentRevise={insertCanvasReviseRequest}
                 >
@@ -1358,6 +1372,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         isInfoDrawerOpen,
         canvas,
         active_chat,
+        activeChatName,
         insertCanvasSelectionIntoChat,
         insertCanvasReviseRequest
     ]);
@@ -1418,20 +1433,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
             <CloseConfirmationDialog
-                open={showDuplicateConfirm}
-                onOpenChange={setShowDuplicateConfirm}
-                onConfirmClose={confirmDuplicateAssistant}
-                confirmDisabled={isDuplicating}
-                title={t("components.community_assistants.duplicate_confirm_title")}
-                message={t(
-                    assistantToDuplicate?.isDeletedSnapshot
-                        ? "components.community_assistants.duplicate_confirm_message_deleted"
-                        : "components.community_assistants.duplicate_confirm_message",
-                    { title: assistantToDuplicate?.title ?? "" }
-                )}
-                confirmLabel={t("components.community_assistants.duplicate_confirm_action")}
-            />
-            <CloseConfirmationDialog
                 open={showDeleteConfirm}
                 onOpenChange={setShowDeleteConfirm}
                 onConfirmClose={isAssistantMissing || isAccessRevoked ? performMissingAssistantCleanup : () => void performDeleteAssistant(true)}
@@ -1480,14 +1481,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                             setIsInfoDrawerOpen(false);
                         }}
                         onEdit={canEdit ? () => navigate("edit") : undefined}
-                        onDuplicate={() => {
-                            if (!assistantInfoData) return;
-                            requestDuplicateAssistant({
-                                id: assistant_id,
-                                title: assistantInfoData.title,
-                                rawData: assistantInfoData.rawData as AssistantResponse
-                            });
-                        }}
                         onExport={exportAssistant}
                         onDelete={strategy.isOwned ? () => setShowDeleteConfirm(true) : undefined}
                         onUnsubscribe={!strategy.isOwned ? () => setShowUnsubscribeConfirm(true) : undefined}

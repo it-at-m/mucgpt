@@ -76,6 +76,22 @@ class CanvasDocument(Base):
     )
 
 
+class MCPToolPolicy(Base):
+    """Deployment-wide administrator selection for one configured MCP source."""
+
+    __tablename__ = "mcp_tool_policies"
+
+    source_id: Mapped[str] = mapped_column(String, primary_key=True)
+    # Match the existing JSON/JSONB portability used by canvas revisions.
+    allowed_tools: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_by: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class Document(Base):
     """Owned catalog metadata; extracted bodies live in the filesystem store.
 

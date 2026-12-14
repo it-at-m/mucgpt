@@ -158,6 +158,19 @@ export const setStoredParsedDocumentPendingReviewId = (id: string, pendingReview
     return getStoredParsedDocuments().some(document => document.id === id && document.pendingReviewDocumentId === pendingReviewDocumentId);
 };
 
+export const clearStoredParsedDocumentPendingReviewId = (pendingReviewDocumentId: string): boolean => {
+    const documents = getStoredParsedDocuments();
+    if (!documents.some(document => document.pendingReviewDocumentId === pendingReviewDocumentId)) return false;
+
+    const nextDocuments = documents.map(document => {
+        if (document.pendingReviewDocumentId !== pendingReviewDocumentId) return document;
+        const next = { ...document };
+        delete next.pendingReviewDocumentId;
+        return next;
+    });
+    return saveStoredParsedDocuments(nextDocuments);
+};
+
 export const clearStoredParsedDocuments = () => {
     saveStoredParsedDocuments([]);
 };

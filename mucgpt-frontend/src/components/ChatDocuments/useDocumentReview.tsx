@@ -87,13 +87,8 @@ export { applyReviewTextChanges, preserveAcceptedDecisions, shouldUseReviewEdito
 type ReviewTask = {
     snapshot: DocumentReviewSnapshot;
     resolve: (document: DocumentMetadata | PendingDocumentReviewReference | null) => void;
-    allowDiscardUpload: boolean;
     signal?: AbortSignal;
     abortHandler?: () => void;
-};
-
-type ReviewDocumentOptions = {
-    allowDiscardUpload?: boolean;
 };
 
 type MobilePane = "document" | "findings";
@@ -215,20 +210,6 @@ const useFluentDialogStyles = makeStyles({
         color: tokens.colorNeutralForeground2,
         fontWeight: tokens.fontWeightSemibold,
         ...shorthands.borderColor("transparent")
-    },
-    dangerGhost: {
-        color: tokens.colorStatusDangerForeground1,
-        ...shorthands.borderColor("transparent"),
-        ":hover": {
-            color: tokens.colorStatusDangerForeground1,
-            backgroundColor: tokens.colorSubtleBackgroundHover,
-            ...shorthands.borderColor("transparent")
-        },
-        ":hover:active": {
-            color: tokens.colorStatusDangerForeground1,
-            backgroundColor: tokens.colorSubtleBackgroundPressed,
-            ...shorthands.borderColor("transparent")
-        }
     },
     // Segments sit on a NeutralBackground3 track, where Fluent's subtle hover colour would be invisible.
     segmentButton: {
@@ -503,8 +484,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const reviewDocument = useCallback(
         async (
             documentId: string,
-            signal?: AbortSignal,
-            options?: ReviewDocumentOptions
+            signal?: AbortSignal
         ): Promise<DocumentMetadata | PendingDocumentReviewReference | null> => {
             const generation = scopeGeneration.current;
             const snapshot = await startDocumentReviewApi(documentId);
@@ -518,7 +498,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                     resolve(null);
                     return;
                 }
-                const task: ReviewTask = { snapshot, resolve, allowDiscardUpload: options?.allowDiscardUpload ?? true, signal };
+                const task: ReviewTask = { snapshot, resolve, signal };
                 if (signal) {
                     task.abortHandler = () => {
                         const index = queue.current.indexOf(task);
@@ -1002,26 +982,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             setUnsavedDeferConfirmOpen(true);
         } else {
             deferReview();
-        }
-    };
-
-    const discardUpload = async () => {
-        if (!active) return;
-        const task = active;
-        setBusy(true);
-        setError(false);
-        setErrorMessageKey(undefined);
-        try {
-            await cancelDocumentReviewApi(task.snapshot.id);
-            onReviewCancelledRef.current?.(task.snapshot.id);
-            if (queue.current[0]?.resolve === task.resolve) finish(null);
-        } catch {
-            if (queue.current[0]?.resolve === task.resolve) {
-                setError(true);
-                setUnsavedDeferConfirmOpen(false);
-            }
-        } finally {
-            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
         }
     };
 
@@ -1846,17 +1806,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                         <Button ref={cancelButton} size="medium" appearance="subtle" disabled={busy} onClick={requestDeferReview}>
                                             {t("document_library.review_later")}
                                         </Button>
-                                        {active.allowDiscardUpload && (
-                                            <Button
-                                                size="medium"
-                                                appearance="subtle"
-                                                className={dialogStyles.dangerGhost}
-                                                disabled={busy}
-                                                onClick={() => void discardUpload()}
-                                            >
-                                                {t("document_library.review_discard_upload")}
-                                            </Button>
-                                        )}
                                     </div>
 
                                     <div className={styles.footerRight}>

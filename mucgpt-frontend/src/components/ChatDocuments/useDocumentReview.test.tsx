@@ -84,8 +84,8 @@ it("keeps adjacent lone CR and LF breaks distinct through later edits", () => {
 
 type ReviewDocumentResult = Awaited<ReturnType<ReturnType<typeof useDocumentReview>["reviewDocument"]>>;
 
-function ReviewHarness({ onResult, onCancelled }: { onResult?: (result: ReviewDocumentResult) => void; onCancelled?: (id: string) => void }) {
-    const { reviewDocument, dialog } = useDocumentReview(undefined, onCancelled);
+function ReviewHarness({ onResult }: { onResult?: (result: ReviewDocumentResult) => void }) {
+    const { reviewDocument, dialog } = useDocumentReview();
     return (
         <>
             <button onClick={() => void reviewDocument("document-1").then(result => onResult?.(result))}>Open review</button>
@@ -364,19 +364,17 @@ it("stays in Step 1 and surfaces a notice if server rescan discovers brand-new f
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
 });
 
-it("defers immediately when clean, warns on unsaved edits, and cancels directly on discard upload", async () => {
+it("does not offer upload cancellation after parsing and defers clean reviews or warns on unsaved edits", async () => {
     const onResult = vi.fn();
-    const onCancelled = vi.fn();
-    vi.mocked(cancelDocumentReviewApi).mockResolvedValue();
 
-    render(<ReviewHarness onResult={onResult} onCancelled={onCancelled} />);
+    render(<ReviewHarness onResult={onResult} />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     await screen.findByRole("dialog");
+    expect(screen.queryByRole("button", { name: "document_library.review_discard_upload" })).not.toBeInTheDocument();
 
     // Clean review: "Review later" defers directly without an extra confirmation step
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
-    expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
     expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" });
 
     // With unsaved edits: clicking "Review later" shows the unsaved-changes confirmation bar first
@@ -393,16 +391,6 @@ it("defers immediately when clean, warns on unsaved edits, and cancels directly 
     fireEvent.click(await screen.findByRole("button", { name: "document_library.review_discard_confirm" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
-
-    // Reopen and choose "Cancel upload" directly from footer -> cancels review and notifies callback.
-    // jsdom runs Fluent without motion, so the closed nested dialog can leave the harness aria-hidden.
-    fireEvent.click(screen.getByRole("button", { name: "Open review", hidden: true }));
-    await screen.findByRole("dialog");
-    fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_upload" }));
-
-    await waitFor(() => expect(cancelDocumentReviewApi).toHaveBeenCalledWith("review-1"));
-    expect(onCancelled).toHaveBeenCalledWith("review-1");
-    expect(onResult).toHaveBeenLastCalledWith(null);
 });
 
 it("warns before deferring when finding decisions have not been submitted", async () => {
@@ -1086,12 +1074,12 @@ it("preserves locally selected source classifications across rescans when server
     );
 });
 
-it("hides discard upload when re-editing an existing document and lets bulk decisions be reset", async () => {
+it("does not offer upload cancellation when editing an existing document and lets bulk decisions be reset", async () => {
     function ExistingDocHarness() {
         const { reviewDocument, dialog } = useDocumentReview();
         return (
             <>
-                <button onClick={() => void reviewDocument("document-1", undefined, { allowDiscardUpload: false })}>Edit existing</button>
+                <button onClick={() => void reviewDocument("document-1")}>Edit existing</button>
                 {dialog}
             </>
         );

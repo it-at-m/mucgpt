@@ -259,7 +259,7 @@ const DocumentsContent = () => {
         setActionError(undefined);
         return withBusy(document.id, async () => {
             try {
-                await reviewDocument(document.id, undefined, { allowDiscardUpload: document.status === "pending_review" });
+                await reviewDocument(document.id);
             } catch (error) {
                 console.error("Failed to review document:", error);
                 setActionError(t("document_library.review_error"));

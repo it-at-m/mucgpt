@@ -116,3 +116,43 @@
     font-size: var(--fontSizeBase200);
     line-height: var(--lineHeightBase200);
 }
+
+/* [class] outweighs the drawer's own Griffel styles, as for the mobile sidebar in Layout.module.css. */
+.sheet[class] {
+    height: auto;
+    max-height: 85dvh;
+    border-top-left-radius: var(--borderRadiusXLarge);
+    border-top-right-radius: var(--borderRadiusXLarge);
+}
+
+.sheetHeader[class] {
+    padding: var(--spacingVerticalM) var(--spacingHorizontalM) var(--spacingVerticalXS);
+}
+
+/* The sheet grows with its list up to its maximum height; then only the list scrolls and discovery stays in view. */
+.panel[data-variant="sheet"] {
+    flex: 1;
+    min-height: 0;
+}
+
+.panel[data-variant="sheet"] .list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.panel[data-variant="sheet"] .scrollArea {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+}
+
+.panel[data-variant="sheet"] .option,
+.panel[data-variant="sheet"] .skeletonRow {
+    min-height: 44px;
+}
+
+.panel[data-variant="sheet"] .footer {
+    padding-bottom: max(var(--spacingVerticalXS), env(safe-area-inset-bottom));
+}

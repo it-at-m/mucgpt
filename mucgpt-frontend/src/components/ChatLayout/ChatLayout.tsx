@@ -14,7 +14,7 @@ interface Props {
     showStarterPrompts: boolean;
     /** The chat title, or a control such as the assistant switcher while the chat is empty. */
     header: ReactNode;
-    /** Names the chat's assistant in front of the title, like a breadcrumb. */
+    /** Names the chat's assistant: in front of the title like a breadcrumb, in place of it on phones. */
     headerAssistant?: string;
     welcomeMessage?: string;
     header_as_markdown: boolean;

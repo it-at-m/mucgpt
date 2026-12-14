@@ -1,5 +1,9 @@
 import {
     AriaLiveAnnouncer,
+    DrawerBody,
+    DrawerHeader,
+    DrawerHeaderTitle,
+    OverlayDrawer,
     Popover,
     PopoverSurface,
     PopoverTrigger,
@@ -12,12 +16,22 @@ import {
     useId,
     type PopoverProps
 } from "@fluentui/react-components";
-import { ArrowRight20Regular, Bot20Regular, Chat20Regular, Checkmark20Regular, ChevronDown20Regular, CompassNorthwest20Regular } from "@fluentui/react-icons";
+import {
+    ArrowRight20Regular,
+    Bot20Regular,
+    Chat20Regular,
+    Checkmark20Regular,
+    ChevronDown20Regular,
+    CompassNorthwest20Regular,
+    Dismiss24Regular
+} from "@fluentui/react-icons";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
+import { MOBILE_LAYOUT_MEDIA_QUERY } from "../../constants";
 import { useAssistantPickerData, type PickerAssistant, type PickerAssistantSource } from "../../hooks/useAssistantPickerData";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Button } from "../../ui/Button";
 import { SearchBox, type SearchBoxProps } from "../../ui/SearchBox";
 import styles from "./AssistantSwitcher.module.css";
@@ -54,6 +68,12 @@ const useStyles = makeStyles({
     surface: {
         padding: 0
     },
+    sheetBody: {
+        display: "flex",
+        flexDirection: "column",
+        minHeight: 0,
+        padding: 0
+    },
     trigger: {
         fontSize: "inherit",
         fontWeight: "inherit",
@@ -82,6 +102,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
     const classes = useStyles();
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
+    const isMobile = useMediaQuery(MOBILE_LAYOUT_MEDIA_QUERY);
     const label = selection.kind === "free" ? t("chat_header.free_chat") : selection.title;
     const selectedKey = selection.kind === "free" ? FREE_CHAT_KEY : selection.id;
 
@@ -104,18 +125,57 @@ export const AssistantSwitcher = ({ selection }: Props) => {
         goTo(`${option.linkTo}?new=${Date.now()}`);
     };
 
+    const trigger = (
+        <Tooltip content={t("chat_header.switch_description")} relationship="description" positioning="below">
+            <Button
+                appearance="subtle"
+                className={classes.trigger}
+                icon={<ChevronDown20Regular />}
+                iconPosition="after"
+                aria-haspopup="dialog"
+                // The popover trigger sets both itself; the sheet has no trigger wrapper.
+                {...(isMobile && { "aria-expanded": open, onClick: () => setOpen(true) })}
+            >
+                <span className={styles.triggerLabel}>{label}</span>
+            </Button>
+        </Tooltip>
+    );
+
+    // On phones the picker is a bottom sheet within thumb reach; its close button takes the initial focus, so the keyboard does not cover the list.
+    if (isMobile) {
+        return (
+            <>
+                {trigger}
+                <OverlayDrawer
+                    open={open}
+                    position="bottom"
+                    className={styles.sheet}
+                    onOpenChange={(_, data) => setOpen(data.open)}
+                    aria-label={t("chat_header.picker_label")}
+                >
+                    <DrawerHeader className={styles.sheetHeader}>
+                        <DrawerHeaderTitle
+                            action={<Button appearance="subtle" aria-label={t("common.close")} icon={<Dismiss24Regular />} onClick={() => setOpen(false)} />}
+                        >
+                            {t("chat_header.picker_label")}
+                        </DrawerHeaderTitle>
+                    </DrawerHeader>
+                    <DrawerBody className={classes.sheetBody}>
+                        <AriaLiveAnnouncer>
+                            <SwitcherPanel selectedKey={selectedKey} onPick={pick} variant="sheet" />
+                        </AriaLiveAnnouncer>
+                    </DrawerBody>
+                </OverlayDrawer>
+            </>
+        );
+    }
+
     return (
         <Popover open={open} onOpenChange={handleOpenChange} trapFocus positioning={{ position: "below", align: "center", offset: 4 }}>
-            <PopoverTrigger>
-                <Tooltip content={t("chat_header.switch_description")} relationship="description" positioning="below">
-                    <Button appearance="subtle" className={classes.trigger} icon={<ChevronDown20Regular />} iconPosition="after" aria-haspopup="dialog">
-                        <span className={styles.triggerLabel}>{label}</span>
-                    </Button>
-                </Tooltip>
-            </PopoverTrigger>
+            <PopoverTrigger>{trigger}</PopoverTrigger>
             <PopoverSurface className={mergeClasses(classes.surface, styles.surface)} aria-label={t("chat_header.picker_label")}>
                 <AriaLiveAnnouncer>
-                    <SwitcherPanel selectedKey={selectedKey} onPick={pick} />
+                    <SwitcherPanel selectedKey={selectedKey} onPick={pick} variant="popover" />
                 </AriaLiveAnnouncer>
             </PopoverSurface>
         </Popover>
@@ -125,9 +185,10 @@ export const AssistantSwitcher = ({ selection }: Props) => {
 interface PanelProps {
     selectedKey: string;
     onPick: (option: SwitcherOption) => void;
+    variant: "popover" | "sheet";
 }
 
-const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
+const SwitcherPanel = ({ selectedKey, onPick, variant }: PanelProps) => {
     const { t } = useTranslation();
     const { announce } = useAnnounce();
     const { status, recent, own, subscribed } = useAssistantPickerData();
@@ -176,8 +237,8 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
     const getOptionId = (key: string) => `${listId}-option-${key}`;
 
     useEffect(() => {
-        searchRef.current?.focus();
-    }, []);
+        if (variant === "popover") searchRef.current?.focus();
+    }, [variant]);
 
     const resultCount = sections.reduce((count, section) => count + section.options.length, 0);
     // Screen readers only hear the active option while typing, so the result count is announced separately.
@@ -243,7 +304,7 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
     };
 
     return (
-        <div className={styles.panel}>
+        <div className={styles.panel} data-variant={variant}>
             <SearchBox
                 ref={searchRef}
                 className={styles.search}
@@ -259,7 +320,7 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
                 aria-autocomplete="list"
                 aria-activedescendant={getOptionId(effectiveActiveKey)}
             />
-            <div id={listId} role="listbox" aria-label={t("chat_header.picker_label")}>
+            <div id={listId} role="listbox" className={styles.list} aria-label={t("chat_header.picker_label")}>
                 <div className={styles.scrollArea}>
                     {renderOption(freeChatOption)}
                     {sections.map(section =>

@@ -81,3 +81,7 @@ export const COMMUNITY_ASSISTANT_STORE: IndexedDBStorage = {
     objectStore_name: "assistants",
     db_version: 1
 };
+
+/** Up to this viewport width, the app uses its mobile layout: an overlay sidebar behind a floating menu button. */
+export const MOBILE_LAYOUT_BREAKPOINT = 640;
+export const MOBILE_LAYOUT_MEDIA_QUERY = `(max-width: ${MOBILE_LAYOUT_BREAKPOINT}px)`;

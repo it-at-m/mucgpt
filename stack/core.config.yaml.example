@@ -248,6 +248,7 @@ mcp:
       transport: "sse"
       forward_token: false
       group: "organization-docs"
+      # allowed_tools: ["fetch_docs", "list_doc_sources"]  # Exact names; omitted/null allows all, [] disables this source.
       # run_limit: 4  # Per-tool calls per turn; default is 10. Null = unlimited.
       overrides:
         - name: "fetch_docs"

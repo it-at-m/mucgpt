@@ -81,6 +81,7 @@ describe("AssistantSwitcher", () => {
         renderSwitcher({ kind: "assistant", id: "sub-meeting", title: "Meeting Minutes" });
 
         expect(screen.getByRole("button", { name: "Meeting Minutes" })).toHaveAttribute("aria-expanded", "false");
+        expect(screen.getByRole("button", { name: "Meeting Minutes" })).toHaveAttribute("aria-haspopup", "dialog");
     });
 
     it("opens with a focused search and lists free chat, recently used, own and subscribed assistants", async () => {
@@ -129,6 +130,21 @@ describe("AssistantSwitcher", () => {
 
         expect(within(listbox).queryByRole("group")).not.toBeInTheDocument();
         expect(optionNames(listbox)).toEqual(["chat_header.free_chat", "Protokoll", DISCOVER]);
+    });
+
+    it("announces the number of search results to screen readers", async () => {
+        const ariaNotify = vi.fn();
+        Object.defineProperty(document, "ariaNotify", { value: ariaNotify, configurable: true });
+        try {
+            renderSwitcher();
+            await openSwitcher();
+
+            await userEvent.type(screen.getByRole("combobox"), "PRO");
+
+            await waitFor(() => expect(ariaNotify).toHaveBeenLastCalledWith("chat_header.results_count", expect.anything()));
+        } finally {
+            delete (document as { ariaNotify?: unknown }).ariaNotify;
+        }
     });
 
     it("shows an empty state when no assistant matches the search", async () => {

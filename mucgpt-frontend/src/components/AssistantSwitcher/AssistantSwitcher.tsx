@@ -1,4 +1,15 @@
-import { Popover, PopoverSurface, PopoverTrigger, Spinner, Tooltip, makeStyles, useId, type PopoverProps } from "@fluentui/react-components";
+import {
+    AriaLiveAnnouncer,
+    Popover,
+    PopoverSurface,
+    PopoverTrigger,
+    Spinner,
+    Tooltip,
+    makeStyles,
+    useAnnounce,
+    useId,
+    type PopoverProps
+} from "@fluentui/react-components";
 import { ArrowRight20Regular, Bot20Regular, Chat20Regular, Checkmark20Regular, ChevronDown20Regular, CompassNorthwest20Regular } from "@fluentui/react-icons";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -89,13 +100,15 @@ export const AssistantSwitcher = ({ selection }: Props) => {
         <Popover open={open} onOpenChange={handleOpenChange} trapFocus positioning={{ position: "below", align: "center", offset: 4 }}>
             <PopoverTrigger>
                 <Tooltip content={t("chat_header.switch_description")} relationship="description" positioning="below">
-                    <Button appearance="subtle" className={classes.trigger} icon={<ChevronDown20Regular />} iconPosition="after">
+                    <Button appearance="subtle" className={classes.trigger} icon={<ChevronDown20Regular />} iconPosition="after" aria-haspopup="dialog">
                         <span className={styles.triggerLabel}>{label}</span>
                     </Button>
                 </Tooltip>
             </PopoverTrigger>
             <PopoverSurface className={styles.surface} aria-label={t("chat_header.picker_label")}>
-                <SwitcherPanel selectedKey={selectedKey} onPick={pick} />
+                <AriaLiveAnnouncer>
+                    <SwitcherPanel selectedKey={selectedKey} onPick={pick} />
+                </AriaLiveAnnouncer>
             </PopoverSurface>
         </Popover>
     );
@@ -108,6 +121,7 @@ interface PanelProps {
 
 const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
     const { t } = useTranslation();
+    const { announce } = useAnnounce();
     const { status, recent, own, subscribed } = useAssistantPickerData();
     const [query, setQuery] = useState("");
     const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -143,7 +157,6 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
         () => [freeChatOption, ...sections.flatMap(section => section.options), discoverOption],
         [discoverOption, freeChatOption, sections]
     );
-    const hasNoResults = Boolean(normalizedQuery) && status === "ready" && sections.every(section => section.options.length === 0);
 
     // Without a choice of the user, searching highlights the best match and browsing the current selection, so Enter takes the likely target.
     const defaultActiveKey = normalizedQuery
@@ -157,6 +170,14 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
     useEffect(() => {
         searchRef.current?.focus();
     }, []);
+
+    const resultCount = sections.reduce((count, section) => count + section.options.length, 0);
+    // Screen readers only hear the active option while typing, so the result count is announced separately.
+    useEffect(() => {
+        if (!normalizedQuery || status !== "ready") return;
+        const message = resultCount === 0 ? t("chat_header.no_results") : t("chat_header.results_count", { count: resultCount });
+        announce(message, { batchId: listId });
+    }, [announce, listId, normalizedQuery, resultCount, status, t]);
 
     useEffect(() => {
         if (!isKeyboardActive) return;
@@ -217,6 +238,7 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
         <div className={styles.panel}>
             <SearchBox
                 ref={searchRef}
+                className={styles.search}
                 appearance="subtle"
                 value={query}
                 onChange={handleQueryChange}
@@ -255,15 +277,14 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
                             {t("chat_header.load_error")}
                         </div>
                     )}
-                    {hasNoResults && (
+                    {Boolean(normalizedQuery) && status === "ready" && resultCount === 0 && (
                         <div role="option" aria-disabled aria-selected={false} className={styles.note}>
                             {t("chat_header.no_results")}
                         </div>
                     )}
                 </div>
                 {/* Outside the scroll area, so discovery stays in view however long the list gets. */}
-                <div className={styles.divider} aria-hidden />
-                {renderOption(discoverOption)}
+                <div className={styles.footer}>{renderOption(discoverOption)}</div>
             </div>
         </div>
     );

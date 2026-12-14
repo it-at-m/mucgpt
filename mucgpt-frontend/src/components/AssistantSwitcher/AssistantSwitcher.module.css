@@ -5,16 +5,20 @@
     white-space: nowrap;
 }
 
+/* The surface has no padding of its own, so the footer border can span its full width. */
 .surface {
     width: min(360px, calc(100vw - 32px));
-    padding: var(--spacingVerticalS) var(--spacingHorizontalS);
+    padding: 0;
     box-sizing: border-box;
 }
 
 .panel {
     display: flex;
     flex-direction: column;
-    gap: var(--spacingVerticalS);
+}
+
+.search {
+    margin: var(--spacingVerticalS) var(--spacingHorizontalS);
 }
 
 .scrollArea {
@@ -22,6 +26,12 @@
     flex-direction: column;
     max-height: min(360px, 50vh);
     overflow-y: auto;
+    padding: 0 var(--spacingHorizontalS) var(--spacingVerticalS);
+}
+
+.footer {
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
 }
 
 .groupHeader {
@@ -50,14 +60,24 @@
     background-color: var(--colorSubtleBackgroundHover);
 }
 
+.option:active {
+    background-color: var(--colorSubtleBackgroundPressed);
+}
+
 /* The search field keeps focus, so the keyboard-active option needs its own focus indicator. */
 .option[data-keyboard-active="true"] {
     outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
     outline-offset: calc(-1 * var(--strokeWidthThick));
 }
 
+/* Matches the current page and chat in the sidebar. */
 .option[aria-selected="true"] {
+    background-color: var(--colorSubtleBackgroundPressed);
     font-weight: var(--fontWeightSemibold);
+}
+
+.option[aria-selected="true"] .optionIcon {
+    color: var(--colorNeutralForeground1);
 }
 
 .optionIcon {
@@ -86,9 +106,4 @@
     color: var(--colorNeutralForeground3);
     font-size: var(--fontSizeBase200);
     line-height: var(--lineHeightBase200);
-}
-
-.divider {
-    margin: var(--spacingVerticalXS) 0;
-    border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
 }

@@ -241,6 +241,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const editorRef = useRef<ReviewTextEditorHandle>(null);
     const popoverRef = useRef<HTMLDivElement>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
+    const [searchFocusRequest, setSearchFocusRequest] = useState(0);
     const findingListRegion = useRef<HTMLDivElement>(null);
     const cancelButton = useRef<HTMLButtonElement>(null);
     const keepReviewingButton = useRef<HTMLButtonElement>(null);
@@ -300,12 +301,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
         previousReviewRef.current = active
             ? {
-                  resolve: active.resolve,
-                  text: active.snapshot.text,
-                  sourceConfidentiality: active.snapshot.source_confidentiality_level_id,
-                  sourcePersonalData: active.snapshot.source_personal_data_level_id,
-                  sourceConfidentialityUsable: active.snapshot.source_confidentiality_usable
-              }
+                resolve: active.resolve,
+                text: active.snapshot.text,
+                sourceConfidentiality: active.snapshot.source_confidentiality_level_id,
+                sourcePersonalData: active.snapshot.source_personal_data_level_id,
+                sourceConfidentialityUsable: active.snapshot.source_confidentiality_usable
+            }
             : null;
 
         if (!sameTask) {
@@ -380,9 +381,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         const handleKeyDown = (event: KeyboardEvent) => {
             const key = event.key.toLowerCase();
             if ((event.ctrlKey || event.metaKey) && key === "f") {
+                const searchInput = searchInputRef.current;
+                if (!searchInput || searchInput.disabled) return;
                 event.preventDefault();
-                searchInputRef.current?.focus();
-                searchInputRef.current?.select();
+                setMobilePane("document");
+                setSearchFocusRequest(request => request + 1);
             } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
                 const target = event.target as HTMLElement | null;
                 if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
@@ -401,6 +404,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [active, popover]);
+
+    useEffect(() => {
+        if (searchFocusRequest === 0) return;
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+    }, [searchFocusRequest]);
 
     const scopeGeneration = useRef(0);
     useEffect(() => {
@@ -754,19 +763,19 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             ...current,
             ...(needsConfInput
                 ? {
-                      source_confidentiality_level_id: next.source_confidentiality_level_id,
-                      confidentiality_level_id: replaceSourceConfidentiality ? undefined : next.source_confidentiality_level_id
-                  }
+                    source_confidentiality_level_id: next.source_confidentiality_level_id,
+                    confidentiality_level_id: replaceSourceConfidentiality ? undefined : next.source_confidentiality_level_id
+                }
                 : {}),
             ...(needsPdInput
                 ? pdMissingSource
                     ? {
-                          source_personal_data_level_id: next.source_personal_data_level_id,
-                          personal_data_level_id: next.source_personal_data_level_id
-                      }
+                        source_personal_data_level_id: next.source_personal_data_level_id,
+                        personal_data_level_id: next.source_personal_data_level_id
+                    }
                     : {
-                          personal_data_level_id: next.source_personal_data_level_id
-                      }
+                        personal_data_level_id: next.source_personal_data_level_id
+                    }
                 : {})
         }));
     };
@@ -1324,9 +1333,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 onChangeClassification={
                     errorMessageKey
                         ? () => {
-                              setError(false);
-                              setErrorMessageKey(undefined);
-                          }
+                            setError(false);
+                            setErrorMessageKey(undefined);
+                        }
                         : undefined
                 }
                 onSkip={deferReview}
@@ -1598,9 +1607,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         <Caption1>
                                                             {activeFindingList.length > 0
                                                                 ? t("document_library.review_findings_progress", {
-                                                                      reviewed: reviewedCount,
-                                                                      count: activeFindingList.length
-                                                                  })
+                                                                    reviewed: reviewedCount,
+                                                                    count: activeFindingList.length
+                                                                })
                                                                 : t("document_library.review_no_findings")}
                                                         </Caption1>
                                                     </div>

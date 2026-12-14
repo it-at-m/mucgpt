@@ -147,6 +147,15 @@ describe("AssistantSwitcher", () => {
         }
     });
 
+    it("shows a disabled loading placeholder while the assistants load", async () => {
+        pickerData.current = { status: "loading", recent: [], own: [], subscribed: [] };
+        renderSwitcher();
+        const listbox = await openSwitcher();
+
+        expect(within(listbox).getByRole("option", { name: "chat_header.loading" })).toHaveAttribute("aria-disabled", "true");
+        expect(optionNames(listbox)).toEqual(["chat_header.free_chat", DISCOVER]);
+    });
+
     it("shows an empty state when no assistant matches the search", async () => {
         renderSwitcher();
         const listbox = await openSwitcher();

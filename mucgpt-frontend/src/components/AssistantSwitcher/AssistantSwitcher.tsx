@@ -3,9 +3,11 @@ import {
     Popover,
     PopoverSurface,
     PopoverTrigger,
-    Spinner,
+    Skeleton,
+    SkeletonItem,
     Tooltip,
     makeStyles,
+    mergeClasses,
     useAnnounce,
     useId,
     type PopoverProps
@@ -42,10 +44,16 @@ interface SwitcherSection {
 const MAX_RECENT = 3;
 const FREE_CHAT_KEY = "free";
 const DISCOVER_KEY = "discover";
+// Varied widths so the placeholder reads as a list of names rather than a block.
+const SKELETON_TITLE_WIDTHS = ["72%", "54%", "64%", "46%"];
 const STARTABLE_SOURCES = new Set<PickerAssistantSource>(["local", "owned", "subscribed"]);
 
 // The trigger sits in the page heading and must keep the heading's type instead of the button's.
 const useStyles = makeStyles({
+    // Replaces the surface's own padding, which a CSS module class cannot reliably override, so the footer border spans the full width.
+    surface: {
+        padding: 0
+    },
     trigger: {
         fontSize: "inherit",
         fontWeight: "inherit",
@@ -105,7 +113,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
                     </Button>
                 </Tooltip>
             </PopoverTrigger>
-            <PopoverSurface className={styles.surface} aria-label={t("chat_header.picker_label")}>
+            <PopoverSurface className={mergeClasses(classes.surface, styles.surface)} aria-label={t("chat_header.picker_label")}>
                 <AriaLiveAnnouncer>
                     <SwitcherPanel selectedKey={selectedKey} onPick={pick} />
                 </AriaLiveAnnouncer>
@@ -268,8 +276,15 @@ const SwitcherPanel = ({ selectedKey, onPick }: PanelProps) => {
                     )}
                     {/* Notes are disabled options because a listbox may only contain options, and only options are announced while browsing it. */}
                     {status === "loading" && (
-                        <div role="option" aria-disabled aria-selected={false} className={styles.note}>
-                            <Spinner size="tiny" label={t("chat_header.loading")} />
+                        <div role="option" aria-disabled aria-selected={false} aria-label={t("chat_header.loading")}>
+                            <Skeleton aria-hidden>
+                                {SKELETON_TITLE_WIDTHS.map(width => (
+                                    <div key={width} className={styles.skeletonRow}>
+                                        <SkeletonItem shape="square" size={20} />
+                                        <SkeletonItem shape="rectangle" size={16} style={{ width }} />
+                                    </div>
+                                ))}
+                            </Skeleton>
                         </div>
                     )}
                     {status === "error" && (

@@ -336,6 +336,22 @@ describe("conversation history", () => {
         expect(put).toHaveBeenCalledWith(ASSISTANT_STORE.objectStore_name, expect.objectContaining({ id: "CHAT_assistant-id_thread" }));
     });
 
+    it.each([
+        { label: "an empty browser", cached: undefined },
+        { label: "a stale cached title", cached: { id: "thread", name: "Old title", messages: [], config: {} } }
+    ])("keeps the server title when loading a transcript into $label", async ({ cached }) => {
+        vi.mocked(StorageService.prototype.get).mockResolvedValue(cached);
+        vi.mocked(getConversationMessagesApi).mockResolvedValue([{ role: "user", content: "Question" }]);
+        vi.mocked(listConversationsApi).mockResolvedValue([
+            { conversation_id: "thread", assistant_id: null, title: "Server title", created_at: "2026-10-20T10:00:00Z", updated_at: "2026-10-20T10:00:00Z" }
+        ]);
+
+        const loaded = await loadConversation(new StorageService<ChatResponse, object>(CHAT_STORE), "thread", "thread", {});
+
+        expect(loaded.chat.name).toBe("Server title");
+        expect(put).toHaveBeenCalledWith(CHAT_STORE.objectStore_name, expect.objectContaining({ name: "Server title" }));
+    });
+
     it("uses the server selection instead of stale cached document IDs", async () => {
         vi.mocked(StorageService.prototype.get).mockResolvedValue({ id: "thread", messages: [], config: {}, documentIds: ["stale"] });
         vi.mocked(getConversationMessagesApi).mockResolvedValue([{ role: "user", content: "Question" }]);

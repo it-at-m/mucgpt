@@ -48,8 +48,8 @@
     min-width: 0;
     grid-column: 2;
     overflow: hidden;
-    font-size: 1.2rem;
-    line-height: 1.5;
+    font-size: var(--fontSizeBase500);
+    line-height: var(--lineHeightBase500);
 }
 
 .headerTitle {

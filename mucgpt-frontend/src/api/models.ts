@@ -535,7 +535,8 @@ export interface AssistantStateUpdateInput {
     state: AssistantState;
     expected_state: AssistantState;
     version: number;
-    reason?: string;
+    /** Mandatory decision note; stored on the appended version and audit event. */
+    reason: string;
 }
 
 export type CommunityAssistant = {

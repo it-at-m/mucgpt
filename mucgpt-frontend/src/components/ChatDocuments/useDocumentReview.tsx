@@ -189,9 +189,7 @@ export const preserveAcceptedDecisions = (previous: DocumentReviewSnapshot, next
     const appliedGroups = typedMarkers ? redactionGroups : legacyRedactionGroups;
 
     const acceptedCounts = new Map<string, number>();
-    const markerLengths = appliedGroups.map(group =>
-        genericMarkers ? GENERIC_REDACTION_TEXT.length : redactionMarker(group.categories).length
-    );
+    const markerLengths = appliedGroups.map(group => (genericMarkers ? GENERIC_REDACTION_TEXT.length : redactionMarker(group.categories).length));
     previous.occurrences.forEach((occurrence, index) => {
         if (decisions[index] !== "accept") return;
         let adjustedStart = occurrence.start;

@@ -393,6 +393,16 @@ class McpLoader:
 
             McpLoader._warn_about_unknown_overrides(source_id, source_cfg, raw_tools)
 
+            if source_cfg.allowed_tools is not None:
+                allowed_tools = set(source_cfg.allowed_tools)
+                raw_tools = [
+                    cached_tool
+                    for cached_tool in raw_tools
+                    if cached_tool.tool.name in allowed_tools
+                ]
+                if not raw_tools:
+                    continue
+
             try:
                 client = McpLoader._build_connection(source_id, source_cfg, user_info)
                 if client is None:

@@ -1,6 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-import { COMPOSER_PLACEHOLDER, type FakeLLM } from "../fixtures";
+import { COMPOSER_PLACEHOLDER, type FakeLLM, TURN_TIMEOUT } from "../fixtures";
+
+export { TURN_TIMEOUT };
 
 export const CANVAS_OPEN = "Canvas öffnen";
 export const CANVAS_CLOSE = "Canvas schließen";
@@ -9,9 +11,6 @@ export const EMPTY_STATE = "Leeres Canvas";
 
 const pendingText = (count: number): string =>
   count === 1 ? "1 Änderung zu prüfen" : `${count} Änderungen zu prüfen`;
-
-/** a completed chat turn can take longer than the fast-fail 10s either under parallel stack load */
-export const TURN_TIMEOUT = 30_000;
 
 export const canvasPanel = (page: Page): Locator => page.getByRole("region", { name: PANEL_LABEL });
 export const canvasEditor = (page: Page): Locator => canvasPanel(page).locator(".ProseMirror");
@@ -37,7 +36,7 @@ export async function expectPendingCount(page: Page, count: number): Promise<voi
 }
 
 export async function expectNoReviewBanner(page: Page): Promise<void> {
-  await expect(page.getByText(/Änderungen? zu prüfen/)).toHaveCount(0);
+  await expect(page.getByText(/Änderung(?:en)? zu prüfen/)).toHaveCount(0);
 }
 
 /** App-wide entry to a fresh plain chat: sidebar button, then "Freien Chat starten". */

@@ -1,8 +1,11 @@
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { APIResponse, test as base, expect, type Locator, type Page } from "@playwright/test";
 
 const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? "http://localhost:9000";
 
 export const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument hoch";
+
+/** a completed chat turn can take longer than the fast-fail 10s either under parallel stack load */
+export const TURN_TIMEOUT = 30_000;
 
 type SendTarget = Page | Locator;
 
@@ -135,23 +138,40 @@ export class FakeLLM {
     const text = `(mock: ${token}) ${question}`;
     // The chat input component remounts while a settling page loads its
     // settings; a fill racing that remount is silently lost and Enter would
-    // submit an empty composer. Retrying the whole attempt until the
-    // submitted message shows up in the answer list keeps send() deterministic
-    // under that race.
+    // submit an empty composer. Retry the fill+Enter only while the submit has
+    // not been accepted: once a run streams, the chat input is disabled until
+    // first content arrives (tool-only starts have no user echo at all), so a
+    // late echo must be awaited - never resubmitted, the mock would replay its
+    // last step as a second turn.
     let lastError: unknown = new Error(`no send attempt succeeded for: ${question}`);
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         await composer.fill(text);
         await expect(composer).toHaveValue(text, { timeout: 2_000 });
         await composer.press("Enter");
-        // the echoed user message proves the submit survived the remount
-        await expect(page.getByText(text)).toBeVisible({ timeout: 3_000 });
-        return;
+        try {
+          // the echoed user message proves the submit survived the remount
+          await expect(page.getByText(text)).toBeVisible({ timeout: 3_000 });
+          return;
+        } catch {
+          // no echo yet: a streaming run disables the chat input
+          await expect(composer).toBeDisabled({ timeout: 1_500 });
+          // accepted - wait for the turn's first content (long timeout)
+          await expect(page.getByText(text)).toBeVisible({ timeout: TURN_TIMEOUT });
+          return;
+        }
       } catch (error) {
         lastError = error;
+        // a lost submit leaves the composer enabled and empty
+        const value = await composer.inputValue().catch(() => null);
+        if (value === text) {
+          // Enter may still be settling: one short retry safeguard inside the attempt
+          await expect(page.getByText(text)).toBeVisible({ timeout: TURN_TIMEOUT });
+          return;
+        }
       }
     }
-    throw new Error(`chat composer did not accept the message after 5 attempts: ${lastError}`);
+    throw new Error(`chat composer did not accept the message after 3 attempts: ${lastError}`);
   }
 
   async ask(target: SendTarget, question: string, answer: MockAnswer): Promise<void> {
@@ -162,11 +182,17 @@ export class FakeLLM {
   /** Removes this test's scenario registrations so long mock sessions stay lean. */
   async discardScenarios(): Promise<void> {
     await Promise.all(
-      [...this.#registeredTokens].map(async token => {
-        const response = await fetch(`${FAKE_LLM_URL}/admin/scenarios/${token}`, { method: "DELETE" });
-        if (!response.ok && response.status !== 404) {
-          console.warn(`[chat-cleanup] failed to delete fake-llm scenario ${token.slice(0, 8)}: ${response.status}`);
-        }
+      [...this.#registeredTokens].map(token => {
+        const response = fetch(`${FAKE_LLM_URL}/admin/scenarios/${token}`, { method: "DELETE" })
+          .then(async response => {
+            if (!response.ok && response.status !== 404) {
+              console.warn(`[chat-cleanup] failed to delete fake-llm scenario ${token.slice(0, 8)}: ${response.status}`);
+            }
+          })
+          .catch(error => {
+            console.warn(`[chat-cleanup] failed to delete fake-llm scenario ${token.slice(0, 8)}: ${error instanceof Error ? error.message : error}`);
+          });
+        return response;
       })
     );
   }
@@ -209,16 +235,25 @@ export const test = base.extend<{ llm: FakeLLM; chatCleanup: void }>({
       await use();
       page.off("request", onRequest);
       page.off("requestfailed", onRequest);
-      await llm.discardScenarios();
+      // a scenario-cleanup failure must not skip the conversation cleanup
+      await llm.discardScenarios().catch(error => {
+        console.warn(`[chat-cleanup] scenario cleanup failed: ${error instanceof Error ? error.message : error}`);
+      });
       // state-changing gateway requests need the CSRF token from the XSRF-TOKEN
       // cookie (the frontend adds it in fetch-utils); page.request does not
       const xsrfToken = (await page.context().cookies()).find(cookie => cookie.name === "XSRF-TOKEN")?.value;
       for (const conversationId of conversationIds) {
         let deleted = false;
         for (let attempt = 0; attempt < 3 && !deleted; attempt++) {
-          const response = await page.request.delete(`/api/backend/v1/conversations/${conversationId}`, {
-            headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
-          });
+          let response: APIResponse;
+          try {
+            response = await page.request.delete(`/api/backend/v1/conversations/${conversationId}`, {
+              headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
+            });
+          } catch (error) {
+            console.warn(`[chat-cleanup] conversation ${conversationId}: delete error ${error instanceof Error ? error.message : error}`);
+            continue;
+          }
           if (response.ok() || response.status() === 404) {
             deleted = true;
           } else {

@@ -706,7 +706,7 @@ const Chat = () => {
             return;
         }
 
-        const { chatIdFromUrl, newChatRequested, newChatToken } = getNavigationParams();
+        const { chatIdFromUrl, newChatRequested, newChatToken, questionFromUrl } = getNavigationParams();
 
         if (chatIdFromUrl && chatIdFromUrl !== activeChatRef.current) {
             void loadChat(chatIdFromUrl).then(async loaded => {
@@ -725,12 +725,14 @@ const Chat = () => {
         }
 
         lastHandledNewChatTokenRef.current = newChatToken;
+        // A start page link such as `/?q=…` opened inside a running chat asks its question in the new chat.
         if (isCurrentChatEmpty) {
+            setPendingQuestion(questionFromUrl);
             clearNavigationQueryParams();
             return;
         }
 
-        setPendingQuestion(null);
+        setPendingQuestion(questionFromUrl);
         void startFreshChat();
         clearNavigationQueryParams();
     }, [clearNavigationQueryParams, fetchHistory, getNavigationParams, isCurrentChatEmpty, isInitialized, loadChat, resetInputState, startFreshChat]);

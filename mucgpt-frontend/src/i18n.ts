@@ -162,16 +162,7 @@ i18n
                         recommended_badge: "Empfohlen"
                     },
                     home: {
-                        assistants: "Assistenten",
-                        last_used: "Zuletzt verwendet",
-                        recommended: "Empfohlen",
-                        chat_header: "Hallo {{user}}, was hast du heute vor?",
-                        discover_all: "Alle Assistenten entdecken",
-                        explore_badge: "Entdecken",
-                        discover_all_description: "Entdecke und verwalte alle verfügbaren Assistenten.",
-                        discover_assistants: "Assistenten entdecken",
-                        no_assistants_available: "Keine Assistenten verfügbar.",
-                        load_error: "Die Startseite konnte nicht geladen werden. Bitte versuchen Sie es erneut."
+                        chat_header: "Hallo {{user}}, was hast du heute vor?"
                     },
                     chat: {
                         header: "Stelle eine Frage oder probiere ein Beispiel",
@@ -358,7 +349,6 @@ i18n
                         user_settings: "Benutzereinstellungen",
                         my_profile: "Mein Profil",
                         main_content: "Hauptinhalt",
-                        footer_info: "Fußzeileninformationen",
                         settings: "Einstellungen",
                         language: "Sprache",
                         close: "Schließen",
@@ -1232,16 +1222,7 @@ i18n
                         recommended_badge: "Recommended"
                     },
                     home: {
-                        assistants: "Assistants",
-                        last_used: "Last used",
-                        recommended: "Recommended",
-                        chat_header: "Hello {{user}}, what are you planning today?",
-                        discover_all: "Discover all assistants",
-                        explore_badge: "Discover",
-                        discover_all_description: "Discover and manage all available assistants.",
-                        discover_assistants: "Discover Assistants",
-                        no_assistants_available: "No assistants available.",
-                        load_error: "The home page could not be loaded. Please try again."
+                        chat_header: "Hello {{user}}, what are you planning today?"
                     },
                     chat: {
                         header: "Ask a question or try an example",
@@ -1425,7 +1406,6 @@ i18n
                         user_settings: "User settings",
                         my_profile: "My Profile",
                         main_content: "Main content",
-                        footer_info: "Footer information",
                         settings: "Settings",
                         language: "Language",
                         messages: "Messages",
@@ -2255,16 +2235,7 @@ i18n
                         recommended_badge: "Empfohlen"
                     },
                     home: {
-                        assistants: "Assistentn",
-                        last_used: "Zuletzt verwendet",
-                        recommended: "Empfohlen",
-                        chat_header: "Griaß di {{user}}, wos host heid vor?",
-                        discover_all: "Alle Assistentn entdecka",
-                        explore_badge: "Entdecka",
-                        discover_all_description: "Entdeck und verwalt olle verfügbaren Assistentn.",
-                        discover_assistants: "Assistentn entdecka",
-                        no_assistants_available: "Koane Assistentn verfügbar.",
-                        load_error: "De Startseit hod ned glodn wern kenna. Bitte probier's no amoi."
+                        chat_header: "Griaß di {{user}}, wos host heid vor?"
                     },
                     chat: {
                         header: "Stelle a Froog oda probier a Beispui",
@@ -2346,7 +2317,6 @@ i18n
                         user_settings: "Nutzereinstellungen",
                         my_profile: "Mei Profil",
                         main_content: "Hauptinhalt",
-                        footer_info: "Fußzeilen-Info",
                         settings: "Konfiguration",
                         language: "Sproch",
                         messages: "Nochrichten",
@@ -3276,16 +3246,7 @@ i18n
                         recommended_badge: "Recommandé"
                     },
                     home: {
-                        assistants: "Assistants",
-                        last_used: "Derniers utilisés",
-                        recommended: "Recommandés",
-                        chat_header: "Bonjour {{user}}, qu'est-ce que vous prévoyez aujourd'hui ?",
-                        discover_all: "Découvrir tous les assistants",
-                        explore_badge: "Découvrir",
-                        discover_all_description: "Découvrez et gérez tous les assistants disponibles.",
-                        discover_assistants: "Découvrir les assistants",
-                        no_assistants_available: "Aucun assistant disponible.",
-                        load_error: "La page d’accueil n’a pas pu être chargée. Veuillez réessayer."
+                        chat_header: "Bonjour {{user}}, qu'est-ce que vous prévoyez aujourd'hui ?"
                     },
                     chat: {
                         header: "Posez une question ou essayez un exemple",
@@ -3472,7 +3433,6 @@ i18n
                         my_profile: "Mon profil",
                         user_settings: "Paramètres utilisateur",
                         main_content: "Contenu principal",
-                        footer_info: "Informations du pied de page",
                         settings: "Paramètres",
                         language: "Langue",
                         messages: "Messages",
@@ -4304,16 +4264,7 @@ i18n
                         recommended_badge: "Рекомендовано"
                     },
                     home: {
-                        assistants: "Асистенти",
-                        last_used: "Останні використані",
-                        recommended: "Рекомендовані",
-                        chat_header: "Привіт {{user}}, що ти плануєш сьогодні?",
-                        discover_all: "Переглянути всіх асистентів",
-                        explore_badge: "Відкрити",
-                        discover_all_description: "Переглядайте та керуйте всіма доступними асистентами.",
-                        discover_assistants: "Відкрити асистентів",
-                        no_assistants_available: "Асистенти недоступні.",
-                        load_error: "Не вдалося завантажити головну сторінку. Будь ласка, спробуйте ще раз."
+                        chat_header: "Привіт {{user}}, що ти плануєш сьогодні?"
                     },
                     chat: {
                         header: "Задайте питання або спробуйте приклад",
@@ -4506,7 +4457,6 @@ i18n
                         user_settings: "Налаштування користувача",
                         my_profile: "Мій профіль",
                         main_content: "Основний контент",
-                        footer_info: "Інформація у футері",
                         settings: "Налаштування",
                         language: "Мова",
                         messages: "Повідомлення",

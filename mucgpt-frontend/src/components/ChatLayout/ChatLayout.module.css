@@ -150,11 +150,11 @@
     box-sizing: border-box;
 }
 
-/* Equal outer rows keep the composer at the vertical center; the suggestions below only push it up once they need more than their half. */
+/* Fixed outer rows keep the composer at the same height in every empty chat, slightly above the center to balance the suggestions below; they only push it up once they outgrow their row. */
 .chatEmptyState {
     flex: 1 1 auto;
     display: grid;
-    grid-template-rows: 1fr auto 1fr;
+    grid-template-rows: 3fr auto 4fr;
     justify-items: center;
     width: 100%;
     min-height: 0;

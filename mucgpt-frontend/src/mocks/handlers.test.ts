@@ -262,6 +262,14 @@ it("accepts retries only for the revision that was published", async () => {
 });
 
 describe("assistant info-link mock API", () => {
+    it("preserves the info link on the seeded research assistant", async () => {
+        const response = await fetch(new URL("/api/assistant/assistant-with-default-model", apiOrigin));
+
+        expect(response.status).toBe(200);
+        const assistant = await response.json();
+        expect(assistant.latest_version.info_link).toBe("https://wiki.example.com/research-assistant");
+    });
+
     it("persists created and updated links, preserves omission, and clears explicitly", async () => {
         const createResponse = await postJson("/api/assistant/create", {
             name: "Info-link test assistant",

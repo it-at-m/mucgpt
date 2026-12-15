@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mucgptForwardedProps, MucgptAgUiAgent, putCanvasContentApi } from "./core-client";
+import { getAdminMcpSourcesApi, mucgptForwardedProps, MucgptAgUiAgent, putCanvasContentApi, updateAdminMcpSourceToolsApi } from "./core-client";
 import type { ChatRequest } from "./models";
 
 function chatRequest(overrides: Partial<ChatRequest> = {}): ChatRequest {
@@ -172,5 +172,52 @@ describe("putCanvasContentApi", () => {
         );
 
         await expect(putCanvasContentApi("conv-4", "# doc")).rejects.toThrow("Canvas exceeds the maximum payload size");
+    });
+});
+
+describe("MCP administration API", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("loads the admin inventory using the core API route", async () => {
+        const inventory = { sources: [] };
+        const fetchMock = vi.fn<typeof fetch>(async () => Response.json(inventory));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(getAdminMcpSourcesApi()).resolves.toEqual(inventory);
+        expect(fetchMock).toHaveBeenCalledOnce();
+        expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/v1/admin/mcp/sources");
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: "same-origin", redirect: "manual" });
+    });
+
+    it("replaces the complete selection and handles a bodyless 204", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(updateAdminMcpSourceToolsApi("knowledge", { allowed_tools: [] })).resolves.toBeUndefined();
+        expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+            "/api/backend/v1/admin/mcp/sources/knowledge/tools",
+            expect.objectContaining({ method: "PUT", body: JSON.stringify({ allowed_tools: [] }) })
+        );
+    });
+
+    it("URL-encodes the source identifier in a write request", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await updateAdminMcpSourceToolsApi("source/with space", { allowed_tools: ["tool"] });
+
+        expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/v1/admin/mcp/sources/source%2Fwith%20space/tools");
+    });
+
+    it("surfaces backend validation details from a failed policy write", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ detail: "Invalid tool name" }, { status: 422 }));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(updateAdminMcpSourceToolsApi("knowledge", { allowed_tools: ["bad"] })).rejects.toMatchObject({
+            status: 422,
+            message: "Invalid tool name"
+        });
     });
 });

@@ -518,6 +518,36 @@ export interface ToolListResponse {
     internal_tool_ids?: string[];
 }
 
+export interface AdminMCPToolInfo {
+    name: string;
+    description: string;
+    permitted: boolean;
+    deployment_permitted: boolean;
+    admin_permitted: boolean;
+}
+
+export interface AdminMCPSourceInfo {
+    id: string;
+    display_name: string | null;
+    discovery_status: "available" | "unavailable";
+    allowlist_configured: boolean;
+    admin_policy_configured: boolean;
+    admin_allowed_tools: string[] | null;
+    policy_updated_at: string | null;
+    policy_updated_by: string | null;
+    tools: AdminMCPToolInfo[];
+    missing_allowed_tools: string[] | null;
+    missing_admin_allowed_tools: string[] | null;
+}
+
+export interface AdminMCPSourceListResponse {
+    sources: AdminMCPSourceInfo[];
+}
+
+export interface AdminMCPToolPolicyRequest {
+    allowed_tools: string[];
+}
+
 export interface User {
     sub?: string;
     name?: string;

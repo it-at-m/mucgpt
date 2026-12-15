@@ -43,6 +43,7 @@ Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim Star
 
 ## Governance
 
+- [Guardrails](./guardrails.md) — zentral konfigurierte Prüfungen und ihre aktuelle Zuordnung zu Dokumenten.
 - [KI-Governance & Compliance](../ai-governance.md) — EU-AI-Act-Prüfung von Assistenten-Prompts und der Ablauf der rechtlichen Freigabe.
 - [Datenschutzstufen](./data-protection-policies.md) — Stufen für Vertraulichkeit und personenbezogene Daten.
 

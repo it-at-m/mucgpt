@@ -43,6 +43,7 @@ The core service does not create or upgrade its database schema at startup: run 
 
 ## Governance
 
+- [Guardrails](./guardrails.md) — centrally configured checks and their current document attachment.
 - [AI governance & compliance](../ai-governance.md) — EU AI Act screening of assistant prompts and the legal review flow.
 - [Data protection levels](./data-protection-policies.md) — confidentiality and personal-data levels.
 

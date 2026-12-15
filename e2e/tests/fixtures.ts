@@ -143,30 +143,50 @@ export class FakeLLM {
     // first content arrives (tool-only starts have no user echo at all), so a
     // late echo must be awaited - never resubmitted, the mock would replay its
     // last step as a second turn.
+    const echo = page.getByText(text).first();
+    // a streaming run disables the chat input; a lost fill never does
+    const disabledComposer = page.locator(`textarea[placeholder="${COMPOSER_PLACEHOLDER}"][disabled]`).first();
+
+    const awaitAcceptance = async (): Promise<boolean> => {
+      // one combined race: the run accepted the submit either via the user
+      // echo or by disabling the composer while it streams
+      const [echoVisible, composerDisabled] = await Promise.all([
+        echo.waitFor({ state: "visible", timeout: 3_000 }).then(
+          () => true,
+          () => false
+        ),
+        disabledComposer.waitFor({ state: "visible", timeout: 3_000 }).then(
+          () => true,
+          () => false
+        )
+      ]);
+      if (echoVisible) return true;
+      if (!composerDisabled) return false;
+      // no echo yet (tool-only start): wait for the turn's first content
+      await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
+      return true;
+    };
+
     let lastError: unknown = new Error(`no send attempt succeeded for: ${question}`);
     for (let attempt = 0; attempt < 3; attempt++) {
+      let accepted = false;
       try {
         await composer.fill(text);
         await expect(composer).toHaveValue(text, { timeout: 2_000 });
         await composer.press("Enter");
-        try {
-          // the echoed user message proves the submit survived the remount
-          await expect(page.getByText(text)).toBeVisible({ timeout: 3_000 });
-          return;
-        } catch {
-          // no echo yet: a streaming run disables the chat input
-          await expect(composer).toBeDisabled({ timeout: 1_500 });
-          // accepted - wait for the turn's first content (long timeout)
-          await expect(page.getByText(text)).toBeVisible({ timeout: TURN_TIMEOUT });
-          return;
-        }
+        accepted = await awaitAcceptance();
+        return;
       } catch (error) {
+        // once the run accepted the submit, a late timeout must fail the test,
+        // never retry: the mock would replay its last step as a second turn
+        if (accepted) throw new Error(`chat turn accepted, but its content never appeared: ${error instanceof Error ? error.message : error}`);
         lastError = error;
         // a lost submit leaves the composer enabled and empty
         const value = await composer.inputValue().catch(() => null);
         if (value === text) {
-          // Enter may still be settling: one short retry safeguard inside the attempt
-          await expect(page.getByText(text)).toBeVisible({ timeout: TURN_TIMEOUT });
+          // the submit path is still settling (Enter raced the remount):
+          // keep waiting for acceptance with the long timeout, no resubmit
+          accepted = await awaitAcceptance();
           return;
         }
       }

@@ -63,7 +63,7 @@ api_app = FastAPI(
         },
         {
             "name": "Admin",
-            "description": "Read-only administrative inventory operations",
+            "description": "Administrative MCP tool policy and inventory operations",
         },
         {
             "name": "Parsing",

@@ -6,7 +6,7 @@ from .database_models import MCPToolPolicy
 
 
 class MCPPolicyRepository:
-    """Persistence operations for dormant, deployment-wide MCP tool policies.
+    """Persistence operations for deployment-wide MCP tool policies.
 
     The caller owns the transaction. A missing row means no policy, while a row
     with an empty ``allowed_tools`` list is an explicit deny-all selection.
@@ -24,9 +24,22 @@ class MCPPolicyRepository:
             _validate_allowed_tools(policy.allowed_tools)
         return policy
 
+    async def get_policies(self, source_ids: list[str]) -> dict[str, MCPToolPolicy]:
+        """Read saved policies for configured sources in one query."""
+        if not source_ids:
+            return {}
+        result = await self.session.execute(
+            select(MCPToolPolicy).where(MCPToolPolicy.source_id.in_(source_ids))
+        )
+        policies = {policy.source_id: policy for policy in result.scalars().all()}
+        for policy in policies.values():
+            _validate_allowed_tools(policy.allowed_tools)
+        return policies
+
     async def set_policy(
         self, source_id: str, allowed_tools: list[str], updated_by: str
-    ) -> None:
+    ) -> bool:
+        """Replace a policy and return whether its stored value changed."""
         _validate_allowed_tools(allowed_tools)
         if not isinstance(updated_by, str) or not updated_by.strip():
             raise ValueError("updated_by must not be empty")
@@ -43,11 +56,21 @@ class MCPPolicyRepository:
                 "updated_at": func.now(),
                 "updated_by": statement.excluded.updated_by,
             },
-        )
-        await self.session.execute(statement)
+            where=MCPToolPolicy.allowed_tools.is_distinct_from(
+                statement.excluded.allowed_tools
+            ),
+        ).returning(MCPToolPolicy.source_id)
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
 
 
 def _validate_allowed_tools(value: object) -> None:
     """Reject corrupt or malformed policy values instead of treating them as absent."""
-    if not isinstance(value, list) or any(not isinstance(name, str) for name in value):
+    if not isinstance(value, list) or any(
+        not isinstance(name, str)
+        or not name
+        or name != name.strip()
+        or not name.isprintable()
+        for name in value
+    ):
         raise ValueError("MCP policy allowed_tools must be a list of tool names")

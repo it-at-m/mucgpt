@@ -22,6 +22,8 @@ from config.settings import (
 from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
 from core.logtools import getLogger
+from core.persistance_helpers import PersistanceHelpers
+from database.mcp_policy_repo import MCPPolicyRepository
 
 
 async def _decline_elicitation(*_args: Any, **_kwargs: Any) -> ElicitResult:
@@ -94,7 +96,27 @@ class McpLoader:
             cache_prefix=McpLoader._CACHE_PREFIX,
             force_reload=force_reload,
         )
-        return await McpLoader._wrap_raw_tools(raw_by_source, user_info, sources)
+        admin_policies = await McpLoader._load_admin_policy_names(sources)
+        return await McpLoader._wrap_raw_tools(
+            raw_by_source, user_info, sources, admin_policies
+        )
+
+    @staticmethod
+    async def _load_admin_policy_names(
+        sources: dict[str, MCPSourceConfig],
+    ) -> dict[str, set[str]]:
+        """Load saved allowlists for the current configured-source set.
+
+        Database errors deliberately propagate: returning tools without applying
+        administrative policy would fail open.
+        """
+        factory = PersistanceHelpers._get_session_factory()
+        async with factory() as session:
+            policies = await MCPPolicyRepository(session).get_policies(list(sources))
+        return {
+            source_id: set(policy.allowed_tools)
+            for source_id, policy in policies.items()
+        }
 
     @staticmethod
     async def load_admin_raw_tools(
@@ -416,6 +438,7 @@ class McpLoader:
         raw_by_source: dict[str, list[CachedMCPTool]],
         user_info: AuthenticationResult,
         sources: dict[str, MCPSourceConfig],
+        admin_policies: dict[str, set[str]] | None = None,
     ) -> list[BaseTool]:
         """Turn cached-or-fresh raw tool metadata into live, invocable LangChain tools.
 
@@ -440,6 +463,16 @@ class McpLoader:
                     cached_tool
                     for cached_tool in raw_tools
                     if cached_tool.tool.name in allowed_tools
+                ]
+                if not raw_tools:
+                    continue
+
+            admin_allowed_tools = (admin_policies or {}).get(source_id)
+            if admin_allowed_tools is not None:
+                raw_tools = [
+                    cached_tool
+                    for cached_tool in raw_tools
+                    if cached_tool.tool.name in admin_allowed_tools
                 ]
                 if not raw_tools:
                     continue

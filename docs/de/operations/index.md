@@ -16,6 +16,7 @@ Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim Star
 
 ## Erste Schritte
 
+- [Sicher betreiben](./safe-operation.md) — Checkliste für den Produktivstart, Aktualisierungen, Kapazität und Störungsbehebung.
 - [Schnellstart](./getting-started.md) — den vollständigen Stack auf einem Rechner starten.
 - [Konfigurationsgrundlagen](./configuration.md) — wo Einstellungen liegen, wie Secrets bereitgestellt werden, welche Quelle Vorrang hat.
 - [Dienste & Speicher](./services.md) — Verbindungen zu PostgreSQL und Redis/Valkey, Sicherungen, Cache-Laufzeiten.

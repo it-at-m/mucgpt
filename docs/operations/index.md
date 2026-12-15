@@ -16,6 +16,7 @@ The core service does not create or upgrade its database schema at startup: run 
 
 ## Start here
 
+- [Operating safely](./safe-operation.md) — go-live checklist, upgrade lifecycle, capacity, and incident response.
 - [Quick start](./getting-started.md) — start the full stack on one machine.
 - [Configuration basics](./configuration.md) — where settings live, how secrets are provided, which source wins.
 - [Services & storage](./services.md) — PostgreSQL and Redis/Valkey connections, backups, cache lifetimes.

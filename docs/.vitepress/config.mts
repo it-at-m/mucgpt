@@ -27,6 +27,7 @@ const enOperationsSidebar = [
         items: [
             { text: "Overview", link: "/operations/" },
             { text: "Quick start", link: "/operations/getting-started" },
+            { text: "Operating safely", link: "/operations/safe-operation" },
             { text: "Configuration basics", link: "/operations/configuration" },
             { text: "Branding & links", link: "/operations/branding-and-links" },
             { text: "Services & storage", link: "/operations/services" },
@@ -118,6 +119,7 @@ const deOperationsSidebar = [
         items: [
             { text: "Übersicht", link: "/de/operations/" },
             { text: "Schnellstart", link: "/de/operations/getting-started" },
+            { text: "Sicher betreiben", link: "/de/operations/safe-operation" },
             { text: "Konfigurationsgrundlagen", link: "/de/operations/configuration" },
             { text: "Branding & Links", link: "/de/operations/branding-and-links" },
             { text: "Dienste & Speicher", link: "/de/operations/services" },

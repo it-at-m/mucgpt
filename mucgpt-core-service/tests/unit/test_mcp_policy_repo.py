@@ -41,6 +41,7 @@ async def test_get_policy_rejects_corrupt_stored_tool_selection() -> None:
 @pytest.mark.asyncio
 async def test_set_policy_upserts_complete_selection_and_attribution() -> None:
     session = AsyncMock()
+    session.execute.return_value = Mock(scalar_one_or_none=Mock(return_value="source"))
     repository = MCPPolicyRepository(session)
 
     await repository.set_policy("source", ["search", "read"], "admin-1")
@@ -51,10 +52,23 @@ async def test_set_policy_upserts_complete_selection_and_attribution() -> None:
     assert "allowed_tools = excluded.allowed_tools" in sql
     assert "updated_at = now()" in sql
     assert "updated_by = excluded.updated_by" in sql
+    assert "IS DISTINCT FROM" in sql
+    assert "RETURNING mcp_tool_policies.source_id" in sql
     assert statement.compile(dialect=postgresql.dialect()).params["allowed_tools"] == [
         "search",
         "read",
     ]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_set_policy_reports_identical_selection_as_unchanged() -> None:
+    session = AsyncMock()
+    session.execute.return_value = Mock(scalar_one_or_none=Mock(return_value=None))
+
+    changed = await MCPPolicyRepository(session).set_policy("source", [], "admin")
+
+    assert changed is False
 
 
 @pytest.mark.unit
@@ -93,3 +107,29 @@ async def test_repository_does_not_swallow_database_read_failures() -> None:
 
     with pytest.raises(RuntimeError, match="database unavailable"):
         await repository.get_policy("source")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_policies_reads_only_configured_sources_and_validates_rows() -> None:
+    session = AsyncMock()
+    policy = MCPToolPolicy(source_id="source", allowed_tools=["search"], updated_by="a")
+    session.execute.return_value = Mock(
+        scalars=Mock(return_value=Mock(all=Mock(return_value=[policy])))
+    )
+
+    policies = await MCPPolicyRepository(session).get_policies(["source"])
+
+    assert policies == {"source": policy}
+    assert "mcp_tool_policies.source_id IN" in str(
+        session.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_policies_avoids_query_for_empty_source_list() -> None:
+    session = AsyncMock()
+
+    assert await MCPPolicyRepository(session).get_policies([]) == {}
+    session.execute.assert_not_awaited()

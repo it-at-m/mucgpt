@@ -27,9 +27,10 @@ class MCPPolicyPostgresTests(unittest.IsolatedAsyncioTestCase):
         self,
     ):
         async with self.sessions.begin() as session:
-            await MCPPolicyRepository(session).set_policy(
+            changed = await MCPPolicyRepository(session).set_policy(
                 "knowledge", ["search", "read"], "admin-a"
             )
+            self.assertTrue(changed)
 
         # A separate session models another service instance observing a commit.
         async with self.sessions() as session:
@@ -40,10 +41,30 @@ class MCPPolicyPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(["search", "read"], policy.allowed_tools)
             self.assertEqual("admin-a", policy.updated_by)
             self.assertIsNotNone(policy.updated_at)
+            original_updated_at = policy.updated_at
             self.assertIsNone(await MCPPolicyRepository(session).get_policy("missing"))
 
         async with self.sessions.begin() as session:
-            await MCPPolicyRepository(session).set_policy("knowledge", [], "admin-b")
+            changed = await MCPPolicyRepository(session).set_policy(
+                "knowledge", ["read", "search"], "admin-b"
+            )
+            self.assertFalse(changed)
+
+        async with self.sessions() as session:
+            unchanged_policy = await MCPPolicyRepository(session).get_policy(
+                "knowledge"
+            )
+            self.assertIsNotNone(unchanged_policy)
+            if unchanged_policy is None:
+                raise AssertionError("Identical MCP policy disappeared")
+            self.assertEqual("admin-a", unchanged_policy.updated_by)
+            self.assertEqual(original_updated_at, unchanged_policy.updated_at)
+
+        async with self.sessions.begin() as session:
+            changed = await MCPPolicyRepository(session).set_policy(
+                "knowledge", [], "admin-b"
+            )
+            self.assertTrue(changed)
 
         await self.engine.dispose()
         self.engine, self.sessions = create_engine_and_session_factory(

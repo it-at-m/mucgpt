@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,10 +13,32 @@ from backend import api_app
 from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
+from core.persistance_helpers import PersistanceHelpers
+from database.database_models import MCPToolPolicy
+from database.mcp_policy_repo import MCPPolicyRepository
 
 headers = {
     "Authorization": "Bearer dummy_access_token",
 }
+
+
+class _AsyncContext:
+    def __init__(self, value: object):
+        self.value = value
+
+    async def __aenter__(self) -> object:
+        return self.value
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+
+class _PolicySessionFactory:
+    def __call__(self) -> _AsyncContext:
+        return _AsyncContext(object())
+
+    def begin(self) -> _AsyncContext:
+        return _AsyncContext(object())
 
 
 @pytest.mark.integration
@@ -81,6 +104,9 @@ def test_tools_list_obeys_source_allowlist_on_cached_tools(
         McpLoader,
         "_mcp_settings",
         MCPConfig(sources={"documents": source}),
+    )
+    monkeypatch.setattr(
+        McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
     )
     monkeypatch.setattr(
         "agent.tools.mcp.RedisCache.get_object",
@@ -185,6 +211,10 @@ def test_admin_mcp_inventory_includes_disallowed_tools(
         ),
     )
     monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    monkeypatch.setattr(MCPPolicyRepository, "get_policies", AsyncMock(return_value={}))
+    monkeypatch.setattr(
         McpLoader,
         "load_mcp_tools",
         AsyncMock(
@@ -208,19 +238,28 @@ def test_admin_mcp_inventory_includes_disallowed_tools(
                 "display_name": "Documents MCP",
                 "discovery_status": "available",
                 "allowlist_configured": True,
+                "admin_policy_configured": False,
+                "admin_allowed_tools": None,
+                "policy_updated_at": None,
+                "policy_updated_by": None,
                 "tools": [
                     {
                         "name": "permitted",
                         "description": "Allowed description",
                         "permitted": True,
+                        "deployment_permitted": True,
+                        "admin_permitted": True,
                     },
                     {
                         "name": "disabled",
                         "description": "Excluded description",
                         "permitted": False,
+                        "deployment_permitted": False,
+                        "admin_permitted": True,
                     },
                 ],
                 "missing_allowed_tools": ["missing"],
+                "missing_admin_allowed_tools": None,
             }
         ]
     }
@@ -256,6 +295,10 @@ def test_admin_mcp_inventory_distinguishes_empty_from_unavailable(
         "load_admin_raw_tools",
         AsyncMock(return_value={"empty": []}),
     )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    monkeypatch.setattr(MCPPolicyRepository, "get_policies", AsyncMock(return_value={}))
 
     response = test_client.get("/v1/admin/mcp/sources", headers=headers)
 
@@ -266,15 +309,256 @@ def test_admin_mcp_inventory_distinguishes_empty_from_unavailable(
             "display_name": None,
             "discovery_status": "available",
             "allowlist_configured": True,
+            "admin_policy_configured": False,
+            "admin_allowed_tools": None,
+            "policy_updated_at": None,
+            "policy_updated_by": None,
             "tools": [],
             "missing_allowed_tools": ["not-discovered"],
+            "missing_admin_allowed_tools": None,
         },
         {
             "id": "unavailable",
             "display_name": None,
             "discovery_status": "unavailable",
             "allowlist_configured": True,
+            "admin_policy_configured": False,
+            "admin_allowed_tools": None,
+            "policy_updated_at": None,
+            "policy_updated_by": None,
             "tools": [],
             "missing_allowed_tools": None,
+            "missing_admin_allowed_tools": None,
+        },
+    ]
+
+
+@pytest.mark.integration
+def test_admin_mcp_policy_put_replaces_selection_and_deduplicates(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token",
+        user_id="admin-user",
+        department="IT",
+        is_admin=True,
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
+    monkeypatch.setattr(
+        McpLoader, "_mcp_settings", MCPConfig(sources={"documents": source})
+    )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    set_policy = AsyncMock(return_value=True)
+    monkeypatch.setattr(MCPPolicyRepository, "set_policy", set_policy)
+
+    response = test_client.put(
+        "/v1/admin/mcp/sources/documents/tools",
+        headers=headers,
+        json={"allowed_tools": ["web_url_read", "searxng_web_search", "web_url_read"]},
+    )
+
+    assert response.status_code == 204
+    set_policy.assert_awaited_once_with(
+        "documents", ["searxng_web_search", "web_url_read"], "admin-user"
+    )
+
+
+@pytest.mark.integration
+def test_admin_mcp_policy_put_accepts_empty_selection_and_unknown_names(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
+    monkeypatch.setattr(
+        McpLoader, "_mcp_settings", MCPConfig(sources={"documents": source})
+    )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    set_policy = AsyncMock(return_value=True)
+    monkeypatch.setattr(MCPPolicyRepository, "set_policy", set_policy)
+
+    response = test_client.put(
+        "/v1/admin/mcp/sources/documents/tools",
+        headers=headers,
+        json={"allowed_tools": ["not-in-this-admin-inventory"]},
+    )
+    empty_response = test_client.put(
+        "/v1/admin/mcp/sources/documents/tools",
+        headers=headers,
+        json={"allowed_tools": []},
+    )
+
+    assert response.status_code == empty_response.status_code == 204
+    assert set_policy.await_args_list[0].args == (
+        "documents",
+        ["not-in-this-admin-inventory"],
+        "admin-user",
+    )
+    assert set_policy.await_args_list[1].args == ("documents", [], "admin-user")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "allowed_tools",
+    [[""], [" padded "], ["control\nname"], ["\t"]],
+)
+def test_admin_mcp_policy_put_rejects_malformed_tool_names(
+    test_client: TestClient,
+    allowed_tools: list[str],
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+
+    response = test_client.put(
+        "/v1/admin/mcp/sources/source/tools",
+        headers=headers,
+        json={"allowed_tools": allowed_tools},
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.integration
+def test_admin_mcp_policy_put_rejects_non_admin_and_unknown_source(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    non_admin_response = test_client.put(
+        "/v1/admin/mcp/sources/source/tools",
+        headers=headers,
+        json={"allowed_tools": []},
+    )
+    assert non_admin_response.status_code == 403
+
+    api_app.dependency_overrides.pop(authenticate_user)
+    unauthenticated_response = test_client.put(
+        "/v1/admin/mcp/sources/source/tools",
+        json={"allowed_tools": []},
+    )
+    assert unauthenticated_response.status_code == 422
+
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    monkeypatch.setattr(McpLoader, "_mcp_settings", MCPConfig(sources={}))
+
+    unknown_response = test_client.put(
+        "/v1/admin/mcp/sources/unknown/tools",
+        headers=headers,
+        json={"allowed_tools": []},
+    )
+    assert unknown_response.status_code == 404
+
+
+@pytest.mark.integration
+def test_admin_mcp_policy_put_requires_attributable_admin_identity(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
+    monkeypatch.setattr(
+        McpLoader, "_mcp_settings", MCPConfig(sources={"source": source})
+    )
+
+    response = test_client.put(
+        "/v1/admin/mcp/sources/source/tools",
+        headers=headers,
+        json={"allowed_tools": []},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.integration
+def test_admin_mcp_inventory_reports_persisted_and_effective_policy(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(
+        url="http://mcp.example/sse",
+        transport=MCPTransport.SSE,
+        allowed_tools=["deployment-permitted"],
+    )
+    monkeypatch.setattr(
+        McpLoader, "_mcp_settings", MCPConfig(sources={"documents": source})
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "load_admin_raw_tools",
+        AsyncMock(
+            return_value={
+                "documents": [
+                    CachedMCPTool(
+                        tool=MCPTool(name="deployment-permitted", input_schema={}),
+                        server_info=None,
+                    ),
+                    CachedMCPTool(
+                        tool=MCPTool(name="deployment-blocked", input_schema={}),
+                        server_info=None,
+                    ),
+                ]
+            }
+        ),
+    )
+    updated_at = datetime(2026, 12, 14, tzinfo=UTC)
+    policy = MCPToolPolicy(
+        source_id="documents",
+        allowed_tools=["deployment-permitted", "deployment-blocked", "future-tool"],
+        updated_by="policy-admin",
+        updated_at=updated_at,
+    )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    monkeypatch.setattr(
+        MCPPolicyRepository,
+        "get_policies",
+        AsyncMock(return_value={"documents": policy}),
+    )
+
+    response = test_client.get("/v1/admin/mcp/sources", headers=headers)
+
+    assert response.status_code == 200
+    source_info = response.json()["sources"][0]
+    assert source_info["admin_policy_configured"] is True
+    assert source_info["admin_allowed_tools"] == [
+        "deployment-permitted",
+        "deployment-blocked",
+        "future-tool",
+    ]
+    assert source_info["policy_updated_by"] == "policy-admin"
+    assert source_info["policy_updated_at"] == updated_at.isoformat().replace(
+        "+00:00", "Z"
+    )
+    assert source_info["missing_admin_allowed_tools"] == ["future-tool"]
+    assert source_info["tools"] == [
+        {
+            "name": "deployment-permitted",
+            "description": "",
+            "permitted": True,
+            "deployment_permitted": True,
+            "admin_permitted": True,
+        },
+        {
+            "name": "deployment-blocked",
+            "description": "",
+            "permitted": False,
+            "deployment_permitted": False,
+            "admin_permitted": True,
         },
     ]

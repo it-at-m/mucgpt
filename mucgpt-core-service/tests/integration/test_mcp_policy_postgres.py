@@ -50,6 +50,12 @@ class MCPPolicyPostgresTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertFalse(changed)
 
+        async with self.sessions.begin() as session:
+            changed = await MCPPolicyRepository(session).set_policy(
+                "knowledge", ["search", "read", "search"], "admin-c"
+            )
+            self.assertFalse(changed)
+
         async with self.sessions() as session:
             unchanged_policy = await MCPPolicyRepository(session).get_policy(
                 "knowledge"

@@ -510,6 +510,27 @@ describe("markdownLinkPolicy", () => {
         expect(screen.queryByText("external_link.title")).toBeNull();
     });
 
+    it("guards middle-click but leaves right-click alone", () => {
+        render(
+            <>
+                <Markdown remarkPlugins={[remarkGfm]} components={safeMarkdownComponents}>
+                    [Extern](https://aux-markdown.example.com/page)
+                </Markdown>
+                <ExternalLinkDialog />
+            </>
+        );
+        const link = screen.getByRole("link");
+        const right = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 });
+        fireEvent(link, right);
+        expect(right.defaultPrevented).toBe(false);
+        expect(screen.queryByText("external_link.title")).toBeNull();
+        const middle = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+        fireEvent(link, middle);
+        expect(middle.defaultPrevented).toBe(true);
+        expect(screen.getByText("external_link.title")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "external_link.cancel" }));
+    });
+
     it("does not ask for confirmation for allowlisted links", () => {
         render(
             <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, allowed_link_domains: ["*.muenchen.de"] }}>

@@ -2,7 +2,15 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Assistant } from "../api/models";
 import { downloadAssistantExport, mapAssistantToExportData, mapVersionToExportData, sanitizeAssistantFilename } from "./assistant-export";
-import { parseAssistantImport } from "./assistant-import";
+import { AssistantImportError, parseAssistantImport } from "./assistant-import";
+
+const validExport = {
+    title: "Meeting notes assistant",
+    description: "Turns notes into a summary",
+    system_message: "Summarize the supplied notes.",
+    tools: [{ id: "summarize" }],
+    is_visible: true
+};
 
 describe("sanitizeAssistantFilename", () => {
     it("keeps clean names as they are", () => {
@@ -48,6 +56,7 @@ describe("export mapping", () => {
         expect(mapAssistantToExportData(baseAssistant)).toEqual({
             title: "Mein Assistent",
             description: "Beschreibung",
+            info_link: undefined,
             system_message: "Systemtext",
             creativity: "medium",
             default_model: undefined,
@@ -80,6 +89,18 @@ describe("export mapping", () => {
         const exported = mapAssistantToExportData({ ...baseAssistant, tools: [{ id: "tool-a" }] });
 
         expect(parseAssistantImport("assistant.json", JSON.stringify(exported)).defaultModel).toBe(undefined);
+    });
+
+    it("round-trips an info link through export and import", () => {
+        const exported = mapAssistantToExportData({ ...baseAssistant, tools: [{ id: "tool-a" }], info_link: "https://wiki.example.com/info" });
+
+        const imported = parseAssistantImport("assistant.json", JSON.stringify(exported));
+        expect(imported.infoLink).toBe("https://wiki.example.com/info");
+    });
+
+    it("rejects an import whose info link is not a string", () => {
+        const parse = () => parseAssistantImport("assistant.json", JSON.stringify({ ...validExport, info_link: 42 }));
+        expect(() => parse()).toThrowError(AssistantImportError);
     });
 
     it("maps a version response onto the same export shape", () => {

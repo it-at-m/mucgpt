@@ -377,6 +377,48 @@ def test_admin_mcp_policy_put_replaces_selection_and_deduplicates(
 
 
 @pytest.mark.integration
+def test_admin_mcp_policy_put_accepts_source_ids_with_slashes(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token",
+        user_id="admin-user",
+        department="IT",
+        is_admin=True,
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
+    monkeypatch.setattr(
+        McpLoader,
+        "_mcp_settings",
+        MCPConfig(sources={"department/search": source}),
+    )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    set_policy = AsyncMock(return_value=True)
+    monkeypatch.setattr(MCPPolicyRepository, "set_policy", set_policy)
+
+    response = test_client.put(
+        "/v1/admin/mcp/sources/department/search/tools",
+        headers=headers,
+        json={"allowed_tools": []},
+    )
+
+    assert response.status_code == 204
+    set_policy.assert_awaited_once_with("department/search", [], "admin-user")
+
+    unknown_response = test_client.put(
+        "/v1/admin/mcp/sources/department/missing/tools",
+        headers=headers,
+        json={"allowed_tools": []},
+    )
+
+    assert unknown_response.status_code == 404
+    set_policy.assert_awaited_once()
+
+
+@pytest.mark.integration
 def test_admin_mcp_policy_put_accepts_empty_selection_and_unknown_names(
     test_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

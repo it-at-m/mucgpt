@@ -157,7 +157,7 @@ async def list_admin_mcp_sources(
 
 
 @router.put(
-    "/admin/mcp/sources/{source_id}/tools",
+    "/admin/mcp/sources/{source_id:path}/tools",
     summary="Replace an MCP source's administrative tool allowlist",
     description=(
         "Replace the complete allowlist for one configured MCP source. An empty "

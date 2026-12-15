@@ -1,8 +1,8 @@
 {
   "skills": {
     "fastapi": {
-      "commit": "05e6df7e906c3decba377c37548019973f40bf15",
-      "computedHash": "141f0146e357365d518029ccc74e5b0a256f9a352573c65856780995d1bea52c",
+      "commit": "37949d8ed5ff3be17e3ef776e8dd41f991707001",
+      "computedHash": "c22b192682fb559a76c5b74d5eb491754d8d381707b7f6964111b910ffc0ea1b",
       "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
       "source": "fastapi/fastapi",
       "sourceType": "github"
@@ -15,8 +15,8 @@
       "sourceType": "github"
     },
     "hf-cli": {
-      "commit": "8ab9f63527603e0422cbc81aa275a1c11dcffa64",
-      "computedHash": "6802c255e6ab8b5f4ddb77d5cab011d8f796039fe8ed2f306cc4c451d2f267a4",
+      "commit": "b6c2970abe68217cdca8236c92c1cb82cbb1b0c7",
+      "computedHash": "9eb8fccdad07261678273569cb0c8d45b50b94caadfee1b9728417712c62aaa4",
       "skillPath": "skills/hf-cli/SKILL.md",
       "source": "huggingface/skills",
       "sourceType": "github"
@@ -34,8 +34,8 @@
       "sourceType": "github"
     },
     "langfuse": {
-      "commit": "efefd931f34be4107f69350d258af7f88e9b07cd",
-      "computedHash": "be7071becb6778d02109a77c564a67c633b9decae2eb5350ab3ff9817732c84c",
+      "commit": "e0f01282bbb70308492bbd524fd3b69a9ec90cfd",
+      "computedHash": "f1ed639de9e27a844e64c892b01f23db3c1704efb53fa7ca24151232bf33f756",
       "skillPath": "skills/langfuse/SKILL.md",
       "source": "langfuse/skills",
       "sourceType": "github"

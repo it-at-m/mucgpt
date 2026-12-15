@@ -1,4 +1,4 @@
-import { useEffect, isValidElement, useState, type ReactNode } from "react";
+import { useEffect, isValidElement, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import type { Components } from "react-markdown";
 import { useTranslation } from "react-i18next";
@@ -13,7 +13,7 @@ import {
     removeUnviewableImageUrl,
     useImageApprovals
 } from "./imageApprovals";
-import { isAllowedForSession, paramsWereStripped, requestExternalLink } from "./externalLinkGuard";
+import { handleLinkActivation } from "./linkActivation";
 import styles from "./MarkdownRenderer.module.css";
 
 /**
@@ -175,11 +175,8 @@ const SafeMarkdownLink = ({ href, children }: SafeLinkProps) => {
     // the app (click and middle-click; the dialog store decides per session).
     // When the label shows URL parameters the sanitized target lost, the
     // dialog points that out.
-    const guardedActivation = (event: { preventDefault(): void }) => {
-        if (kind === "sanitized" && !isAllowedForSession(url)) {
-            event.preventDefault();
-            requestExternalLink(url, { strippedParams: paramsWereStripped(raw, classifiedUrl) });
-        }
+    const guardedActivation = (event: MouseEvent<HTMLAnchorElement>) => {
+        handleLinkActivation(event, kind, url, { rawUrl: raw });
     };
     if (kind === "blocked") {
         return text.includes(raw) ? (

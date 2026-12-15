@@ -55,6 +55,7 @@ export class LocalAssistantStrategy implements AssistantStrategy {
         const response = await createCommunityAssistantApi({
             name: newAssistant.title,
             description: newAssistant.description,
+            info_link: newAssistant.info_link,
             system_prompt: newAssistant.system_message,
             creativity: newAssistant.creativity,
             default_model: newAssistant.default_model,
@@ -163,6 +164,7 @@ export class OwnedCommunityAssistantStrategy implements AssistantStrategy {
         const updateInput: AssistantUpdateInput = {
             name: newAssistant.title,
             description: newAssistant.description,
+            info_link: newAssistant.info_link ?? "", // empty string = explicit clear
             system_prompt: newAssistant.system_message,
             hierarchical_access: newAssistant.hierarchical_access,
             creativity: newAssistant.creativity,

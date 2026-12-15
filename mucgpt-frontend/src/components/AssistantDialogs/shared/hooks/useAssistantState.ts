@@ -5,12 +5,14 @@ import { FollowUpActionModel } from "../../../FollowUpAction";
 import { StarterPromptModel } from "../../../StarterPrompt";
 import { ensurePromptIds } from "../promptIds";
 import { STORAGE_KEYS } from "../../../../pages/layout/LayoutHelper";
+import { normalizeInfoLink } from "../../../../utils/infoLink";
 import { clearSessionDraft, loadSessionDraft, saveSessionDraft } from "../sessionStorageDraft";
 
 interface EditAssistantDraft {
     version: string;
     title: string;
     description: string;
+    infoLink: string;
     systemPrompt: string;
     creativity: string;
     defaultModel: string;
@@ -30,6 +32,10 @@ const isEditAssistantDraft = (draft: unknown): draft is EditAssistantDraft => {
         typeof draft.version === "string" &&
         typeof draft.title === "string" &&
         typeof draft.description === "string" &&
+        // Drafts saved before the info link existed carry no infoLink at all; accept
+        // them so restoring the draft keeps the title/prompt edits and the hook's
+        // fallback to the assistant's own info link applies.
+        (draft.infoLink === undefined || typeof draft.infoLink === "string") &&
         typeof draft.systemPrompt === "string" &&
         typeof draft.creativity === "string" &&
         typeof draft.defaultModel === "string" &&
@@ -74,6 +80,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
     const [assistantId, setAssistantId] = useState<string | undefined>(initialAssistant.id);
     const [title, setTitle] = useState<string>(() => initialDraft?.title ?? initialAssistant.title);
     const [description, setDescription] = useState<string>(() => initialDraft?.description ?? initialAssistant.description);
+    const [infoLink, setInfoLink] = useState<string>(() => initialDraft?.infoLink ?? initialAssistant.info_link ?? "");
     const [systemPrompt, setSystemPrompt] = useState<string>(() => initialDraft?.systemPrompt ?? initialAssistant.system_message);
     const [followUpActions, setFollowUpActionsState] = useState<FollowUpActionModel[]>(() =>
         ensurePromptIds(initialDraft?.followUpActions ?? initialAssistant.quick_prompts)
@@ -110,6 +117,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
         setAssistantId(initialAssistant.id);
         setTitle(initialAssistant.title);
         setDescription(initialAssistant.description);
+        setInfoLink(initialAssistant.info_link ?? "");
         setSystemPrompt(initialAssistant.system_message);
         setFollowUpActionsState(followUpActionsWithIds);
         setStarterPromptsState(starterPromptsWithIds);
@@ -137,6 +145,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
             version,
             title,
             description,
+            infoLink,
             systemPrompt,
             creativity,
             defaultModel,
@@ -153,6 +162,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
         version,
         title,
         description,
+        infoLink,
         systemPrompt,
         creativity,
         defaultModel,
@@ -171,6 +181,11 @@ export const useAssistantState = (initialAssistant: Assistant) => {
 
     const updateDescription = useCallback((newDescription: string) => {
         setDescription(newDescription);
+        setHasChanged(true);
+    }, []);
+
+    const updateInfoLink = useCallback((newInfoLink: string) => {
+        setInfoLink(newInfoLink);
         setHasChanged(true);
     }, []);
 
@@ -223,6 +238,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
         setAssistantId(initialAssistant.id);
         setTitle(initialAssistant.title);
         setDescription(initialAssistant.description);
+        setInfoLink(initialAssistant.info_link ?? "");
         setSystemPrompt(initialAssistant.system_message);
         setFollowUpActionsState(followUpActionsWithIds);
         setStarterPromptsState(starterPromptsWithIds);
@@ -248,6 +264,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
             id: assistantId,
             title: title === "" ? t("components.assistant_editor.default_assistant_title") : title,
             description: description === "" ? t("components.assistant_editor.default_assistant_description") : description,
+            info_link: normalizeInfoLink(infoLink),
             system_message: systemPrompt,
             publish: publish,
             owner_ids: ownerIds,
@@ -271,6 +288,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
         assistantId,
         title,
         description,
+        infoLink,
         systemPrompt,
         ownerIds,
         creativity,
@@ -290,6 +308,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
         assistantId,
         title,
         description,
+        infoLink,
         systemPrompt,
         followUpActions,
         starterPrompts,
@@ -313,6 +332,7 @@ export const useAssistantState = (initialAssistant: Assistant) => {
         // Update functions
         updateTitle,
         updateDescription,
+        updateInfoLink,
         updateSystemPrompt,
         updateCreativity,
         updateDefaultModel,

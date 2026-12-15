@@ -14,6 +14,7 @@ interface CreateAssistantDraft {
     input: string;
     title: string;
     description: string;
+    infoLink: string;
     systemPrompt: string;
     selectedTemplate: string;
     tools: ToolBase[];
@@ -63,6 +64,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
     const [input, setInput] = useState<string>(() => initialDraft?.input ?? "");
     const [title, setTitle] = useState<string>(() => initialDraft?.title ?? "");
     const [description, setDescription] = useState<string>(() => initialDraft?.description ?? "");
+    const [infoLink, setInfoLink] = useState<string>(() => initialDraft?.infoLink ?? "");
     const [systemPrompt, setSystemPrompt] = useState<string>(() => initialDraft?.systemPrompt ?? "");
     const [selectedTemplate, setSelectedTemplate] = useState<string>(() => initialDraft?.selectedTemplate ?? "");
     const [tools, setTools] = useState<ToolBase[]>(() => initialDraft?.tools ?? []);
@@ -79,6 +81,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
             input !== "" ||
             title !== "" ||
             description !== "" ||
+            infoLink !== "" ||
             systemPrompt !== "" ||
             tools.length > 0 ||
             followUpActions.length > 0 ||
@@ -88,7 +91,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
             creativity !== CREATIVITY_LOW ||
             defaultModel !== undefined
         );
-    }, [input, title, description, systemPrompt, tools, followUpActions, starterPrompts, hierarchicalAccess, isVisible, creativity, defaultModel]);
+    }, [input, title, description, infoLink, systemPrompt, tools, followUpActions, starterPrompts, hierarchicalAccess, isVisible, creativity, defaultModel]);
 
     // Persist the in-progress draft so it survives a page refresh, and drop it once the flow is back at its
     // starting point (nothing left worth restoring).
@@ -101,6 +104,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
                 input,
                 title,
                 description,
+                infoLink,
                 systemPrompt,
                 selectedTemplate,
                 tools,
@@ -121,6 +125,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
         input,
         title,
         description,
+        infoLink,
         systemPrompt,
         selectedTemplate,
         tools,
@@ -148,6 +153,10 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
 
     const updateDescription = useCallback((newDescription: string) => {
         setDescription(newDescription);
+    }, []);
+
+    const updateInfoLink = useCallback((newInfoLink: string) => {
+        setInfoLink(newInfoLink);
     }, []);
 
     const updateSystemPrompt = useCallback((newPrompt: string) => {
@@ -208,6 +217,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
         setInput("");
         setTitle("");
         setDescription("");
+        setInfoLink("");
         setSystemPrompt("");
         setSelectedTemplate("");
         setTools([]);
@@ -226,6 +236,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
         input,
         title,
         description,
+        infoLink,
         systemPrompt,
         selectedTemplate,
         tools,
@@ -246,6 +257,7 @@ export const useCreateAssistantState = ({ enabled }: CreateAssistantStateOptions
         updateInput,
         updateTitle,
         updateDescription,
+        updateInfoLink,
         updateSystemPrompt,
         updateCreativity,
         updateDefaultModel,

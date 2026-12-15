@@ -629,6 +629,7 @@ def test_subscribe_to_assistant_success(test_client):
     assistant_data = AssistantCreate(
         name="Subscribe Test Assistant",
         system_prompt="A assistant for testing subscriptions.",
+        info_link="https://wiki.example.com/subscription-test",
         owner_ids=["other_user_456"],  # Not owned by test_user_123
         hierarchical_access=["IT-Test-Department"],  # test_user_123 has this department
     )
@@ -661,6 +662,9 @@ def test_subscribe_to_assistant_success(test_client):
     subscription_response = SubscriptionResponse.model_validate(subscriptions[0])
     assert subscription_response.id == assistant_id
     assert subscription_response.title == "Subscribe Test Assistant"
+    assert (
+        subscription_response.info_link == "https://wiki.example.com/subscription-test"
+    )
 
 
 @pytest.mark.integration

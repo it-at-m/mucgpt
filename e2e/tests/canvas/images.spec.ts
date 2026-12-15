@@ -1,5 +1,7 @@
 import { expect, test } from "../fixtures";
 
+import { routeImage, TEST_IMAGE_PNG } from "../markdown-helpers";
+
 import {
   askCanvasContentTurn,
   canvasEditor,
@@ -9,9 +11,7 @@ import {
   editorImage,
   imagePlaceholder,
   newPlainChat,
-  openConversation,
-  routeImage,
-  TEST_IMAGE_PNG
+  openConversation
 } from "./helpers";
 
 test.describe("canvas image policy", () => {

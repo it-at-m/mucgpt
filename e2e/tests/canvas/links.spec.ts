@@ -1,12 +1,12 @@
 import { expect, test } from "../fixtures";
 
+import { expectExternalLinkDialog, externalLinkDialog, fulfillExternalLinkPopups } from "../markdown-helpers";
+
 import {
   askCanvasContentTurn,
   canvasEditor,
   canvasLink,
   captureConversationId,
-  expectExternalLinkDialog,
-  externalLinkDialog,
   newPlainChat,
   openConversation
 } from "./helpers";
@@ -15,12 +15,7 @@ const RAW_URL = "https://extern.example.com/verzeichnis?token=abc&user=1#inhalt"
 const SANITIZED_URL = "https://extern.example.com/verzeichnis";
 
 test.beforeEach(async ({ page }) => {
-  // The popup targets are fictional hosts; fulfill their navigation locally so
-  // the opened tab really loads at the asserted URL (and the sandboxed stack
-  // never resolves them).
-  await page.context().route(/^https:\/\/(extern\.example\.com|intern\.freigegeben\.de)(?::8443)?\//, route =>
-    route.fulfill({ status: 200, contentType: "text/html", body: "<html><body></body></html>" })
-  );
+  await fulfillExternalLinkPopups(page);
 });
 
 test.describe("canvas link policy", () => {

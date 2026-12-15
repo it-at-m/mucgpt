@@ -1,5 +1,7 @@
 import { expect, test } from "../fixtures";
 
+import { routeImage } from "../markdown-helpers";
+
 import {
   askCanvasContentTurn,
   canvasPanel,
@@ -11,7 +13,6 @@ import {
   EXPORT_MD,
   EXPORT_PDF,
   EXPORT_WORD,
-  routeImage,
   runExport,
   waitForChatRename
 } from "./helpers";

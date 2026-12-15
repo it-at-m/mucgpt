@@ -42,15 +42,20 @@ async def test_get_policy_rejects_corrupt_stored_tool_selection() -> None:
 async def test_set_policy_upserts_complete_selection_and_attribution() -> None:
     session = AsyncMock()
     repository = MCPPolicyRepository(session)
+    session.scalars.return_value = Mock(one=Mock())
 
     await repository.set_policy("source", ["search", "read"], "admin-1")
 
-    statement = session.execute.await_args.args[0]
+    statement = session.scalars.await_args.args[0]
     sql = str(statement.compile(dialect=postgresql.dialect()))
     assert "ON CONFLICT (source_id) DO UPDATE" in sql
     assert "allowed_tools = excluded.allowed_tools" in sql
     assert "updated_at = now()" in sql
     assert "updated_by = excluded.updated_by" in sql
+    assert "RETURNING mcp_tool_policies.source_id" in sql
+    assert session.scalars.await_args.kwargs["execution_options"] == {
+        "populate_existing": True
+    }
     assert statement.compile(dialect=postgresql.dialect()).params["allowed_tools"] == [
         "search",
         "read",
@@ -69,7 +74,7 @@ async def test_set_policy_rejects_invalid_selection_without_database_write(
     with pytest.raises(ValueError, match="list of tool names"):
         await repository.set_policy("source", cast(list[str], allowed_tools), "admin")
 
-    session.execute.assert_not_awaited()
+    session.scalars.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -81,7 +86,7 @@ async def test_set_policy_rejects_missing_attribution_without_database_write() -
     with pytest.raises(ValueError, match="updated_by"):
         await repository.set_policy("source", [], " ")
 
-    session.execute.assert_not_awaited()
+    session.scalars.assert_not_awaited()
 
 
 @pytest.mark.unit

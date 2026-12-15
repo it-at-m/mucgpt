@@ -70,12 +70,14 @@
 }
 
 /* Matches the current page and chat in the sidebar. */
-.option[aria-selected="true"] {
+.option[aria-selected="true"],
+.option[data-selected] {
     background-color: var(--colorSubtleBackgroundPressed);
     font-weight: var(--fontWeightSemibold);
 }
 
-.option[aria-selected="true"] .optionIcon {
+.option[aria-selected="true"] .optionIcon,
+.option[data-selected] .optionIcon {
     color: var(--colorNeutralForeground1);
 }
 
@@ -155,4 +157,37 @@
 
 .panel[data-variant="sheet"] .footer {
     padding-bottom: max(var(--spacingVerticalXS), env(safe-area-inset-bottom));
+}
+
+.hint {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalM);
+}
+
+.hintHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalS);
+}
+
+/* A picture of the switcher's list with its own option rows, so the user recognizes it once it opens. */
+.preview {
+    display: flex;
+    flex-direction: column;
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+    border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    background-color: var(--colorNeutralBackground2);
+}
+
+.preview .option {
+    cursor: default;
+}
+
+.hintActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacingHorizontalS);
 }

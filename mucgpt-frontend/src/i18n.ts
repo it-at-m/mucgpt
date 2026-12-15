@@ -47,7 +47,14 @@ i18n
                         loading: "Assistenten werden geladen …",
                         load_error: "Assistenten konnten nicht geladen werden.",
                         discover_all: "Alle Assistenten entdecken",
-                        assistant_prefix: "Assistent:"
+                        assistant_prefix: "Assistent:",
+                        hint: {
+                            title: "Neu: Assistent direkt hier wählen",
+                            text: "Solange der Chat leer ist, wechselst du hier zwischen freiem Chat und deinen Assistenten. Ab der ersten Nachricht ist die Auswahl festgelegt.",
+                            got_it: "Verstanden",
+                            open_switcher: "Auswahl öffnen",
+                            close: "Hinweis schließen"
+                        }
                     },
                     app_sidebar: {
                         home: "Startseite",
@@ -1107,7 +1114,14 @@ i18n
                         loading: "Loading assistants …",
                         load_error: "Assistants could not be loaded.",
                         discover_all: "Discover all assistants",
-                        assistant_prefix: "Assistant:"
+                        assistant_prefix: "Assistant:",
+                        hint: {
+                            title: "New: choose an assistant right here",
+                            text: "While the chat is empty, switch here between free chat and your assistants. Your choice is fixed once you send the first message.",
+                            got_it: "Got it",
+                            open_switcher: "Open selection",
+                            close: "Close hint"
+                        }
                     },
                     app_sidebar: {
                         home: "Home",
@@ -2150,7 +2164,14 @@ i18n
                         loading: "Assistentn wern glodn …",
                         load_error: "Assistentn ham ned glodn wern kenna.",
                         discover_all: "Olle Assistentn entdeckn",
-                        assistant_prefix: "Assistent:"
+                        assistant_prefix: "Assistent:",
+                        hint: {
+                            title: "Nei: Assistent glei do aussuacha",
+                            text: "Solang da Chat no laar is, wechslst do zwischn freiem Chat und deine Assistentn. Ab da erstn Nachricht is d'Auswahl fest.",
+                            got_it: "Passt",
+                            open_switcher: "Auswahl aufmacha",
+                            close: "Hinweis zuamacha"
+                        }
                     },
                     app_sidebar: {
                         home: "Home",
@@ -3161,7 +3182,14 @@ i18n
                         loading: "Chargement des assistants …",
                         load_error: "Les assistants n’ont pas pu être chargés.",
                         discover_all: "Découvrir tous les assistants",
-                        assistant_prefix: "Assistant :"
+                        assistant_prefix: "Assistant :",
+                        hint: {
+                            title: "Nouveau : choisissez un assistant directement ici",
+                            text: "Tant que le chat est vide, basculez ici entre le chat libre et vos assistants. Votre choix est fixé dès le premier message.",
+                            got_it: "Compris",
+                            open_switcher: "Ouvrir la sélection",
+                            close: "Fermer l'astuce"
+                        }
                     },
                     app_sidebar: {
                         home: "Accueil",
@@ -4179,7 +4207,14 @@ i18n
                         loading: "Завантаження асистентів …",
                         load_error: "Не вдалося завантажити асистентів.",
                         discover_all: "Переглянути всіх асистентів",
-                        assistant_prefix: "Асистент:"
+                        assistant_prefix: "Асистент:",
+                        hint: {
+                            title: "Нове: обирайте асистента прямо тут",
+                            text: "Поки чат порожній, тут можна перемикатися між вільним чатом і вашими асистентами. Після першого повідомлення вибір фіксується.",
+                            got_it: "Зрозуміло",
+                            open_switcher: "Відкрити вибір",
+                            close: "Закрити підказку"
+                        }
                     },
                     app_sidebar: {
                         home: "Головна",

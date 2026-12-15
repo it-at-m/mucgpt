@@ -39,6 +39,7 @@ import { TranscriptionProvider } from "../../components/Transcription/Transcript
 import { ToolsProvider } from "../../components/ToolsProvider";
 import Unauthorized from "../Unauthorized";
 import { ConfigContext } from "../../context/ConfigContext";
+import { TermsOfUseContext } from "../../context/TermsOfUseContext";
 import { AppSidebar } from "../../components/AppSidebar";
 import { UnifiedHistoryProvider, UnifiedSidebarHistory } from "../../components/UnifiedHistory";
 import { ExternalLinkDialog } from "../../components/MarkdownRenderer/ExternalLinkDialog";
@@ -279,7 +280,7 @@ export const Layout = () => {
     const [isUnauthorized, setIsUnauthorized] = useState<boolean>(false);
     const [unauthorizedRedirectUrl, setUnauthorizedRedirectUrl] = useState<string | undefined>(undefined);
 
-    const termsOfUseRead = localStorage.getItem(STORAGE_KEYS.TERMS_OF_USE_READ) === formatDate(new Date());
+    const [termsOfUseRead, setTermsOfUseRead] = useState(() => localStorage.getItem(STORAGE_KEYS.TERMS_OF_USE_READ) === formatDate(new Date()));
     const [languagePreference, setLanguagePreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LANGUAGE) || DEFAULTLANG);
     const [llmPreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LLM) || config.models?.[0]?.id || DEFAULTLLM);
 
@@ -335,6 +336,7 @@ export const Layout = () => {
 
     const onAcceptTermsOfUse = useCallback(() => {
         localStorage.setItem(STORAGE_KEYS.TERMS_OF_USE_READ, formatDate(new Date()));
+        setTermsOfUseRead(true);
         if (localStorage.getItem(STORAGE_KEYS.VERSION_UPDATE_SEEN) !== config.frontend_version) {
             localStorage.setItem(STORAGE_KEYS.VERSION_UPDATE_SEEN, config.frontend_version);
             navigate("version");
@@ -367,16 +369,18 @@ export const Layout = () => {
                             <TranscriptionProvider transcriptionEnabled={config.transcription_enabled} transcriptionModelId={config.transcription_model}>
                                 <ToolsProvider>
                                     <UnifiedHistoryProvider>
-                                        <AppShell
-                                            config={config}
-                                            isLight={isLight}
-                                            languagePreference={languagePreference}
-                                            onLanguageSelectionChanged={onLanguageSelectionChanged}
-                                            themePreference={themePreference}
-                                            onThemePreferenceChange={setThemePreference}
-                                            onAcceptTermsOfUse={onAcceptTermsOfUse}
-                                            termsOfUseRead={termsOfUseRead}
-                                        />
+                                        <TermsOfUseContext.Provider value={termsOfUseRead}>
+                                            <AppShell
+                                                config={config}
+                                                isLight={isLight}
+                                                languagePreference={languagePreference}
+                                                onLanguageSelectionChanged={onLanguageSelectionChanged}
+                                                themePreference={themePreference}
+                                                onThemePreferenceChange={setThemePreference}
+                                                onAcceptTermsOfUse={onAcceptTermsOfUse}
+                                                termsOfUseRead={termsOfUseRead}
+                                            />
+                                        </TermsOfUseContext.Provider>
                                     </UnifiedHistoryProvider>
                                 </ToolsProvider>
                             </TranscriptionProvider>

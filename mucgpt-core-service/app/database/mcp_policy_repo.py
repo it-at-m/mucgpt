@@ -43,6 +43,7 @@ class MCPPolicyRepository:
         _validate_allowed_tools(allowed_tools)
         if not isinstance(updated_by, str) or not updated_by.strip():
             raise ValueError("updated_by must not be empty")
+        allowed_tools = sorted(set(allowed_tools))
 
         statement = insert(MCPToolPolicy).values(
             source_id=source_id,
@@ -59,9 +60,12 @@ class MCPPolicyRepository:
             where=MCPToolPolicy.allowed_tools.is_distinct_from(
                 statement.excluded.allowed_tools
             ),
-        ).returning(MCPToolPolicy.source_id)
-        result = await self.session.execute(statement)
-        return result.scalar_one_or_none() is not None
+        )
+        result = await self.session.scalars(
+            statement.returning(MCPToolPolicy),
+            execution_options={"populate_existing": True},
+        )
+        return result.one_or_none() is not None
 
 
 def _validate_allowed_tools(value: object) -> None:

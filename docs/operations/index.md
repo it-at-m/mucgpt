@@ -22,6 +22,7 @@ The core service does not create or upgrade its database schema at startup: run 
 - [Tracing & observability](./observability.md) — optional Langfuse tracing and the health checks.
 - [Deployment](./docker-stack.md) — prebuilt images, release tags, database migration ordering.
 - [Troubleshooting](./troubleshooting.md) — symptom-first entry points into the right page.
+- [Helper scripts](./scripts/index.md) — operational scripts starting with the agent-ops diagnostics.
 
 ## Identity & access
 

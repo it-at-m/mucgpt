@@ -86,8 +86,12 @@ def user(user_id="demo-user-5"):
 
 
 async def confirm_pending(
-    sessions, settings, pending, owner=None, guardrail_configs=None
-):
+    sessions: CatalogSessions,
+    settings: DocumentConfig,
+    pending: services.PendingDocumentReviewReference,
+    owner: AuthenticationResult | None = None,
+    guardrail_configs: dict[str, SensitiveContentGuardrailConfig] | None = None,
+) -> services.SelectedDocument:
     owner = owner or user()
     review = services.DocumentReviewService(
         cast("async_sessionmaker[AsyncSession]", sessions),

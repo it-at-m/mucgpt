@@ -632,7 +632,7 @@ class DocumentConfig(BaseModel):
 
     @field_validator("guardrails", mode="before")
     @classmethod
-    def reject_document_local_guardrails(cls, value):
+    def reject_document_local_guardrails(cls, value: Any) -> Any:
         """Require guardrail definitions to live in the central registry."""
         if isinstance(value, dict):
             raise ValueError(
@@ -1019,7 +1019,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     @staticmethod
-    def validate_document_guardrails(settings) -> "Settings":
+    def validate_document_guardrails(settings: "Settings") -> "Settings":
         """Ensure document attachment IDs resolve to centrally defined guardrails."""
         for guardrail_id in settings.guardrails:
             if not _GUARDRAIL_ID.fullmatch(guardrail_id):

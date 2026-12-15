@@ -13,7 +13,7 @@ Alles, was Betreiber ein-, ausschalten oder justieren können — und wo die Det
 - Diktat im Browser aktivieren → [Modelle im Browser](./transcription.md)
 - Stufen für Vertraulichkeit und personenbezogene Daten konfigurieren → [Datenschutzstufen](./data-protection-policies.md)
 - Assistenten mit Abteilungen teilen → [LDAP](./ldap.md)
-- EU-AI-Act-Prüfung und rechtliche Freigabe aktivieren → [KI-Governance](../ai-governance.md)
+- EU-AI-Act-Prüfung und rechtliche Freigabe aktivieren → [KI-Governance](./ai-governance.md)
 - Tracing aktivieren oder die Dienst-Health prüfen → [Tracing & Observability](./observability.md)
 - Datenbank, Cache, Branding oder Support-Links konfigurieren → [Dienste & Speicher](./services.md), [Branding & Links](./branding-and-links.md)
 
@@ -70,10 +70,10 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | Einstellung                                                | Dienst    | Standard       | Steuert                                                 | Details                                            |
 | ---------------------------------------------------------- | --------- | -------------- | ------------------------------------------------------- | -------------------------------------------------- |
 | `classifications.*`                                        | core      | leer           | Stufen für Vertraulichkeit und personenbezogene Daten   | [Datenschutzstufen](./data-protection-policies.md) |
-| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU-AI-Act-Prüfung von Assistenten-Prompts               | [KI-Governance](../ai-governance.md)               |
-| `compliance_require_verification`                          | assistant | `true`         | verifiziert übermittelte Ergebnisse serverseitig        | [KI-Governance](../ai-governance.md)               |
-| `compliance_require_legal_review`                          | assistant | `true`         | hält Hochrisiko-Versionen für die rechtliche Prüfung an | [KI-Governance](../ai-governance.md)               |
-| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | Cache für Prüfergebnisse                                | [KI-Governance](../ai-governance.md)               |
+| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU-AI-Act-Prüfung von Assistenten-Prompts               | [KI-Governance](./ai-governance.md)                |
+| `compliance_require_verification`                          | assistant | `true`         | verifiziert übermittelte Ergebnisse serverseitig        | [KI-Governance](./ai-governance.md)                |
+| `compliance_require_legal_review`                          | assistant | `true`         | hält Hochrisiko-Versionen für die rechtliche Prüfung an | [KI-Governance](./ai-governance.md)                |
+| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | Cache für Prüfergebnisse                                | [KI-Governance](./ai-governance.md)                |
 
 ## Funktionen im Browser
 

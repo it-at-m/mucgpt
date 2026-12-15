@@ -55,7 +55,7 @@ Treat enabling tracing as a data-processing decision for the deployment:
 - Only point `LANGFUSE_HOST` at a host that is approved for the protection levels in use (see [Data protection levels](./data-protection-policies.md)).
 - Agree on retention in Langfuse before enabling tracing in a productive environment; MUCGPT does not delete traces.
 - Tracing is not the same as the sensitive-content guardrails: the guardrails inspect content before it is sent on, whereas tracing records what was already exchanged.
-- The [AI governance guide](../ai-governance.md) lists keeping the observability configuration available and monitored as an operator responsibility.
+- The [AI governance guide](./ai-governance.md) lists keeping the observability configuration available and monitored as an operator responsibility.
 
 ## Analyzing a single run
 

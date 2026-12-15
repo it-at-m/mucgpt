@@ -4,7 +4,7 @@ import { ASSISTANT_STORE, CHAT_STORE } from "../../constants";
 import type { Assistant, ChatResponse } from "../../api";
 import { getOwnedCommunityAssistants } from "../../api/assistant-client";
 import { deleteConversationApi, putConversationFavoriteApi, renameConversationApi } from "../../api/conversations-client";
-import { syncConversationHistory } from "../../service/conversationHistory";
+import { resyncConversationHistory, syncConversationHistory } from "../../service/conversationHistory";
 
 interface StoredChatOptions {
     system: string;
@@ -112,18 +112,14 @@ export class UnifiedHistoryStorage {
                 throw error;
             }
         }
-        if (entry.kind === "assistant") {
-            const renamed = await this.assistantChatStorage.renameChat(entry.id, name, true);
-            if (!renamed) {
-                throw new Error(`Failed to rename assistant history entry "${entry.id}"`);
-            }
-            return;
-        }
-
-        const renamed = await this.chatStorage.renameChat(entry.id, name, true);
+        const renamed = await storage.renameChat(entry.id, name, true);
         if (!renamed) {
-            throw new Error(`Failed to rename chat history entry "${entry.id}"`);
+            throw new Error(`Failed to rename ${entry.kind} history entry "${entry.id}"`);
         }
+        // A metadata sync started before the server rename landed holds a stale
+        // snapshot and would overwrite the local rename; drain it and refresh
+        // the server metadata before the caller bumps the history list.
+        await resyncConversationHistory();
     }
 
     async changeFavourite(entry: UnifiedHistoryEntry, favorite: boolean): Promise<void> {

@@ -2,11 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StorageService } from "../../service/storage";
 import { UnifiedHistoryStorage, type UnifiedHistoryEntry } from "./unifiedHistoryStorage";
 import { listConversationsApi } from "../../api/conversations-client";
+import { resyncConversationHistory } from "../../service/conversationHistory";
 
 vi.mock("../../api/core-client", () => ({ API_BASE: "/api/backend/" }));
 vi.mock("../../api/conversations-client", async importOriginal => ({
     ...(await importOriginal<typeof import("../../api/conversations-client")>()),
     listConversationsApi: vi.fn()
+}));
+vi.mock("../../service/conversationHistory", async importOriginal => ({
+    ...(await importOriginal<typeof import("../../service/conversationHistory")>()),
+    resyncConversationHistory: vi.fn().mockResolvedValue(undefined)
 }));
 
 describe("unified history deletion", () => {
@@ -140,6 +145,9 @@ describe("unified history renaming", () => {
             complete(Response.json({ title: "New title" }));
             await rename;
             expect(StorageService.prototype.renameChat).toHaveBeenCalledExactlyOnceWith(entry.id, "New title", true);
+            // A stale in-flight metadata sync must be drained before the
+            // caller's history refresh can read the renamed entry again.
+            expect(resyncConversationHistory).toHaveBeenCalledOnce();
         });
 
         it.each([403, 404, 500, "network"])("retains the cached title after %s failure", async status => {

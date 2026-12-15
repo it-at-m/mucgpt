@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from decimal import Decimal
@@ -859,6 +860,26 @@ def _reject_legacy_document_guardrails(source_data: dict[str, Any]) -> None:
         raise ValueError(_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE)
 
 
+def _reject_raw_environment_guardrails(source: PydanticBaseSettingsSource) -> None:
+    """Inspect a raw JSON documents env value before nested env vars merge in."""
+    env_vars = getattr(source, "env_vars", None)
+    if not isinstance(env_vars, dict):
+        return
+    documents_key = f"{source.config.get('env_prefix', '')}documents".lower()
+    raw_documents = next(
+        (value for key, value in env_vars.items() if key.lower() == documents_key),
+        None,
+    )
+    if isinstance(raw_documents, str):
+        try:
+            raw_documents = json.loads(raw_documents)
+        except json.JSONDecodeError:
+            # Leave malformed values to the settings source's normal parser error.
+            return
+    if isinstance(raw_documents, dict):
+        _reject_legacy_document_guardrails({"documents": raw_documents})
+
+
 class _GuardrailCheckingSettingsSource(PydanticBaseSettingsSource):
     """Check an individual source before pydantic-settings merges source values."""
 
@@ -876,6 +897,7 @@ class _GuardrailCheckingSettingsSource(PydanticBaseSettingsSource):
     def __call__(self) -> dict[str, Any]:
         self.source._set_current_state(self.current_state)
         self.source._set_settings_sources_data(self.settings_sources_data)
+        _reject_raw_environment_guardrails(self.source)
         source_data = self.source()
         _reject_legacy_document_guardrails(source_data)
         return source_data

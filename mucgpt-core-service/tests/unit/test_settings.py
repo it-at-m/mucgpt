@@ -220,6 +220,23 @@ documents:
         ):
             Settings(documents={"guardrails": ["sensitive_content"]})
 
+    def test_nested_env_guardrail_override_cannot_hide_legacy_documents_json(self):
+        legacy_documents = json.dumps(
+            {"guardrails": {"sensitive_content": {"enabled": False}}}
+        )
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "MUCGPT_CORE_DOCUMENTS": legacy_documents,
+                    "MUCGPT_CORE_DOCUMENTS__GUARDRAILS": '["sensitive_content"]',
+                },
+                clear=True,
+            ),
+            pytest.raises(ValueError, match="Move each guardrail definition"),
+        ):
+            Settings()
+
     def test_dotenv_legacy_document_guardrail_is_rejected_when_init_overrides_it(
         self, monkeypatch
     ):

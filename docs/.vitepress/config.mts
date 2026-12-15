@@ -88,13 +88,27 @@ const enDevelopmentSidebar = [
             { text: "Overview", link: "/development/" },
             { text: "Development guide", link: "/development/workflow" },
             { text: "E2E testing", link: "/development/e2e-testing" },
+            { text: "Code map", link: "/development/code-map" },
+            { text: "For AI agents", link: "/development/for-ai-agents" }
+        ]
+    },
+    {
+        text: "Architecture & contracts",
+        items: [
             { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
             { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
             { text: "Tools & MCP", link: "/development/tools-mcp" },
             { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
             { text: "Conversation persistence", link: "/development/conversation-persistence" },
-            { text: "Virtual file system", link: "/development/virtual-file-system" }
+            { text: "Browser chat migration", link: "/development/chat-migration" },
+            { text: "Virtual file system", link: "/development/virtual-file-system" },
+            { text: "Document review pipeline", link: "/development/document-review" },
+            { text: "Canvas", link: "/development/canvas" }
         ]
+    },
+    {
+        text: "Extending",
+        items: [{ text: "Extending MUCGPT", link: "/development/extending" }]
     }
 ];
 

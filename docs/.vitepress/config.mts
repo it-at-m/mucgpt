@@ -91,6 +91,13 @@ export default withMermaid(
                             ]
                         },
                         {
+                            text: "Helper scripts",
+                            items: [
+                                { text: "Overview", link: "/operations/scripts/" },
+                                { text: "Langfuse trace analysis", link: "/operations/scripts/agent-ops/langfuse-trace" }
+                            ]
+                        },
+                        {
                             text: "Identity & access",
                             items: [
                                 { text: "SSO & roles", link: "/operations/sso" },
@@ -229,6 +236,13 @@ export default withMermaid(
                                 { text: "Tracing & Observability", link: "/de/operations/observability" },
                                 { text: "Bereitstellung", link: "/de/operations/docker-stack" },
                                 { text: "Fehlerbehebung", link: "/de/operations/troubleshooting" }
+                            ]
+                        },
+                        {
+                            text: "Hilfsskripte",
+                            items: [
+                                { text: "Übersicht", link: "/de/operations/scripts/" },
+                                { text: "Langfuse-Trace-Analyse", link: "/de/operations/scripts/agent-ops/langfuse-trace" }
                             ]
                         },
                         {

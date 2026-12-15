@@ -22,6 +22,7 @@ Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim Star
 - [Tracing & Observability](./observability.md) — optionales Langfuse-Tracing und die Health-Checks.
 - [Bereitstellung](./docker-stack.md) — vorgebaute Images, Release-Tags, Reihenfolge der Datenbankmigrationen.
 - [Fehlerbehebung](./troubleshooting.md) — Einstiegspunkte nach Symptom auf die zuständige Seite.
+- [Hilfsskripte](./scripts/index.md) — operative Skripte, beginnend mit der Agent-Ops-Diagnose.
 
 ## Identität & Zugriff
 

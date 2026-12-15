@@ -16,6 +16,8 @@ interface Props {
     header_as_markdown: boolean;
     messages_description: string;
     onHeaderClick?: () => void;
+    /** Optional node rendered directly next to the header title (e.g. the assistant info-link button). */
+    headerExtra?: ReactNode;
     infoDrawerOpen?: boolean;
     actions?: ReactNode;
     showDisclaimer?: boolean;
@@ -31,6 +33,7 @@ export const ChatLayout = ({
     header_as_markdown,
     messages_description,
     onHeaderClick,
+    headerExtra,
     infoDrawerOpen,
     actions,
     showDisclaimer = true
@@ -161,6 +164,7 @@ export const ChatLayout = ({
                             header
                         )}
                     </h1>
+                    {headerExtra}
                 </div>
 
                 <div className={styles.controlsContainer}>{actions}</div>

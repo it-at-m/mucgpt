@@ -220,7 +220,9 @@ documents:
         ):
             Settings(documents={"guardrails": ["sensitive_content"]})
 
-    def test_nested_env_guardrail_override_cannot_hide_legacy_documents_json(self):
+    def test_nested_env_guardrail_override_cannot_hide_legacy_documents_json(
+        self,
+    ) -> None:
         legacy_documents = json.dumps(
             {"guardrails": {"sensitive_content": {"enabled": False}}}
         )
@@ -236,6 +238,53 @@ documents:
             pytest.raises(ValueError, match="Move each guardrail definition"),
         ):
             Settings()
+
+    @pytest.mark.parametrize("source", ["environment", "dotenv"])
+    @pytest.mark.parametrize("guardrails_key", ["GUARDRAILS", "GuArDrAiLs"])
+    def test_case_insensitive_legacy_guardrails_are_rejected_before_nested_override(
+        self, monkeypatch, source, guardrails_key
+    ):
+        legacy_documents = json.dumps(
+            {guardrails_key: {"sensitive_content": {"enabled": False}}}
+        )
+        environment = {
+            "MUCGPT_CORE_DOCUMENTS": legacy_documents,
+            "MUCGPT_CORE_DOCUMENTS__GUARDRAILS": '["sensitive_content"]',
+        }
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            monkeypatch.chdir(tmpdir)
+            if source == "dotenv":
+                (Path(tmpdir) / ".env").write_text(
+                    "\n".join(f"{key}='{value}'" for key, value in environment.items())
+                )
+            with (
+                patch.dict(
+                    os.environ,
+                    environment if source == "environment" else {},
+                    clear=True,
+                ),
+                pytest.raises(ValueError, match="Move each guardrail definition"),
+            ):
+                Settings()
+
+    @pytest.mark.parametrize("source", ["environment", "dotenv"])
+    def test_case_insensitive_document_guardrail_reference_lists_are_accepted(
+        self, monkeypatch, source
+    ):
+        documents = json.dumps({"GUARDRAILS": ["sensitive_content"]})
+        environment = {"MUCGPT_CORE_DOCUMENTS": documents}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            monkeypatch.chdir(tmpdir)
+            if source == "dotenv":
+                (Path(tmpdir) / ".env").write_text(
+                    f"MUCGPT_CORE_DOCUMENTS='{documents}'\n"
+                )
+            with patch.dict(
+                os.environ, environment if source == "environment" else {}, clear=True
+            ):
+                settings = Settings()
+
+        assert settings.documents.guardrails == ["sensitive_content"]
 
     def test_dotenv_legacy_document_guardrail_is_rejected_when_init_overrides_it(
         self, monkeypatch

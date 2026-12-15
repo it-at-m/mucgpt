@@ -855,9 +855,25 @@ RedisSettings = RedisConfig
 
 def _reject_legacy_document_guardrails(source_data: dict[str, Any]) -> None:
     """Reject obsolete nested guardrail definitions in one settings source."""
-    documents = source_data.get("documents")
-    if isinstance(documents, dict) and isinstance(documents.get("guardrails"), dict):
+    documents = _get_case_insensitive(source_data, "documents")
+    guardrails = (
+        _get_case_insensitive(documents, "guardrails")
+        if isinstance(documents, dict)
+        else None
+    )
+    if isinstance(guardrails, dict):
         raise ValueError(_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE)
+
+
+def _get_case_insensitive(data: dict[str, Any], key: str) -> Any:
+    return next(
+        (
+            value
+            for candidate, value in data.items()
+            if isinstance(candidate, str) and candidate.casefold() == key
+        ),
+        None,
+    )
 
 
 def _reject_raw_environment_guardrails(source: PydanticBaseSettingsSource) -> None:

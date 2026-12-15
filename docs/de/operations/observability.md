@@ -55,7 +55,7 @@ Behandeln Sie das Aktivieren des Tracings als Datenschutz-Entscheidung für die 
 - Richten Sie `LANGFUSE_HOST` nur auf einen Host, der für die verwendeten Schutzstufen freigegeben ist (siehe [Datenschutzstufen](./data-protection-policies.md)).
 - Legen Sie die Aufbewahrung in Langfuse fest, bevor Sie das Tracing in einer produktiven Umgebung aktivieren; MUCGPT löscht keine Traces.
 - Das Tracing ersetzt nicht die Guardrails für sensible Inhalte: Die Guardrails prüfen Inhalte, bevor sie weitergegeben werden, während das Tracing aufzeichnet, was bereits ausgetauscht wurde.
-- Der [KI-Governance-Leitfaden](../ai-governance.md) führt es als Betreiberpflicht, die Observability-Konfiguration verfügbar und überwacht zu halten.
+- Der [KI-Governance-Leitfaden](./ai-governance.md) führt es als Betreiberpflicht, die Observability-Konfiguration verfügbar und überwacht zu halten.
 
 ## Einen einzelnen Lauf analysieren
 

@@ -121,6 +121,7 @@ export default withMermaid(
                         {
                             text: "Governance",
                             items: [
+                                { text: "Guardrails", link: "/operations/guardrails" },
                                 { text: "AI governance & compliance", link: "/ai-governance" },
                                 { text: "Data protection levels", link: "/operations/data-protection-policies" }
                             ]
@@ -261,6 +262,7 @@ export default withMermaid(
                         {
                             text: "Governance",
                             items: [
+                                { text: "Guardrails", link: "/de/operations/guardrails" },
                                 { text: "KI-Governance & Compliance", link: "/de/ai-governance" },
                                 { text: "Datenschutzstufen", link: "/de/operations/data-protection-policies" }
                             ]

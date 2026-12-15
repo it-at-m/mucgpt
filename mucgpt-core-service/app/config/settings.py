@@ -611,14 +611,6 @@ class SensitiveContentGuardrailConfig(BaseModel):
     disabled_categories: list[SensitiveContentCategory] = Field(default_factory=list)
 
 
-class DocumentGuardrailsConfig(BaseModel):
-    """Guardrails applied while documents cross into MUCGPT storage."""
-
-    sensitive_content: SensitiveContentGuardrailConfig = Field(
-        default_factory=SensitiveContentGuardrailConfig
-    )
-
-
 class DocumentConfig(BaseModel):
     """Bounds for the extracted-text document library (not the legacy /parse API)."""
 
@@ -635,14 +627,34 @@ class DocumentConfig(BaseModel):
     recovery_interval_seconds: PositiveSeconds = 300.0
     recovery_stale_after_seconds: PositiveSeconds = 900.0
     recovery_batch_size: PositiveInt = 50
-    guardrails: DocumentGuardrailsConfig = Field(
-        default_factory=DocumentGuardrailsConfig
-    )
+    # IDs from the top-level guardrail registry that are enabled for documents.
+    guardrails: list[str] = Field(default_factory=lambda: ["sensitive_content"])
+
+    @field_validator("guardrails", mode="before")
+    @classmethod
+    def reject_document_local_guardrails(cls, value):
+        """Require guardrail definitions to live in the central registry."""
+        if isinstance(value, dict):
+            raise ValueError(
+                "documents.guardrails now contains guardrail IDs. Move each "
+                "guardrail definition to the top-level guardrails section and "
+                "reference its ID under documents.guardrails."
+            )
+        return value
+
+    @field_validator("guardrails")
+    @classmethod
+    def validate_document_guardrail_ids(cls, value: list[str]) -> list[str]:
+        """Reject duplicate IDs rather than silently applying one twice."""
+        if len(value) != len(set(value)):
+            raise ValueError("documents.guardrails must not contain duplicate IDs")
+        return value
 
 
 # Classification levels are referenced by `id`, while `value` is the comparable
 # rank. Ids and icon names share the same lowercase slug shape.
 _CLASSIFICATION_SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+_GUARDRAIL_ID = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 
 ClassificationColor = Literal[
     "neutral", "info", "success", "warning", "danger", "brand"
@@ -883,6 +895,11 @@ class Settings(BaseSettings):
     fallback_reasoning_effort: ReasoningEffort | None = "low"
     memory_service_url: str = ""
     prompts: PromptPoolConfig = Field(default_factory=PromptPoolConfig)
+    # Central guardrail definitions, keyed by stable IDs referenced from
+    # attachment points such as documents.guardrails.
+    guardrails: dict[str, SensitiveContentGuardrailConfig] = Field(
+        default_factory=lambda: {"sensitive_content": SensitiveContentGuardrailConfig()}
+    )
 
     # Parsing
     parser_backend: ParserBackendType = ParserBackendType.NONE
@@ -998,6 +1015,31 @@ class Settings(BaseSettings):
                     f"release. Supported tags: {sorted(SUPPORTED_CANVAS_HTML_TAGS)}. "
                     "Extending the whitelist requires a core+frontend release."
                 )
+        return settings
+
+    @model_validator(mode="after")
+    @staticmethod
+    def validate_document_guardrails(settings) -> "Settings":
+        """Ensure document attachment IDs resolve to centrally defined guardrails."""
+        for guardrail_id in settings.guardrails:
+            if not _GUARDRAIL_ID.fullmatch(guardrail_id):
+                raise ValueError(
+                    f"Invalid guardrail ID {guardrail_id!r}: use a lowercase "
+                    "snake_case ID such as 'sensitive_content'."
+                )
+        unresolved = sorted(
+            set(settings.documents.guardrails) - set(settings.guardrails)
+        )
+        if unresolved:
+            raise ValueError(
+                "documents.guardrails references undefined guardrail ID(s): "
+                f"{', '.join(unresolved)}. Define them in the top-level guardrails section."
+            )
+        if len(settings.documents.guardrails) > 1:
+            raise ValueError(
+                "Only one document guardrail is currently supported; configure one "
+                "ID under documents.guardrails."
+            )
         return settings
 
     @field_validator("allowed_link_domains", mode="before")

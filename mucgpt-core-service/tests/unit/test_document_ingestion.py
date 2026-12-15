@@ -22,7 +22,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
-from config.settings import DocumentConfig, SensitiveContentGuardrailConfig
+from config.settings import (
+    DocumentConfig,
+    SensitiveContentGuardrailConfig,
+    get_settings,
+)
 from core import document_service as services
 from core.auth_models import AuthenticationResult
 from core.virtual_file_system_helper import (
@@ -81,10 +85,14 @@ def user(user_id="demo-user-5"):
     return AuthenticationResult(user_id=user_id, token="test", department="shared")
 
 
-async def confirm_pending(sessions, settings, pending, owner=None):
+async def confirm_pending(
+    sessions, settings, pending, owner=None, guardrail_configs=None
+):
     owner = owner or user()
     review = services.DocumentReviewService(
-        cast("async_sessionmaker[AsyncSession]", sessions), settings
+        cast("async_sessionmaker[AsyncSession]", sessions),
+        settings,
+        guardrail_configs,
     )
     snapshot = await review.start_or_resume(owner, pending.id)
     if snapshot.occurrences:
@@ -128,6 +136,19 @@ def test_initial_excerpt_redacts_findings_shifted_inside_preview():
     assert preview.count("[REDACTED: EMAIL]") == 2
 
 
+def test_document_guardrail_resolves_configured_id_and_empty_attachment_disables():
+    configured = SensitiveContentGuardrailConfig(disabled_categories=["phone"])
+    registry = {"sensitive_content": configured}
+
+    assert (
+        services._document_sensitive_content_config(DocumentConfig(), registry)
+        is configured
+    )
+    assert not services._document_sensitive_content_config(
+        DocumentConfig(guardrails=[]), registry
+    ).enabled
+
+
 def upload(
     body=b"original binary",
     *,
@@ -145,6 +166,7 @@ def upload(
 
 @pytest.fixture
 def ingestion(monkeypatch):
+    sensitive_content_enabled = get_settings().guardrails["sensitive_content"].enabled
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine, tables=[cast("Table", Document.__table__)])
     sessions = CatalogSessions(engine)
@@ -182,6 +204,7 @@ def ingestion(monkeypatch):
 
     monkeypatch.setattr(services, "document_store_write", fake_fenced_store_write)
     yield service, sessions, store, parser
+    get_settings().guardrails["sensitive_content"].enabled = sensitive_content_enabled
     engine.dispose()
 
 
@@ -1085,7 +1108,7 @@ async def test_review_decisions_redact_rescan_and_publish(ingestion):
         == updated.text
     )
     owner = user()
-    service.settings.guardrails.sensitive_content.enabled = False
+    service.sensitive_content_guardrail.enabled = False
     library = services.DocumentLibraryService(
         cast("async_sessionmaker[AsyncSession]", sessions.begin),
     )
@@ -1243,7 +1266,7 @@ async def test_manual_rereview_without_scanning_preserves_known_preview_mask(ing
     assert prior_scan.occurrences
     assert "user@example.org" not in published.preview
 
-    service.settings.guardrails.sensitive_content.enabled = False
+    service.sensitive_content_guardrail.enabled = False
     rereview = await review.start_or_resume(user(), pending.id)
     assert rereview.occurrences == ()
     unchanged = await review.confirm(user(), pending.id, rereview.revision)
@@ -1295,7 +1318,7 @@ async def test_manual_rereview_without_scanning_does_not_rebuild_legacy_preview(
             }
         }
 
-    service.settings.guardrails.sensitive_content.enabled = False
+    service.sensitive_content_guardrail.enabled = False
     review = services.DocumentReviewService(
         cast("async_sessionmaker[AsyncSession]", sessions), service.settings
     )
@@ -1335,7 +1358,7 @@ async def test_manual_rereview_without_scanning_does_not_rebuild_legacy_preview(
 @pytest.mark.asyncio
 async def test_manual_review_without_prior_scan_can_still_edit_text(ingestion):
     service, sessions, _, parser = ingestion
-    service.settings.guardrails.sensitive_content.enabled = False
+    service.sensitive_content_guardrail.enabled = False
     parser.parse.return_value = "Plain extracted text."
     pending = await service.ingest_document(user(), upload())
     assert isinstance(pending, services.PendingDocumentReviewReference)
@@ -1360,7 +1383,7 @@ async def test_committed_review_edit_survives_cleanup_bookkeeping_failure_and_re
 ):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text."
-    service.settings.guardrails.sensitive_content.enabled = True
+    service.sensitive_content_guardrail.enabled = True
     pending = await service.ingest_document(user(), upload())
     ready = await confirm_pending(sessions, service.settings, pending)
     review = services.DocumentReviewService(
@@ -1397,7 +1420,7 @@ async def test_committed_review_edit_survives_cleanup_bookkeeping_failure_and_re
 async def test_review_edit_still_reports_failure_before_state_commit(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text."
-    service.settings.guardrails.sensitive_content.enabled = True
+    service.sensitive_content_guardrail.enabled = True
     pending = await service.ingest_document(user(), upload())
     ready = await confirm_pending(sessions, service.settings, pending)
     review = services.DocumentReviewService(
@@ -1809,7 +1832,7 @@ async def test_review_hides_lock_state_from_non_owners(ingestion):
 async def test_cancelling_manual_review_restores_previous_ready_document(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"
-    service.settings.guardrails.sensitive_content.enabled = True
+    service.sensitive_content_guardrail.enabled = True
     pending = await service.ingest_document(user(), upload())
     ready = await confirm_pending(sessions, service.settings, pending)
     original_body = store.get(
@@ -1844,7 +1867,7 @@ async def test_failed_manual_review_cancel_retains_draft_for_library_cleanup(
 ):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"
-    service.settings.guardrails.sensitive_content.enabled = True
+    service.sensitive_content_guardrail.enabled = True
     pending = await service.ingest_document(user(), upload())
     ready = await confirm_pending(sessions, service.settings, pending)
     review = services.DocumentReviewService(
@@ -1881,7 +1904,7 @@ async def test_failed_manual_review_cancel_retains_draft_for_library_cleanup(
 async def test_failed_manual_review_transition_tracks_written_draft(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"
-    service.settings.guardrails.sensitive_content.enabled = True
+    service.sensitive_content_guardrail.enabled = True
     pending = await service.ingest_document(user(), upload())
     ready = await confirm_pending(sessions, service.settings, pending)
     sessions.fail_commit = sessions.phases + 2
@@ -1977,18 +2000,20 @@ def test_redaction_uses_generic_marker_for_missing_category():
 async def test_disabled_scan_stores_no_findings(ingestion):
     _, sessions, _, parser = ingestion
     parser.parse.return_value = SENSITIVE_TEXT
+    guardrail_configs = {
+        "sensitive_content": SensitiveContentGuardrailConfig(enabled=False)
+    }
     service = services.DocumentIngestionService(
         cast("async_sessionmaker[AsyncSession]", sessions),
-        DocumentConfig(
-            guardrails={
-                "sensitive_content": SensitiveContentGuardrailConfig(enabled=False)
-            }
-        ),
+        DocumentConfig(),
+        guardrail_configs,
     )
 
     pending = await service.ingest_document(user(), upload())
     assert isinstance(pending, services.PendingDocumentReviewReference)
-    metadata = await confirm_pending(sessions, service.settings, pending)
+    metadata = await confirm_pending(
+        sessions, service.settings, pending, guardrail_configs=guardrail_configs
+    )
 
     assert isinstance(metadata, services.SelectedDocument)
     assert metadata.guardrails.sensitive_content == services.NOT_SCANNED

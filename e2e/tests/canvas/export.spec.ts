@@ -6,6 +6,7 @@ import {
   newPlainChat,
   downloadBytes,
   editorImage,
+  imagePlaceholder,
   EXPORT_EXCEL,
   EXPORT_MD,
   EXPORT_PDF,
@@ -36,6 +37,44 @@ test.describe("canvas export", () => {
     expect(content).toContain("Damit ist der Einkauf geplant.");
 
     await expect(page.getByText(`Export erstellt – '${shortId} Einkaufsliste.md' wurde in deine Downloads gespeichert.`).first()).toBeVisible();
+  });
+
+  test("Markdown export keeps approved image syntax and degrades rejected and pending images to text", async ({ page, llm }) => {
+    const approvedUrl = "https://pics.example.com/approved.png";
+    const rejectedUrl = "https://pics.example.com/rejected.png";
+    const pendingUrl = "https://pics.example.com/pending.png";
+    const approvedRequests = await routeImage(page, /approved\.png/);
+    const rejectedRequests = await routeImage(page, /rejected\.png/);
+    const pendingRequests = await routeImage(page, /pending\.png/);
+    await newPlainChat(page);
+    await askCanvasContentTurn(
+      llm,
+      page,
+      "Schreibe den Bildbericht in den Canvas",
+      `# Bildbericht\n\n![Freigegeben](${approvedUrl})\n\n![Abgelehnt](${rejectedUrl})\n\n![Ausstehend](${pendingUrl})`,
+      "Der Bildbericht steht im Canvas."
+    );
+
+    await imagePlaceholder(page).filter({ hasText: `Freigegeben (${approvedUrl})` }).getByRole("button", { name: "Bild anzeigen" }).click();
+    await expect(editorImage(page, "Freigegeben")).toBeVisible();
+    await expect.poll(() => approvedRequests.urls).toEqual([approvedUrl]);
+    await imagePlaceholder(page).filter({ hasText: `Abgelehnt (${rejectedUrl})` }).getByRole("button", { name: "Nicht anzeigen" }).click();
+    await expect(canvasPanel(page).getByText(`Abgelehnt (${rejectedUrl})`, { exact: true })).toBeVisible();
+    await expect(editorImage(page, "Abgelehnt")).toHaveCount(0);
+    await expect(imagePlaceholder(page).filter({ hasText: `Ausstehend (${pendingUrl})` })).toBeVisible();
+    expect(rejectedRequests.urls).toEqual([]);
+    expect(pendingRequests.urls).toEqual([]);
+
+    const download = await runExport(page, EXPORT_MD);
+    const content = (await downloadBytes(download)).toString("utf8");
+    expect(content).toContain(`![Freigegeben](${approvedUrl})`);
+    expect(content).not.toContain(`![Abgelehnt](${rejectedUrl})`);
+    expect(content).not.toContain(`![Ausstehend](${pendingUrl})`);
+    expect(content).toContain(`Abgelehnt (${rejectedUrl})`);
+    expect(content).toContain(`Ausstehend (${pendingUrl})`);
+    expect(approvedRequests.urls).toEqual([approvedUrl]);
+    expect(rejectedRequests.urls).toEqual([]);
+    expect(pendingRequests.urls).toEqual([]);
   });
 
   test("PDF, Word and Excel exports download converted files with success feedback", async ({ page, llm }) => {
@@ -88,6 +127,40 @@ test.describe("canvas export", () => {
 
     await expect(page.getByText("Einige Bilder fehlen im Export")).toHaveCount(0);
     await expect(page.getByText(`Export erstellt – '${shortId} Gebäuderundgang.pdf' wurde in deine Downloads gespeichert.`).first()).toBeVisible();
+  });
+
+  test("backend failure-count headers appear as the corresponding warning categories and counts", async ({ page, llm }) => {
+    await page.route("**/api/backend/v1/export", async route => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.fulfill({
+        response,
+        headers: {
+          ...response.headers(),
+          "x-mucgpt-image-embed-failures": "forbidden=2,unsupported=3,too_large=4,error=5"
+        }
+      });
+    });
+    await newPlainChat(page);
+    await askCanvasContentTurn(
+      llm,
+      page,
+      "Schreibe den Exportbericht in den Canvas",
+      "# Exportbericht\n\nDer Bericht enthält keine Bilder.",
+      "Der Exportbericht steht im Canvas."
+    );
+
+    const download = await runExport(page, EXPORT_PDF);
+    expect((await downloadBytes(download)).subarray(0, 4).toString("latin1")).toBe("%PDF");
+    await expect(page.getByText(`Einige Bilder fehlen im Export '${download.suggestedFilename()}'`, { exact: true }).first()).toBeVisible();
+    for (const message of [
+      "2 Bilder durften nicht automatisch heruntergeladen werden",
+      "3 Bilder haben einen in diesem Export nicht unterstützten Dateityp",
+      "4 Bilder sind für den Export zu groß",
+      "5 Bild-URLs konnten wegen eines Fehlers nicht heruntergeladen werden"
+    ]) {
+      await expect(page.getByText(message, { exact: true }).first()).toBeVisible();
+    }
   });
 
   test("an approved image the browser cannot fetch degrades with a failure warning", async ({ page, llm }) => {

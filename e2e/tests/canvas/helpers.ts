@@ -126,7 +126,7 @@ export const versionEntry = (page: Page, sourceLabel: string): Locator =>
 // ---------------------------------------------------------------------------
 
 /** An 8x8 PNG (viewable, above the 2x2 anti-hotlink threshold). */
-const TEST_IMAGE_PNG = Buffer.from(
+export const TEST_IMAGE_PNG = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000080000000808020000004b6d29dc0000001049444154789c636098f01f3b1a5a1200ba4263c10968a2f40000000049454e44ae426082",
   "hex"
 );

@@ -191,6 +191,15 @@ describe("MCP administration API", () => {
         expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: "same-origin", redirect: "manual" });
     });
 
+    it("requests fresh discovery only when asked to", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ sources: [] }));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await getAdminMcpSourcesApi(true);
+
+        expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/v1/admin/mcp/sources?force_reload=true");
+    });
+
     it("replaces the complete selection and handles a bodyless 204", async () => {
         const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
         vi.stubGlobal("fetch", fetchMock);

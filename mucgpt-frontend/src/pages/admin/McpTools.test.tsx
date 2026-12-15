@@ -22,13 +22,21 @@ vi.mock("../../api/core-client", () => ({
 const source = (overrides: Partial<AdminMCPSourceInfo> = {}) =>
     ({
         id: "knowledge",
+        group: "knowledge",
         discovery_status: "available",
         allowlist_configured: false,
         admin_policy_configured: false,
         admin_allowed_tools: null,
         tools: [
-            { name: "search", description: "Search <script>plain text</script>", permitted: true, deployment_permitted: true, admin_permitted: true },
-            { name: "read", description: "Read an entry", permitted: true, deployment_permitted: true, admin_permitted: true }
+            {
+                name: "search",
+                group: "knowledge",
+                description: "Search <script>plain text</script>",
+                permitted: true,
+                deployment_permitted: true,
+                admin_permitted: true
+            },
+            { name: "read", group: "knowledge", description: "Read an entry", permitted: true, deployment_permitted: true, admin_permitted: true }
         ],
         ...overrides
     }) as AdminMCPSourceInfo;
@@ -113,8 +121,8 @@ it("preserves restricted saved names during unrelated edits and provides an expl
         admin_allowed_tools: ["export", "read", "retired"],
         missing_allowed_tools: ["retired"],
         tools: [
-            { name: "read", description: "Read", permitted: true, deployment_permitted: true, admin_permitted: true },
-            { name: "export", description: "Export", permitted: false, deployment_permitted: false, admin_permitted: true }
+            { name: "read", group: "knowledge", description: "Read", permitted: true, deployment_permitted: true, admin_permitted: true },
+            { name: "export", group: "knowledge", description: "Export", permitted: false, deployment_permitted: false, admin_permitted: true }
         ]
     });
     vi.mocked(getAdminMcpSourcesApi)

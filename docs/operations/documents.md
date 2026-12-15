@@ -1,5 +1,6 @@
 ---
 title: Documents
+description: "Configure document upload, parsing, mandatory owner review, guardrails, and the document library."
 ---
 
 # Documents

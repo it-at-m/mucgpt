@@ -1,3 +1,7 @@
+---
+description: "Start the full MUCGPT stack on one machine for local development and demos."
+---
+
 # Quick start
 
 > **Local development and demo only:** The Docker Compose setup described here is intended exclusively for isolated local development and demonstrations. Do not use it unchanged for production or test systems; those systems require a separate, non-public and appropriately secured deployment procedure.

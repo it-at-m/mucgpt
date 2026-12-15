@@ -1,5 +1,6 @@
 ---
 title: Privacy by Design
+description: "Wie Vertraulichkeit und Datenschutzstufen MUCGPT prägen."
 ---
 
 # Privacy by Design

@@ -1,5 +1,6 @@
 ---
 title: Sprachmodelle
+description: "LLM-Provider, Modelleinträge und Metadaten der Modellauswahl konfigurieren."
 ---
 
 # Sprachmodelle
@@ -90,7 +91,7 @@ MUCGPT_CORE_MODELS='[
 - `knowledge_cut_off`: Optionale ISO-Datumsangabe, die den jüngsten Trainingsdaten-Stand des Modells beschreibt.
 - `input_cost_per_token` / `output_cost_per_token`: Optionale Preisangaben pro Token.
 - `supports_reasoning`: Ob das Modell Reasoning unterstützt. Nur diese Modelle erhalten den angeforderten `reasoning_effort`. Damit der Provider exakt abgebildet wird, akzeptiert `supported_reasoning_efforts` die Werte `none`, `minimal`, `low`, `medium`, `high` und `max` (manche Provider, z. B. die GLM-Modelle von privatemode.ai, bieten eine `max`-Stufe); Anfragen werden auf die nächstgelegene unterstützte Stufe begrenzt.
-- `supports_vision`: Ob das Modell Bildeingaben verarbeiten kann. Chat-Anfragen mit Bildanteilen werden für Modelle ohne diese Fähigkeit fail-closed abgelehnt (siehe den [AG-UI-Chat-Vertrag](../../development/ag-ui-chat.md)).
+- `supports_vision`: Ob das Modell Bildeingaben verarbeiten kann. Chat-Anfragen mit Bildanteilen werden für Modelle ohne diese Fähigkeit fail-closed abgelehnt (siehe den [AG-UI-Chat-Vertrag](../development/ag-ui-chat.md)).
 - `creativity_{low,medium,high}_temperature`: Bildet abstrakte Kreativitätsstufen auf konkrete `temperature`-Werte ab (0.0 - 1.0 oder höher, je nach Modell). Standardwerte: low=0.0, medium=0.5, high=1.0.
 
 Ersetzen Sie die Platzhalterwerte durch Ihre tatsächliche Modellkonfiguration.

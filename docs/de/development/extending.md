@@ -45,7 +45,7 @@ Umgehen Sie `McpLoader` in `app/agent/tools/mcp.py` nicht: Pro-Nutzer-Laden,
 Redis-Caching mit verteilten Sperren, Werkzeugmetadaten, Freigaben,
 Datenklassifikation und Limits hängen alle davon ab. Behalten Sie das
 Cache-Verhalten bei — es ist bewusst tragend. Den Laufzeitablauf beschreibt
-[Werkzeuge & MCP](../../development/tools-mcp.md).
+[Werkzeuge & MCP](./tools-mcp.md).
 
 Betreibersicht: [MCP & Tool-Budgets](../operations/mcp.md).
 

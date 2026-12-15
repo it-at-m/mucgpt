@@ -1,5 +1,6 @@
 ---
 title: Canvas
+description: "Configure the canvas HTML whitelist, content limits, and image domains for exports."
 ---
 
 # Canvas

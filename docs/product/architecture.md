@@ -1,5 +1,6 @@
 ---
 title: Architecture
+description: "Components and connections of a MUCGPT deployment at a glance."
 ---
 
 # Architecture

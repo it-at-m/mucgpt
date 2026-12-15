@@ -1,5 +1,6 @@
 ---
 title: Data protection levels
+description: "Configure confidentiality and personal-data protection levels shown across MUCGPT."
 ---
 
 # Data protection levels

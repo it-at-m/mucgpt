@@ -2,6 +2,7 @@
 sidebar: false
 prev: false
 next: false
+description: "Imprint and privacy information for the MUCGPT documentation site."
 ---
 
 # Impressum

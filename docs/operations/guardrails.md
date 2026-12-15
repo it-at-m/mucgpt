@@ -1,5 +1,6 @@
 ---
 title: Guardrails
+description: "Configure sensitive-content guardrails and their current document attachment."
 ---
 
 # Guardrails

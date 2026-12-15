@@ -30,7 +30,7 @@ Freigabeablauf begrenzt. So können interne Systeme als kontrollierte Werkzeuge
 bereitgestellt werden, ohne den MUCGPT-Code zu ändern.
 
 - Betreiberleitfaden: [MCP & Tool-Budgets](../operations/mcp.md)
-- Interne technische Details: [Werkzeuge & MCP](../../development/tools-mcp.md)
+- Interne technische Details: [Werkzeuge & MCP](../development/tools-mcp.md)
 
 ## Identität und Organisation
 

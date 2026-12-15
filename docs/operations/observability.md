@@ -1,5 +1,6 @@
 ---
 title: Tracing & observability
+description: "Configure optional Langfuse tracing and use health endpoints to monitor MUCGPT."
 ---
 
 # Tracing & observability

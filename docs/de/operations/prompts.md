@@ -1,5 +1,6 @@
 ---
 title: Prompts
+description: "System- und Generierungs-Prompts mit Fallbacks je Bereitstellung konfigurieren."
 ---
 
 # Prompts

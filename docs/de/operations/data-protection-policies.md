@@ -1,5 +1,6 @@
 ---
 title: Datenschutzstufen
+description: "Stufen für Vertraulichkeit und personenbezogene Daten in MUCGPT konfigurieren."
 ---
 
 # Datenschutzstufen

@@ -30,4 +30,5 @@ features:
       title: Develop MUCGPT
       details: For contributors and AI coding agents — architecture deep dives, contracts, persistence, virtual file system, and workflows.
       link: /development/
+description: "MUCGPT documentation: evaluate, operate, and develop the municipal AI assistant platform."
 ---

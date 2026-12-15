@@ -1,5 +1,6 @@
 ---
 title: MCP
+description: "Connect MCP servers, configure approvals, tool groups, data classification, and per-turn tool budgets."
 ---
 
 # MCP (optional)

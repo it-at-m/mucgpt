@@ -1,5 +1,6 @@
 ---
 title: Roadmap
+description: "Was in MUCGPT umgesetzt wurde und was als Nächstes geplant ist."
 ---
 
 # Roadmap

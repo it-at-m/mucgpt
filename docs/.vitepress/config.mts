@@ -191,16 +191,30 @@ const deDevelopmentSidebar = [
     {
         text: "MUCGPT entwickeln",
         items: [
-            { text: "Übersicht", link: "/development/" },
-            { text: "Development guide", link: "/development/workflow" },
-            { text: "E2E testing", link: "/development/e2e-testing" },
-            { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
-            { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
-            { text: "Tools & MCP", link: "/development/tools-mcp" },
-            { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
-            { text: "Conversation persistence", link: "/development/conversation-persistence" },
-            { text: "Virtual file system", link: "/development/virtual-file-system" }
+            { text: "Übersicht", link: "/de/development/" },
+            { text: "Entwicklungsleitfaden", link: "/de/development/workflow" },
+            { text: "E2E-Tests", link: "/de/development/e2e-testing" },
+            { text: "Code-Landkarte", link: "/de/development/code-map" },
+            { text: "Für KI-Agenten", link: "/de/development/for-ai-agents" }
         ]
+    },
+    {
+        text: "Architektur & Verträge",
+        items: [
+            { text: "AG-UI-Streaming", link: "/de/development/ag-ui-streaming" },
+            { text: "Deep-Agent-Laufzeit", link: "/de/development/deep-agent-runtime" },
+            { text: "Werkzeuge & MCP", link: "/de/development/tools-mcp" },
+            { text: "AG-UI-Chat-Vertrag", link: "/de/development/ag-ui-chat" },
+            { text: "Konversationspersistenz", link: "/de/development/conversation-persistence" },
+            { text: "Browser-Chat-Migration", link: "/de/development/chat-migration" },
+            { text: "Virtuelles Dateisystem", link: "/de/development/virtual-file-system" },
+            { text: "Dokumentenprüfungs-Ablauf", link: "/de/development/document-review" },
+            { text: "Canvas", link: "/de/development/canvas" }
+        ]
+    },
+    {
+        text: "Erweitern",
+        items: [{ text: "MUCGPT erweitern", link: "/de/development/extending" }]
     }
 ];
 
@@ -370,7 +384,22 @@ export default withMermaid(
             },
             plugins: [
                 llmstxt({
-                    ignoreFiles: ["README.md"]
+                    ignoreFiles: [
+                        "README.md",
+                        // Redirect stubs for old URLs should not appear in llms.txt.
+                        "features.md",
+                        "privacy-by-design.md",
+                        "architecture.md",
+                        "roadmap.md",
+                        "ai-governance.md",
+                        "getting-started.md",
+                        "de/features.md",
+                        "de/privacy-by-design.md",
+                        "de/architecture.md",
+                        "de/roadmap.md",
+                        "de/ai-governance.md",
+                        "de/getting-started.md"
+                    ]
                 })
             ]
         }

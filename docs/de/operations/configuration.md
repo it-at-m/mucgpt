@@ -1,5 +1,6 @@
 ---
 title: Konfiguration
+description: "Wo MUCGPT-Einstellungen liegen, wie Secrets bereitgestellt werden und welche Konfigurationsquelle Vorrang hat."
 ---
 
 # Konfiguration

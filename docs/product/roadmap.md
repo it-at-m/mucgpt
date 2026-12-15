@@ -1,5 +1,6 @@
 ---
 title: Roadmap
+description: "What shipped in MUCGPT and what is planned next."
 ---
 
 # Roadmap

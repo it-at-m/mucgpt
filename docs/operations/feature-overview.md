@@ -1,5 +1,6 @@
 ---
 title: Settings overview
+description: "Every MUCGPT operator setting, its default, and the page that documents it."
 ---
 
 # Settings overview

@@ -1,5 +1,6 @@
 ---
 title: LDAP
+description: "Connect LDAP and use the department tree to scope assistant sharing."
 ---
 
 # LDAP integration

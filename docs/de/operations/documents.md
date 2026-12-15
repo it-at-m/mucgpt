@@ -1,5 +1,6 @@
 ---
 title: Dokumente
+description: "Upload, Parsing, verpflichtende Prüfung durch die besitzende Person, Guardrails und Dokumentenbibliothek konfigurieren."
 ---
 
 # Dokumente

@@ -1,5 +1,6 @@
 ---
 title: Branding & Links
+description: "Branding, Logo, Links und Fußzeilentext einer MUCGPT-Bereitstellung konfigurieren."
 ---
 
 # Branding & Links

@@ -1,5 +1,6 @@
 ---
 title: LDAP
+description: "LDAP anbinden und den Abteilungsbaum zur Eingrenzung des Freigabeumfangs von Assistenten nutzen."
 ---
 
 # LDAP-Anbindung

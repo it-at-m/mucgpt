@@ -1,5 +1,6 @@
 ---
 title: Operations
+description: "Overview of operating MUCGPT: deployment, configuration, identity, models, connectors, governance, and helper scripts."
 ---
 
 # Operations

@@ -1,3 +1,7 @@
+---
+description: "EU-AI-Act-Prüfung von Assistenten-Prompts und rechtliche Freigabe konfigurieren und betreiben."
+---
+
 # AI Governance und Compliance-Prüfungen für Assistenten
 
 MUCGPT enthält einen optionalen Governance-Workflow, um Systemprompts von Assistenten gegen ausgewählte Hochrisiko-Anwendungsfälle des EU AI Act zu prüfen. Der Workflow unterstützt Prüfung und Verantwortlichkeit, wenn Assistenten erstellt oder geändert werden. Er trifft keine rechtliche Bewertung, ersetzt keine qualifizierte rechtliche Prüfung und garantiert nicht, dass ein Assistent konform ist.

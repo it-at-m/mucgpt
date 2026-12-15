@@ -59,4 +59,4 @@ festhält.
   auf und wiederholt vorübergehende Fehler.
 
 Die Persistenzgarantien, auf die sich dieser Ablauf stützt, sind in
-[Konversationspersistenz](../../development/conversation-persistence.md) beschrieben.
+[Konversationspersistenz](./conversation-persistence.md) beschrieben.

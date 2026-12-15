@@ -1,5 +1,6 @@
 ---
 title: Privacy by design
+description: "How confidentiality and personal-data protection levels shape MUCGPT."
 ---
 
 # Privacy by design

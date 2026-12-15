@@ -1,5 +1,6 @@
 ---
 title: SSO & roles
+description: "Connect an OpenID Connect identity provider and define MUCGPT roles and admin access."
 ---
 
 # SSO & roles

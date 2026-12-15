@@ -1,5 +1,6 @@
 ---
 title: Link-Domain-Allowlist
+description: "Vertrauenswürdige Domains für gerenderte Links, Bilder und Canvas-Exporte konfigurieren."
 ---
 
 # Link-Domain-Allowlist

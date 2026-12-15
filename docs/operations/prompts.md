@@ -1,5 +1,6 @@
 ---
 title: Prompts
+description: "Configure system and generation prompts with deployment fallbacks."
 ---
 
 # Prompts

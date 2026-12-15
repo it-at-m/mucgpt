@@ -1,5 +1,6 @@
 ---
 title: Language models
+description: "Configure LLM providers, model entries, and the model picker metadata."
 ---
 
 # Language models

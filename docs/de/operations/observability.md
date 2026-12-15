@@ -1,5 +1,6 @@
 ---
 title: Tracing & Observability
+description: "Optionales Langfuse-Tracing konfigurieren und Health-Endpunkte zur Überwachung von MUCGPT nutzen."
 ---
 
 # Tracing & Observability

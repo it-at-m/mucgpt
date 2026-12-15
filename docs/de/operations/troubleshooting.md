@@ -1,5 +1,6 @@
 ---
 title: Fehlerbehebung
+description: "Symptomorientierte Einstiegspunkte zur Diagnose und Behebung von MUCGPT-Problemen."
 ---
 
 # Fehlerbehebung
@@ -26,7 +27,7 @@ Prüfen Sie zuerst die Dienst-Logs; jeder Eintrag verlinkt auf die Seite mit der
 
 ## Datenbank und Migrationen
 
-- **Laufzeit-Datenbankfehler nach einem Upgrade** — der Core-Service erstellt oder aktualisiert sein Schema nicht beim Start. Stoppen Sie Writer, führen Sie den passenden `mucgpt-core-migrations`-Job vollständig aus und rollen Sie erst dann das Core-Image aus. Ein Image vor seinem Migrationsjob oder ein veraltetes Migrationsimage verursacht Laufzeitfehler. Siehe [Reihenfolge der Datenbankmigrationen](./docker-stack.md#reihenfolge-der-datenbankmigrationen) und das [Rollout-Verfahren für die Konversationspersistenz](../../development/conversation-persistence.md#schema-migration-and-rollout).
+- **Laufzeit-Datenbankfehler nach einem Upgrade** — der Core-Service erstellt oder aktualisiert sein Schema nicht beim Start. Stoppen Sie Writer, führen Sie den passenden `mucgpt-core-migrations`-Job vollständig aus und rollen Sie erst dann das Core-Image aus. Ein Image vor seinem Migrationsjob oder ein veraltetes Migrationsimage verursacht Laufzeitfehler. Siehe [Reihenfolge der Datenbankmigrationen](./docker-stack.md#reihenfolge-der-datenbankmigrationen) und das [Rollout-Verfahren für die Konversationspersistenz](../development/conversation-persistence.md#schema-migration-and-rollout).
 - **Überlappende Migrationsjobs scheitern nach 30 Sekunden** — Jobs serialisieren sich über einen PostgreSQL-Advisory-Lock. Setzen Sie `MIGRATION_LOCK_TIMEOUT=0`, um auf den aktiven Job zu warten, statt zu scheitern.
 
 ## MCP und Werkzeuge

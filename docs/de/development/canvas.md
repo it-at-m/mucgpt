@@ -99,9 +99,9 @@ gespeichert.
 
 ## Verwandte Seiten
 
-- [AG-UI-Streaming](../../development/ag-ui-streaming.md) — wie Werkzeug- und Canvas-Chunks das
+- [AG-UI-Streaming](./ag-ui-streaming.md) — wie Werkzeug- und Canvas-Chunks das
   Frontend erreichen.
-- [Virtuelles Dateisystem](../../development/virtual-file-system.md) — die andere für den Agenten
+- [Virtuelles Dateisystem](./virtual-file-system.md) — die andere für den Agenten
   sichtbare Dateioberfläche (`/documents/`).
 - [Canvas-Konfiguration](../operations/canvas-whitelist.md) — HTML-Whitelist,
   Grenzen und Exporte.

@@ -88,16 +88,16 @@ implementiert ist.
 
 ## Technische Detailseiten
 
-| Thema                                            | Seite                                                                                                         |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Agent-Konstruktion, Middleware, Ablauf           | [Deep-Agent-Laufzeit](../../development/deep-agent-runtime.md)                                                |
-| Ereignisstrom zum Frontend                       | [AG-UI-Streaming](../../development/ag-ui-streaming.md)                                                       |
-| Anfragevertrag und Forwarded Props               | [AG-UI-Chat-Vertrag](../../development/ag-ui-chat.md)                                                         |
-| Werkzeugquellen, MCP, Auswahl, Freigabe          | [Werkzeuge & MCP](../../development/tools-mcp.md)                                                             |
-| Chat-Persistenz und Löschung                     | [Konversationspersistenz](../../development/conversation-persistence.md)                                      |
-| Dokumente und `/documents/`-Mount                | [Virtuelles Dateisystem](../../development/virtual-file-system.md), [Dokumentenprüfung](./document-review.md) |
-| Canvas-Bearbeitung, Prüfung, Versionen           | [Canvas](./canvas.md)                                                                                         |
-| Compliance-Ablauf und Verifikation               | [KI-Governance & Compliance](../operations/ai-governance.md)                                                  |
-| Browser-Chat-Import                              | [Browser-Chat-Migration](./chat-migration.md)                                                                 |
-| Werkzeuge, Provider, Einstellungen erweitern     | [MUCGPT erweitern](./extending.md)                                                                            |
-| Maschinenlesbare Dokumentation und Agentenablauf | [Für KI-Agenten](./for-ai-agents.md)                                                                          |
+| Thema                                            | Seite                                                                                         |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Agent-Konstruktion, Middleware, Ablauf           | [Deep-Agent-Laufzeit](./deep-agent-runtime.md)                                                |
+| Ereignisstrom zum Frontend                       | [AG-UI-Streaming](./ag-ui-streaming.md)                                                       |
+| Anfragevertrag und Forwarded Props               | [AG-UI-Chat-Vertrag](./ag-ui-chat.md)                                                         |
+| Werkzeugquellen, MCP, Auswahl, Freigabe          | [Werkzeuge & MCP](./tools-mcp.md)                                                             |
+| Chat-Persistenz und Löschung                     | [Konversationspersistenz](./conversation-persistence.md)                                      |
+| Dokumente und `/documents/`-Mount                | [Virtuelles Dateisystem](./virtual-file-system.md), [Dokumentenprüfung](./document-review.md) |
+| Canvas-Bearbeitung, Prüfung, Versionen           | [Canvas](./canvas.md)                                                                         |
+| Compliance-Ablauf und Verifikation               | [KI-Governance & Compliance](../operations/ai-governance.md)                                  |
+| Browser-Chat-Import                              | [Browser-Chat-Migration](./chat-migration.md)                                                 |
+| Werkzeuge, Provider, Einstellungen erweitern     | [MUCGPT erweitern](./extending.md)                                                            |
+| Maschinenlesbare Dokumentation und Agentenablauf | [Für KI-Agenten](./for-ai-agents.md)                                                          |

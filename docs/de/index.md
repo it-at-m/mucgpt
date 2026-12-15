@@ -30,4 +30,5 @@ features:
       title: MUCGPT entwickeln
       details: Für Mitwirkende und KI-Coding-Agenten — Architekturdetails, Verträge, Persistenz, virtuelles Dateisystem und Arbeitsabläufe.
       link: /de/development/
+description: "MUCGPT-Dokumentation: die KI-Assistenten-Plattform für die Verwaltung bewerten, betreiben und entwickeln."
 ---

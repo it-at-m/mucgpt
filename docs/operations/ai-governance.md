@@ -1,3 +1,7 @@
+---
+description: "Configure and operate EU AI Act screening of assistant prompts and legal review."
+---
+
 # AI Governance And Assistant Compliance Checks
 
 MUCGPT includes an optional governance workflow for screening assistant system

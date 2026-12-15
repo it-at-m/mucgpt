@@ -1,5 +1,6 @@
 ---
 title: Troubleshooting
+description: "Symptom-first entry points to diagnose and resolve MUCGPT issues."
 ---
 
 # Troubleshooting

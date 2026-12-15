@@ -1,5 +1,6 @@
 ---
 title: SSO & Rollen
+description: "Einen OpenID-Connect-Identity-Provider anbinden und MUCGPT-Rollen sowie Admin-Zugriff festlegen."
 ---
 
 # SSO & Rollen

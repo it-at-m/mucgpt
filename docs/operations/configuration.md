@@ -1,5 +1,6 @@
 ---
 title: Configuration
+description: "Where MUCGPT settings live, how secrets are provided, and which configuration source wins."
 ---
 
 # Configuration

@@ -1,5 +1,6 @@
 ---
 title: MCP
+description: "MCP-Server anbinden sowie Freigaben, Werkzeuggruppen, Datenklassifikation und Tool-Budgets pro Anfrage konfigurieren."
 ---
 
 # MCP (optional)
@@ -55,7 +56,7 @@ mcp:
 - `headers`: Statische Header, die bei jeder Anfrage an diese Quelle gesendet werden. Werte werden als Secrets behandelt; ein `authorization`-Eintrag wird ignoriert — verwenden Sie stattdessen `forward_token`.
 - `forward_auth_override`: Ersetzt das weitergeleitete Token durch einen festen Wert. Erfordert `forward_token: true` (Konfigurationen ohne diese Angabe scheitern an der Startvalidierung).
 
-MCP-Zugangsdaten sind als Secret-Typen modelliert, ausgehende Aufrufe materialisieren sie jedoch zur Laufzeit in HTTP-Headern. Der Mechanismus reduziert Lecks in Konfiguration und Logs; er garantiert keine Vertraulichkeit gegenüber Laufzeit-Einblicken (Prozessspeicher, Crash-Dumps, ausführliches HTTP-Logging, TLS-terminierende Proxys). Siehe [Umgang mit MCP-Zugangsdaten](../../development/workflow.md#mcp-credential-handling-security-note).
+MCP-Zugangsdaten sind als Secret-Typen modelliert, ausgehende Aufrufe materialisieren sie jedoch zur Laufzeit in HTTP-Headern. Der Mechanismus reduziert Lecks in Konfiguration und Logs; er garantiert keine Vertraulichkeit gegenüber Laufzeit-Einblicken (Prozessspeicher, Crash-Dumps, ausführliches HTTP-Logging, TLS-terminierende Proxys). Siehe [Umgang mit MCP-Zugangsdaten](../development/workflow.md#mcp-credential-handling-security-note).
 
 ## Freigabe und Datenklassifizierung
 

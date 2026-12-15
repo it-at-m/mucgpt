@@ -1,5 +1,6 @@
 ---
 title: Guardrails
+description: "Guardrails für sensible Inhalte und ihre aktuelle Zuordnung zu Dokumenten konfigurieren."
 ---
 
 # Guardrails

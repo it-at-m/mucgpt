@@ -42,7 +42,7 @@ Chat-Runde
 
 Die ursprüngliche Binärdatei wird nie im Dokument-Store gespeichert; nur
 extrahierter und geprüfter Text wird persistiert. Die Referenz zum virtuellen
-Dateisystem in [Virtuelles Dateisystem](../../development/virtual-file-system.md) beschreibt
+Dateisystem in [Virtuelles Dateisystem](./virtual-file-system.md) beschreibt
 Mount, Store-Namespace und Pfadhelfer.
 
 ## Zentrale Code-Stellen
@@ -96,7 +96,7 @@ Mount, Store-Namespace und Pfadhelfer.
 
 ## Verwandte Seiten
 
-- [Virtuelles Dateisystem](../../development/virtual-file-system.md) — für Agenten sichtbare
+- [Virtuelles Dateisystem](./virtual-file-system.md) — für Agenten sichtbare
   Pfade und Store-Layout.
 - [Dokumente](../operations/documents.md) — Parser-Konfiguration, Fristen,
   Pool-Dimensionierung und Wiederherstellungseinstellungen.

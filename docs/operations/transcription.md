@@ -1,5 +1,6 @@
 ---
 title: On-device models
+description: "Configure browser speech-to-text and understand the on-device model line-up."
 ---
 
 # On-device models (transcription)

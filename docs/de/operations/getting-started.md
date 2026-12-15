@@ -1,3 +1,7 @@
+---
+description: "Den vollständigen MUCGPT-Stack für lokale Entwicklung und Demos auf einem Rechner starten."
+---
+
 # Schnellstart
 
 > **Nur für lokale Entwicklung und Demo:** Das hier beschriebene Docker-Compose-Setup ist ausschließlich für isolierte lokale Entwicklung und Demonstrationen gedacht. Verwenden Sie es nicht unverändert für Produktions- oder Testsysteme; diese erfordern ein separates, nicht öffentliches und angemessen abgesichertes Bereitstellungsverfahren.
@@ -12,7 +16,7 @@ Betreiber finden die vollständige Betriebsdokumentation unter [Betriebsübersic
 - Ein `keycloak`-Eintrag in Ihrer Hosts-Datei, der auf den Rechner mit dem Stack zeigt (für die Weiterleitung beim Login).
 - Ein API-Schlüssel für einen OpenAI-kompatiblen LLM-Endpunkt.
 
-Sie bauen die Dienste aus dem Quellcode oder arbeiten am Code? Siehe [Entwicklungsleitfaden](../../development/workflow.md).
+Sie bauen die Dienste aus dem Quellcode oder arbeiten am Code? Siehe [Entwicklungsleitfaden](../development/workflow.md).
 
 ## 1. Umgebung konfigurieren
 

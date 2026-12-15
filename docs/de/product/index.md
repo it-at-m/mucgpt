@@ -34,4 +34,4 @@ steht unter der MIT-Lizenz.
 
 - Sie prüfen die Einführung von MUCGPT? Lesen Sie mit den Seiten oben weiter.
 - Sie möchten MUCGPT in Ihrer eigenen Infrastruktur betreiben? Siehe [Betrieb](../operations/index.md).
-- Sie möchten am Code mitarbeiten oder mit einem KI-Coding-Agenten arbeiten? Siehe [Entwicklung](../../development/index.md).
+- Sie möchten am Code mitarbeiten oder mit einem KI-Coding-Agenten arbeiten? Siehe [Entwicklung](../development/index.md).

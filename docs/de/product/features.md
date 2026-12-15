@@ -1,3 +1,7 @@
+---
+description: "Chat, Assistenten, Canvas, Werkzeuge, Sprache-zu-Text und unterstützte Formate in MUCGPT."
+---
+
 # Funktionen
 
 Diese Seite stellt die wichtigsten Funktionen von MUCGPT vor. Künftige Arbeiten sind in der [Roadmap](./roadmap.md) aufgeführt.

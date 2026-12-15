@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 
 const docsRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const germanRoot = path.join(docsRoot, "de");
-const ENGLISH_ONLY_DIRECTORIES = new Set(["development"]);
 
 function walk(dir, { skipGerman = false } = {}) {
     return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -96,8 +95,6 @@ function main() {
     const englishFiles = walk(docsRoot, { skipGerman: true });
     for (const englishFile of englishFiles) {
         const relative = path.relative(docsRoot, englishFile);
-        const [topLevel] = relative.split(path.sep);
-        if (ENGLISH_ONLY_DIRECTORIES.has(topLevel)) continue;
         const germanFile = path.join(germanRoot, relative);
         if (!existsSync(germanFile)) {
             errors.push(`${relative}: no German counterpart at de/${relative}`);

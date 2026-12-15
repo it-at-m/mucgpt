@@ -1,5 +1,6 @@
 ---
 title: Branding & links
+description: "Configure branding, logo, links, and footer text for a MUCGPT deployment."
 ---
 
 # Branding & links

@@ -1,5 +1,6 @@
 ---
 title: Einstellungsübersicht
+description: "Jede Betreibereinstellung von MUCGPT, ihr Standardwert und die zuständige Seite."
 ---
 
 # Einstellungsübersicht

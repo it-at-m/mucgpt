@@ -73,4 +73,4 @@ npm run test
 - Werkzeuge, Provider oder Einstellungen erweitern:
   [MUCGPT erweitern](./extending.md).
 - Ein bestimmtes Teilsystem verstehen: Siehe die Detailseiten in der
-  [Entwicklungsübersicht](../../development/index.md).
+  [Entwicklungsübersicht](./index.md).

@@ -1,5 +1,6 @@
 ---
 title: Betrieb
+description: "Überblick über den Betrieb von MUCGPT: Bereitstellung, Konfiguration, Identität, Modelle, Konnektoren, Governance und Hilfsskripte."
 ---
 
 # Betrieb

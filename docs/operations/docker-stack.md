@@ -1,5 +1,6 @@
 ---
 title: Deployment
+description: "Deploy MUCGPT with prebuilt container images, release tags, and database migration ordering."
 ---
 
 # Deployment

@@ -1,5 +1,6 @@
 ---
 title: Services & storage
+description: "Configure PostgreSQL and Redis/Valkey connections, backups, and cache lifetimes."
 ---
 
 # Services & storage

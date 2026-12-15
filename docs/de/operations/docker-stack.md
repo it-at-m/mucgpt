@@ -1,5 +1,6 @@
 ---
 title: Bereitstellung
+description: "MUCGPT mit vorgebauten Container-Images, Release-Tags und Reihenfolge der Datenbankmigrationen bereitstellen."
 ---
 
 # Bereitstellung
@@ -46,4 +47,4 @@ Das Pullen von ghcr.io ist anonym. Die openCode-Registry ist die GitLab-Containe
 
 ## Reihenfolge der Datenbankmigrationen
 
-Der Core-Service erstellt oder aktualisiert das Datenbankschema nicht beim Start. Stoppen Sie bei jedem Core-Release die Annahme neuer Generierungsanfragen und beenden Sie jeden alten Writer (Drain), bevor Sie fence-aware-Instanzen starten; führen Sie dann das passende `mucgpt-core-migrations`-Image als Deployment-Job aus und warten Sie, bis es erfolgreich abgeschlossen ist, bevor Sie `mucgpt-core` ausrollen. Dies gilt sowohl für das Konversations-/Checkpoint-Schema als auch für das Dokumentspeicher-Schema. Die erforderliche Reihenfolge beschreibt das [Rollout-Verfahren für die Konversationspersistenz](../../development/conversation-persistence.md#schema-migration-and-rollout). Das Ausliefern eines Core-Images vor seinem Migrationsjob oder das Zurückbehalten eines veralteten Migrationsimages kann Laufzeit-Datenbankfehler verursachen. Migrationsjobs serialisieren sich über einen PostgreSQL-Advisory-Lock; wenn sich Jobs überlappen können, setzen Sie `MIGRATION_LOCK_TIMEOUT=0`, um auf den aktiven Job zu warten, statt nach den standardmäßigen 30 Sekunden zu scheitern.
+Der Core-Service erstellt oder aktualisiert das Datenbankschema nicht beim Start. Stoppen Sie bei jedem Core-Release die Annahme neuer Generierungsanfragen und beenden Sie jeden alten Writer (Drain), bevor Sie fence-aware-Instanzen starten; führen Sie dann das passende `mucgpt-core-migrations`-Image als Deployment-Job aus und warten Sie, bis es erfolgreich abgeschlossen ist, bevor Sie `mucgpt-core` ausrollen. Dies gilt sowohl für das Konversations-/Checkpoint-Schema als auch für das Dokumentspeicher-Schema. Die erforderliche Reihenfolge beschreibt das [Rollout-Verfahren für die Konversationspersistenz](../development/conversation-persistence.md#schema-migration-and-rollout). Das Ausliefern eines Core-Images vor seinem Migrationsjob oder das Zurückbehalten eines veralteten Migrationsimages kann Laufzeit-Datenbankfehler verursachen. Migrationsjobs serialisieren sich über einen PostgreSQL-Advisory-Lock; wenn sich Jobs überlappen können, setzen Sie `MIGRATION_LOCK_TIMEOUT=0`, um auf den aktiven Job zu warten, statt nach den standardmäßigen 30 Sekunden zu scheitern.

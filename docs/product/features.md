@@ -1,3 +1,7 @@
+---
+description: "Chat, assistants, canvas, tools, speech-to-text, and supported formats in MUCGPT."
+---
+
 # Features
 
 This page highlights the key capabilities of MUCGPT. Future work is listed in the [Roadmap](./roadmap.md).

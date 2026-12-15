@@ -1,5 +1,6 @@
 ---
 title: Architektur
+description: "Komponenten und Verbindungen einer MUCGPT-Bereitstellung im Überblick."
 ---
 
 # Architektur
@@ -27,4 +28,4 @@ Der Core-Dienst verbindet sich mit einem beliebigen **OpenAI-kompatiblen LLM-Gat
 
 ## Vertiefung
 
-Detaillierte Laufzeitdiagramme finden Sie im Abschnitt Entwicklung: [AG-UI-Streaming../../development/ag-ui-streaming.md), die [Deep-Agent-Laufzeitumgebung../../development/deep-agent-runtime.md) und [Tools & MCP../../development/tools-mcp.md).
+Detaillierte Laufzeitdiagramme finden Sie im Abschnitt Entwicklung: [AG-UI-Streaming](../development/ag-ui-streaming.md), die [Deep-Agent-Laufzeitumgebung](../development/deep-agent-runtime.md) und [Tools & MCP](../development/tools-mcp.md).

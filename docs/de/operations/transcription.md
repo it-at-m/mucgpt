@@ -1,5 +1,6 @@
 ---
 title: Modelle im Browser
+description: "Sprache-zu-Text im Browser konfigurieren und die Modellpalette für Geräte verstehen."
 ---
 
 # Modelle im Browser (Transkription)

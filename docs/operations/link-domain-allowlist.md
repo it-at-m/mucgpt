@@ -1,5 +1,6 @@
 ---
 title: Link domain allowlist
+description: "Configure trusted domains for rendered links, images, and canvas exports."
 ---
 
 # Link domain allowlist

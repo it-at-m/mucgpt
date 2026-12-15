@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   // The popup targets are fictional hosts; fulfill their navigation locally so
   // the opened tab really loads at the asserted URL (and the sandboxed stack
   // never resolves them).
-  await page.context().route(/^https:\/\/(extern\.example\.com|intern\.freigegeben\.de)\//, route =>
+  await page.context().route(/^https:\/\/(extern\.example\.com|intern\.freigegeben\.de)(?::8443)?\//, route =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<html><body></body></html>" })
   );
 });
@@ -57,17 +57,43 @@ test.describe("canvas link policy", () => {
     expect(popup).toBeNull();
   });
 
-  test("confirming opens the sanitized target without query and fragment", async ({ page, llm }) => {
+  test("a foreign link without parameters asks for confirmation without a stripping note", async ({ page, llm }) => {
+    await newPlainChat(page);
+    await askCanvasContentTurn(
+      llm,
+      page,
+      "Schreibe den Quellen-Canvas ohne Parameter",
+      `Quellen\n\n[Amtliche Seite](${SANITIZED_URL})`,
+      "Die Quelle ohne Parameter liegt im Canvas."
+    );
+
+    await expect(canvasLink(page, SANITIZED_URL)).toHaveAttribute("href", SANITIZED_URL);
+    await canvasLink(page, SANITIZED_URL).click();
+    await expectExternalLinkDialog(page, SANITIZED_URL, false);
+
+    const [popup] = await Promise.all([
+      page.context().waitForEvent("page"),
+      externalLinkDialog(page).getByRole("button", { name: "Öffnen" }).click()
+    ]);
+    await expect(popup).toHaveURL(SANITIZED_URL);
+  });
+
+  test("confirming opens the sanitized target without userinfo, query or fragment", async ({ page, llm }) => {
+    const rawUrl = "https://nutzer:geheim@extern.example.com/verzeichnis?token=abc&user=1#inhalt";
     await newPlainChat(page);
     await askCanvasContentTurn(
       llm,
       page,
       "Schreibe den Quellen-Canvas",
-      `Quellen\n\n[Amtliche Seite](${RAW_URL})`,
+      `Quellen\n\n[Amtliche Seite](${rawUrl})`,
       "Die Quelle liegt im Canvas."
     );
 
-    await canvasLink(page, RAW_URL).click();
+    await expect(canvasEditor(page)).toContainText(`Amtliche Seite (${rawUrl})`);
+    await expect(canvasLink(page, rawUrl)).toHaveAttribute("href", SANITIZED_URL);
+    await canvasLink(page, rawUrl).click();
+    await expectExternalLinkDialog(page, SANITIZED_URL);
+    await expect(externalLinkDialog(page)).not.toContainText("nutzer:geheim");
     const [popup] = await Promise.all([
       page.context().waitForEvent("page"),
       externalLinkDialog(page).getByRole("button", { name: "Öffnen" }).click()
@@ -121,6 +147,48 @@ test.describe("canvas link policy", () => {
     const [popup] = await Promise.all([page.context().waitForEvent("page"), canvasLink(page, fullUrl).click()]);
     await expect(popup).toHaveURL(fullUrl);
     await expect(externalLinkDialog(page)).toBeHidden();
+  });
+
+  test("an allowlisted link with userinfo opens directly after sanitization", async ({ page, llm }) => {
+    const rawUrl = "https://nutzer:geheim@intern.freigegeben.de/wiki?seite=1#tracking";
+    const sanitizedUrl = "https://intern.freigegeben.de/wiki";
+    await newPlainChat(page);
+    await askCanvasContentTurn(
+      llm,
+      page,
+      "Schreibe den Wiki-Canvas mit Zugangsdaten",
+      `Intern\n\n[Internes Wiki](${rawUrl})`,
+      "Das Wiki mit Zugangsdaten liegt im Canvas."
+    );
+
+    await expect(canvasEditor(page)).toContainText(`Internes Wiki (${rawUrl})`);
+    await expect(canvasLink(page, rawUrl)).toHaveAttribute("href", sanitizedUrl);
+    const [popup] = await Promise.all([page.context().waitForEvent("page"), canvasLink(page, rawUrl).click()]);
+    await expect(popup).toHaveURL(sanitizedUrl);
+    await expect(externalLinkDialog(page)).toBeHidden();
+  });
+
+  test("an allowlisted link with a non-default port requires confirmation and retains its port", async ({ page, llm }) => {
+    const rawUrl = "https://intern.freigegeben.de:8443/wiki?seite=1#tracking";
+    const sanitizedUrl = "https://intern.freigegeben.de:8443/wiki";
+    await newPlainChat(page);
+    await askCanvasContentTurn(
+      llm,
+      page,
+      "Schreibe den Wiki-Canvas mit anderem Port",
+      `Intern\n\n[Internes Wiki](${rawUrl})`,
+      "Das Wiki mit anderem Port liegt im Canvas."
+    );
+
+    await expect(canvasEditor(page)).toContainText(`Internes Wiki (${rawUrl})`);
+    await expect(canvasLink(page, rawUrl)).toHaveAttribute("href", sanitizedUrl);
+    await canvasLink(page, rawUrl).click();
+    await expectExternalLinkDialog(page, sanitizedUrl);
+    const [popup] = await Promise.all([
+      page.context().waitForEvent("page"),
+      externalLinkDialog(page).getByRole("button", { name: "Öffnen" }).click()
+    ]);
+    await expect(popup).toHaveURL(sanitizedUrl);
   });
 
   test("a javascript destination renders as inert text without any link", async ({ page, llm }) => {

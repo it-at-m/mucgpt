@@ -20,6 +20,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -31,6 +32,11 @@ from guardrails.sensitive_content.models import SensitiveContentCategory
 
 MODEL_INFO_TIMEOUT_SECONDS = 8.0
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE = (
+    "documents.guardrails now contains guardrail IDs. Move each guardrail "
+    "definition to the top-level guardrails section and reference its ID "
+    "under documents.guardrails."
+)
 
 # Plain HTML tag name without attributes or brackets (canvas_allowed_html_tags).
 _HTML_TAG_NAME = re.compile(r"^[a-z][a-z0-9]*$")
@@ -635,11 +641,7 @@ class DocumentConfig(BaseModel):
     def reject_document_local_guardrails(cls, value: Any) -> Any:
         """Require guardrail definitions to live in the central registry."""
         if isinstance(value, dict):
-            raise ValueError(
-                "documents.guardrails now contains guardrail IDs. Move each "
-                "guardrail definition to the top-level guardrails section and "
-                "reference its ID under documents.guardrails."
-            )
+            raise ValueError(_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE)
         return value
 
     @field_validator("guardrails")
@@ -848,6 +850,35 @@ class ReleaseNoteConfig(BaseModel):
 SSOSettings = SSOConfig
 MCPSettings = MCPConfig
 RedisSettings = RedisConfig
+
+
+def _reject_legacy_document_guardrails(source_data: dict[str, Any]) -> None:
+    """Reject obsolete nested guardrail definitions in one settings source."""
+    documents = source_data.get("documents")
+    if isinstance(documents, dict) and isinstance(documents.get("guardrails"), dict):
+        raise ValueError(_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE)
+
+
+class _GuardrailCheckingSettingsSource(PydanticBaseSettingsSource):
+    """Check an individual source before pydantic-settings merges source values."""
+
+    def __init__(self, source: PydanticBaseSettingsSource):
+        super().__init__(source.settings_cls)
+        self.source = source
+        # Preserve source names in pydantic-settings' source-state bookkeeping.
+        self.__name__ = type(source).__name__
+
+    def get_field_value(
+        self, field: FieldInfo, field_name: str
+    ) -> tuple[Any, str, bool]:
+        return self.source.get_field_value(field, field_name)
+
+    def __call__(self) -> dict[str, Any]:
+        self.source._set_current_state(self.current_state)
+        self.source._set_settings_sources_data(self.settings_sources_data)
+        source_data = self.source()
+        _reject_legacy_document_guardrails(source_data)
+        return source_data
 
 
 class Settings(BaseSettings):
@@ -1090,10 +1121,28 @@ class Settings(BaseSettings):
         sources: tuple[PydanticBaseSettingsSource, ...],
         init_kwargs: dict[str, Any],
     ) -> dict[str, Any]:
-        if "SSO" in init_kwargs or any(
-            isinstance(s, YamlConfigSettingsSource) and "SSO" in s.yaml_data
-            for s in sources
-        ):
+        for source in sources:
+            yaml_source = (
+                source.source
+                if isinstance(source, _GuardrailCheckingSettingsSource)
+                else source
+            )
+            if isinstance(yaml_source, YamlConfigSettingsSource):
+                _reject_legacy_document_guardrails(yaml_source.yaml_data)
+        has_legacy_yaml_sso = False
+        for source in sources:
+            yaml_source = (
+                source.source
+                if isinstance(source, _GuardrailCheckingSettingsSource)
+                else source
+            )
+            if (
+                isinstance(yaml_source, YamlConfigSettingsSource)
+                and "SSO" in yaml_source.yaml_data
+            ):
+                has_legacy_yaml_sso = True
+                break
+        if "SSO" in init_kwargs or has_legacy_yaml_sso:
             return {"SSO": {}}
         return super()._settings_build_values(sources, init_kwargs)
 
@@ -1107,12 +1156,21 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         """Prioritizes init values, then env vars, then the YAML file, then .env."""
-        return (
-            init_settings,
-            env_settings,
+        yaml_sources = (
             YamlConfigSettingsSource(settings_cls),
             YamlConfigSettingsSource(settings_cls, yaml_file="shared-config.yaml"),
+        )
+        sources = (
+            init_settings,
+            env_settings,
+            *yaml_sources,
             dotenv_settings,
+        )
+        return tuple(
+            source
+            if isinstance(source, YamlConfigSettingsSource)
+            else _GuardrailCheckingSettingsSource(source)
+            for source in sources
         )
 
     @field_validator("providers", mode="before")

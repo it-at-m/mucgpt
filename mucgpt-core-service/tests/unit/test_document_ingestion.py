@@ -4,6 +4,7 @@ import asyncio
 import io
 from contextlib import asynccontextmanager
 from time import monotonic
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 
@@ -23,9 +24,9 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
 from config.settings import (
+    ClassificationsConfig,
     DocumentConfig,
     SensitiveContentGuardrailConfig,
-    get_settings,
 )
 from core import document_service as services
 from core.auth_models import AuthenticationResult
@@ -153,6 +154,18 @@ def test_document_guardrail_resolves_configured_id_and_empty_attachment_disables
     ).enabled
 
 
+def test_ingestion_fixture_uses_an_isolated_guardrail_registry(ingestion):
+    service, sessions, _, _ = ingestion
+
+    assert service.guardrail_configs["sensitive_content"] is (
+        service.sensitive_content_guardrail
+    )
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    assert review.guardrail_configs is service.guardrail_configs
+
+
 def upload(
     body=b"original binary",
     *,
@@ -170,7 +183,13 @@ def upload(
 
 @pytest.fixture
 def ingestion(monkeypatch):
-    sensitive_content_enabled = get_settings().guardrails["sensitive_content"].enabled
+    guardrail_configs = {"sensitive_content": SensitiveContentGuardrailConfig()}
+    test_settings = SimpleNamespace(
+        documents=DocumentConfig(),
+        guardrails=guardrail_configs,
+        classifications=ClassificationsConfig(),
+    )
+    monkeypatch.setattr(services, "get_settings", lambda: test_settings)
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine, tables=[cast("Table", Document.__table__)])
     sessions = CatalogSessions(engine)
@@ -194,7 +213,9 @@ def ingestion(monkeypatch):
     )
     monkeypatch.setattr(services, "get_parser", lambda: parser)
     service = services.DocumentIngestionService(
-        cast("async_sessionmaker[AsyncSession]", sessions), DocumentConfig()
+        cast("async_sessionmaker[AsyncSession]", sessions),
+        test_settings.documents,
+        guardrail_configs,
     )
 
     async def fake_fenced_store_write(user_id, document_id, storage_key, text, **_):
@@ -208,7 +229,6 @@ def ingestion(monkeypatch):
 
     monkeypatch.setattr(services, "document_store_write", fake_fenced_store_write)
     yield service, sessions, store, parser
-    get_settings().guardrails["sensitive_content"].enabled = sensitive_content_enabled
     engine.dispose()
 
 
@@ -396,8 +416,10 @@ async def test_empty_xberg_response_releases_reservation(
     ingestion, monkeypatch, payload
 ):
     service, sessions, store, _ = ingestion
-    settings = services.get_settings().model_copy(
-        update={"xberg_url": "http://xberg.test"}
+    settings = SimpleNamespace(
+        xberg_url="http://xberg.test",
+        xberg_timeout=120.0,
+        documents=DocumentConfig(),
     )
     monkeypatch.setattr(xberg, "get_settings", lambda: settings)
     parser = xberg.XbergBackend()

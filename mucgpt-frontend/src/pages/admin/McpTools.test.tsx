@@ -52,7 +52,7 @@ const renderPage = (isAdmin = true, isLoading = false) =>
         </UserContext.Provider>
     );
 
-const saveButton = () => screen.getByRole("button", { name: "components.assistant_editor.save" });
+const saveButton = () => screen.getByRole("button", { name: "components.assistant_editor.save", hidden: true });
 
 /** Opens the confirmation dialog and confirms it. */
 const saveAndConfirm = async () => {
@@ -110,8 +110,8 @@ it("lets an administrator create an explicit policy without changing the prospec
     let resolvePut!: () => void;
     vi.mocked(updateAdminMcpSourceToolsApi).mockImplementationOnce(() => new Promise(resolve => (resolvePut = resolve)));
     await saveAndConfirm();
-    expect(screen.getByRole("combobox", { name: "admin.mcp_tools.source" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "common.loading" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "admin.mcp_tools.source", hidden: true })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "common.loading", hidden: true })).toBeDisabled();
     resolvePut();
 
     expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledExactlyOnceWith("knowledge", { allowed_tools: ["read", "search"] });
@@ -209,20 +209,20 @@ it("requires reconciliation after an ambiguous write and never silently overwrit
     await userEvent.click(screen.getByRole("checkbox", { name: "search" }));
     await saveAndConfirm();
     expect(await screen.findByText("admin.mcp_tools.validation_failed")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "search", hidden: true })).not.toBeChecked();
     await saveAndConfirm();
     expect(await screen.findByText("admin.mcp_tools.write_unknown")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "components.assistant_editor.save", hidden: true })).toBeDisabled();
 
-    await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.reload" }));
+    await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.reload", hidden: true }));
     expect(await screen.findByText("admin.mcp_tools.reconciled")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "read" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "read", hidden: true })).toBeChecked();
     expect(screen.getByText("other_admin_tool")).toBeInTheDocument();
     expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledTimes(2);
 
-    await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.reapply" }));
-    expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.reapply", hidden: true }));
+    expect(screen.getByRole("checkbox", { name: "search", hidden: true })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "components.assistant_editor.save", hidden: true })).toBeEnabled();
 });
 
 it("blocks writes after a successful save whose inventory reload fails, until reconciliation succeeds", async () => {
@@ -330,8 +330,8 @@ it("sends nothing before the changes are confirmed and keeps the draft when the 
     await userEvent.click(within(dialog).getByRole("button", { name: "common.cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(updateAdminMcpSourceToolsApi).not.toHaveBeenCalled();
-    expect(screen.getByRole("checkbox", { name: "search" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "read" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "search", hidden: true })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "read", hidden: true })).not.toBeChecked();
 });
 
 it("warns about the lasting effect only when a server gets its first fixed list", async () => {

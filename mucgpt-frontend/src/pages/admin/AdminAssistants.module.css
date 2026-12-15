@@ -167,6 +167,9 @@
 }
 
 .name {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXS);
     margin: 0 0 var(--spacingVerticalXXS);
     color: var(--colorNeutralForeground1);
     font: var(--fontSizeBase400) / var(--lineHeightBase400) var(--fontFamilyBase);
@@ -182,6 +185,9 @@
     cursor: pointer;
     font: inherit;
     text-align: left;
+    /* Long or unbroken assistant names must not push the info button out of the card. */
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .cardTitleButton:hover {

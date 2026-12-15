@@ -9,6 +9,7 @@ export const COMMUNITY_ASSISTANT_SNAPSHOT_VERSION = 1;
 export type CommunityAssistantConfigData = {
     title: string;
     description: string;
+    info_link?: string;
     system_message: string;
     creativity: string;
     default_model?: string;
@@ -27,6 +28,7 @@ const mapVersionCreativity = (version: AssistantVersionResponse): string => {
 export const mapAssistantVersionToCommunityConfig = (version: AssistantVersionResponse): CommunityAssistantConfigData => ({
     title: version.name,
     description: version.description || "",
+    info_link: version.info_link || undefined,
     system_message: version.system_prompt,
     creativity: mapVersionCreativity(version),
     default_model: version.default_model,
@@ -45,6 +47,7 @@ export const mapAssistantResponseToCommunityConfig = (assistant: AssistantRespon
 export const mapAssistantToCommunityConfig = (assistant: Assistant): CommunityAssistantConfigData => ({
     title: assistant.title,
     description: assistant.description || "",
+    info_link: assistant.info_link || undefined,
     system_message: assistant.system_message || "",
     creativity: assistant.creativity || CREATIVITY_LOW,
     default_model: assistant.default_model,
@@ -59,6 +62,7 @@ export const mapAssistantToCommunityConfig = (assistant: Assistant): CommunityAs
 export const mapCommunitySnapshotToCommunityConfig = (snapshot: CommunityAssistantSnapshot): CommunityAssistantConfigData => ({
     title: snapshot.title,
     description: snapshot.description || "",
+    info_link: snapshot.info_link || undefined,
     system_message: snapshot.system_message || "",
     creativity: snapshot.creativity || CREATIVITY_LOW,
     default_model: snapshot.default_model,

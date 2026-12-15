@@ -1,4 +1,5 @@
 ---
+title: Features
 description: "Chat, assistants, canvas, tools, speech-to-text, and supported formats in MUCGPT."
 ---
 

@@ -208,7 +208,7 @@ const deDevelopmentSidebar = [
             { text: "Konversationspersistenz", link: "/de/development/conversation-persistence" },
             { text: "Browser-Chat-Migration", link: "/de/development/chat-migration" },
             { text: "Virtuelles Dateisystem", link: "/de/development/virtual-file-system" },
-            { text: "Dokumentenprüfungs-Ablauf", link: "/de/development/document-review" },
+            { text: "Dokumentenprüfung", link: "/de/development/document-review" },
             { text: "Canvas", link: "/de/development/canvas" }
         ]
     },

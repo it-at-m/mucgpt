@@ -1,5 +1,6 @@
 ---
 title: Conversation persistence
+description: "Server-side chat persistence, request-scoped system prompts, deletion, and schema migration rollout."
 ---
 
 # Conversation persistence and deletion

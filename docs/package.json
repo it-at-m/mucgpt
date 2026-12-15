@@ -11,7 +11,8 @@
         "fix": "prettier . --write",
         "check:links": "node scripts/check-links.mjs",
         "check:i18n": "node scripts/check-locale-parity.mjs",
-        "check:docs": "npm run build && npm run check:links && npm run check:i18n"
+        "check:docs": "npm run build && npm run check:links && npm run check:i18n && npm run check:frontmatter",
+        "check:frontmatter": "node scripts/check-frontmatter.mjs"
     },
     "engines": {
         "node": ">=20"

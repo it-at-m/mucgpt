@@ -1,5 +1,6 @@
 ---
 title: E2E testing
+description: "End-to-end tests with Playwright against the local Compose stack, including LLM mocking and debugging."
 ---
 
 # End-to-end testing with Playwright

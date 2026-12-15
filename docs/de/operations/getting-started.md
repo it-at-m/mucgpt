@@ -1,4 +1,5 @@
 ---
+title: Schnellstart
 description: "Den vollständigen MUCGPT-Stack für lokale Entwicklung und Demos auf einem Rechner starten."
 ---
 

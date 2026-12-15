@@ -1,4 +1,5 @@
 ---
+title: Funktionen
 description: "Chat, Assistenten, Canvas, Werkzeuge, Sprache-zu-Text und unterstützte Formate in MUCGPT."
 ---
 

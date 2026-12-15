@@ -1,4 +1,5 @@
 ---
+title: KI-Governance & Compliance
 description: "EU-AI-Act-Prüfung von Assistenten-Prompts und rechtliche Freigabe konfigurieren und betreiben."
 ---
 

@@ -1,4 +1,5 @@
 ---
+title: Impressum
 sidebar: false
 prev: false
 next: false

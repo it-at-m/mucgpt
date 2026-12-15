@@ -1,5 +1,6 @@
 ---
 title: AG-UI chat contract
+description: "Request shapes, version negotiation, the forwardedProps.mucgpt namespace, multimodal input, and interrupt/resume groundwork for the AG-UI chat endpoint."
 ---
 
 # AG-UI chat contract (request side)

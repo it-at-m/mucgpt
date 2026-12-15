@@ -1,5 +1,6 @@
 ---
 title: Tools & MCP
+description: "Tool sources, per-user MCP loading, selection, approvals, and built-in tools."
 ---
 
 # Tools & MCP

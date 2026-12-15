@@ -48,7 +48,8 @@ ihrer Seite haben, wo sie Informationen tragen, die nicht im Fließtext stehen.
 ## Mit der Dokumentation arbeiten
 
 Führen Sie in `docs/` `npm run check:docs` aus — es baut VitePress und prüft
-interne Links, Anker und die deutsche/englische Locale-Parität. Neue Seiten
+interne Links, Anker, die deutsche/englische Locale-Parität sowie die Pflichtfelder
+`title` und `description` im Frontmatter. Neue Seiten
 brauchen ein deutsches Gegenstück mit identischer Überschriftenstruktur.
 Bearbeiten Sie nicht die generierten Ordner `docs/.vitepress/dist` oder
 `docs/.vitepress/cache` und nicht `docs/node_modules`.

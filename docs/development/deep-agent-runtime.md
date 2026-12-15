@@ -1,5 +1,6 @@
 ---
 title: Deep-Agent runtime
+description: "How the core service builds the agent per request and runs the agent loop with middleware."
 ---
 
 # Deep-Agent runtime

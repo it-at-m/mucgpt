@@ -1,9 +1,9 @@
 ---
-title: Dokumentenprüfungs-Ablauf
+title: Ablauf der Dokumentenprüfung
 description: Wie hochgeladene Dokumente geparst, auf sensible Inhalte geprüft, veröffentlicht, wiederhergestellt und dem Agenten bereitgestellt werden.
 ---
 
-# Dokumentenprüfungs-Ablauf
+# Ablauf der Dokumentenprüfung
 
 Hochgeladene Dokumente werden nicht sofort an einen Chat angehängt. Sie
 durchlaufen serverseitiges Parsing, eine verpflichtende Prüfung durch die

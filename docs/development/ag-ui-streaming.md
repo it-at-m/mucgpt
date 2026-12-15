@@ -1,5 +1,6 @@
 ---
 title: AG-UI streaming
+description: "How the core service streams AG-UI events for a chat run to the frontend."
 ---
 
 # AG-UI chat streaming

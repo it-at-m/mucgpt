@@ -1,4 +1,5 @@
 ---
+title: Quick start
 description: "Start the full MUCGPT stack on one machine for local development and demos."
 ---
 

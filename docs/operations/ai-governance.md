@@ -1,4 +1,5 @@
 ---
+title: AI governance & compliance
 description: "Configure and operate EU AI Act screening of assistant prompts and legal review."
 ---
 

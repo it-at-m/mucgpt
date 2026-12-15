@@ -1,5 +1,6 @@
 ---
 title: Virtual file system
+description: "The read-only /documents/ mount, document library storage, limits, and search behaviour."
 ---
 
 # Virtual filesystem and document library

@@ -1,5 +1,6 @@
 ---
 title: Development guide
+description: "Local development workflow with uv, tests, linting, type checking, release images, and license tooling."
 ---
 
 # Development guide

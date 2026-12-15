@@ -47,7 +47,8 @@ information not present in prose.
 ## Working with the docs
 
 Run `npm run check:docs` inside `docs/` — it builds VitePress and checks
-internal links, anchor fragments, and German/English locale parity. New pages
+internal links, anchor fragments, German/English locale parity, and required
+frontmatter title/description. New pages
 need a German counterpart with an identical heading structure. Do not edit
 generated folders under `docs/.vitepress/dist` or `docs/.vitepress/cache`, and
 do not edit `docs/node_modules`.

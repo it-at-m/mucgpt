@@ -17,7 +17,7 @@ Der Chat-Endpunkt streamt AG-UI-Events unabhängig vom `stream`-Flag der Anfrage
 
 Die Auflistung der Konversationen liefert nur aktive Metadaten der aufrufenden Person. Transkript-Lesevorgänge prüfen das aktive Eigentum, bevor sie über den fenced Saver lesen. Unbekannte, fremde und bereits stillgelegte Zuordnungen scheitern an dieser Eigentumsprüfung mit HTTP 403. Ein leeres Transkript oder eine Löschung zwischen Autorisierung und fenced Lesezugriff liefert HTTP 404. Die Anzeigerekonstruktion erhält Tool-Aktivitäten und verfügbare Nutzungsmetadaten; Kontextzählungen älterer Provider sind keine kumulativen Rundensummen.
 
-## Temporäre Verfügbarkeit von Regenerieren und Wiederholen
+## Vorübergehende Einschränkung von Regenerieren und Wiederholen
 
 Persistenzfähige Chats deaktivieren Regenerieren und Wiederholen nach Fehlern, weil das Bearbeiten des Browser-Verlaufs einen Backend-Checkpoint nicht zurücksetzt. Ein fehlgeschlagener Lauf kann seine Frage bereits persistiert haben, bevor der Browser `backendPersisted` setzt. Die Verfügbarkeit richtet sich daher nach dem `persist`-Modus der Anfrage (standardmäßig aktivierte Persistenz) und nicht nach dem Cache-Flag. Handler weisen Ersetzungsaktionen vor lokaler Änderung oder API-Planung zurück, und die Bedienelemente erklären, warum die Aktion nicht verfügbar ist.
 

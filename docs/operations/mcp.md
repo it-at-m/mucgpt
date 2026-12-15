@@ -45,7 +45,7 @@ Administrators can inspect configured sources and their discovered tool names wi
 Administrators can replace the complete persisted selection for one configured source with `PUT /api/backend/v1/admin/mcp/sources/{source_id}/tools` (direct core-service URL: `/api/v1/admin/mcp/sources/{source_id}/tools`):
 
 ```json
-{"allowed_tools": ["searxng_web_search", "web_url_read"]}
+{ "allowed_tools": ["searxng_web_search", "web_url_read"] }
 ```
 
 The endpoint requires the configured administrator role. An empty list is an explicit deny-all policy; no saved row means no additional administrative restriction. Names are exact and case-sensitive; duplicate entries are normalized. Valid names need not appear in the administrator's current discovery, so a selected name may become available later if the configured server advertises it. Saving does not trigger discovery or automatically select newly advertised tools. Deployment `allowed_tools` and the saved administrative selection are intersected, so administrator policy cannot override a deployment denial. Each successful write is visible to subsequent tool loads without restarting or rediscovering tools. Database policy reads fail closed if they cannot be completed. Repeating an identical selection leaves its attribution and modification timestamp unchanged; concurrent different updates use last-write-wins. Policies are keyed by configured source ID, so reusing an ID for another server retains that source's saved policy. No reset-to-unrestricted operation is exposed: an absent policy is only the initial state, and an explicit empty policy disables all tools.

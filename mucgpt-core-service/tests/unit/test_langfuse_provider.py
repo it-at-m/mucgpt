@@ -3,7 +3,7 @@ import os
 import pytest
 
 import config.langfuse_provider as langfuse_provider_module
-from config.langfuse_provider import LangfuseProvider
+from config.langfuse_provider import LangfuseProvider, MUCGPTLangfuseCallbackHandler
 
 _real_init = LangfuseProvider.__dict__["init"]
 _real_get_callback_handler = LangfuseProvider.__dict__["get_callback_handler"]
@@ -41,7 +41,9 @@ def _restore_real_init(monkeypatch: pytest.MonkeyPatch):
         lambda: _FakeLangfuse(release=os.environ.get("LANGFUSE_RELEASE")),
     )
     monkeypatch.setattr(
-        langfuse_provider_module, "CallbackHandler", _FakeCallbackHandler
+        langfuse_provider_module,
+        "MUCGPTLangfuseCallbackHandler",
+        _FakeCallbackHandler,
     )
     _FakeLangfuse.instances.clear()
     _FakeLangfuse.auth_error = None
@@ -78,3 +80,30 @@ def test_init_returns_none_on_auth_failure(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert LangfuseProvider.init(version="1.0.0") is None
     assert LangfuseProvider.get_callback_handler() is None
+
+
+@pytest.mark.parametrize("reasoning_effort", ["low", "high"])
+def test_callback_traces_reasoning_effort_with_standard_model_parameters(
+    reasoning_effort: str,
+) -> None:
+    parameters = MUCGPTLangfuseCallbackHandler._parse_model_parameters(
+        {
+            "invocation_params": {
+                "temperature": 0.4,
+                "reasoning_effort": reasoning_effort,
+            }
+        }
+    )
+
+    assert parameters == {
+        "temperature": 0.4,
+        "reasoning_effort": reasoning_effort,
+    }
+
+
+def test_callback_omits_reasoning_effort_when_not_sent() -> None:
+    parameters = MUCGPTLangfuseCallbackHandler._parse_model_parameters(
+        {"invocation_params": {"temperature": 0.4}}
+    )
+
+    assert parameters == {"temperature": 0.4}

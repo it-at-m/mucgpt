@@ -74,7 +74,7 @@ Editor-, Prüf- und Versionsoberfläche liegen in
 
 Agentenänderungen an bestehendem Inhalt werden zur Prüfung angezeigt; nicht
 geprüfte Änderungen werden beim nächsten Schreibvorgang des Agenten automatisch
-angenommen. Ein Agentenschreibvorgang in eine leere Canvas wird direkt
+angenommen. Schreibt der Agent in eine leere Canvas, wird der Inhalt direkt
 übernommen. Jede Agentenänderung an bestehendem Inhalt behält den Zustand vor
 und nach der Änderung, und auch manuelle Wiederherstellungen werden als
 Versionen gespeichert.
@@ -93,9 +93,9 @@ Oberhalb von 95 % der Inhaltsgrenze warnt der Editor und graut den Überlauf aus
 Ein vollständiges `canvas_read` liefert höchstens die ersten 95 % der
 Inhaltsgrenze; ein gezieltes Lesen rund um den Cursor kann in den ausgegrauten
 Bereich reichen, solange das Dokument innerhalb der Inhaltsgrenze bleibt.
-Überschreitet das Dokument die Grenze, verweigern die Canvas-Werkzeuge die
-Arbeit an der Teil-Anfrage und das Dokument wird nicht mit der Konversation
-gespeichert.
+Überschreitet das Dokument die Grenze, lehnen die Canvas-Werkzeuge die
+Bearbeitung der abgeschnittenen Anfrage ab und das Dokument wird nicht mit der
+Konversation gespeichert.
 
 ## Verwandte Seiten
 

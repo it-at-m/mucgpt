@@ -23,12 +23,12 @@ Bereitstellung über Aktualisierungen bis zur Störungsbehebung.
   bestätigen Sie, dass der Organisationsbaum wie erwartet aufgelöst wird. Siehe
   [LDAP-Organisationsbaum](./ldap.md).
 
-### Netzwerk und Exposition
+### Netzwerk und Erreichbarkeit
 
 - Veröffentlichen Sie nur das API-Gateway und das Frontend. Halten Sie
   Core-Service, Assistant-Dienst, PostgreSQL, Redis/Valkey und optionale
   Parser-Dienste im internen Netz.
-- Beenden Sie TLS an Ihrem Ingress oder Gateway und erzwingen Sie es für
+- Terminieren Sie TLS am Ingress oder Gateway und erzwingen Sie es für
   Nutzende.
 - Setzen Sie das lokale Docker-Compose-Setup niemals als Produktions- oder
   Testbereitstellung ein und verwenden Sie dessen Demo-Zugangsdaten nicht
@@ -86,8 +86,8 @@ Bereitstellung über Aktualisierungen bis zur Störungsbehebung.
 MUCGPT-Veröffentlichungen sind je Komponente unabhängig versioniert. Befolgen
 Sie bei jeder Veröffentlichung die Reihenfolge der Datenbankmigrationen:
 
-1. Nehmen Sie keine neuen Generierungsanfragen mehr an und leeren Sie alte
-   schreibende Instanzen, wo die Veröffentlichung dies erfordert.
+1. Nehmen Sie keine neuen Generierungsanfragen mehr an und beenden Sie alte schreibende Instanzen sauber (Drain), wo die
+   Veröffentlichung dies erfordert.
 2. Führen Sie das passende Migrationsimage als Deployment-Job aus und warten
    Sie auf den erfolgreichen Abschluss, **bevor** Sie das neue Service-Image
    ausrollen.
@@ -96,13 +96,13 @@ Sie bei jeder Veröffentlichung die Reihenfolge der Datenbankmigrationen:
 
 Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim
 Start. Ein zuerst ausgerolltes Core-Image oder ein veraltetes Migrationsimage
-verursacht Laufzeit-Datenbankfehler. Die vollständige Anleitung steht unter
+verursacht Datenbankfehler zur Laufzeit. Die vollständige Anleitung steht unter
 [Bereitstellung](./docker-stack.md#reihenfolge-der-datenbankmigrationen).
 
 Der Migrationsrunner unterstützt `MIGRATION_CHECK_ONLY`, um ohne Änderungen die
 aktuelle Revision zu melden, sowie `MIGRATION_LOCK_TIMEOUT` (0 wartet
 unbegrenzt), um überlappende Jobs zu koordinieren. Legen Sie vor dem Ausführen
-von Migrationen eine frische Datenbanksicherung an.
+von Migrationen eine aktuelle Datenbanksicherung an.
 
 ## Kapazität und Grenzen
 
@@ -140,5 +140,5 @@ von Migrationen eine frische Datenbanksicherung an.
 - Nutzen Sie [Fehlerbehebung](./troubleshooting.md) als symptomorientierten
   Einstieg.
 - Lesen Sie [Hilfsskripte](./scripts/index.md), bevor Sie Diagnosen gegen eine
-  Produktivbereitstellung ausführen; Diagnosen können Inhalte ausgeben, wenn
-  die Inhaltsausgabe nicht abgeschaltet bleibt.
+  Produktivbereitstellung ausführen; Diagnosen können Inhalte ausgeben, solange
+  die Inhaltsausgabe nicht deaktiviert ist.

@@ -43,7 +43,7 @@ Lebenszyklusstatus werden an der geprüften Version gespeichert.
 - Eine Version, deren Prüfung fehlgeschlagen ist, kann nicht als verifiziert
   gespeichert werden.
 - Administratorinnen und Administratoren können einen aktiven Assistenten auch
-  dann deaktivieren, wenn ein Missbrauch oder ein widerrufener Freigabe bekannt
+  dann deaktivieren, wenn Missbrauch bekannt wird oder eine Freigabe widerrufen wurde
   wird.
 
 Der Ablauf sollte durch Organisationsrichtlinien, Risikobewertung,

@@ -5,11 +5,8 @@ description: Was MUCGPT ist, was es leistet und wie Datenschutz, Integrationen u
 
 # MUCGPT kennenlernen
 
-Dieser Bereich richtet sich an Entscheidungsträgerinnen und
-Entscheidungsträger sowie Product Owner, die verstehen möchten, was MUCGPT
-bietet, bevor sie es einführen. Er beschreibt Funktionen,
-Integrationsmöglichkeiten, Datenschutzkonzepte und Governance auf
-Produktebene. Konfigurationsdetails und interne Technik stehen in den beiden
+Dieser Bereich hilft Ihnen, MUCGPT für eine Einführung einzuschätzen:
+Funktionen, Integrationen, Datenschutz und Governance auf einen Blick. Konfigurationsdetails und interne Technik stehen in den beiden
 anderen Bereichen dieser Website.
 
 ## Was MUCGPT ist
@@ -32,6 +29,6 @@ steht unter der MIT-Lizenz.
 
 ## Weitergehende Informationen
 
-- Sie prüfen die Einführung von MUCGPT? Lesen Sie mit den Seiten oben weiter.
+- Die Seiten oben geben einen Einstieg in die Bewertung von MUCGPT.
 - Sie möchten MUCGPT in Ihrer eigenen Infrastruktur betreiben? Siehe [Betrieb](../operations/index.md).
 - Sie möchten am Code mitarbeiten oder mit einem KI-Coding-Agenten arbeiten? Siehe [Entwicklung](../development/index.md).

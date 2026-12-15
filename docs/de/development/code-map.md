@@ -1,9 +1,9 @@
 ---
-title: Code-Landkarte
+title: Code-Übersicht
 description: Wo die wichtigsten Komponenten, Einstiegspunkte und technischen Details im MUCGPT-Repository liegen.
 ---
 
-# Code-Landkarte
+# Code-Übersicht
 
 Diese Seite ist ein Einstiegsindex in das Repository. Die `AGENTS.md` im
 Wurzelverzeichnis bleibt die verbindliche Übersicht für Coding-Agenten; diese

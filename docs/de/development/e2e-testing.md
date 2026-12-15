@@ -12,7 +12,7 @@ Das Verzeichnis `e2e/` im Repository-Stamm enthält eine [Playwright](https://pl
 Einmalige Einrichtung:
 
 - Node >= 24.
-- Ein `keycloak`-Eintrag in Ihrer Hosts-Datei (siehe Stack-README) und zwei Dateien in `stack/`, die Compose voraussetzt: `stack/.env` (eine Kopie von `.env.example` genügt – mehrere Services deklarieren `env_file: ./.env`) und `stack/assistant.config.yaml` (Kopie von oder Symlink auf `assistant.config.yaml.example`). Kein Provider-API-Schlüssel ist erforderlich: Die E2E-Override mountet eine E2E-Core-Konfiguration, deren Modell-Provider der Mock ist (siehe [LLM-Mocking](#llm-mocking)) mit einem fest eingebauten, nicht geheimen Dummy-Schlüssel, und die echte `stack/core.config.yaml` wird nicht einmal referenziert.
+- Ein `keycloak`-Eintrag in Ihrer Hosts-Datei (siehe Stack-README) und zwei Dateien in `stack/`, die Compose voraussetzt: `stack/.env` (eine Kopie von `.env.example` genügt – mehrere Services deklarieren `env_file: ./.env`) und `stack/assistant.config.yaml` (Kopie von oder Symlink auf `assistant.config.yaml.example`). Kein Provider-API-Schlüssel ist erforderlich: Das E2E-Override bindet eine eigene Core-Konfiguration ein, deren Modell-Provider der Mock ist (siehe [LLM-Mocking](#llm-mocking)) mit einem fest eingebauten, nicht geheimen Dummy-Schlüssel, und die echte `stack/core.config.yaml` wird nicht einmal referenziert.
 
 Pro Run:
 
@@ -32,7 +32,7 @@ Pro Run:
       --scale pg-admin=0 --scale mcpdoc-server=0
     ```
 
-    Der erste Start baut alle Images und kann mehrere Minuten dauern; `--wait` blockiert, bis alle Health-Checks bestehen (danach typischerweise 1–3 Minuten). Die Suite startet den Stack nicht selbst. Die Flags `--force-recreate --renew-anon-volumes` sorgen dafür, dass jeder Run wegwerfbare, leere Datenbanken erhält (siehe [LLM-Mocking](#llm-mocking)); die echten Datenvolumes des Stacks werden während E2E-Runs nie gemountet, sodass Ihre eigenen Chats und Assistenten unberührt bleiben.
+    Der erste Start baut alle Images und kann mehrere Minuten dauern; `--wait` blockiert, bis alle Health-Checks bestehen (danach typischerweise 1–3 Minuten). Die Suite startet den Stack nicht selbst. Die Flags `--force-recreate --renew-anon-volumes` sorgen dafür, dass jeder Testlauf wegwerfbare, leere Datenbanken erhält (siehe [LLM-Mocking](#llm-mocking)); die echten Datenvolumes des Stacks werden während E2E-Runs nie gemountet, sodass Ihre eigenen Chats und Assistenten unberührt bleiben.
 
     Dies ist dasselbe Compose-Projekt wie Ihr regulärer Stack (`mucgpt-stack`): Der Befehl ersetzt jeden laufenden regulären Stack durch die E2E-Konfiguration und leere Datenbanken. Beenden Sie vor dem Start Ihre reguläre Arbeit und stellen Sie den regulären Stack anschließend mit dem normalen `podman compose up` wieder her.
 

@@ -21,7 +21,7 @@ maschinenlesbare Dokumentation pflegen.
 - Commit-Nachrichten nutzen Gitmoji; Branches heißen `feat/...` und Pull
   Requests zielen auf `main`.
 
-## Dokumentationslandkarte
+## Dokumentationsübersicht
 
 - `/product/` — Produktfunktionen, Integrationen, Datenschutzkonzepte,
   Governance-Überblick, Architekturüberblick, Roadmap.
@@ -29,7 +29,7 @@ maschinenlesbare Dokumentation pflegen.
   Modelle, Konnektoren, Funktionskonfiguration, Governance-Details,
   Hilfsskripte.
 - `/development/` — Laufzeit, Verträge, Persistenz, virtuelles Dateisystem,
-  Dokumentenablauf, Canvas, Erweiterungsanleitungen, Code-Landkarte.
+  Dokumentenablauf, Canvas, Erweiterungsanleitungen, Code-Übersicht.
 
 Übersichtsseiten verlinken auf die maßgebliche Seite, statt Details zu
 duplizieren. Wenn Sie Verhalten ändern, aktualisieren Sie zuerst die maßgebliche
@@ -70,7 +70,7 @@ npm run test
 
 ## Wo es weitergeht
 
-- Neu im Code? Beginnen Sie mit der [Code-Landkarte](./code-map.md).
+- Neu im Code? Beginnen Sie mit der [Code-Übersicht](./code-map.md).
 - Werkzeuge, Provider oder Einstellungen erweitern:
   [MUCGPT erweitern](./extending.md).
 - Ein bestimmtes Teilsystem verstehen: Siehe die Detailseiten in der

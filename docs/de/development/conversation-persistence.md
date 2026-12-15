@@ -1,6 +1,6 @@
 ---
 title: Konversationspersistenz
-description: Persistenziert Chats serverseitig, beschreibt das anfragebezogene Verhalten von Anfrage und Transkript sowie die dauerhafte Löschung und das Schema-Rollout.
+description: Beschreibt die serverseitige Speicherung von Chats, das Verhalten von Anfragen und Transkripten, dauerhafte Löschung und das Schema-Rollout.
 ---
 
 # Konversationspersistenz und Löschung
@@ -17,11 +17,11 @@ Der Chat-Endpunkt streamt AG-UI-Events unabhängig vom `stream`-Flag der Anfrage
 
 Die Auflistung der Konversationen liefert nur aktive Metadaten der aufrufenden Person. Transkript-Lesevorgänge prüfen das aktive Eigentum, bevor sie über den fenced Saver lesen. Unbekannte, fremde und bereits stillgelegte Zuordnungen scheitern an dieser Eigentumsprüfung mit HTTP 403. Ein leeres Transkript oder eine Löschung zwischen Autorisierung und fenced Lesezugriff liefert HTTP 404. Die Anzeigerekonstruktion erhält Tool-Aktivitäten und verfügbare Nutzungsmetadaten; Kontextzählungen älterer Provider sind keine kumulativen Rundensummen.
 
-## Vorübergehende Einschränkung von Regenerieren und Wiederholen
+## Regenerieren und Wiederholen bei persistierten Chats
 
 Persistenzfähige Chats deaktivieren Regenerieren und Wiederholen nach Fehlern, weil das Bearbeiten des Browser-Verlaufs einen Backend-Checkpoint nicht zurücksetzt. Ein fehlgeschlagener Lauf kann seine Frage bereits persistiert haben, bevor der Browser `backendPersisted` setzt. Die Verfügbarkeit richtet sich daher nach dem `persist`-Modus der Anfrage (standardmäßig aktivierte Persistenz) und nicht nach dem Cache-Flag. Handler weisen Ersetzungsaktionen vor lokaler Änderung oder API-Planung zurück, und die Bedienelemente erklären, warum die Aktion nicht verfügbar ist.
 
-Zustandslose Assistant-Vorschauen behalten unterstütztes Regenerieren und Wiederholen. Normale Folgefragen bleiben als neue Runden aktiviert. Lokales Rollback und lokale Fehlerbearbeitung wirken sich nur auf den Browser-Verlauf aus. Zukünftige Unterstützung für Ersetzungen erfordert explizite Backend-Semantik für Ersetzen und Resume, stabile Rundenidentitäten, Autorisierung und koordinierte nebenläufige Änderungen. Eine Deduplizierung von Fragetexten ist ungeeignet, weil wiederholte Fragen legitim sein können.
+Assistentenvorschauen ohne Persistenz unterstützen weiterhin Regenerieren und Wiederholen. Normale Folgefragen bleiben als neue Runden aktiviert. Lokales Rollback und lokale Fehlerbearbeitung wirken sich nur auf den Browser-Verlauf aus. Zukünftige Unterstützung für Ersetzungen erfordert explizite Backend-Semantik für Ersetzen und Resume, stabile Rundenidentitäten, Autorisierung und koordinierte nebenläufige Änderungen. Eine Deduplizierung von Fragetexten ist ungeeignet, weil wiederholte Fragen legitim sein können.
 
 ## Browser-Cache und Bereinigung
 
@@ -35,7 +35,7 @@ Die Bereinigung von Assistenten behält die Konfiguration, bis die gesamte erfor
 
 ## Browser-Chat-Migration (temporär)
 
-Chats, die nur in der IndexedDB eines Browsers existieren, werden einmalig hochgeladen, damit sie auf jedem Gerät verfügbar sind. Der Browser übernimmt das Pushen; es gibt keinen serverseitigen Job, weil nur der Browser über die Daten verfügt.
+Chats, die nur in der IndexedDB eines Browsers existieren, werden einmalig hochgeladen, damit sie auf jedem Gerät verfügbar sind. Der Import läuft im Browser; es gibt keinen serverseitigen Job, weil nur der Browser über die Daten verfügt.
 
 **Frontend** (`src/service/chatMigration/`): `syncHistory()` ruft `migrateLocalChatsToBackend()` auf, bevor Serverkonversationen aufgelistet werden. Die Auflistung markiert jeden Server-Chat als `backendPersisted`, daher stellt die zuerst laufende Migration sicher, dass ein Chat erst markiert wird, nachdem sein eigener Import erfolgreich war. Für jeden lokalen Chat (normale Chats und Assistant-Chats, ohne Assistant-Konfigurationen) ohne `backendPersisted`:
 

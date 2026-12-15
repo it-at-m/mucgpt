@@ -6,8 +6,7 @@ description: Das Diagnoseskript ausführen, das die zeitliche Abfolge eines einz
 # Langfuse-Trace-Analyse
 
 Der Core-Service enthält ein Diagnoseskript zur Untersuchung eines einzelnen
-Traces: `app/scripts/analyze_langfuse_trace.py`. Es gibt eine zeitliche Abfolge
-der Observations aus, einschließlich Modell, Finish-Grund, Werkzeugaufrufen
+Traces: `app/scripts/analyze_langfuse_trace.py`. Es zeigt die zeitliche Abfolge der Observations an, einschließlich Modell, Finish Reason, Werkzeugaufrufen
 und einer ausdrücklichen `CONTENT_FILTERED`-Markierung, wenn der Provider eine
 Generierung mit `content_filter` oder `content_policy_violation` beendet.
 
@@ -58,12 +57,12 @@ Mit `--max-content-chars <n>` ändern Sie das standardmäßige Inhaltslimit von
 500 Zeichen. Die v3-Option bleibt für selbst betriebene v3-Instanzen erhalten;
 v4-Bereitstellungen müssen `--api-version v4` verwenden.
 
-## Wann Sie es einsetzen
+## Typische Anwendungsfälle
 
 - Eine Antwort ist mitten im Stream abgebrochen, und Sie müssen bestätigen, ob
-  der Provider sie mit einem Inhaltsrichtlinien-Stopp beendet hat (siehe
+  der Provider sie mit einem Stopp durch die Inhaltsrichtlinie beendet hat (siehe
   [Fehlerbehebung](../../troubleshooting.md#chat-und-modellantworten)).
 - Ein Lauf zeigt wiederholte Modell-/Werkzeugzyklen, und Sie brauchen die
   vollständige zeitliche Abfolge.
 - Ein Werkzeugaufruf wirkt unvollständig oder fehlgeschlagen, und Sie brauchen
-  den Finish-Grund des Modells.
+  den Finish Reason des Modells.

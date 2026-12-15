@@ -9,12 +9,12 @@ Dieser Abschnitt richtet sich an Mitwirkende, Maintainer und KI-Coding-Agenten. 
 
 ## Einstieg hier
 
-| Seite                                  | Inhalt                                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [Entwicklungsleitfaden](./workflow.md) | uv-Workflow, Tests, Linting, Typprüfung, Releases, Lizenzwerkzeuge                          |
-| [E2E-Tests](./e2e-testing.md)          | Playwright-Suite gegen den lokalen Compose-Stack, Browser-Anmeldestatus                     |
-| [Code-Landkarte](./code-map.md)        | Wo Komponenten, Einstiegspunkte und Subsystem-Dokumentation liegen                          |
-| [Für KI-Agenten](./for-ai-agents.md)   | Maßgebliche Quellen, Dokumentationsübersicht, maschinenlesbare Ausgabe und Arbeitsprüfungen |
+| Seite                                  | Inhalt                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------ |
+| [Entwicklungsleitfaden](./workflow.md) | uv-Workflow, Tests, Linting, Typprüfung, Releases, Lizenzwerkzeuge                   |
+| [E2E-Tests](./e2e-testing.md)          | Playwright-Suite gegen den lokalen Compose-Stack, Browser-Anmeldestatus              |
+| [Code-Übersicht](./code-map.md)        | Wo Komponenten, Einstiegspunkte und Subsystem-Dokumentation liegen                   |
+| [Für KI-Agenten](./for-ai-agents.md)   | Maßgebliche Quellen, Dokumentationsübersicht, maschinenlesbare Ausgabe und Prüfungen |
 
 ## Architektur und Verträge
 

@@ -27,12 +27,12 @@ in `app/agent/tools/` beschrieben werden:
 Werkzeug-Factories erhalten das ungebundene Modell; verwenden Sie das
 bestehende Muster aus `brainstorm.py`, `simplify.py` oder `canvas.py`, um das
 Modell der aktuellen Anfrage über `ToolRuntime.context` aufzulösen. Beachten
-Sie `LocalTool.run_limit` und den Vertrag des Status-Nachrichten-Middleware, wie
-in der Werkzeug-README beschrieben. Ein neuer bereitstellungsspezifischer Schalter
-gehört über Einstellungen und `is_configured()` gelöst, nicht über fest
-codierte Umgebungsprüfungen.
+Sie `LocalTool.run_limit` und den Vertrag der Middleware für Statusmeldungen, wie
+in der Werkzeug-README beschrieben. Ein neuer Schalter für einzelne Bereitstellungen sollte in den
+Einstellungen liegen und über `is_configured()` ausgewertet werden – nicht über
+fest codierte Umgebungsvariablen.
 
-Betreibersicht: [Werkzeuge & MCP](../operations/mcp.md).
+Für den Betrieb: [Werkzeuge & MCP](../operations/mcp.md).
 
 ## Einen MCP-Server hinzufügen
 
@@ -41,13 +41,13 @@ Server unter `mcp.sources` (oder über `MUCGPT_CORE_MCP__...`-Umgebungsvariablen
 mit URL, Transport, optionaler Authentifizierung/Token-Weitergabe, `group`,
 `run_limit`, `require_approval` und werkzeugspezifischen `overrides` hinzu.
 
-Umgehen Sie `McpLoader` in `app/agent/tools/mcp.py` nicht: Pro-Nutzer-Laden,
+Umgehen Sie `McpLoader` in `app/agent/tools/mcp.py` nicht: Laden pro nutzende Person,
 Redis-Caching mit verteilten Sperren, Werkzeugmetadaten, Freigaben,
 Datenklassifikation und Limits hängen alle davon ab. Behalten Sie das
 Cache-Verhalten bei — es ist bewusst tragend. Den Laufzeitablauf beschreibt
 [Werkzeuge & MCP](./tools-mcp.md).
 
-Betreibersicht: [MCP & Tool-Budgets](../operations/mcp.md).
+Für den Betrieb: [MCP & Tool-Budgets](../operations/mcp.md).
 
 ## Einen Modell-Provider hinzufügen
 
@@ -77,7 +77,7 @@ Konfiguration; eine neue Pflichteinstellung braucht daher einen Testwert.
 
 Dokumentieren Sie eine für Betreibende sichtbare Einstellung in der
 [Einstellungsübersicht](../operations/feature-overview.md) und auf der
-Funktionsseite, der ihr Verhalten gehört; interne Feinabstimmung bleibt bei der
+Seite der Funktion, zu der sie gehört; interne Feinabstimmung bleibt bei der
 Funktion. Aktualisieren Sie die englische Seite und ihr deutsches Gegenstück
 gemeinsam, damit die Locale-Parität erhalten bleibt.
 

@@ -31,10 +31,10 @@ sobald das Migrationsfenster vorbei ist.
 
 ## Nebenläufigkeit und Sicherheit
 
-Der Ablauf teilt sich die Konversations-Run-Sperre mit laufenden Chat-Runden,
-damit ein Import nicht mit einem laufenden Chat konkurriert. Zudem begrenzt er
+Der Import nutzt dieselbe Sperre für laufende Chats wie normale Chat-Runden,
+damit er nicht mit einem laufenden Chat konkurriert. Zudem begrenzt er
 die gleichzeitigen Importe über alle Core-Instanzen hinweg mit einer kleinen
-Anzahl Redis-gestützter Leases:
+Anzahl Redis-basierter Leases:
 
 - `chat_migration_max_concurrent_imports` steuert die Anzahl der Plätze.
 - `chat_migration_slot_ttl_seconds` steuert die Lease-Dauer; lange Importe
@@ -43,7 +43,7 @@ Anzahl Redis-gestützter Leases:
   erschöpfte Kapazität `429` und eine verlorene Lease `503`.
 
 Ein Import, der auf die Konversations-ID einer anderen Person oder eine
-gelöschte Konversation trifft, wirft einen Konflikt und lässt den Chat lokal.
+gelöschte Konversation trifft, führt zu einem Konflikt und lässt den Chat lokal.
 Aktivitätszeitstempel aus dem Browser werden auf die aktuelle Zeit begrenzt,
 damit eine vorgehende Uhr einen importierten Chat nicht dauerhaft oben
 festhält.

@@ -1,6 +1,6 @@
 ---
 title: Virtuelles Dateisystem
-description: Bereitstellung, Speicherung und Grenzen des agentenseitigen virtuellen Dateisystems und der Dokumentenbibliothek.
+description: "Das virtuelle Dateisystem des Agenten und die Dokumentenbibliothek: Bereitstellung, Speicherung und Grenzen."
 ---
 
 # Virtuelles Dateisystem und Dokumentenbibliothek
@@ -11,7 +11,7 @@ Status: implementiert in `mucgpt-core-service` (Deep Agents 0.7.34 laut `uv.lock
 
 - Der Agent erhält pro Anfrage ein Deep-Agents-`CompositeBackend` (`core/virtual_file_system_helper.py::create_backend`).
 - Chat-lokale Dateien (Deep-Agents-Arbeitsdateien, ausgelagerte große Tool-Ergebnisse, Zusammenfassungsarchive) verwenden das Standard-`StateBackend`: Sie liegen im Graph-Zustand und werden durch den Konversations-Checkpointer persistiert. Mit `persist=false` überdauern sie nur den aktuellen Lauf.
-- Hochgeladene Dokumente einer Person werden schreibgeschützt unter `/documents/` über `core/document_backend.py::DocumentBackend` eingehängt, eine `StoreBackend`-Unterklasse auf `AsyncPostgresStore`.
+- Hochgeladene Dokumente einer Person werden schreibgeschützt unter `/documents/` über `core/document_backend.py::DocumentBackend` bereitgestellt, eine `StoreBackend`-Unterklasse auf `AsyncPostgresStore`.
 - Es wird nur der extrahierte Text gespeichert, niemals die ursprüngliche PDF-/DOCX-Binärdatei.
 - Höchstens **10 Dokumente pro Person**, durch die Datenbank erzwungen.
 - Der Agent kann nur Dokumente lesen, die an die aktuelle Runde angehängt wurden (`document_ids` in der Chat-Anfrage), und dies wird serverseitig bei jeder Runde erneut validiert.
@@ -65,11 +65,11 @@ Der Namespace stammt stets von der authentifizierten Person und niemals vom Clie
 
 ## Dokumentenbibliothek
 
-### Katalog und Kontingent
+### Katalog und Platzkontingent
 
 Jede `documents`-Zeile hat `id`, `user_id`, `slot`, `filename`, `mime_type`, `original_size`, `text_length`, `preview`, `preview_kind`, `storage_key`, `status` und `created_at`.
 
-- Das Kontingent ist ein eindeutiger Index auf `(user_id, slot)` mit `0 <= slot < 10`. `reserve_document` versucht die Plätze der Reihe nach; es gibt kein erst zählen, dann einfügen, sodass gleichzeitige Uploads auf mehreren Instanzen das Limit nicht überschreiten können.
+- Das Platzkontingent ist ein eindeutiger Index auf `(user_id, slot)` mit `0 <= slot < 10`. `reserve_document` versucht die Plätze der Reihe nach; es gibt kein erst zählen, dann einfügen, sodass gleichzeitige Uploads auf mehreren Instanzen das Limit nicht überschreiten können.
 - `status` ist `processing` → `pending_review` → `ready` → `deleting`. Zeilen in jedem Status belegen einen Platz. Ein Platz wird erst freigegeben, nachdem der Body aus dem Store gelöscht wurde.
 - Nur `ready`-Zeilen können an Chats angehängt werden.
 - Jeder Upload, auch mit sauberem Scan, bleibt ausstehend, bis die besitzende Person die Prüfung bestätigt. Der extrahierte Text wird unter einem privaten, unveränderlichen Entwurfsschlüssel gespeichert; weder die Quell-Binärdatei noch der ausstehende Text wird dem Agenten zugänglich gemacht.
@@ -86,7 +86,7 @@ Jede `documents`-Zeile hat `id`, `user_id`, `slot`, `filename`, `mime_type`, `or
 6. Die besitzende Person kann korrigierten Klartext als aktuelle Revision speichern. Der Dienst erzwingt die Kodierungs- und Größenlimits für extrahierten Text, führt aktivierte Guardrails erneut aus und ersetzt frühere Vorkommen und Entscheidungen für diese Revision.
 7. Nachdem Befunde aufgelöst und die exakte Revision von der besitzenden Person bestätigt wurde, diese als `ready` veröffentlichen, einen begrenzten Auszug erzeugen und Metadaten zu Prüfung und Bearbeitung aufzeichnen. Erst dann kann das Dokument für einen Chat ausgewählt werden.
 
-Bei einem Fehler oder Abbruch nach der Reservierung versucht die Ingestion, die Zeile als `deleting` zu markieren, den Body zu löschen, falls ein Schreibversuch erfolgt ist, und die Zeile zu entfernen. Schlägt die Kompensation fehl, wird der Fehler protokolliert und die verbleibende Zeile behält ihren Kontingentplatz. Sie kann `deleting`, `processing` oder – bei einem mehrdeutigen Ready-Commit-Fehler – `ready` bleiben, wenn auch der anschließende Übergang zu `deleting` fehlschlägt. Es gibt keine automatische Wiederholung. Die besitzende Person kann den verbliebenen Eintrag in der Dokumentenbibliothek erkennen und mit `DELETE /v1/documents/{id}` entfernen, sobald die Dokumentvorgangs-Sperre verfügbar ist.
+Bei einem Fehler oder Abbruch nach der Reservierung versucht die Ingestion, die Zeile als `deleting` zu markieren, den Body zu löschen, falls ein Schreibversuch erfolgt ist, und die Zeile zu entfernen. Schlägt die Kompensation fehl, wird der Fehler protokolliert und die verbleibende Zeile behält ihren Platz. Sie kann `deleting`, `processing` oder – bei einem mehrdeutigen Ready-Commit-Fehler – `ready` bleiben, wenn auch der anschließende Übergang zu `deleting` fehlschlägt. Es gibt keine automatische Wiederholung. Die besitzende Person kann den verbliebenen Eintrag in der Dokumentenbibliothek erkennen und mit `DELETE /v1/documents/{id}` entfernen, sobald die Dokumentvorgangs-Sperre verfügbar ist.
 
 Statuscodes: 202 Prüfung erforderlich, 400 ungültiger Upload oder Parser-Ablehnung, 409 Limit erreicht, 413 zu groß, 415 nicht unterstütztes Format, 422 kein verwendbarer oder ungültiger Text, 502/504 Parserfehler, 503 kein Parser konfiguriert.
 

@@ -1,6 +1,6 @@
 ---
 title: Hilfsskripte
-description: Operative Hilfsskripte zum Diagnostizieren, Evaluieren und Betreiben von MUCGPT.
+description: Hilfsskripte für Diagnose, Auswertung und Betrieb von MUCGPT.
 ---
 
 # Hilfsskripte
@@ -14,9 +14,8 @@ Service-Verzeichnis gestartet.
 
 Agent Ops umfasst Skripte, mit denen eine Person — oder ein in ihrem Auftrag
 handelnder Agent — das System untersuchen und diagnostizieren kann, ohne dessen
-Konfiguration zu ändern. Hier beginnen Sie, wenn eine Assistenten-Antwort, eine
-Compliance-Entscheidung oder ein anderes Laufzeitverhalten verstanden werden
-soll.
+Konfiguration zu ändern. Typische Anwendungsfälle sind die Analyse einer Assistenten-Antwort, einer
+Compliance-Entscheidung oder eines anderen Laufzeitverhaltens.
 
 | Skript                                                       | Zweck                                                                                                                   | Ändert Daten |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------ |
@@ -29,8 +28,8 @@ Verwaltungsfunktionen erhält.
 
 - Lesen Sie Zweck und Umgebungsanforderungen eines Skripts, bevor Sie es gegen
   eine Produktivbereitstellung ausführen.
-- Diagnoseskripte können Anfrageinhalte ausgeben. Lassen Sie Inhalte
-  standardmäßig verborgen, solange Sie sich nicht in einer freigegebenen
+- Diagnoseskripte können Anfrageinhalte ausgeben. Blenden Sie Inhalte
+  standardmäßig aus, solange Sie sich nicht in einer freigegebenen
   Umgebung befinden und die Inhalte ausdrücklich prüfen müssen.
 - Skripte, die in eine Datenbank, einen Trace-Speicher oder einen
   LLM-Provider schreiben, sind in der Tabelle oben als datenändernd

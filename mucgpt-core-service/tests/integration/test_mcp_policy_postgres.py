@@ -58,3 +58,26 @@ class MCPPolicyPostgresTests(unittest.IsolatedAsyncioTestCase):
                 raise AssertionError("Policy disappeared after reconnecting")
             self.assertEqual([], policy.allowed_tools)
             self.assertEqual("admin-b", policy.updated_by)
+
+    async def test_upsert_refreshes_policy_loaded_in_the_same_session(self) -> None:
+        async with self.sessions.begin() as session:
+            repository = MCPPolicyRepository(session)
+            await repository.set_policy("knowledge", ["search"], "admin-a")
+
+        async with self.sessions() as session:
+            repository = MCPPolicyRepository(session)
+            loaded_policy = await repository.get_policy("knowledge")
+            self.assertIsNotNone(loaded_policy)
+            if loaded_policy is None:
+                raise AssertionError("Committed MCP policy was not visible")
+
+            await repository.set_policy("knowledge", [], "admin-b")
+            await session.commit()
+
+            updated_policy = await repository.get_policy("knowledge")
+            self.assertIsNotNone(updated_policy)
+            if updated_policy is None:
+                raise AssertionError("Updated MCP policy was not visible")
+            self.assertIs(updated_policy, loaded_policy)
+            self.assertEqual([], updated_policy.allowed_tools)
+            self.assertEqual("admin-b", updated_policy.updated_by)

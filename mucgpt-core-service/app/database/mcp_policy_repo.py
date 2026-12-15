@@ -44,7 +44,11 @@ class MCPPolicyRepository:
                 "updated_by": statement.excluded.updated_by,
             },
         )
-        await self.session.execute(statement)
+        result = await self.session.scalars(
+            statement.returning(MCPToolPolicy),
+            execution_options={"populate_existing": True},
+        )
+        result.one()
 
 
 def _validate_allowed_tools(value: object) -> None:

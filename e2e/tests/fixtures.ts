@@ -147,7 +147,8 @@ export class FakeLLM {
     // a streaming run disables the chat input; a lost fill never does
     const disabledComposer = page.locator(`textarea[placeholder="${COMPOSER_PLACEHOLDER}"][disabled]`).first();
 
-    const awaitAcceptance = async (): Promise<boolean> => {
+    type Acceptance = "echo" | "racing" | "none";
+    const acceptanceAfterSend = async (): Promise<Acceptance> => {
       // one combined race: the run accepted the submit either via the user
       // echo or by disabling the composer while it streams
       const [echoVisible, composerDisabled] = await Promise.all([
@@ -160,11 +161,8 @@ export class FakeLLM {
           () => false
         )
       ]);
-      if (echoVisible) return true;
-      if (!composerDisabled) return false;
-      // no echo yet (tool-only start): wait for the turn's first content
-      await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
-      return true;
+      if (echoVisible) return "echo";
+      return composerDisabled ? "racing" : "none";
     };
 
     let lastError: unknown = new Error(`no send attempt succeeded for: ${question}`);
@@ -174,8 +172,17 @@ export class FakeLLM {
         await composer.fill(text);
         await expect(composer).toHaveValue(text, { timeout: 2_000 });
         await composer.press("Enter");
-        accepted = await awaitAcceptance();
-        return;
+        const acceptance = await acceptanceAfterSend();
+        if (acceptance === "echo") return;
+        if (acceptance === "racing") {
+          // the composer-disabled result already accepted the turn: flag it
+          // before the risky late wait so no retry can resubmit afterwards
+          accepted = true;
+          await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
+          return;
+        }
+        // no acceptance signal at all: not submitted yet
+        lastError = new Error(`no echo or disabled composer for: ${question}`);
       } catch (error) {
         // once the run accepted the submit, a late timeout must fail the test,
         // never retry: the mock would replay its last step as a second turn
@@ -186,7 +193,8 @@ export class FakeLLM {
         if (value === text) {
           // the submit path is still settling (Enter raced the remount):
           // keep waiting for acceptance with the long timeout, no resubmit
-          accepted = await awaitAcceptance();
+          accepted = true;
+          await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
           return;
         }
       }
@@ -237,7 +245,21 @@ export const test = base.extend<{ llm: FakeLLM; chatCleanup: void }>({
         for (const match of url.matchAll(CONVERSATION_ID_URL)) conversationIds.add(match[1]);
       };
       const captureBody = (request: { url(): string; postData(): string | null }) => {
-        if (request.url().includes("/generations/chat-title")) {
+        const url = request.url();
+        // the AG-UI turn request carries the backend conversation id as
+        // threadId: the row is committed before streaming ends, so even a
+        // test that dies mid-first-turn leaves its id here for the cleanup
+        if (url.includes("/v1/chat/v2/completions")) {
+          try {
+            const threadId = (JSON.parse(request.postData() ?? "{}") as { threadId?: string }).threadId;
+            if (threadId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(threadId)) {
+              conversationIds.add(threadId);
+            }
+          } catch {
+            // a capture miss is covered by the URL listeners
+          }
+        }
+        if (url.includes("/generations/chat-title")) {
           try {
             const conversationId = (JSON.parse(request.postData() ?? "{}") as { conversation_id?: string }).conversation_id;
             if (conversationId) conversationIds.add(conversationId);

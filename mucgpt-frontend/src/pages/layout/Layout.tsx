@@ -280,7 +280,9 @@ export const Layout = () => {
     const [isUnauthorized, setIsUnauthorized] = useState<boolean>(false);
     const [unauthorizedRedirectUrl, setUnauthorizedRedirectUrl] = useState<string | undefined>(undefined);
 
-    const [termsOfUseRead, setTermsOfUseRead] = useState(() => localStorage.getItem(STORAGE_KEYS.TERMS_OF_USE_READ) === formatDate(new Date()));
+    const [termsOfUseAcceptedOn, setTermsOfUseAcceptedOn] = useState(() => localStorage.getItem(STORAGE_KEYS.TERMS_OF_USE_READ));
+    // Compared on every render, so the terms are asked again once the date changes while the app stays open.
+    const termsOfUseRead = termsOfUseAcceptedOn === formatDate(new Date());
     const [languagePreference, setLanguagePreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LANGUAGE) || DEFAULTLANG);
     const [llmPreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LLM) || config.models?.[0]?.id || DEFAULTLLM);
 
@@ -335,8 +337,9 @@ export const Layout = () => {
     }, [i18n, languagePreference, llmPreference, setAvailableLLMs, setLLM, showError, t]);
 
     const onAcceptTermsOfUse = useCallback(() => {
-        localStorage.setItem(STORAGE_KEYS.TERMS_OF_USE_READ, formatDate(new Date()));
-        setTermsOfUseRead(true);
+        const today = formatDate(new Date());
+        localStorage.setItem(STORAGE_KEYS.TERMS_OF_USE_READ, today);
+        setTermsOfUseAcceptedOn(today);
         if (localStorage.getItem(STORAGE_KEYS.VERSION_UPDATE_SEEN) !== config.frontend_version) {
             localStorage.setItem(STORAGE_KEYS.VERSION_UPDATE_SEEN, config.frontend_version);
             navigate("version");

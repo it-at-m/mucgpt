@@ -1,10 +1,10 @@
 import { Body1, Popover, PopoverSurface, Subtitle2, makeStyles, useId, type PopoverProps } from "@fluentui/react-components";
 import { Bot20Regular, Chat20Regular, Checkmark20Regular, Dismiss20Regular } from "@fluentui/react-icons";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { TermsOfUseContext } from "../../context/TermsOfUseContext";
-import { useSuggestedAssistants } from "../../hooks/useSuggestedAssistants";
+import { canStartChat, useAssistantPickerData } from "../../hooks/useAssistantPickerData";
 import { STORAGE_KEYS } from "../../pages/layout/LayoutHelper";
 import { Button } from "../../ui/Button";
 import styles from "./AssistantSwitcher.module.css";
@@ -24,7 +24,14 @@ const useStyles = makeStyles({
 });
 
 /** Dismisses the hint for good in this browser. */
-export const dismissAssistantSwitcherHint = () => localStorage.setItem(STORAGE_KEYS.ASSISTANT_SWITCHER_HINT_SEEN, "true");
+export const dismissAssistantSwitcherHint = () => {
+    // A failed write only means the hint may show once more; it must not block sending or opening the switcher.
+    try {
+        localStorage.setItem(STORAGE_KEYS.ASSISTANT_SWITCHER_HINT_SEEN, "true");
+    } catch {
+        // ignore storage errors
+    }
+};
 
 /** Whether the hint was dismissed in this browser, plus the function that dismisses it for good. */
 export const useAssistantSwitcherHintDismissal = () => {
@@ -49,7 +56,13 @@ interface Props {
 export const AssistantSwitcherHint = ({ target, onVisibleChange, onDismiss, onOpenSwitcher }: Props) => {
     const { t } = useTranslation();
     const classes = useStyles();
-    const { loading, suggestions } = useSuggestedAssistants(PREVIEW_ASSISTANTS);
+    const { status, recent, own, subscribed } = useAssistantPickerData();
+    // The first assistants as the switcher lists them, so the preview only shows what the user can actually pick there.
+    const previewAssistants = useMemo(() => {
+        const recentAssistants = recent.filter(canStartChat);
+        const recentIds = new Set(recentAssistants.map(assistant => assistant.id));
+        return [...recentAssistants, ...[...own, ...subscribed].filter(assistant => !recentIds.has(assistant.id))].slice(0, PREVIEW_ASSISTANTS);
+    }, [own, recent, subscribed]);
     const termsOfUseAccepted = useContext(TermsOfUseContext);
     const surfaceRef = useRef<HTMLDivElement>(null);
     const titleId = useId("assistant-switcher-hint-title");
@@ -57,7 +70,7 @@ export const AssistantSwitcherHint = ({ target, onVisibleChange, onDismiss, onOp
     const [hiddenForNow, setHiddenForNow] = useState(false);
     // Waits for the preview's assistants, so the hint appears complete instead of growing after it opened,
     // and for the terms dialog, which it would otherwise cover.
-    const visible = termsOfUseAccepted && !loading && target !== null && !hiddenForNow;
+    const visible = termsOfUseAccepted && status !== "loading" && target !== null && !hiddenForNow;
 
     useEffect(() => {
         onVisibleChange(visible);
@@ -121,7 +134,7 @@ export const AssistantSwitcherHint = ({ target, onVisibleChange, onDismiss, onOp
                                 <Checkmark20Regular />
                             </span>
                         </div>
-                        {suggestions.map(({ assistant }) => (
+                        {previewAssistants.map(assistant => (
                             <div key={assistant.id} className={styles.option}>
                                 <span className={styles.optionIcon}>
                                     <Bot20Regular />

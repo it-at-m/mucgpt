@@ -1,10 +1,11 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHref } from "react-router-dom";
 import { Link, Subtitle2, makeStyles, tokens } from "@fluentui/react-components";
 import { ArrowRight16Regular } from "@fluentui/react-icons";
 
-import { useSuggestedAssistants } from "../../hooks/useSuggestedAssistants";
+import { canStartChat, useAssistantPickerData, type PickerAssistant } from "../../hooks/useAssistantPickerData";
+import { useRecommendedAssistants } from "../../hooks/useRecommendedAssistants";
 import { getAssistantBadges, getAssistantInfoLink, isAssistantPrivate } from "../../utils/assistantCardDisplay";
 import { DiscoveryCard, DiscoveryCardSkeleton, type DiscoveryCardBadge } from "../DiscoveryCard";
 import { OwnerMetadataLink } from "../OwnerMetadataLink/OwnerMetadataLink";
@@ -12,6 +13,8 @@ import styles from "./EmptyChatAssistants.module.css";
 
 /** Two rows of three; the stylesheet shows fewer when the viewport is narrow or short. */
 const MAX_CARDS = 6;
+/** A single recently used assistant is no pattern yet, so recommendations are more helpful until there are two. */
+const MIN_RECENT = 2;
 
 const useStyles = makeStyles({
     heading: {
@@ -26,16 +29,39 @@ const useStyles = makeStyles({
     }
 });
 
+interface SuggestedCard {
+    assistant: PickerAssistant;
+    /** A recommendation that fills a free place among the recently used assistants. */
+    isFiller: boolean;
+}
+
 /** Suggests assistants below the composer of an empty free chat: the recently used ones first, filled up with recommended ones. */
 export const EmptyChatAssistants = () => {
     const { t } = useTranslation();
     const classes = useStyles();
     const discoveryHref = useHref("/discovery");
-    const { loading, showRecent, suggestions: cards } = useSuggestedAssistants(MAX_CARDS);
+    const picker = useAssistantPickerData();
+    const recommended = useRecommendedAssistants(MAX_CARDS);
     // One token per visit, like the switcher: each click on a card opens a fresh chat with that assistant.
     const [newChatToken] = useState(() => Date.now());
     const headingId = useId();
 
+    const recent = useMemo(() => picker.recent.filter(canStartChat).slice(0, MAX_CARDS), [picker.recent]);
+    const showRecent = picker.status === "ready" && recent.length >= MIN_RECENT;
+
+    // The owner's own route avoids the redirect from the community route.
+    const recommendedAssistants = useMemo(() => {
+        const ownRoutes = new Map(picker.own.map(assistant => [assistant.id, assistant.linkTo]));
+        return recommended.assistants.map(assistant => ({ ...assistant, linkTo: ownRoutes.get(assistant.id) ?? assistant.linkTo }));
+    }, [picker.own, recommended.assistants]);
+
+    const recentCards: SuggestedCard[] = showRecent ? recent.map(assistant => ({ assistant, isFiller: false })) : [];
+    const recentIds = new Set(recentCards.map(card => card.assistant.id));
+    const recommendedCards: SuggestedCard[] = recommendedAssistants
+        .filter(assistant => !recentIds.has(assistant.id))
+        .map(assistant => ({ assistant, isFiller: showRecent }));
+    const cards = [...recentCards, ...recommendedCards].slice(0, MAX_CARDS);
+    const loading = picker.status === "loading" || recommended.status === "loading";
     const fillerBadge: DiscoveryCardBadge = { label: t("empty_chat.recommended_badge"), tone: "neutral" };
 
     if (!loading && cards.length === 0) {

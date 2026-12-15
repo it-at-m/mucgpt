@@ -372,6 +372,8 @@ const Chat = () => {
     const callApi = useCallback(
         async (question: string, system?: string): Promise<boolean> => {
             if (!ensureDocumentsSendable()) return false;
+            // The first message fixes the chat to free chat, so the hint about switching no longer applies.
+            if (!lastQuestionRef.current) dismissAssistantSwitcherHint();
             lastQuestionRef.current = question;
             setError(undefined);
             setLoadingState(true);
@@ -906,11 +908,7 @@ const Chat = () => {
                 disabled={isLoading || isStreaming}
                 draftCacheKey="chat-main"
                 skipDraftRestore={!!questionFromUrl || newChatRequested}
-                onSend={question => {
-                    // The first message fixes the chat to free chat, so the hint about switching no longer applies.
-                    if (!lastQuestionRef.current) dismissAssistantSwitcherHint();
-                    callApi(question, systemPrompt);
-                }}
+                onSend={question => callApi(question, systemPrompt)}
                 question={question}
                 setQuestion={question => setQuestion(question)}
                 selectedTools={selectedTools}

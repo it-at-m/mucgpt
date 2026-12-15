@@ -121,6 +121,7 @@ class McpLoader:
     @staticmethod
     async def load_admin_raw_tools(
         user_info: AuthenticationResult,
+        force_reload: bool | None = None,
     ) -> dict[str, list[CachedMCPTool]]:
         """Discover metadata for an administrator without creating executable tools.
 
@@ -131,6 +132,7 @@ class McpLoader:
         return await McpLoader._load_raw_tools(
             user_info=user_info,
             cache_prefix=McpLoader._ADMIN_CACHE_PREFIX,
+            force_reload=force_reload,
             isolated_auth=True,
         )
 

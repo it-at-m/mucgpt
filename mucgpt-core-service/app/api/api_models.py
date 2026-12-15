@@ -748,6 +748,7 @@ class AdminMCPToolInfo(BaseModel):
     """Discovered tool metadata and its effective policy state."""
 
     name: str
+    group: str = Field(..., description="Tool group as shown to users.")
     description: str
     permitted: bool
     deployment_permitted: bool
@@ -776,6 +777,9 @@ class AdminMCPSourceInfo(BaseModel):
     """Inventory and policy state for one configured MCP source."""
 
     id: str
+    group: str = Field(
+        ..., description="Default group of this source's tools; the id if unset."
+    )
     display_name: str | None
     discovery_status: Literal["available", "unavailable"]
     allowlist_configured: bool

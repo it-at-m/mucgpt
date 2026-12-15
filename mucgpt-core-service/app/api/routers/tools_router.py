@@ -56,10 +56,18 @@ async def list_tools(
 )
 async def list_admin_mcp_sources(
     user_info: AuthenticationResult = Depends(require_admin),
+    force_reload: bool | None = None,
 ) -> AdminMCPSourceListResponse:
-    """Return discovery and policy state without creating executable tools."""
+    """Return discovery and policy state without creating executable tools.
+
+    Args:
+    :param user_info: Authenticated administrator
+    :param force_reload: If true, rediscover tools instead of reading the admin cache; omitted uses the configured default
+    """
     sources = McpLoader._mcp_settings.sources or {}
-    raw_by_source = await McpLoader.load_admin_raw_tools(user_info)
+    raw_by_source = await McpLoader.load_admin_raw_tools(
+        user_info, force_reload=force_reload
+    )
     factory = PersistanceHelpers._get_session_factory()
     async with factory() as session:
         policies = await MCPPolicyRepository(session).get_policies(list(sources))
@@ -74,6 +82,9 @@ async def list_admin_mcp_sources(
             else None
         )
         discovered_names = {cached_tool.tool.name for cached_tool in discovered or []}
+        overrides = {
+            override.name: override for override in source_config.overrides or []
+        }
         policy = policies.get(source_id)
         admin_allowed_names = set(policy.allowed_tools) if policy is not None else None
         display_name = next(
@@ -89,6 +100,7 @@ async def list_admin_mcp_sources(
         inventory.append(
             AdminMCPSourceInfo(
                 id=source_id,
+                group=McpLoader._resolve_group(source_id, source_config, None),
                 display_name=display_name,
                 discovery_status="available" if available else "unavailable",
                 allowlist_configured=allowed_names is not None,
@@ -101,6 +113,11 @@ async def list_admin_mcp_sources(
                 tools=[
                     AdminMCPToolInfo(
                         name=cached_tool.tool.name,
+                        group=McpLoader._resolve_group(
+                            source_id,
+                            source_config,
+                            overrides.get(cached_tool.tool.name),
+                        ),
                         description=cached_tool.tool.description or "",
                         deployment_permitted=(
                             allowed_names is None

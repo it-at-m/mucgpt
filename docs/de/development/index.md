@@ -5,7 +5,7 @@ description: Architektur, Verträge und Leitfäden für Mitwirkende an MUCGPT.
 
 # Entwicklungsdokumentation
 
-Dieser Abschnitt richtet sich an Mitwirkende, Maintainer und KI-Coding-Agenten. Er dokumentiert, wie MUCGPT intern funktioniert, wo der Code liegt und wie Sie MUCGPT sicher erweitern. Für produktbezogene Inhalte siehe [MUCGPT bewerten](../product/index.md); für den Betrieb einer Bereitstellung siehe [Betrieb](../operations/index.md).
+Dieser Abschnitt richtet sich an Mitwirkende, Maintainer und KI-Coding-Agenten. Er dokumentiert, wie MUCGPT intern funktioniert, wo der Code liegt und wie Sie MUCGPT sicher erweitern. Für produktbezogene Inhalte siehe [MUCGPT kennenlernen](../product/index.md); für den Betrieb einer Bereitstellung siehe [Betrieb](../operations/index.md).
 
 ## Einstieg hier
 

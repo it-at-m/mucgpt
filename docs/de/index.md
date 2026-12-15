@@ -9,7 +9,7 @@ hero:
     tagline: Eine sichere, selbst hostbare KI-Assistenten-Plattform für die öffentliche Verwaltung — Chat, wiederverwendbare Assistenten, eine kollaborative Canvas und erweiterbare Werkzeuge. Entwickelt von der Stadt München, offen für jede Organisation.
     actions:
         - theme: brand
-          text: MUCGPT bewerten
+          text: MUCGPT kennenlernen
           link: /de/product/
         - theme: alt
           text: MUCGPT betreiben
@@ -20,7 +20,7 @@ hero:
 
 features:
     - icon: 🧭
-      title: MUCGPT bewerten
+      title: MUCGPT kennenlernen
       details: Für Entscheidungsträger und Product Owner — Funktionen, Integrationen, Privacy by Design, Governance und Architektur auf Produktebene.
       link: /de/product/
     - icon: 🛠️

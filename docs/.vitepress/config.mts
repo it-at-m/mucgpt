@@ -114,7 +114,7 @@ const enDevelopmentSidebar = [
 
 const deProductSidebar = [
     {
-        text: "MUCGPT bewerten",
+        text: "MUCGPT kennenlernen",
         items: [
             { text: "Übersicht", link: "/de/product/" },
             { text: "Funktionen", link: "/de/product/features" },

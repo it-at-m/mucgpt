@@ -1,9 +1,9 @@
 ---
-title: MUCGPT bewerten
+title: MUCGPT kennenlernen
 description: Was MUCGPT ist, was es leistet und wie Datenschutz, Integrationen und Governance auf Produktebene funktionieren.
 ---
 
-# MUCGPT bewerten
+# MUCGPT kennenlernen
 
 Dieser Bereich richtet sich an Entscheidungsträgerinnen und
 Entscheidungsträger sowie Product Owner, die verstehen möchten, was MUCGPT
@@ -21,7 +21,7 @@ Verhalten, Werkzeuge und einen Freigabeumfang für wiederkehrende Aufgaben
 bündeln. Die Plattform wird von der Landeshauptstadt München entwickelt und
 steht unter der MIT-Lizenz.
 
-## Hier beginnen
+## Erste Schritte
 
 - [Funktionen](./features.md) — Chat, Assistenten, Canvas, Werkzeuge, Sprache-zu-Text und unterstützte Formate.
 - [Integrationen](./integrations.md) — Sprachmodelle, MCP-Werkzeuge, Identität und Organisationsdaten, Tracing und Dokument-Parsing.

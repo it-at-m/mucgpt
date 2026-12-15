@@ -8,7 +8,8 @@ import { Navigate, useLocation } from "react-router-dom";
 const StartPageRedirect = () => {
     const { search } = useLocation();
     const [target] = useState(() => {
-        const params = new URLSearchParams(search);
+        // With the hash router, a link like `/?q=…#/` carries its parameters outside the hash.
+        const params = new URLSearchParams(search || window.location.search);
         params.set("new", String(Date.now()));
         return { pathname: "/chat", search: `?${params.toString()}` };
     });

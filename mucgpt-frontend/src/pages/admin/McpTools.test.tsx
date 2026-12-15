@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -52,6 +52,22 @@ const renderPage = (isAdmin = true, isLoading = false) =>
         </UserContext.Provider>
     );
 
+const saveButton = () => screen.getByRole("button", { name: "components.assistant_editor.save" });
+
+/** Opens the confirmation dialog and confirms it. */
+const saveAndConfirm = async () => {
+    await userEvent.click(saveButton());
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "components.assistant_editor.save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+};
+
+const chooseGroup = async (name: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name: "admin.mcp_tools.source" }));
+    await userEvent.click(await screen.findByRole("option", { name }));
+};
+
+const row = (toolName: string) => screen.getByText(toolName).closest("li")!;
+
 beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(getAdminMcpSourcesApi).mockResolvedValue(response(source()));
@@ -88,11 +104,12 @@ it("lets an administrator create an explicit policy without changing the prospec
 
     const search = await screen.findByRole("checkbox", { name: "search" });
     expect(search).toBeChecked();
+    await userEvent.click(within(row("search")).getByRole("button", { name: "admin.mcp_tools.description" }));
     expect(await screen.findByText("Search <script>plain text</script>")).toBeInTheDocument();
 
     let resolvePut!: () => void;
     vi.mocked(updateAdminMcpSourceToolsApi).mockImplementationOnce(() => new Promise(resolve => (resolvePut = resolve)));
-    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    await saveAndConfirm();
     expect(screen.getByRole("combobox", { name: "admin.mcp_tools.source" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "common.loading" })).toBeDisabled();
     resolvePut();
@@ -110,7 +127,7 @@ it("distinguishes successful empty discovery and allows saving an explicit empty
     renderPage();
 
     expect(await screen.findByText("admin.mcp_tools.empty")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    await saveAndConfirm();
     expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledWith("knowledge", { allowed_tools: [] });
 });
 
@@ -138,12 +155,12 @@ it("preserves restricted saved names during unrelated edits and provides an expl
     await userEvent.click(screen.getByRole("checkbox", { name: "read" }));
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeEnabled();
     expect(screen.getByRole("combobox", { name: "admin.mcp_tools.source" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.discard" }));
     expect(screen.getByRole("checkbox", { name: "read" })).toBeChecked();
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled();
 
     await userEvent.click(screen.getByRole("checkbox", { name: "read" }));
-    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    await saveAndConfirm();
     expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledWith("knowledge", { allowed_tools: ["export", "retired"] });
     await waitFor(() => expect(screen.getAllByRole("button", { name: "admin.mcp_tools.remove" })).toHaveLength(2));
     await userEvent.click(screen.getAllByRole("button", { name: "admin.mcp_tools.remove" })[0]);
@@ -190,10 +207,10 @@ it("requires reconciliation after an ambiguous write and never silently overwrit
 
     await screen.findByRole("checkbox", { name: "search" });
     await userEvent.click(screen.getByRole("checkbox", { name: "search" }));
-    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    await saveAndConfirm();
     expect(await screen.findByText("admin.mcp_tools.validation_failed")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
-    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    await saveAndConfirm();
     expect(await screen.findByText("admin.mcp_tools.write_unknown")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled();
 
@@ -216,11 +233,171 @@ it("blocks writes after a successful save whose inventory reload fails, until re
     renderPage();
     await screen.findByRole("checkbox", { name: "search" });
 
-    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    await saveAndConfirm();
     expect(await screen.findByText("admin.mcp_tools.saved_refresh_failed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.reload" }));
     await waitFor(() => expect(screen.queryByText("admin.mcp_tools.saved_refresh_failed")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled();
     expect(getAdminMcpSourcesApi).toHaveBeenCalledTimes(3);
+});
+
+const tool = (name: string, group: string, overrides: Partial<AdminMCPSourceInfo["tools"][number]> = {}) => ({
+    name,
+    group,
+    description: `${name} description`,
+    permitted: true,
+    deployment_permitted: true,
+    admin_permitted: true,
+    ...overrides
+});
+
+const splitSource = (overrides: Partial<AdminMCPSourceInfo> = {}) =>
+    source({
+        group: "Knowledge",
+        admin_policy_configured: true,
+        admin_allowed_tools: ["notes", "read", "search"],
+        tools: [tool("search", "Knowledge"), tool("read", "Knowledge"), tool("notes", "Personal")],
+        ...overrides
+    });
+
+it("shows only the chosen group's tools and lists a server without a group by its id", async () => {
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValue(
+        response(splitSource(), source({ id: "records", group: "records", tools: [tool("export", "records")] }))
+    );
+    renderPage();
+
+    expect(await screen.findByRole("checkbox", { name: "search" })).toBeInTheDocument();
+    expect(screen.queryByText("notes")).not.toBeInTheDocument();
+
+    await chooseGroup("Personal");
+    expect(screen.getByRole("checkbox", { name: "notes" })).toBeInTheDocument();
+    expect(screen.queryByText("search")).not.toBeInTheDocument();
+
+    await chooseGroup("records");
+    expect(screen.getByRole("checkbox", { name: "export" })).toBeInTheDocument();
+    expect(screen.queryByText("notes")).not.toBeInTheDocument();
+});
+
+it("keeps descriptions closed until they are opened", async () => {
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValue(
+        response(source({ tools: [tool("search", "knowledge"), tool("silent", "knowledge", { description: "" })] }))
+    );
+    renderPage();
+
+    await screen.findByRole("checkbox", { name: "search" });
+    expect(screen.queryByText("search description")).not.toBeInTheDocument();
+    expect(within(row("silent")).queryByRole("button")).not.toBeInTheDocument();
+
+    const toggle = within(row("search")).getByRole("button", { name: "admin.mcp_tools.description" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("search description")).toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.queryByText("search description")).not.toBeInTheDocument();
+});
+
+it("keeps the other groups of a split server when one group is saved", async () => {
+    vi.mocked(getAdminMcpSourcesApi)
+        .mockResolvedValueOnce(response(splitSource()))
+        .mockResolvedValueOnce(response(splitSource({ admin_allowed_tools: ["read", "search"] })));
+    renderPage();
+    await screen.findByRole("checkbox", { name: "search" });
+    await chooseGroup("Personal");
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "notes" }));
+    await saveAndConfirm();
+
+    expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledExactlyOnceWith("knowledge", { allowed_tools: ["read", "search"] });
+    // The refresh after saving must not jump back to the server's first group.
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "notes" })).toBeEnabled());
+    expect(screen.getByRole("checkbox", { name: "notes" })).not.toBeChecked();
+});
+
+it("sends nothing before the changes are confirmed and keeps the draft when the dialog is cancelled", async () => {
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValue(response(splitSource({ admin_allowed_tools: ["read"] })));
+    renderPage();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "search" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "read" }));
+
+    await userEvent.click(saveButton());
+    const dialog = await screen.findByRole("dialog");
+    expect(within(within(dialog).getByRole("list", { name: "admin.mcp_tools.newly_allowed" })).getByText("search")).toBeInTheDocument();
+    expect(within(within(dialog).getByRole("list", { name: "admin.mcp_tools.no_longer_allowed" })).getByText("read")).toBeInTheDocument();
+    expect(within(dialog).queryByText("admin.mcp_tools.no_policy")).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(updateAdminMcpSourceToolsApi).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: "search" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "read" })).not.toBeChecked();
+});
+
+it("warns about the lasting effect only when a server gets its first fixed list", async () => {
+    renderPage();
+    await screen.findByRole("checkbox", { name: "search" });
+
+    await userEvent.click(saveButton());
+
+    expect(within(await screen.findByRole("dialog")).getByText("admin.mcp_tools.no_policy")).toBeInTheDocument();
+});
+
+it("toggles only the editable tools of the current group at once", async () => {
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValue(
+        response(
+            splitSource({
+                allowlist_configured: true,
+                missing_allowed_tools: [],
+                admin_allowed_tools: ["notes", "search"],
+                tools: [
+                    tool("search", "Knowledge"),
+                    tool("read", "Knowledge"),
+                    tool("blocked", "Knowledge", { deployment_permitted: false }),
+                    tool("notes", "Personal")
+                ]
+            })
+        )
+    );
+    renderPage();
+
+    const all = await screen.findByRole("checkbox", { name: "admin.mcp_tools.all_tools" });
+    expect(all).toBePartiallyChecked();
+    await userEvent.click(all);
+    await saveAndConfirm();
+    expect(updateAdminMcpSourceToolsApi).toHaveBeenLastCalledWith("knowledge", { allowed_tools: ["notes", "read", "search"] });
+});
+
+it("removes every editable tool of the group but keeps names that are not shown as editable", async () => {
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValue(response(splitSource({ admin_allowed_tools: ["notes", "read", "retired", "search"] })));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "admin.mcp_tools.all_tools" }));
+    expect(screen.getByText("retired")).toBeInTheDocument();
+    await saveAndConfirm();
+
+    expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledWith("knowledge", { allowed_tools: ["notes", "retired"] });
+});
+
+it("forces rediscovery only for a deliberate reload, not for loading, saving or recovery", async () => {
+    vi.mocked(getAdminMcpSourcesApi)
+        .mockResolvedValueOnce(response(splitSource()))
+        .mockResolvedValueOnce(response(splitSource()))
+        .mockRejectedValueOnce(new Error("inventory unavailable"))
+        .mockResolvedValueOnce(response(splitSource({ admin_allowed_tools: ["notes", "read"] })));
+    renderPage();
+    await screen.findByRole("checkbox", { name: "search" });
+
+    const reload = screen.getByRole("button", { name: "admin.mcp_tools.reload" });
+    await userEvent.click(reload);
+    await waitFor(() => expect(reload).toBeEnabled());
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "search" }));
+    await saveAndConfirm();
+    await screen.findByText("admin.mcp_tools.saved_refresh_failed");
+    await userEvent.click(reload);
+    await waitFor(() => expect(screen.queryByText("admin.mcp_tools.saved_refresh_failed")).not.toBeInTheDocument());
+
+    const forced = vi.mocked(getAdminMcpSourcesApi).mock.calls.map(([forceReload]) => Boolean(forceReload));
+    expect(forced).toEqual([false, true, false, false]);
 });

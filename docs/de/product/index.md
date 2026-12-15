@@ -30,7 +30,7 @@ steht unter der MIT-Lizenz.
 - [Architektur](./architecture.md) — die Komponenten einer MUCGPT-Bereitstellung im Überblick.
 - [Roadmap](./roadmap.md) — was umgesetzt ist und was als Nächstes geplant ist.
 
-## Wie es weitergeht
+## Weitergehende Informationen
 
 - Sie prüfen die Einführung von MUCGPT? Lesen Sie mit den Seiten oben weiter.
 - Sie möchten MUCGPT in Ihrer eigenen Infrastruktur betreiben? Siehe [Betrieb](../operations/index.md).

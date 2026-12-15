@@ -160,6 +160,7 @@ class AssistantRepository(Repository[Assistant]):
         state: AssistantState | str = AssistantState.ACTIVE,
         state_changed_by: str | None = None,
         state_change_reason: str | None = None,
+        info_link: str | None = None,
     ) -> AssistantVersion:
         """Creates a new version for an assistant with explicit parameters."""
         assistant_id = assistant.id
@@ -181,6 +182,7 @@ class AssistantRepository(Repository[Assistant]):
                 version=new_version_number,
                 name=name,
                 description=description,
+                info_link=info_link,
                 system_prompt=system_prompt,
                 creativity=creativity,
                 default_model=default_model,

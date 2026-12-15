@@ -296,6 +296,18 @@ export const useDiscoveryAssistantLists = ({
                                 isDeletedSnapshot: sub.is_deleted === true
                             });
 
+                            if (sub.info_link !== undefined) {
+                                const infoLink = sub.info_link || undefined;
+                                if ("latest_version" in cardData.rawData) {
+                                    cardData.rawData = {
+                                        ...cardData.rawData,
+                                        latest_version: { ...cardData.rawData.latest_version, info_link: infoLink }
+                                    };
+                                } else {
+                                    cardData.rawData = { ...cardData.rawData, info_link: infoLink };
+                                }
+                            }
+
                             if (getPrimaryOwnerDetails(cardData.rawData) === undefined && sub.owners_detailed && sub.owners_detailed.length > 0) {
                                 cardData.rawData = { ...cardData.rawData, owners_detailed: sub.owners_detailed };
                             }

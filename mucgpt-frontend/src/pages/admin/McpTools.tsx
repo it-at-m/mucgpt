@@ -183,7 +183,7 @@ const McpTools = () => {
     };
 
     if (isLoadingUser) return <Spinner label={t("common.loading")} />;
-    if (!isAdmin) return <main className={styles.page}>{message(t("common.errors.unauthorized_title"), "error")}</main>;
+    if (!isAdmin) return <div className={styles.page}>{message(t("common.errors.unauthorized_title"), "error")}</div>;
 
     const discovered = new Set(source?.tools.map(tool => tool.name) ?? []);
     const savedRestricted = draft.filter(name => {
@@ -199,7 +199,7 @@ const McpTools = () => {
     const disableEditing = readOnly;
 
     return (
-        <main className={styles.page}>
+        <div className={styles.page}>
             <header className={styles.header}>
                 <Title1>{t("admin.mcp_tools.title")}</Title1>
                 <Button
@@ -334,7 +334,7 @@ const McpTools = () => {
                     ) : null}
                 </>
             )}
-        </main>
+        </div>
     );
 };
 

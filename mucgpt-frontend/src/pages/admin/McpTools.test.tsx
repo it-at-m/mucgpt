@@ -50,6 +50,21 @@ beforeEach(() => {
     vi.mocked(updateAdminMcpSourceToolsApi).mockResolvedValue(undefined);
 });
 
+it.each([true, false])("keeps one main landmark within the layout (isAdmin=%s)", async isAdmin => {
+    render(
+        <UserContext.Provider value={{ user: null, isAdmin, isLoading: false, error: null }}>
+            <MemoryRouter initialEntries={["/admin/mcp-tools"]}>
+                <main aria-label="main content">
+                    <McpTools />
+                </main>
+            </MemoryRouter>
+        </UserContext.Provider>
+    );
+
+    expect(await screen.findByText(isAdmin ? "admin.mcp_tools.title" : "common.errors.unauthorized_title")).toBeInTheDocument();
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+});
+
 it("gates inventory on admin status and keeps slash-containing source IDs read-only", async () => {
     const { rerender, unmount } = renderPage(false, true);
     expect(getAdminMcpSourcesApi).not.toHaveBeenCalled();

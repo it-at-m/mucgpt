@@ -58,7 +58,7 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 
 | Setting                                               | Service | Default                 | What it controls                                  | Details                                      |
 | ----------------------------------------------------- | ------- | ----------------------- | ------------------------------------------------- | -------------------------------------------- |
-| `parser_backend`, `xberg_url`, `xberg_timeout`        | core    | `none` (off)            | document parsing via the Xberg service            | [Documents](./documents.md)                  |
+| `parser_backend`, `xberg_url`, `xberg_timeout`, `xberg_output_format` | core | `none` (off), `plain` format | document parsing via the Xberg service | [Documents](./documents.md) |
 | `guardrails.sensitive_content.*`                      | core    | enabled                 | sensitive-content scan policy                     | [Guardrails](./guardrails.md)                |
 | `documents.guardrails`                                | core    | `[sensitive_content]`   | guardrail IDs attached to documents               | [Guardrails](./guardrails.md)                |
 | `canvas_allowed_html_tags`                            | core    | `["u"]`                 | raw HTML tags the canvas may render               | [Canvas](./canvas-whitelist.md)              |

@@ -58,7 +58,7 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 
 | Einstellung                                           | Dienst | Standard                  | Steuert                                                        | Details                                      |
 | ----------------------------------------------------- | ------ | ------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
-| `parser_backend`, `xberg_url`, `xberg_timeout`        | core   | `none` (aus)              | Dokumentenparsing über den Xberg-Dienst                        | [Dokumente](./documents.md)                  |
+| `parser_backend`, `xberg_url`, `xberg_timeout`, `xberg_output_format` | core | `none` (aus), Format `plain` | Dokumentenparsing über den Xberg-Dienst | [Dokumente](./documents.md) |
 | `guardrails.sensitive_content.*`                      | core   | aktiviert                 | Konfiguration des Scans auf sensible Inhalte                   | [Guardrails](./guardrails.md)                |
 | `documents.guardrails`                                | core   | `[sensitive_content]`     | IDs der für Dokumente aktivierten Guardrails                   | [Guardrails](./guardrails.md)                |
 | `canvas_allowed_html_tags`                            | core   | `["u"]`                   | rohe HTML-Tags, die die Canvas rendern darf                    | [Canvas](./canvas-whitelist.md)              |

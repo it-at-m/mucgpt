@@ -57,6 +57,7 @@ import { CloseConfirmationDialog } from "../AssistantDialogs/shared/CloseConfirm
 import { SearchBox } from "../../ui/SearchBox";
 import { classificationLevels, findClassificationLevel } from "../../utils/classification";
 import { EdelweissSpinner } from "../EdelweissSpinner";
+import { MarkdownRenderer } from "../MarkdownRenderer/MarkdownRenderer";
 import { hasRequiredClassifications } from "./DocumentClassificationFields";
 import styles from "./DocumentReviewDialog.module.css";
 import { DocumentTypeIcon } from "./DocumentTypeIcon";
@@ -277,6 +278,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const [submittedRevision, setSubmittedRevision] = useState<string>();
     const [activeFindingIndex, setActiveFindingIndex] = useState<number | null>(null);
     const [textDraft, setTextDraft] = useState("");
+    const [markdownPreviewOpen, setMarkdownPreviewOpen] = useState(false);
     const [editorVersion, setEditorVersion] = useState(0);
     const [editorSeed, setEditorSeed] = useState<{ documentId: string; revision: string; text: string }>();
     const [undoStack, setUndoStack] = useState<ReviewUndoEntry[]>([]);
@@ -371,6 +373,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
         if (!sameTask) {
             setMobilePane("document");
+            setMarkdownPreviewOpen(false);
             setClassificationStepDone(false);
             setNewFindingsNotice(false);
         }
@@ -1533,6 +1536,23 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                 }}
                                             >
                                                 {renderFloatingPopover()}
+                                                {active.snapshot.content_format === "markdown" && (
+                                                    <details
+                                                        className={styles.markdownPreview}
+                                                        open={markdownPreviewOpen}
+                                                        onToggle={event => setMarkdownPreviewOpen(event.currentTarget.open)}
+                                                    >
+                                                        <summary>{t("document_library.review_markdown_preview")}</summary>
+                                                        {markdownPreviewOpen && (
+                                                            <MarkdownRenderer>
+                                                                {applyReviewTextChanges(
+                                                                    textDraft,
+                                                                    editorRef.current?.getFindingRedactionChanges(decisions) ?? []
+                                                                )}
+                                                            </MarkdownRenderer>
+                                                        )}
+                                                    </details>
+                                                )}
                                                 <div className={styles.documentSheet}>
                                                     <ReviewTextEditor
                                                         ref={editorRef}

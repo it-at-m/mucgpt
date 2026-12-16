@@ -39,6 +39,30 @@ def _transport(handler) -> httpx.MockTransport:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    "output_format", ["plain", "markdown", "djot", "html", "json", "doctags"]
+)
+async def test_parse_sends_configured_output_format(monkeypatch, output_format):
+    settings = xberg.get_settings().model_copy(
+        update={"xberg_url": "http://xberg.test", "xberg_output_format": output_format}
+    )
+    monkeypatch.setattr(xberg, "get_settings", lambda: settings)
+
+    def handler(request):
+        body = request.read()
+        assert b'name="files"' in body
+        assert b'name="output_format"' in body
+        assert f"\r\n\r\n{output_format}\r\n".encode() in body
+        return httpx.Response(200, json={"results": [{"content": "text"}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        xberg.httpx, "AsyncClient", lambda: real_client(transport=_transport(handler))
+    )
+    assert await xberg.XbergBackend().parse(_upload()) == "text"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("payload", "expected"),
     [
         ({"results": [{"content": "alpha"}, {"content": "beta"}]}, "alpha\n\nbeta"),

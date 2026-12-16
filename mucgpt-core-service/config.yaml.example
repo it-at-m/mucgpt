@@ -25,6 +25,12 @@
 version: "0.0.1"
 log_config: "logconf.yaml"
 
+# Optional document parser. Each extraction explicitly requests this format.
+parser_backend: "none"
+xberg_url: "http://xberg-full:8000"
+xberg_timeout: 120.0
+xberg_output_format: "plain" # plain, markdown, djot, html, json, or doctags
+
 # Frontend settings
 env_name: "MUCGPT"
 alternative_logo: false

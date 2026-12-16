@@ -26,11 +26,12 @@ Bedeutung:
 - `parser_backend`: Legt den verwendeten Parser fest (`none` zum Deaktivieren oder `xberg`).
 - `xberg_url`: Verweist auf Ihren Xberg-Parsing-Dienst.
 - `xberg_timeout`: HTTP-Inaktivitäts-Timeout für eine Parseranfrage in Sekunden.
-- `xberg_output_format`: Ausgabeformat für jede Xberg-Anfrage: `plain` (Standard),
-  `markdown`, `djot`, `html`, `json` oder `doctags`. Die Anfrage überschreibt
+- `xberg_output_format`: Ausgabeformat für jede Xberg-Anfrage: `markdown` (Standard),
+  `plain`, `djot`, `html`, `json` oder `doctags`. Die Anfrage überschreibt
   die Standardeinstellung des Xberg-Servers. Per Umgebung mit
   `MUCGPT_CORE_XBERG_OUTPUT_FORMAT` überschreibbar. Das Format wird für neue
-  Dokumente gespeichert; ältere Dokumente haben ein unbekanntes Format.
+  Dokumente gespeichert; ältere Dokumente haben ein unbekanntes Format. Mit `plain`
+  bleibt die Extraktion für neue Dokumente und `/v1/parse`-Anfragen bei Klartext.
   Markdown kann formatiert angezeigt werden; Änderungen und Schwärzungen
   erfolgen im Quelltext. Andere Formate werden als Quelltext angezeigt.
   Die Erkennung sensibler Inhalte prüft den Quelltext, nicht die formatierte

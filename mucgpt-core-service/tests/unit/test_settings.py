@@ -1525,11 +1525,11 @@ class TestParserSettings:
             settings = Settings()
             assert settings.xberg_url == ""
             assert settings.xberg_timeout == 120.0
-            assert settings.xberg_output_format == "plain"
+            assert settings.xberg_output_format == "markdown"
 
     def test_xberg_output_format_environment_and_validation(self):
-        with patch.dict(os.environ, {"MUCGPT_CORE_XBERG_OUTPUT_FORMAT": "markdown"}):
-            assert Settings().xberg_output_format == "markdown"
+        with patch.dict(os.environ, {"MUCGPT_CORE_XBERG_OUTPUT_FORMAT": "plain"}):
+            assert Settings().xberg_output_format == "plain"
         with patch.dict(os.environ, {"MUCGPT_CORE_XBERG_OUTPUT_FORMAT": "invalid"}):
             with pytest.raises(ValueError):
                 Settings()

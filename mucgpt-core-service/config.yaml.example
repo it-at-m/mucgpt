@@ -29,7 +29,7 @@ log_config: "logconf.yaml"
 parser_backend: "none"
 xberg_url: "http://xberg-full:8000"
 xberg_timeout: 120.0
-xberg_output_format: "plain" # plain, markdown, djot, html, json, or doctags
+xberg_output_format: "markdown" # markdown, plain, djot, html, json, or doctags
 
 # Frontend settings
 env_name: "MUCGPT"

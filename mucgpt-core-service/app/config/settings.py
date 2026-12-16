@@ -977,7 +977,7 @@ class Settings(BaseSettings):
     parser_backend: ParserBackendType = ParserBackendType.NONE
     xberg_url: str = ""
     xberg_timeout: float = 120.0
-    xberg_output_format: XbergOutputFormat = "plain"
+    xberg_output_format: XbergOutputFormat = "markdown"
     # Total wall-clock limit for one /v1/parse request. xberg_timeout only bounds
     # HTTP inactivity, so a trickling response needs its own deadline.
     parse_timeout: PositiveSeconds = 180.0

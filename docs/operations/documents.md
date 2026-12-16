@@ -27,11 +27,12 @@ Where:
 - `xberg_url`: Points to your Xberg parsing service.
 - `xberg_timeout`: HTTP inactivity timeout in seconds for one parser request.
 - `xberg_output_format`: Format requested from Xberg for each extraction. The
-  default is `plain`; supported values are `plain`, `markdown`, `djot`, `html`,
+  default is `markdown`; supported values are `plain`, `markdown`, `djot`, `html`,
   `json`, and `doctags`. The request overrides Xberg's server default. Set
   `MUCGPT_CORE_XBERG_OUTPUT_FORMAT` to override the YAML. The selected format is
   recorded per new document, so changing this setting does not reinterpret
-  existing documents. Earlier documents have an unknown format.
+  existing documents. Earlier documents have an unknown format. Set it to `plain`
+  to keep plain-text extraction for new documents and `/v1/parse` requests.
   Markdown review includes a formatted preview; corrections and redactions are
   made in the exact source text. Other formats are shown as source text.
   Sensitive-content scanning operates on that source, not the rendered view;

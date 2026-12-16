@@ -6,7 +6,7 @@ import anyio
 import httpx
 import pytest
 
-from config.settings import ParserBackendType
+from config.settings import ParserBackendType, Settings
 from parsing import xberg
 
 
@@ -35,6 +35,24 @@ def _upload() -> MagicMock:
 
 def _transport(handler) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
+
+
+@pytest.mark.asyncio
+async def test_parse_sends_markdown_by_default(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MUCGPT_CORE_XBERG_OUTPUT_FORMAT", raising=False)
+    settings = Settings(_env_file=None, xberg_url="http://xberg.test")
+    monkeypatch.setattr(xberg, "get_settings", lambda: settings)
+
+    def handler(request):
+        assert b'name="output_format"\r\n\r\nmarkdown\r\n' in request.read()
+        return httpx.Response(200, json={"results": [{"content": "# Heading"}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        xberg.httpx, "AsyncClient", lambda: real_client(transport=_transport(handler))
+    )
+    assert await xberg.XbergBackend().parse(_upload()) == "# Heading"
 
 
 @pytest.mark.asyncio

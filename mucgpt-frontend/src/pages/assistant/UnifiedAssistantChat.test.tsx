@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { Assistant } from "../../api";
+import { getUserSubscriptionsApi } from "../../api/assistant-client";
+import { ApiError } from "../../api/fetch-utils";
 import { AppSidebar } from "../../components/AppSidebar";
 import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
 import { AssistantStorageService } from "../../service/assistantstorage";
-import { AssistantStrategy } from "./AssistantStrategy";
+import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
+import { AssistantStrategy, CommunityAssistantStrategy } from "./AssistantStrategy";
 import UnifiedAssistantChat from "./UnifiedAssistantChat";
 
 vi.mock("react-i18next", () => {
@@ -46,10 +49,12 @@ const strategyLoading = (assistant: Assistant | undefined): AssistantStrategy =>
 });
 
 let visitedLocations: string[] = [];
+let navigateTo: (path: string) => void;
 
 // The chat page consumes the ?new token right away, so the test records every visited location.
 const LocationRecorder = () => {
     const location = useLocation();
+    navigateTo = useNavigate();
     useEffect(() => {
         visitedLocations.push(`${location.pathname}${location.search}`);
     }, [location]);
@@ -96,4 +101,24 @@ it("starts a new chat with the current assistant while it can still be used", as
 
     await waitFor(() => expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a1\?new=\d+$/)));
     expect(visitedLocations.every(location => location.startsWith("/assistant/a1"))).toBe(true);
+});
+
+it("clears denied access when navigating to a different assistant", async () => {
+    vi.mocked(getUserSubscriptionsApi).mockResolvedValue([{ id: "a2" } as Awaited<ReturnType<typeof getUserSubscriptionsApi>>[number]]);
+    vi.spyOn(CommunityAssistantStorageService.prototype, "getAssistantConfig").mockResolvedValue(undefined);
+    vi.spyOn(CommunityAssistantStorageService.prototype, "createAssistantConfig").mockResolvedValue("a2");
+    const strategy = new CommunityAssistantStrategy();
+    vi.spyOn(strategy, "loadAssistantConfig").mockImplementation(async id => {
+        if (id === "a1") throw new ApiError("Forbidden", 403);
+        return ASSISTANT;
+    });
+
+    renderAssistantChat(strategy);
+    expect(await screen.findByText("components.not_subscribed_dialog.no_access_title")).toBeInTheDocument();
+
+    act(() => navigateTo("/assistant/a2"));
+    expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+
+    await clickNewChat();
+    await waitFor(() => expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a2\?new=\d+$/)));
 });

@@ -352,6 +352,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             if (assistant_id) {
                 const runId = ++loadDataRunIdRef.current;
                 const isStale = () => loadDataRunIdRef.current !== runId;
+                setNoAccess(false);
                 setIsUnsubscribed(false);
                 setIsAssistantMissing(false);
                 setIsAccessRevoked(false);

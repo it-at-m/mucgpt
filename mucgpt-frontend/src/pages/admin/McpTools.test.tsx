@@ -200,6 +200,55 @@ it("requires reconciliation after an ambiguous write and never silently overwrit
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeEnabled();
 });
 
+it("disables reconciliation choices while an inventory reload is pending", async () => {
+    const authoritative = source({ admin_policy_configured: true, admin_allowed_tools: ["read", "search"] });
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValueOnce(response(source())).mockResolvedValueOnce(response(authoritative));
+    renderPage();
+
+    await screen.findByRole("checkbox", { name: "search" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "search" }));
+    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    expect(await screen.findByText("admin.mcp_tools.reconciled")).toBeInTheDocument();
+
+    let resolveReload!: (inventory: AdminMCPSourceListResponse) => void;
+    vi.mocked(getAdminMcpSourcesApi).mockImplementationOnce(() => new Promise(resolve => (resolveReload = resolve)));
+    await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.reload" }));
+
+    const useServer = screen.getByRole("button", { name: "admin.mcp_tools.use_server" });
+    const reapply = screen.getByRole("button", { name: "admin.mcp_tools.reapply" });
+    expect(useServer).toBeDisabled();
+    expect(reapply).toBeDisabled();
+
+    resolveReload(response(authoritative));
+    await waitFor(() => expect(reapply).toBeEnabled());
+    await userEvent.click(reapply);
+
+    expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeEnabled();
+    expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledExactlyOnceWith("knowledge", { allowed_tools: ["read"] });
+});
+
+it("disables missing-source reconciliation cancellation while an inventory reload is pending", async () => {
+    const otherSource = source({ id: "other" });
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValueOnce(response(source())).mockResolvedValueOnce(response(otherSource));
+    renderPage();
+
+    await screen.findByRole("checkbox", { name: "search" });
+    await userEvent.click(screen.getByRole("button", { name: "components.assistant_editor.save" }));
+    expect(screen.getByRole("button", { name: "common.cancel" })).toBeEnabled();
+
+    let resolveReload!: (inventory: AdminMCPSourceListResponse) => void;
+    vi.mocked(getAdminMcpSourcesApi).mockImplementationOnce(() => new Promise(resolve => (resolveReload = resolve)));
+    await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.reload" }));
+
+    const cancel = screen.getByRole("button", { name: "common.cancel" });
+    expect(cancel).toBeDisabled();
+
+    resolveReload(response(otherSource));
+    await waitFor(() => expect(cancel).toBeEnabled());
+    expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledExactlyOnceWith("knowledge", { allowed_tools: ["read", "search"] });
+});
+
 it("blocks writes after a successful save whose inventory reload fails, until reconciliation succeeds", async () => {
     vi.mocked(getAdminMcpSourcesApi)
         .mockResolvedValueOnce(response(source()))

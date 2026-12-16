@@ -304,10 +304,10 @@ const McpTools = () => {
 
                             {reconciliation?.phase === "choose" && (
                                 <div>
-                                    <Button appearance="secondary" onClick={useServerSelection}>
+                                    <Button appearance="secondary" onClick={useServerSelection} disabled={isLoading}>
                                         {t("admin.mcp_tools.use_server")}
                                     </Button>
-                                    <Button appearance="secondary" onClick={reapplySubmitted}>
+                                    <Button appearance="secondary" onClick={reapplySubmitted} disabled={isLoading}>
                                         {t("admin.mcp_tools.reapply")}
                                     </Button>
                                 </div>
@@ -326,7 +326,7 @@ const McpTools = () => {
                         <MessageBar intent="warning">
                             <MessageBarBody>
                                 {t("admin.mcp_tools.source_missing")}{" "}
-                                <Button appearance="subtle" onClick={() => setReconciliation(null)}>
+                                <Button appearance="subtle" onClick={() => setReconciliation(null)} disabled={isLoading}>
                                     {t("common.cancel")}
                                 </Button>
                             </MessageBarBody>

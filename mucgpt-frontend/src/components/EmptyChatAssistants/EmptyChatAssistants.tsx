@@ -1,13 +1,12 @@
-import { useContext, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHref } from "react-router-dom";
 import { Link, Subtitle2, makeStyles, tokens } from "@fluentui/react-components";
 import { ArrowRight16Regular } from "@fluentui/react-icons";
 
-import { ConfigContext } from "../../context/ConfigContext";
 import { canStartChat, useAssistantPickerData, type PickerAssistant } from "../../hooks/useAssistantPickerData";
 import { useRecommendedAssistants } from "../../hooks/useRecommendedAssistants";
-import { getAssistantBadges, isAssistantPrivate } from "../../utils/assistantCardDisplay";
+import { getAssistantBadges, getAssistantInfoLink, isAssistantPrivate } from "../../utils/assistantCardDisplay";
 import { DiscoveryCard, DiscoveryCardSkeleton, type DiscoveryCardBadge } from "../DiscoveryCard";
 import { OwnerMetadataLink } from "../OwnerMetadataLink/OwnerMetadataLink";
 import styles from "./EmptyChatAssistants.module.css";
@@ -40,7 +39,6 @@ interface SuggestedCard {
 export const EmptyChatAssistants = () => {
     const { t } = useTranslation();
     const classes = useStyles();
-    const config = useContext(ConfigContext);
     const discoveryHref = useHref("/discovery");
     const picker = useAssistantPickerData();
     const recommended = useRecommendedAssistants(MAX_CARDS);
@@ -94,7 +92,8 @@ export const EmptyChatAssistants = () => {
                             key={assistant.id}
                             title={assistant.title}
                             description={assistant.description}
-                            badges={[...(isFiller ? [fillerBadge] : []), ...getAssistantBadges(assistant, t, config?.ai_act_compliance_check_enabled)]}
+                            infoLinkHref={assistant.infoLink ?? getAssistantInfoLink(assistant)}
+                            badges={[...(isFiller ? [fillerBadge] : []), ...getAssistantBadges(assistant, t)]}
                             metadataStartNode={<OwnerMetadataLink owner={assistant.metadataOwner} fallbackLabel={assistant.metadataFallbackLabel} />}
                             subscriberCount={assistant.subscriberCount}
                             isPrivate={isAssistantPrivate(assistant)}

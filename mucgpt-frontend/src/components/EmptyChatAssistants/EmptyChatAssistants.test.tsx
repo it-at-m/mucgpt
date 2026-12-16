@@ -136,6 +136,15 @@ describe("EmptyChatAssistants", () => {
         expect(screen.getByRole("link", { name: "empty_chat.all_assistants" })).toHaveAttribute("href", "/discovery");
     });
 
+    it("shows an assistant's information link on its card", () => {
+        pickerData.current = picker([]);
+        recommendedData.current = { status: "ready", assistants: [{ ...featured, infoLink: "https://example.com/info" }] };
+
+        renderSection();
+
+        expect(screen.getByRole("link", { name: "common.info_link_button_label" })).toHaveAttribute("href", "https://example.com/info");
+    });
+
     it("shows placeholders while loading", () => {
         pickerData.current = { status: "loading", recent: [], own: [], subscribed: [] };
 

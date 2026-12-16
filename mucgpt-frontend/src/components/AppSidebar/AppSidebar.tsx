@@ -151,7 +151,8 @@ export const AppSidebar = ({
     };
 
     const handleNewChat = () => {
-        const basePath = isCurrentAssistantChatRoute ? location.pathname : "/chat";
+        const startsAssistantChat = isCurrentAssistantChatRoute && pageContext.canStartNewChat;
+        const basePath = startsAssistantChat ? location.pathname : "/chat";
         handleNavigate(`${basePath}?new=${Date.now()}`);
     };
 

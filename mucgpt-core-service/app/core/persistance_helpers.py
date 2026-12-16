@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from anyio import CancelScope
@@ -272,6 +273,31 @@ class PersistanceHelpers:
             )
 
     @staticmethod
+    async def get_retention_candidates(
+        expired_before: datetime,
+        *,
+        batch_size: int,
+        after: tuple[datetime, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read one bounded keyset page of old, live conversations."""
+        pool = PersistanceHelpers._pool
+        if pool is None:
+            raise RuntimeError("Persistence not initialized")
+        query = (
+            "SELECT conversation_id, last_activity_at, favorite FROM chats "
+            "WHERE deleted_at IS NULL AND last_activity_at < %s"
+        )
+        params: list[Any] = [expired_before]
+        if after is not None:
+            query += " AND (last_activity_at, conversation_id) > (%s, %s)"
+            params.extend(after)
+        query += " ORDER BY last_activity_at, conversation_id LIMIT %s"
+        params.append(batch_size)
+        async with pool.connection() as connection:
+            result = await connection.execute(query, params)
+            return list(await result.fetchall())
+
+    @staticmethod
     async def get_conversation_messages(
         conversation_id: str,
     ) -> list[ConversationMessage]:
@@ -397,20 +423,59 @@ class PersistanceHelpers:
         Any erasure failure rolls back and propagates, retaining protected state
         for retry. Tombstones prevent ID reuse and must not be purged.
         """
+        return await PersistanceHelpers._erase_conversation(
+            conversation_id, user_id=user_id
+        )
+
+    @staticmethod
+    async def erase_expired_conversation(
+        conversation_id: str, expired_before: datetime
+    ) -> str:
+        """Erase an expired, unprotected conversation after rechecking under lock.
+
+        Return ``deleted`` after commit, ``favorite`` when the chat is protected,
+        or ``stale`` when it is no longer live or old enough. Failures propagate
+        so a scheduled run can report them and retry on its next invocation.
+        """
+        return await PersistanceHelpers._erase_conversation(
+            conversation_id, expired_before=expired_before
+        )
+
+    @staticmethod
+    async def _erase_conversation(
+        conversation_id: str,
+        *,
+        user_id: str | None = None,
+        expired_before: datetime | None = None,
+    ) -> str:
+        """Shared atomic cleanup for manual and retention-driven erasure."""
+        if (user_id is None) == (expired_before is None):
+            raise ValueError("Provide exactly one of user_id or expired_before")
+
         pool = PersistanceHelpers._pool
         if pool is None:
             raise RuntimeError("Persistence not initialized")
         async with pool.connection() as connection:
             async with connection.transaction():
                 result = await connection.execute(
-                    "SELECT user_id, deleted_at FROM chats WHERE conversation_id = %s FOR UPDATE",
+                    "SELECT user_id, deleted_at, favorite, last_activity_at "
+                    "FROM chats WHERE conversation_id = %s FOR UPDATE",
                     (conversation_id,),
                 )
                 row = await result.fetchone()
                 if row is None:
-                    return "missing"
-                if row["user_id"] != user_id:
-                    return "forbidden"
+                    return "missing" if user_id is not None else "stale"
+                if user_id is not None:
+                    if row["user_id"] != user_id:
+                        return "forbidden"
+                else:
+                    assert expired_before is not None
+                    if row["deleted_at"] is not None:
+                        return "stale"
+                    if row["favorite"]:
+                        return "favorite"
+                    if row["last_activity_at"] >= expired_before:
+                        return "stale"
                 # Retry physical cleanup even for a previously retired ID.
                 await AsyncPostgresSaver(connection).adelete_thread(conversation_id)
                 await connection.execute(

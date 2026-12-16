@@ -33,6 +33,20 @@ i18n
                         go_to_tutorials_aria: "Zu Tutorials und Anleitungen navigieren",
                         go_to_tutorials: "Tutorials"
                     },
+                    keyboard_shortcuts: {
+                        title: "Tastenkürzel",
+                        new_chat: "Neuen Chat starten",
+                        toggle_sidebar: "Seitenleiste öffnen oder schließen",
+                        assistant_switcher: "Assistent wechseln (im leeren Chat)",
+                        focus_composer: "Zum Eingabefeld springen",
+                        show_overview: "Tastenkürzel anzeigen",
+                        keys: {
+                            ctrl: "Strg",
+                            shift: "Umschalt",
+                            space: "Leertaste",
+                            escape: "Esc"
+                        }
+                    },
                     chat_header: {
                         free_chat: "Freier Chat",
                         switch_description: "Assistent wechseln",
@@ -1100,6 +1114,20 @@ i18n
                         go_to_tutorials_aria: "Go to tutorials and guides",
                         go_to_tutorials: "Tutorials"
                     },
+                    keyboard_shortcuts: {
+                        title: "Keyboard shortcuts",
+                        new_chat: "Start a new chat",
+                        toggle_sidebar: "Open or close the sidebar",
+                        assistant_switcher: "Switch assistant (in an empty chat)",
+                        focus_composer: "Jump to the message field",
+                        show_overview: "Show keyboard shortcuts",
+                        keys: {
+                            ctrl: "Ctrl",
+                            shift: "Shift",
+                            space: "Space",
+                            escape: "Esc"
+                        }
+                    },
                     chat_header: {
                         free_chat: "Free chat",
                         switch_description: "Switch assistant",
@@ -2150,6 +2178,20 @@ i18n
                         go_to_tutorials_aria: "Zu de Tutorials und Anleitungen navigiern",
                         go_to_tutorials: "Tutorials"
                     },
+                    keyboard_shortcuts: {
+                        title: "Tastenkürzl",
+                        new_chat: "Neian Chat startn",
+                        toggle_sidebar: "Seitnleisten aufmacha oder zuamacha",
+                        assistant_switcher: "Assistent wechsln (im laarn Chat)",
+                        focus_composer: "Zum Eingabefeld springa",
+                        show_overview: "Tastenkürzl ozoagn",
+                        keys: {
+                            ctrl: "Strg",
+                            shift: "Umschalt",
+                            space: "Leertastn",
+                            escape: "Esc"
+                        }
+                    },
                     chat_header: {
                         free_chat: "Freier Chat",
                         switch_description: "Assistent wechsln",
@@ -3167,6 +3209,20 @@ i18n
                         create_assistant: "Créer un assistant",
                         go_to_tutorials_aria: "Aller aux tutoriels et guides",
                         go_to_tutorials: "Tutoriels"
+                    },
+                    keyboard_shortcuts: {
+                        title: "Raccourcis clavier",
+                        new_chat: "Démarrer un nouveau chat",
+                        toggle_sidebar: "Ouvrir ou fermer la barre latérale",
+                        assistant_switcher: "Changer d’assistant (dans un chat vide)",
+                        focus_composer: "Aller au champ de saisie",
+                        show_overview: "Afficher les raccourcis clavier",
+                        keys: {
+                            ctrl: "Ctrl",
+                            shift: "Maj",
+                            space: "Espace",
+                            escape: "Échap"
+                        }
                     },
                     chat_header: {
                         free_chat: "Chat libre",
@@ -4190,6 +4246,20 @@ i18n
                         go_to_tutorials: "Навчальні матеріали",
                         create_assistant: "Створити асистента",
                         nutzungsbedingungen: "Умови використання"
+                    },
+                    keyboard_shortcuts: {
+                        title: "Сполучення клавіш",
+                        new_chat: "Розпочати новий чат",
+                        toggle_sidebar: "Відкрити або закрити бічну панель",
+                        assistant_switcher: "Змінити асистента (у порожньому чаті)",
+                        focus_composer: "Перейти до поля введення",
+                        show_overview: "Показати сполучення клавіш",
+                        keys: {
+                            ctrl: "Ctrl",
+                            shift: "Shift",
+                            space: "Пробіл",
+                            escape: "Esc"
+                        }
                     },
                     chat_header: {
                         free_chat: "Вільний чат",

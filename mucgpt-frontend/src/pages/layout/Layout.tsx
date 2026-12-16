@@ -5,6 +5,7 @@ import {
     Book24Regular,
     CalendarNote24Regular,
     DocumentBulletListMultiple24Regular,
+    Keyboard24Regular,
     Lightbulb24Regular,
     Mail24Regular,
     Navigation24Regular,
@@ -47,6 +48,8 @@ import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import { VersionInfo } from "../../components/VersionInfo";
 import { Button } from "../../ui/Button";
 import { MenuItem } from "../../ui/MenuItem";
+import { KeyboardShortcutsDialog } from "../../components/KeyboardShortcutsDialog";
+import { KEYBOARD_SHORTCUTS, useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 
 const APP_NAV_COLLAPSED_KEY = "APP_NAV_COLLAPSED";
 
@@ -91,6 +94,26 @@ const AppShell = ({
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => localStorage.getItem(APP_NAV_COLLAPSED_KEY) === "true");
     const [termsOfUseOpen, setTermsOfUseOpen] = useState<boolean>(false);
+    const [keyboardShortcutsOpen, setKeyboardShortcutsOpen] = useState<boolean>(false);
+    // The overview has no trigger to return to, so Fluent would drop the focus to the page start when it closes.
+    const keyboardShortcutsFocusOrigin = useRef<HTMLElement | null>(null);
+
+    useKeyboardShortcut(
+        KEYBOARD_SHORTCUTS.shortcutOverview,
+        () => {
+            const origin = document.activeElement;
+            keyboardShortcutsFocusOrigin.current = origin instanceof HTMLElement ? origin : null;
+            setKeyboardShortcutsOpen(true);
+        },
+        !isMobile
+    );
+
+    useEffect(() => {
+        if (keyboardShortcutsOpen) return;
+        const origin = keyboardShortcutsFocusOrigin.current;
+        keyboardShortcutsFocusOrigin.current = null;
+        if (origin?.isConnected) origin.focus();
+    }, [keyboardShortcutsOpen]);
 
     useEffect(() => {
         /** Tracks the viewport against the mobile breakpoint and closes mobile chrome on desktop. */
@@ -134,6 +157,11 @@ const AppShell = ({
             <MenuItem icon={<Book24Regular />} onClick={() => navigate("/tutorials")}>
                 {t("header.go_to_tutorials", { defaultValue: "Tutorials" })}
             </MenuItem>
+            {!isMobile && (
+                <MenuItem icon={<Keyboard24Regular />} onClick={() => setKeyboardShortcutsOpen(true)}>
+                    {t("keyboard_shortcuts.title")}
+                </MenuItem>
+            )}
             {faqUrl && (
                 <ExternalLinkMenuItem
                     href={faqUrl}
@@ -258,6 +286,7 @@ const AppShell = ({
 
             <TermsOfUseDialog defaultOpen={!termsOfUseRead} onAccept={onAcceptTermsOfUse} />
             <TermsOfUseDialog defaultOpen={false} requireAcceptance={false} open={termsOfUseOpen} onOpenChange={setTermsOfUseOpen} />
+            <KeyboardShortcutsDialog open={keyboardShortcutsOpen} onOpenChange={setKeyboardShortcutsOpen} />
         </>
     );
 };

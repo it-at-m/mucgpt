@@ -14,11 +14,13 @@ import {
 import { useTranslation } from "react-i18next";
 
 import styles from "./QuestionInput.module.css";
+import { useComposerFocusRequest } from "./composerFocus";
 import { useAutoGrowTextarea } from "./useAutoGrowTextarea";
 import { useQuestionDraft } from "./useQuestionDraft";
 import { useUsageNudges } from "./useUsageNudges";
 import { Model, ToolListResponse } from "../../api/models";
 import { useConfigContext } from "../../context/ConfigContext";
+import { KEYBOARD_SHORTCUTS, useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 import { DocumentAttachMenu } from "../ChatDocuments/DocumentAttachMenu";
 import { DocumentChips } from "../ChatDocuments/DocumentChips";
 import { DuplicateDocumentNotice } from "../ChatDocuments/DuplicateDocumentNotice";
@@ -178,6 +180,8 @@ const QuestionInputContent = ({
     );
 
     const focusTextarea = useCallback(() => textareaRef.current?.focus(), [textareaRef]);
+    useKeyboardShortcut(KEYBOARD_SHORTCUTS.focusComposer, focusTextarea);
+    useComposerFocusRequest(focusTextarea);
 
     const uploadFiles = useCallback((files: File[]) => void attachFiles(files), [attachFiles]);
     const { isDragActive, dropZoneProps } = useFileDropZone(uploadFiles, allowFileUpload && !disabled);

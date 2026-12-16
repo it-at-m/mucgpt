@@ -31,6 +31,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { MOBILE_LAYOUT_MEDIA_QUERY } from "../../constants";
+import { formatKeyboardShortcut, getAriaKeyShortcuts, KEYBOARD_SHORTCUTS, useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 import { useAssistantPickerData, type PickerAssistant, type PickerAssistantSource } from "../../hooks/useAssistantPickerData";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Button } from "../../ui/Button";
@@ -118,12 +119,42 @@ export const AssistantSwitcher = ({ selection }: Props) => {
     const showHint = selection.kind === "free" && !hintDismissed;
     const hintHighlighted = showHint && hintVisible;
 
+    // Fluent only returns the focus to a trigger that had it; after the shortcut it would fall back to the page start instead of the composer.
+    const shortcutFocusOrigin = useRef<HTMLElement | null>(null);
+
     const openSwitcher = useCallback(() => {
+        shortcutFocusOrigin.current = null;
         if (showHint) dismissHint();
         setOpen(true);
     }, [dismissHint, showHint]);
 
-    const handleOpenChange: PopoverProps["onOpenChange"] = (_, data) => (data.open ? openSwitcher() : setOpen(false));
+    useEffect(() => {
+        if (open) return;
+        const origin = shortcutFocusOrigin.current;
+        shortcutFocusOrigin.current = null;
+        if (origin?.isConnected) origin.focus();
+    }, [open]);
+
+    // Only mounted while the chat is empty, so the shortcut never reaches a running chat; phones have no keyboard to use it.
+    useKeyboardShortcut(
+        KEYBOARD_SHORTCUTS.assistantSwitcher,
+        () => {
+            const origin = document.activeElement;
+            openSwitcher();
+            shortcutFocusOrigin.current = origin instanceof HTMLElement ? origin : null;
+        },
+        !isMobile
+    );
+
+    const handleOpenChange: PopoverProps["onOpenChange"] = (event, data) => {
+        if (data.open) {
+            openSwitcher();
+            return;
+        }
+        // A click outside puts the focus where the user clicked.
+        if (event.type !== "keydown") shortcutFocusOrigin.current = null;
+        setOpen(false);
+    };
 
     const goTo = (path: string) => {
         setOpen(false);
@@ -143,7 +174,15 @@ export const AssistantSwitcher = ({ selection }: Props) => {
     };
 
     const trigger = (
-        <Tooltip content={t("chat_header.switch_description")} relationship="description" positioning="below">
+        <Tooltip
+            content={
+                isMobile
+                    ? t("chat_header.switch_description")
+                    : `${t("chat_header.switch_description")} (${formatKeyboardShortcut(KEYBOARD_SHORTCUTS.assistantSwitcher, t)})`
+            }
+            relationship="description"
+            positioning="below"
+        >
             <Button
                 ref={setTriggerElement}
                 appearance="subtle"
@@ -151,6 +190,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
                 icon={<ChevronDown20Regular />}
                 iconPosition="after"
                 aria-haspopup="dialog"
+                aria-keyshortcuts={isMobile ? undefined : getAriaKeyShortcuts(KEYBOARD_SHORTCUTS.assistantSwitcher)}
                 // The popover trigger sets both itself; the sheet has no trigger wrapper.
                 {...(isMobile && { "aria-expanded": open, onClick: openSwitcher })}
             >

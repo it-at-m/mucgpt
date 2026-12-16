@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { QuestionInput } from "./QuestionInput";
@@ -91,5 +92,21 @@ describe("QuestionInput transcription", () => {
         await waitFor(() => {
             expect(screen.getByRole("textbox")).toHaveValue("Hallo Welt");
         });
+    });
+});
+
+describe("QuestionInput keyboard shortcut", () => {
+    it("jumps to the message field with Shift+Escape", async () => {
+        render(
+            <>
+                <button>elsewhere</button>
+                <Harness />
+            </>
+        );
+        await userEvent.click(screen.getByRole("button", { name: "elsewhere" }));
+
+        await userEvent.keyboard("{Shift>}{Escape}{/Shift}");
+
+        expect(screen.getByRole("textbox")).toHaveFocus();
     });
 });

@@ -17,6 +17,8 @@ import { UserSidebarProfile } from "../UserSidebarProfile/UserSidebarProfile";
 import { Button } from "../../ui/Button";
 import { UserContext } from "../../pages/layout/UserContextProvider";
 import { useConfigContext } from "../../context/ConfigContext";
+import { requestComposerFocus } from "../QuestionInput/composerFocus";
+import { formatKeyboardShortcut, getAriaKeyShortcuts, KEYBOARD_SHORTCUTS, useKeyboardShortcut, type KeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 import styles from "./AppSidebar.module.css";
 import itemStyles from "./SidebarItem.module.css";
 
@@ -154,6 +156,8 @@ export const AppSidebar = ({
         const startsAssistantChat = isCurrentAssistantChatRoute && pageContext.canStartNewChat;
         const basePath = startsAssistantChat ? location.pathname : "/chat";
         handleNavigate(`${basePath}?new=${Date.now()}`);
+        // A new chat is ready to type into; on phones the focus would open the on-screen keyboard over the start page.
+        if (!isMobile) requestComposerFocus();
     };
 
     const handleNavLinkClick = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
@@ -203,6 +207,20 @@ export const AppSidebar = ({
     }, [isCollapsed]);
     const toggleLabel = isCollapsed ? t("app_sidebar.open_navigation") : t("app_sidebar.close_navigation");
     const isExpandableRail = isCollapsed && !!onToggleCollapsed;
+    const withShortcut = (label: string, shortcut: KeyboardShortcut) => (isMobile ? label : `${label} (${formatKeyboardShortcut(shortcut, t)})`);
+    const ariaKeyShortcuts = (shortcut: KeyboardShortcut) => (isMobile ? undefined : getAriaKeyShortcuts(shortcut));
+
+    // Only the desktop sidebar listens; the phone layout has no keyboard to use the shortcuts.
+    useKeyboardShortcut(KEYBOARD_SHORTCUTS.newChat, handleNewChat, !isMobile);
+    // Unlike the toggle button, the shortcut leaves the focus where the user works.
+    useKeyboardShortcut(
+        KEYBOARD_SHORTCUTS.toggleSidebar,
+        () => {
+            setVisibleTooltip(null);
+            onToggleCollapsed?.();
+        },
+        !isMobile && !!onToggleCollapsed
+    );
     return (
         <div className={`${styles.root} ${isMobile ? styles.rootMobile : ""}`}>
             <div className={`${styles.body} ${isExpandableRail ? styles.bodyExpandable : ""}`} onClick={isExpandableRail ? handleBodyClick : undefined}>
@@ -226,7 +244,7 @@ export const AppSidebar = ({
                         </Button>
                         {onToggleCollapsed && (
                             <Tooltip
-                                content={toggleLabel}
+                                content={withShortcut(toggleLabel, KEYBOARD_SHORTCUTS.toggleSidebar)}
                                 relationship="description"
                                 positioning="after"
                                 visible={!isCollapsed && visibleTooltip === "collapse"}
@@ -239,6 +257,7 @@ export const AppSidebar = ({
                                     className={`${styles.topCollapseButton} ${isCollapsed ? styles.topCollapseButtonHidden : ""}`}
                                     icon={isMobile ? <Dismiss24Regular /> : <ChevronLeft24Regular />}
                                     aria-label={toggleLabel}
+                                    aria-keyshortcuts={ariaKeyShortcuts(KEYBOARD_SHORTCUTS.toggleSidebar)}
                                     aria-expanded={true}
                                     aria-hidden={isCollapsed}
                                     tabIndex={isCollapsed ? -1 : undefined}
@@ -273,7 +292,14 @@ export const AppSidebar = ({
                                         {navLabel}
                                     </Button>
                                 ) : (
-                                    <Button appearance="subtle" icon={icon} className={navItemClassName} aria-label={item.ariaLabel} onClick={handleNewChat}>
+                                    <Button
+                                        appearance="subtle"
+                                        icon={icon}
+                                        className={navItemClassName}
+                                        aria-label={item.ariaLabel}
+                                        aria-keyshortcuts={ariaKeyShortcuts(KEYBOARD_SHORTCUTS.newChat)}
+                                        onClick={handleNewChat}
+                                    >
                                         {navLabel}
                                     </Button>
                                 );
@@ -281,7 +307,7 @@ export const AppSidebar = ({
                             return (
                                 <Tooltip
                                     key={item.id}
-                                    content={item.label}
+                                    content={item.kind === "action" ? withShortcut(item.label, KEYBOARD_SHORTCUTS.newChat) : item.label}
                                     relationship="description"
                                     positioning="after"
                                     visible={isCollapsed && visibleTooltip === item.id}
@@ -304,7 +330,7 @@ export const AppSidebar = ({
 
                 {isExpandableRail && (
                     <Tooltip
-                        content={toggleLabel}
+                        content={withShortcut(toggleLabel, KEYBOARD_SHORTCUTS.toggleSidebar)}
                         relationship="description"
                         positioning="after"
                         visible={visibleTooltip === "expand"}
@@ -317,6 +343,7 @@ export const AppSidebar = ({
                             className={styles.expandButton}
                             icon={<ChevronRight24Regular />}
                             aria-label={toggleLabel}
+                            aria-keyshortcuts={ariaKeyShortcuts(KEYBOARD_SHORTCUTS.toggleSidebar)}
                             aria-expanded={false}
                             onClick={handleToggleCollapsed}
                         />

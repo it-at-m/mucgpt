@@ -2,8 +2,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { useCallback, useRef } from "react";
 import { expect, it, vi } from "vitest";
 
+import { useComposerFocusRequest } from "../QuestionInput/composerFocus";
 import { UnifiedHistoryProvider, useUnifiedHistoryRegistration } from "../UnifiedHistory";
 import { AppSidebar } from "./AppSidebar";
 
@@ -102,3 +104,77 @@ it.each(["/assistant/a1", "/communityassistant/c1", "/owned/communityassistant/o
         expect(onNavigate).toHaveBeenCalledOnce();
     }
 );
+
+const NEW_CHAT_SHORTCUT = "{Control>}{Shift>}o{/Shift}{/Control}";
+const SIDEBAR_SHORTCUT = "{Control>}{Shift>}s{/Shift}{/Control}";
+
+it.each([
+    ["/discovery", /^\/chat\?new=\d+$/],
+    ["/assistant/a1", /^\/assistant\/a1\?new=\d+$/]
+])("starts a new chat with the keyboard shortcut from %s", async (path, expected) => {
+    renderSidebarAt(path);
+
+    await userEvent.keyboard(NEW_CHAT_SHORTCUT);
+
+    expect(screen.getByTestId("location").textContent).toMatch(expected);
+});
+
+it("opens and closes the sidebar with the keyboard shortcut and leaves the focus where it was", async () => {
+    const onToggleCollapsed = vi.fn();
+    render(
+        <MemoryRouter initialEntries={["/chat"]}>
+            <UnifiedHistoryProvider>
+                <AppSidebar collapsed={false} isMobile={false} onToggleCollapsed={onToggleCollapsed} logoSrc="" appTitle="MUCGPT" appTitleAriaLabel="MUCGPT" />
+                <textarea aria-label="composer" />
+            </UnifiedHistoryProvider>
+        </MemoryRouter>
+    );
+    await userEvent.click(screen.getByRole("textbox", { name: "composer" }));
+
+    await userEvent.keyboard(SIDEBAR_SHORTCUT);
+
+    expect(onToggleCollapsed).toHaveBeenCalledOnce();
+    expect(screen.getByRole("textbox", { name: "composer" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "app_sidebar.close_navigation" })).toHaveAttribute("aria-keyshortcuts", "Control+Shift+S");
+    expect(screen.getByRole("button", { name: "app_sidebar.start_new_chat" })).toHaveAttribute("aria-keyshortcuts", "Control+Shift+O");
+});
+
+it("leaves the shortcuts to the desktop sidebar on phones", async () => {
+    const onToggleCollapsed = vi.fn();
+    render(
+        <MemoryRouter initialEntries={["/discovery"]}>
+            <UnifiedHistoryProvider>
+                <AppSidebar collapsed={false} isMobile onToggleCollapsed={onToggleCollapsed} logoSrc="" appTitle="MUCGPT" appTitleAriaLabel="MUCGPT" />
+                <CurrentLocation />
+            </UnifiedHistoryProvider>
+        </MemoryRouter>
+    );
+
+    await userEvent.keyboard(NEW_CHAT_SHORTCUT + SIDEBAR_SHORTCUT);
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/discovery");
+    expect(onToggleCollapsed).not.toHaveBeenCalled();
+});
+
+it("gets the new chat ready to type into on the desktop", async () => {
+    const Composer = () => {
+        const ref = useRef<HTMLTextAreaElement>(null);
+        useComposerFocusRequest(useCallback(() => ref.current?.focus(), []));
+        return <textarea ref={ref} aria-label="composer" />;
+    };
+    render(
+        <MemoryRouter initialEntries={["/discovery"]}>
+            <UnifiedHistoryProvider>
+                <AppSidebar collapsed={false} isMobile={false} logoSrc="" appTitle="MUCGPT" appTitleAriaLabel="MUCGPT" />
+                <Routes>
+                    <Route path="/chat" element={<Composer />} />
+                    <Route path="*" element={null} />
+                </Routes>
+            </UnifiedHistoryProvider>
+        </MemoryRouter>
+    );
+
+    await userEvent.keyboard(NEW_CHAT_SHORTCUT);
+
+    expect(screen.getByRole("textbox", { name: "composer" })).toHaveFocus();
+});

@@ -141,6 +141,9 @@ async def get_messages_for_agent(
             detail=f"User {user_id} is not authorized to access conversation {conversation_id}",
         )
 
+    if not await PersistanceHelpers.mark_retention_activity(user_id, conversation_id):
+        raise HTTPException(status_code=403, detail="Conversation access denied")
+
     # The canvas is saved implicitly with every persisted turn. A truncated
     # canvas (editor document beyond the persistence limit) carries only the
     # beginning of the document: persisting it would silently destroy the tail,
@@ -587,6 +590,12 @@ async def ag_ui_chat_endpoint(
                     )
             except (ValidationError, ValueError) as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if not await PersistanceHelpers.mark_retention_activity(
+                user_info.user_id, chat_request.conversation_id
+            ):
+                raise HTTPException(
+                    status_code=403, detail="Conversation access denied"
+                )
         await _save_document_selection(
             chat_request,
             user_info.user_id,

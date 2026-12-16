@@ -53,6 +53,9 @@ def stub_persistence(monkeypatch: pytest.MonkeyPatch) -> None:
         PersistanceHelpers, "is_user_in_conversation", AsyncMock(return_value=True)
     )
     monkeypatch.setattr(
+        PersistanceHelpers, "mark_retention_activity", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(
         PersistanceHelpers, "has_checkpoint", AsyncMock(return_value=False)
     )
 

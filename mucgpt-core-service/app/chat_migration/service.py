@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, update
 
 from chat_migration.models import ConversationImportRequest
 from core.persistance_helpers import PersistanceHelpers
+from database.conversation_repo import _retention_activity
 from database.database_models import Chat
 
 _import_graph: CompiledStateGraph | None = None
@@ -88,6 +89,8 @@ async def import_chat(
                     updated_at=_activity_time(
                         request.last_edited
                     ),  # ensure chat ordering is preserved if possible!
+                    # Import is current use even when the browser history is old.
+                    last_activity_at=_retention_activity(),
                     assistant_id=func.coalesce(Chat.assistant_id, request.assistant_id),
                 )
             )

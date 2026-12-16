@@ -242,6 +242,15 @@ class PersistanceHelpers:
             )
 
     @staticmethod
+    async def mark_retention_activity(user_id: str, conversation_id: str) -> bool:
+        """Record a started run without changing the history ordering timestamp."""
+        factory = PersistanceHelpers._get_session_factory()
+        async with factory.begin() as session:
+            return await ConversationRepository(session).mark_retention_activity(
+                user_id, conversation_id
+            )
+
+    @staticmethod
     async def get_conversations_for_user(user_id: str) -> list[dict[str, Any]]:
         """Return the caller's conversations as metadata rows, most recently
         active first. Messages are not included; fetch those per conversation via

@@ -761,7 +761,7 @@ const INITIAL_MOCK_TEXTS: Record<string, string> = {
     "mock-doc-2":
         "Stellungnahme zum Entwurf\n\nDie vorgeschlagene Struktur ist nachvollziehbar und deckt alle relevanten Punkte ab. Rückfragen zum Dokument können über team@example.org eingereicht werden.\n\nHinweis: Personenbezogene Angaben wurden vorab geprüft.",
     "mock-doc-3":
-        "Protokoll der Abstimmung vom 04.12.2026\n\nTOP 1: Aktueller Stand der Dokumentenverwaltung.\nTOP 2: Offene Rückmeldungen aus dem Testbetrieb (Kontakt: kontakt@example.org).\nTOP 3: Zeitplan für die kommenden Releases.",
+        "# Protokoll der Abstimmung vom 04.12.2026\n\n- Aktueller Stand der Dokumentenverwaltung.\n- Offene Rückmeldungen aus dem Testbetrieb (Kontakt: `kontakt@example.org`).\n- Zeitplan für die kommenden Releases.",
     "mock-doc-4": "Altbestand Bericht\n\nÜbersicht der Kennzahlen aus dem Vorjahr.\nBereich A: 124 Vorgänge\nBereich B: 89 Vorgänge\nBereich C: 215 Vorgänge"
 };
 
@@ -872,6 +872,9 @@ const mockDocuments: DocumentLibraryEntry[] = [
     }
 ];
 const mockDocumentText = new Map<string, string>(Object.entries(INITIAL_MOCK_TEXTS));
+// Older mock documents have unknown formats, while new extractions use the
+// core service's Markdown default. Keep the format through review revisions.
+const mockDocumentFormats = new Map<string, DocumentReviewSnapshot["content_format"]>([["mock-doc-3", "markdown"]]);
 const mockPublishedReviewRevisions = new Map<string, string>();
 const mockReviews = new Map<
     string,
@@ -985,7 +988,7 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
     const rawText = await file.text();
     const looksBinary = isBinaryExtension || rawText.includes("\u0000");
     const text = looksBinary
-        ? `Beispielhaft extrahierter Text aus „${file.name}“ (Mock-Modus).\n\nAbschnitt 1: Zusammenfassung der wichtigsten Inhalte für die lokale Entwicklung.\nAbschnitt 2: Hinweis auf eine Beispiel-Kontaktadresse: beispiel@example.org.`
+        ? `# Beispieltext aus „${file.name}“\n\nZusammenfassung der wichtigsten Inhalte für die lokale Entwicklung.\n\nHinweis auf eine Beispiel-Kontaktadresse: \`beispiel@example.org\`.`
         : rawText;
     if (!text.trim()) {
         return HttpResponse.json({ detail: "Document extraction returned no usable text." }, { status: 422 });
@@ -1021,6 +1024,7 @@ export async function uploadDocumentHandler({ request }: { request: Request }) {
         }
     };
     mockDocuments.unshift(document);
+    mockDocumentFormats.set(id, "markdown");
     const snapshot = makeMockReview(document, text, occurrences, false);
     mockReviews.set(id, { snapshot, mode: "new", decisionsRevision: occurrences.length ? undefined : snapshot.revision });
     return HttpResponse.json({ id, filename: file.name, status: "pending_review" }, { status: 202 });
@@ -1044,6 +1048,7 @@ function makeMockReview(
     return {
         id: document.id,
         filename: document.filename,
+        content_format: mockDocumentFormats.get(document.id) ?? null,
         original_text: originalText,
         text,
         occurrences,
@@ -1283,6 +1288,7 @@ export async function cancelMockDocumentReview({ params }: { params: Record<stri
         const index = mockDocuments.findIndex(document => document.id === id);
         if (index !== -1) mockDocuments.splice(index, 1);
         mockDocumentText.delete(id);
+        mockDocumentFormats.delete(id);
         mockPublishedReviewRevisions.delete(id);
     }
     mockReviews.delete(id);
@@ -2370,6 +2376,7 @@ export const handlers = [
         }
         mockDocuments.splice(index, 1);
         mockDocumentText.delete(params.documentId as string);
+        mockDocumentFormats.delete(params.documentId as string);
         mockReviews.delete(params.documentId as string);
         mockPublishedReviewRevisions.delete(params.documentId as string);
         return new HttpResponse(null, { status: 204 });

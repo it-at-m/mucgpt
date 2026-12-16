@@ -578,6 +578,10 @@
     flex-shrink: 0;
 }
 
+.footer[hidden] {
+    display: none;
+}
+
 .footerLeft {
     display: flex;
     flex-wrap: wrap;

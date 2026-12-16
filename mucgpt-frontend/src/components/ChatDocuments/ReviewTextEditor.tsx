@@ -439,6 +439,7 @@ export type ReviewTextEditorHandle = {
     undo: () => boolean;
     redo: () => boolean;
     closeHistoryGroup: () => void;
+    replaceDocument: (text: string) => void;
     redactRange: (from: number, to: number, replacement?: string) => string | null;
     redactAllMatches: (query: string, replacement?: string) => number;
     restoreRedaction: (from: number, to: number) => boolean;
@@ -604,6 +605,14 @@ export function ReviewTextEditor({
                 const editor = view.current;
                 if (!editor) return;
                 editor.dispatch(closeHistory(editor.state.tr));
+            },
+            replaceDocument(value) {
+                const editor = view.current;
+                if (!editor) return;
+                const normalized = value.replace(/\r\n?/g, "\n");
+                const transaction = closeHistory(editor.state.tr);
+                transaction.replaceWith(0, editor.state.doc.content.size, normalized ? schema.text(normalized) : []);
+                editor.dispatch(transaction);
             },
             redactRange(from, to, replacement = GENERIC_REDACTION_TEXT) {
                 const editor = view.current;

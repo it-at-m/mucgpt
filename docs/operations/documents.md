@@ -33,8 +33,15 @@ Where:
   recorded per new document, so changing this setting does not reinterpret
   existing documents. Earlier documents have an unknown format. Set it to `plain`
   to keep plain-text extraction for new documents and `/v1/parse` requests.
-  Markdown review includes a formatted preview; corrections and redactions are
-  made in the exact source text. Other formats are shown as source text.
+  Markdown review includes a formatted preview and, for supported documents,
+  a formatted editor. Saving a formatted edit serializes Markdown and rescans it
+  before review; previous finding decisions are reset and the document is not
+  published. The source is unchanged until an edit is saved or transferred to
+  source mode. Links, images, raw HTML and content that cannot be safely
+  round-tripped are edited in source mode instead. Documents over 250,000
+  UTF-16 code units also use source mode to bound browser work. Pending source edits and
+  decisions must be undone before opening the formatted editor. Redactions are
+  performed in source review. Other formats are shown as source text.
   Sensitive-content scanning operates on that source, not the rendered view;
   markup separating characters can prevent a pattern from being detected.
 - `parse_timeout`: Deadline in seconds for one `/v1/parse` request (default

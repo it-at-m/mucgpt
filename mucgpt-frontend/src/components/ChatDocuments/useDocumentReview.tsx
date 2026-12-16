@@ -73,6 +73,7 @@ import {
     type ReviewDecision
 } from "./reviewRedaction";
 import { ReviewNavigationGuard } from "./ReviewNavigationGuard";
+import { ReviewRichMarkdownDialog } from "./ReviewRichMarkdownDialog";
 import {
     ReviewTextEditor,
     type ReviewEditorFindingClick,
@@ -203,6 +204,7 @@ const useFluentDialogStyles = makeStyles({
         paddingRight: 0,
         overflow: "hidden"
     },
+    contentHidden: { display: "none" },
     toolbarSearch: {
         backgroundColor: tokens.colorNeutralBackground1
     },
@@ -279,6 +281,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const [activeFindingIndex, setActiveFindingIndex] = useState<number | null>(null);
     const [textDraft, setTextDraft] = useState("");
     const [markdownPreviewOpen, setMarkdownPreviewOpen] = useState(false);
+    const [richOpen, setRichOpen] = useState(false);
+    const [richDirty, setRichDirty] = useState(false);
+    const [richError, setRichError] = useState<string>();
     const [editorVersion, setEditorVersion] = useState(0);
     const [editorSeed, setEditorSeed] = useState<{ documentId: string; revision: string; text: string }>();
     const [undoStack, setUndoStack] = useState<ReviewUndoEntry[]>([]);
@@ -313,7 +318,8 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
     const dirty = Boolean(active) && textDraft !== active!.snapshot.text;
     const hasUnsubmittedDecisions = Boolean(active) && Object.keys(decisions).length > 0 && submittedRevision !== active!.snapshot.revision;
-    const hasUnsavedWork = dirty || hasUnsubmittedDecisions || conflictedDraft !== undefined;
+    const hasUnsavedSourceWork = dirty || hasUnsubmittedDecisions || conflictedDraft !== undefined;
+    const hasUnsavedWork = hasUnsavedSourceWork || richDirty;
     const findingCharacters = useMemo(() => (active?.snapshot.occurrences.length ? Array.from(active.snapshot.text) : []), [active?.snapshot]);
     const editorSeedForActive =
         active && editorSeed?.documentId === active.snapshot.id && editorSeed.revision === active.snapshot.revision ? editorSeed : undefined;
@@ -374,6 +380,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         if (!sameTask) {
             setMobilePane("document");
             setMarkdownPreviewOpen(false);
+            setRichOpen(false);
+            setRichDirty(false);
+            setRichError(undefined);
             setClassificationStepDone(false);
             setNewFindingsNotice(false);
         }
@@ -434,6 +443,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     useEffect(() => {
         if (!active) return;
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (richOpen) return;
             const key = event.key.toLowerCase();
             if ((event.ctrlKey || event.metaKey) && key === "f") {
                 const searchInput = searchInputRef.current;
@@ -458,7 +468,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [active, popover]);
+    }, [active, popover, richOpen]);
 
     useEffect(() => {
         if (searchFocusRequest === 0) return;
@@ -481,6 +491,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             setBusy(false);
             setScanningTransition(false);
             setConflictedDraft(undefined);
+            setRichOpen(false);
+            setRichDirty(false);
+            setRichError(undefined);
         };
     }, [scope]);
 
@@ -561,6 +574,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setRevisionConflict(false);
         setConflictedDraft(undefined);
         setPopover(null);
+        setRichOpen(false);
+        setRichDirty(false);
+        setRichError(undefined);
     }, []);
 
     const effectiveOccurrenceIndices = useMemo(() => (dirty ? activeOccurrenceIndices : undefined), [dirty, activeOccurrenceIndices]);
@@ -804,6 +820,57 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     };
 
     const canConfirm = Boolean(active) && allDecisionsMade && !revisionConflict && hasValidClassifications;
+
+    const returnRichDraftToSource = (draft?: string) => {
+        if (!active || busy) return;
+        if (draft !== undefined) {
+            if (!editorRef.current) {
+                setRichError(t("document_library.review_rich_serialize_error"));
+                return;
+            }
+            // Apply the serialized draft as a source-editor transaction so
+            // undo restores the previous source and its finding marks.
+            editorRef.current.replaceDocument(draft);
+            setDecisions({});
+            setSubmittedRevision(undefined);
+        }
+        setRichOpen(false);
+        setRichDirty(false);
+        setRichError(undefined);
+        window.requestAnimationFrame(() => textRegion.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus());
+    };
+
+    const saveRichDraft = async (draft: string) => {
+        if (!active || busy) return;
+        const task = active;
+        setBusy(true);
+        setRichError(undefined);
+        try {
+            const snapshot = await saveDocumentReviewTextApi(task.snapshot.id, task.snapshot.revision, draft);
+            if (queue.current[0]?.resolve !== task.resolve) return;
+            const updatedTask = { ...task, snapshot };
+            queue.current[0] = updatedTask;
+            setActive(updatedTask);
+            setEditorSeed(undefined);
+            setDecisions({});
+            setSubmittedRevision(undefined);
+            setNewFindingsNotice(snapshot.occurrences.length > 0);
+            setRevisionConflict(false);
+            setError(false);
+            setRichOpen(false);
+            setRichDirty(false);
+        } catch (err) {
+            if (queue.current[0]?.resolve !== task.resolve) return;
+            if (err instanceof ApiError && err.status === 409 && err.message.startsWith("The document changed")) {
+                setRevisionConflict(true);
+                setRichError(t("document_library.review_rich_conflict"));
+            } else {
+                setRichError(t("document_library.review_rich_save_error"));
+            }
+        } finally {
+            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
+        }
+    };
 
     /**
      * Single-click release flow:
@@ -1412,7 +1479,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                     </div>
                                 </header>
 
-                                <DialogContent className={dialogStyles.content}>
+                                <DialogContent className={mergeClasses(dialogStyles.content, richOpen && dialogStyles.contentHidden)} hidden={richOpen}>
                                     <span className={styles.screenReaderOnly} role="status" aria-atomic="true">
                                         {findingAnnouncement}
                                     </span>
@@ -1537,21 +1604,37 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                             >
                                                 {renderFloatingPopover()}
                                                 {active.snapshot.content_format === "markdown" && (
-                                                    <details
-                                                        className={styles.markdownPreview}
-                                                        open={markdownPreviewOpen}
-                                                        onToggle={event => setMarkdownPreviewOpen(event.currentTarget.open)}
-                                                    >
-                                                        <summary>{t("document_library.review_markdown_preview")}</summary>
-                                                        {markdownPreviewOpen && (
-                                                            <MarkdownRenderer>
-                                                                {applyReviewTextChanges(
-                                                                    textDraft,
-                                                                    editorRef.current?.getFindingRedactionChanges(decisions) ?? []
-                                                                )}
-                                                            </MarkdownRenderer>
-                                                        )}
-                                                    </details>
+                                                    <>
+                                                        <div className={styles.markdownPreview}>
+                                                            <Button
+                                                                size="small"
+                                                                appearance="secondary"
+                                                                disabled={busy || hasUnsavedSourceWork || revisionConflict}
+                                                                onClick={() => {
+                                                                    setRichError(undefined);
+                                                                    setRichOpen(true);
+                                                                }}
+                                                            >
+                                                                {t("document_library.review_rich_open")}
+                                                            </Button>
+                                                            {hasUnsavedSourceWork && <Caption1>{t("document_library.review_rich_pending")}</Caption1>}
+                                                        </div>
+                                                        <details
+                                                            className={styles.markdownPreview}
+                                                            open={markdownPreviewOpen}
+                                                            onToggle={event => setMarkdownPreviewOpen(event.currentTarget.open)}
+                                                        >
+                                                            <summary>{t("document_library.review_markdown_preview")}</summary>
+                                                            {markdownPreviewOpen && (
+                                                                <MarkdownRenderer>
+                                                                    {applyReviewTextChanges(
+                                                                        textDraft,
+                                                                        editorRef.current?.getFindingRedactionChanges(decisions) ?? []
+                                                                    )}
+                                                                </MarkdownRenderer>
+                                                            )}
+                                                        </details>
+                                                    </>
                                                 )}
                                                 <div className={styles.documentSheet}>
                                                     <ReviewTextEditor
@@ -1832,7 +1915,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                     )}
                                 </DialogContent>
 
-                                <footer className={styles.footer} data-testid="document-review-actions">
+                                <footer className={styles.footer} hidden={richOpen} data-testid="document-review-actions">
                                     <div className={styles.footerLeft}>
                                         <Button ref={cancelButton} size="medium" appearance="subtle" disabled={busy} onClick={requestDeferReview}>
                                             {t("document_library.review_later")}
@@ -1857,6 +1940,17 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                         </Button>
                                     </div>
                                 </footer>
+
+                                {richOpen && (
+                                    <ReviewRichMarkdownDialog
+                                        text={active.snapshot.text}
+                                        busy={busy}
+                                        error={richError}
+                                        onDirtyChange={setRichDirty}
+                                        onSave={draft => void saveRichDraft(draft)}
+                                        onSource={returnRichDraftToSource}
+                                    />
+                                )}
 
                                 <CloseConfirmationDialog
                                     open={blocker?.state === "blocked"}

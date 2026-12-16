@@ -169,6 +169,198 @@ it("renders a Markdown preview without exposing a pending redaction", async () =
     expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toBeInTheDocument();
 });
 
+it("opens formatted editing without changing or saving the source", async () => {
+    const text = "# Report\n\n**email**\n";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({
+        ...snapshot,
+        content_format: "markdown",
+        text,
+        original_text: text,
+        occurrences: [{ ...snapshot.occurrences[0], start: 12, end: 17 }]
+    });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_rich_editor" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    expect(within(editor).getByRole("heading", { name: "Report" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "document_library.review_rich_save" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_source" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("# Report"));
+    expect(saveDocumentReviewTextApi).not.toHaveBeenCalled();
+});
+
+it("saves a rich edit for rescanning without publishing or keeping old decisions", async () => {
+    const text = "email text";
+    const original: DocumentReviewSnapshot = { ...snapshot, content_format: "markdown", text, original_text: text, occurrences: [snapshot.occurrences[0]] };
+    const rescanned = {
+        ...original,
+        text: "updated email text",
+        revision: "revision-2",
+        occurrences: [{ ...snapshot.occurrences[0], start: 8, end: 13 }]
+    };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(original);
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValueOnce(rescanned);
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_rich_editor" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    fireEvent.paste(editor, { clipboardData: { getData: () => "updated " } });
+    const save = screen.getByRole("button", { name: "document_library.review_rich_save" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenCalledWith("review-1", "revision-1", "updated email text"));
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+    expect(await screen.findByText("document_library.review_new_findings_notice")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled());
+});
+
+it("retains a rich draft in source mode after a failed scan", async () => {
+    const text = "plain text";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({ ...snapshot, content_format: "markdown", text, original_text: text, occurrences: [] });
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new Error("scan failed"));
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_rich_editor" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_rich_save" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_save" }));
+    expect(await screen.findByText("document_library.review_rich_save_error")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_source" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("new plain text"));
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_undo" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("plain text"));
+    expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).not.toHaveTextContent("new plain text");
+});
+
+it("keeps a rich draft through a revision conflict and reload", async () => {
+    const text = "plain text";
+    const original: DocumentReviewSnapshot = { ...snapshot, content_format: "markdown", text, original_text: text, occurrences: [] };
+    const current = { ...original, text: "server text", revision: "revision-2" };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(original);
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi).mockResolvedValueOnce(current);
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_rich_editor" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_rich_save" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_save" }));
+    expect(await screen.findByText("document_library.review_rich_conflict")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_source" }));
+    const reloadButton = await screen.findByRole("button", { name: "document_library.review_reload" });
+    fireEvent.click(reloadButton);
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reapply_edits" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("new plain text"));
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+});
+
+it("restores the original source and finding marks when a transferred rich edit is undone", async () => {
+    const text = "email text";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({
+        ...snapshot,
+        content_format: "markdown",
+        text,
+        original_text: text,
+        occurrences: [snapshot.occurrences[0]]
+    });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    const richEditor = await screen.findByRole("textbox", { name: "document_library.review_rich_editor" });
+    await waitFor(() => expect(richEditor).toHaveAttribute("contenteditable", "true"));
+    fireEvent.paste(richEditor, { clipboardData: { getData: () => "new " } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_rich_save" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_source" }));
+    const sourceEditor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(sourceEditor).toHaveTextContent("new email text");
+    expect(sourceEditor.querySelector("mark")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_undo" }));
+    await waitFor(() => expect(sourceEditor.querySelector("mark")).toHaveTextContent("email"));
+    expect(sourceEditor).toHaveTextContent("email text");
+});
+
+it("stays in review after saving a rich edit with no findings", async () => {
+    const text = "plain text";
+    const original: DocumentReviewSnapshot = { ...snapshot, content_format: "markdown", text, original_text: text, occurrences: [] };
+    let finishSave!: (value: DocumentReviewSnapshot) => void;
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(original);
+    vi.mocked(saveDocumentReviewTextApi).mockReturnValueOnce(new Promise(resolve => (finishSave = resolve)));
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_rich_editor" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_rich_save" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_save" }));
+    expect(screen.getByRole("button", { name: "document_library.review_rich_source" })).toBeDisabled();
+    expect(screen.getByText("document_library.review_checking_changes")).toHaveAttribute("role", "status");
+    await act(async () => finishSave({ ...original, text: "new plain text", revision: "revision-2" }));
+    expect(await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).toHaveTextContent("new plain text");
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+});
+
+it("warns before refreshing an unsaved rich draft and supports undo", async () => {
+    const text = "plain text";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({ ...snapshot, content_format: "markdown", text, original_text: text, occurrences: [] });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_rich_editor" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    fireEvent.paste(editor, { clipboardData: { getData: () => "new " } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_undo" })).toBeEnabled());
+    const beforeUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(beforeUnload);
+    expect(beforeUnload.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_undo" }));
+    await waitFor(() => expect(editor).toHaveTextContent("plain text"));
+    expect(editor).not.toHaveTextContent("new plain text");
+    expect(screen.getByRole("button", { name: "document_library.review_rich_save" })).toBeDisabled();
+});
+
+it("falls back to source before rendering Markdown images", async () => {
+    const text = "![image](https://example.com/image.png)";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({ ...snapshot, content_format: "markdown", text, original_text: text, occurrences: [] });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    expect(await screen.findByText("document_library.review_rich_unsupported")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(saveDocumentReviewTextApi).not.toHaveBeenCalled();
+});
+
+it("falls back when the editor would lose significant whitespace", async () => {
+    const text = "a  b";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({ ...snapshot, content_format: "markdown", text, original_text: text, occurrences: [] });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_rich_open" }));
+    expect(await screen.findByText("document_library.review_rich_unsupported")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "document_library.review_rich_editor" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_rich_source" }));
+    expect((await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" })).textContent).toBe("a  b");
+    expect(saveDocumentReviewTextApi).not.toHaveBeenCalled();
+});
+
+it("prevents rich editing while finding decisions are pending", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({ ...snapshot, content_format: "markdown" });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const richButton = await screen.findByRole("button", { name: "document_library.review_rich_open" });
+    expect(richButton).toBeEnabled();
+    fireEvent.click(within(screen.getByRole("complementary")).getAllByRole("button", { name: "document_library.review_redact_short" })[0]);
+    expect(richButton).toBeDisabled();
+    expect(screen.getByText("document_library.review_rich_pending")).toBeInTheDocument();
+});
+
 it("groups duplicate findings and lets one click decide all identical occurrences", async () => {
     const duplicateSnapshot: DocumentReviewSnapshot = {
         ...snapshot,

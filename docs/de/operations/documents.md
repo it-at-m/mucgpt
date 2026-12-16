@@ -32,8 +32,17 @@ Bedeutung:
   `MUCGPT_CORE_XBERG_OUTPUT_FORMAT` überschreibbar. Das Format wird für neue
   Dokumente gespeichert; ältere Dokumente haben ein unbekanntes Format. Mit `plain`
   bleibt die Extraktion für neue Dokumente und `/v1/parse`-Anfragen bei Klartext.
-  Markdown kann formatiert angezeigt werden; Änderungen und Schwärzungen
-  erfolgen im Quelltext. Andere Formate werden als Quelltext angezeigt.
+  Markdown kann formatiert angezeigt und bei unterstützten Dokumenten formatiert
+  bearbeitet werden. Beim Speichern wird Markdown erzeugt und erneut geprüft;
+  bisherige Entscheidungen werden zurückgesetzt und das Dokument wird nicht
+  freigegeben. Der Quelltext bleibt unverändert, bis eine Bearbeitung gespeichert
+  oder in die Quelltextansicht übernommen wird. Links, Bilder, HTML und Inhalte,
+  die nicht sicher umgewandelt werden können, werden im Quelltext bearbeitet.
+  Auch Dokumente über 250.000 UTF-16-Codeeinheiten werden im Quelltext bearbeitet,
+  um die Arbeit im Browser zu begrenzen.
+  Ausstehende Quelltextänderungen und Entscheidungen müssen vor der formatierten
+  Bearbeitung rückgängig gemacht werden. Schwärzungen erfolgen in der
+  Quelltextprüfung. Andere Formate werden als Quelltext angezeigt.
   Die Erkennung sensibler Inhalte prüft den Quelltext, nicht die formatierte
   Ansicht; Markup zwischen Zeichen kann die Erkennung eines Musters verhindern.
 - `parse_timeout`: Frist für eine einzelne `/v1/parse`-Anfrage (Standard: 180 Sekunden); ein später eintreffendes Ergebnis wird verworfen. Uploads in der Dokumentenbibliothek werden stattdessen durch `documents.ingestion_timeout` begrenzt. Die Antwort wird in einem Worker-Thread dekodiert, der nicht unterbrochen werden kann. Daher kann die Anfrage auch nach Ablauf der Frist noch laufen; die Antwortgrößenbegrenzung begrenzt den Arbeitsumfang, nicht die Laufzeit. Eine Parserantwort über `documents.parser_response_max_bytes` führt zu HTTP 502.

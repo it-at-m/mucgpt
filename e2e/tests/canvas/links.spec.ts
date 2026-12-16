@@ -43,13 +43,16 @@ test.describe("canvas link policy", () => {
       "Die Quelle liegt im Canvas."
     );
 
+    const popupOpened = page
+      .context()
+      .waitForEvent("page", { timeout: 2_000 })
+      .then(() => true, () => false);
     await canvasLink(page, RAW_URL).click();
     await expectExternalLinkDialog(page, SANITIZED_URL);
 
     await externalLinkDialog(page).getByRole("button", { name: "Abbrechen" }).click();
     await expect(externalLinkDialog(page)).toBeHidden();
-    const popup = await page.context().waitForEvent("page", { timeout: 2_000 }).catch(() => null);
-    expect(popup).toBeNull();
+    expect(await popupOpened).toBe(false);
   });
 
   test("a foreign link without parameters asks for confirmation without a stripping note", async ({ page, llm }) => {

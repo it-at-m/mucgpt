@@ -7,6 +7,15 @@ export const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument ho
 /** a completed chat turn can take longer than the fast-fail 10s either under parallel stack load */
 export const TURN_TIMEOUT = 30_000;
 
+/**
+ * Waits for the active run to end: the composer stays disabled while loading
+ * or streaming. Tests that navigate or reload right after a reply text must
+ * wait for this, otherwise the aborted stream deletes the conversation.
+ */
+export async function waitForTurnComplete(page: Page): Promise<void> {
+  await expect(page.getByPlaceholder(COMPOSER_PLACEHOLDER)).toBeEnabled({ timeout: TURN_TIMEOUT });
+}
+
 type SendTarget = Page | Locator;
 
 function resolveComposer(target: SendTarget): Locator {

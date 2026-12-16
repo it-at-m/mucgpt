@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { expect, type Download, type Locator, type Page } from "@playwright/test";
 
-import { COMPOSER_PLACEHOLDER, type FakeLLM, TURN_TIMEOUT } from "../fixtures";
+import { COMPOSER_PLACEHOLDER, type FakeLLM, TURN_TIMEOUT, waitForTurnComplete } from "../fixtures";
 
 export { TURN_TIMEOUT };
 
@@ -92,6 +92,7 @@ export async function askCanvasWriteTurn(
   });
   await llm.send(page, WRITE_TURN_QUESTION);
   await expect(page.getByText(WRITE_TURN_REPLY)).toBeVisible({ timeout: TURN_TIMEOUT });
+  await waitForTurnComplete(page);
 }
 
 export async function askCanvasEditTurn(llm: FakeLLM, page: Page, texts: CanvasTexts = REVIEW_BASELINE): Promise<void> {
@@ -104,6 +105,7 @@ export async function askCanvasEditTurn(llm: FakeLLM, page: Page, texts: CanvasT
   });
   await llm.send(page, EDIT_TURN_QUESTION);
   await expect(page.getByText(EDIT_TURN_REPLY)).toBeVisible({ timeout: 30_000 });
+  await waitForTurnComplete(page);
 }
 
 export async function openVersionsDrawer(page: Page): Promise<void> {
@@ -146,6 +148,7 @@ export async function askCanvasContentTurn(
   });
   await llm.send(page, question);
   await expect(page.getByText(reply)).toBeVisible({ timeout: TURN_TIMEOUT });
+  await waitForTurnComplete(page);
   return shortId;
 }
 
@@ -186,7 +189,7 @@ export async function captureConversationId(page: Page): Promise<() => string> {
   const capture = (url: string, body: string | null) => {
     const match = url.match(CONVERSATION_ID);
     if (match) {
-      ids.add(match[1]);
+      ids.add(match[0]);
       return;
     }
     if (!body || !(url.includes("/v1/chat/") || url.includes("/generations/chat-title"))) return;

@@ -1,4 +1,4 @@
-import { expect, test, type FakeLLM } from "../fixtures";
+import { expect, test, waitForTurnComplete, type FakeLLM } from "../fixtures";
 import type { Page } from "@playwright/test";
 
 import { chatMessage, messageImage, messageImagePlaceholder, routeImage } from "../markdown-helpers";
@@ -24,6 +24,7 @@ async function askImageTurn(llm: FakeLLM, page: Page, question: string): Promise
   });
   await llm.send(page, question);
   await expect(page.getByText("So sieht es aus:")).toBeVisible({ timeout: 30_000 });
+  await waitForTurnComplete(page);
 }
 
 test.describe("shared image decisions between chat and canvas", () => {
@@ -37,11 +38,13 @@ test.describe("shared image decisions between chat and canvas", () => {
     await expect(messageImagePlaceholder(page, "assistant")).toContainText(`Beide (${IMAGE_URL})`);
     expect(requests.urls).toEqual([]);
 
+    const decisionPut = page.waitForResponse(response => response.url().includes("/approved-images") && response.request().method() === "PUT");
     await imagePlaceholder(page).getByRole("button", { name: "Bild anzeigen" }).click();
     await expect(editorImage(page, "Beide")).toBeVisible();
     await expect(messageImage(page, "assistant", "Beide")).toBeVisible();
     await expect.poll(() => requests.urls).toContain(IMAGE_URL);
 
+    await decisionPut;
     await openConversation(page, getChatId());
     await expect(editorImage(page, "Beide")).toBeVisible();
     await expect(messageImage(page, "assistant", "Beide")).toBeVisible();
@@ -77,18 +80,24 @@ test.describe("shared image decisions between chat and canvas", () => {
     await expect(chatPlaceholder).toContainText(`Beide (${IMAGE_URL})`);
     await expect(imagePlaceholder(page)).toContainText(`Beide (${IMAGE_URL})`);
 
+    const rejectionPut = page.waitForResponse(response => response.url().includes("/approved-images") && response.request().method() === "PUT");
     await chatPlaceholder.getByRole("button", { name: "Nicht anzeigen" }).click();
     await expect(messageImage(page, "assistant", "Beide")).toHaveCount(0);
     await expect(chatMessage(page, "assistant").getByText(`Beide (${IMAGE_URL})`, { exact: true })).toBeVisible();
     await expect(editorImage(page, "Beide")).toHaveCount(0);
     await expect(canvasEditor(page)).toContainText(`Beide (${IMAGE_URL})`);
+    await expect(imagePlaceholder(page)).toHaveCount(0);
+    await expect(messageImagePlaceholder(page, "assistant")).toHaveCount(0);
     expect(requests.urls).toEqual([]);
 
+    await rejectionPut;
     await openConversation(page, getChatId());
     await expect(editorImage(page, "Beide")).toHaveCount(0);
     await expect(canvasEditor(page)).toContainText(`Beide (${IMAGE_URL})`);
     await expect(messageImage(page, "assistant", "Beide")).toHaveCount(0);
     await expect(chatMessage(page, "assistant").getByText(`Beide (${IMAGE_URL})`, { exact: true })).toBeVisible();
+    await expect(imagePlaceholder(page)).toHaveCount(0);
+    await expect(messageImagePlaceholder(page, "assistant")).toHaveCount(0);
     expect(requests.urls).toEqual([]);
   });
 
@@ -98,9 +107,11 @@ test.describe("shared image decisions between chat and canvas", () => {
     await newPlainChat(page);
     await askImageTurn(llm, page, "Schreibe den Beidansichten-Canvas mit Freigabe");
 
+    const approvalPut = page.waitForResponse(response => response.url().includes("/approved-images") && response.request().method() === "PUT");
     await imagePlaceholder(page).getByRole("button", { name: "Bild anzeigen" }).click();
     await expect(editorImage(page, "Beide")).toBeVisible();
     await expect.poll(() => requests.urls).toEqual([IMAGE_URL]);
+    await approvalPut;
 
     const getChatIdB = await captureConversationId(page);
     await newPlainChat(page);

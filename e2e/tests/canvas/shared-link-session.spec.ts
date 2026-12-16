@@ -1,4 +1,4 @@
-import { expect, test, type FakeLLM } from "../fixtures";
+import { expect, test, waitForTurnComplete, type FakeLLM } from "../fixtures";
 import type { Page } from "@playwright/test";
 
 import { messageLink, fulfillExternalLinkPopups, expectExternalLinkDialog, externalLinkDialog } from "../markdown-helpers";
@@ -18,6 +18,7 @@ async function askLinkTurn(llm: FakeLLM, page: Page, question: string): Promise<
   });
   await llm.send(page, question);
   await expect(page.getByText("Die Quelle:")).toBeVisible({ timeout: 30_000 });
+  await waitForTurnComplete(page);
 }
 
 test.beforeEach(async ({ page }) => {

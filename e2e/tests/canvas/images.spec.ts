@@ -37,14 +37,14 @@ test.describe("canvas image policy", () => {
     const decisionPut = page.waitForResponse(response => response.url().includes("/approved-images") && response.request().method() === "PUT");
     await canvasPanel(page).getByRole("button", { name: "Bild anzeigen" }).click();
     await expect(editorImage(page, "Campingsiegel")).toBeVisible();
-    expect(requests.urls).toEqual(["https://pics.example.com/siegel.png"]);
+    await expect.poll(() => requests.urls).toEqual(["https://pics.example.com/siegel.png"]);
 
     // the decision is stored with the conversation; load it fresh like its sidebar entry does
     const chatId = conversationIdFrom((await decisionPut).url());
     await openConversation(page, chatId);
 
     // the fresh load re-fetched the approved image: the reload really happened
-    expect(requests.urls).toEqual(["https://pics.example.com/siegel.png", "https://pics.example.com/siegel.png"]);
+    await expect.poll(() => requests.urls).toEqual(["https://pics.example.com/siegel.png", "https://pics.example.com/siegel.png"]);
     await expect(editorImage(page, "Campingsiegel")).toBeVisible();
     await expect(imagePlaceholder(page)).toHaveCount(0);
     await expect(canvasPanel(page).getByRole("button", { name: "Bild anzeigen" })).toHaveCount(0);

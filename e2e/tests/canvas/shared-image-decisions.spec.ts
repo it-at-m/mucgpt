@@ -44,7 +44,7 @@ test.describe("shared image decisions between chat and canvas", () => {
     await expect(messageImage(page, "assistant", "Beide")).toBeVisible();
     await expect.poll(() => requests.urls).toContain(IMAGE_URL);
 
-    await decisionPut;
+    expect((await decisionPut).ok()).toBe(true);
     await openConversation(page, getChatId());
     await expect(editorImage(page, "Beide")).toBeVisible();
     await expect(messageImage(page, "assistant", "Beide")).toBeVisible();
@@ -90,7 +90,7 @@ test.describe("shared image decisions between chat and canvas", () => {
     await expect(messageImagePlaceholder(page, "assistant")).toHaveCount(0);
     expect(requests.urls).toEqual([]);
 
-    await rejectionPut;
+    expect((await rejectionPut).ok()).toBe(true);
     await openConversation(page, getChatId());
     await expect(editorImage(page, "Beide")).toHaveCount(0);
     await expect(canvasEditor(page)).toContainText(`Beide (${IMAGE_URL})`);
@@ -111,7 +111,7 @@ test.describe("shared image decisions between chat and canvas", () => {
     await imagePlaceholder(page).getByRole("button", { name: "Bild anzeigen" }).click();
     await expect(editorImage(page, "Beide")).toBeVisible();
     await expect.poll(() => requests.urls).toEqual([IMAGE_URL]);
-    await approvalPut;
+    expect((await approvalPut).ok()).toBe(true);
 
     const getChatIdB = await captureConversationId(page);
     await newPlainChat(page);

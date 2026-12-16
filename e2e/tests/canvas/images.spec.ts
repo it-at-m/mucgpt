@@ -40,7 +40,9 @@ test.describe("canvas image policy", () => {
     await expect.poll(() => requests.urls).toEqual(["https://pics.example.com/siegel.png"]);
 
     // the decision is stored with the conversation; load it fresh like its sidebar entry does
-    const chatId = conversationIdFrom((await decisionPut).url());
+    const decisionResponse = await decisionPut;
+    expect(decisionResponse.ok()).toBe(true);
+    const chatId = conversationIdFrom(decisionResponse.url());
     await openConversation(page, chatId);
 
     // the fresh load re-fetched the approved image: the reload really happened
@@ -73,7 +75,9 @@ test.describe("canvas image policy", () => {
     expect(requests.urls).toEqual([]);
 
     // the decision is stored with the conversation; load it fresh like its sidebar entry does
-    const chatId = conversationIdFrom((await rejectionPut).url());
+    const rejectionResponse = await rejectionPut;
+    expect(rejectionResponse.ok()).toBe(true);
+    const chatId = conversationIdFrom(rejectionResponse.url());
     await openConversation(page, chatId);
 
     await expect(imagePlaceholder(page)).toHaveCount(0);

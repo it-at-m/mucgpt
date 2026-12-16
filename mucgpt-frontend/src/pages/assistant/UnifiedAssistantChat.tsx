@@ -178,21 +178,23 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     );
 
     //config
-    const [assistantConfig, setAssistantConfig] = useState<Assistant>({
-        title: "Titel",
-        description: "Beschreibung",
-        publish: false,
-        system_message: "",
-        creativity: "medium",
-        quick_prompts: [],
-        examples: [],
-        version: "0",
-        is_visible: true
+    const [{ assistantId: configAssistantId, config: assistantConfig }, setAssistantConfig] = useState<{ assistantId?: string; config: Assistant }>({
+        config: {
+            title: "Titel",
+            description: "Beschreibung",
+            publish: false,
+            system_message: "",
+            creativity: "medium",
+            quick_prompts: [],
+            examples: [],
+            version: "0",
+            is_visible: true
+        }
     });
     const isAssistantUnavailable = assistantConfig.state === "pending_legal_review" || assistantConfig.state === "inactive";
     const canChat = !historyReadOnly && !isLegacyAssistant && !isAssistantUnavailable;
-    // Until the assistant has loaded, all flags are false: a new chat optimistically stays with the assistant.
-    const canStartNewChat = canChat && !noAccess;
+    // A previous assistant's state must not determine eligibility while the current one loads.
+    const canStartNewChat = !historyReadOnly && !isLegacyAssistant && !noAccess && (configAssistantId !== assistant_id || !isAssistantUnavailable);
     const canEdit =
         strategy.canEdit &&
         !isAssistantMissing &&
@@ -414,7 +416,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                 }
                             }
 
-                            setAssistantConfig(assistant);
+                            setAssistantConfig({ assistantId: assistant_id, config: assistant });
                             dispatch({ type: "SET_SYSTEM_PROMPT", payload: assistant.system_message });
                             dispatch({ type: "SET_CREATIVITY", payload: assistant.creativity });
                             setFollowUpActions(assistant.quick_prompts || []);
@@ -469,7 +471,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                     const assistant = mapCommunitySnapshotToAssistant(snapshot);
                                     setIsAccessRevoked(true);
                                     configMissing = true;
-                                    setAssistantConfig(assistant);
+                                    setAssistantConfig({ assistantId: assistant_id, config: assistant });
                                     dispatch({ type: "SET_SYSTEM_PROMPT", payload: assistant.system_message });
                                     dispatch({ type: "SET_CREATIVITY", payload: assistant.creativity });
                                     setFollowUpActions([]);
@@ -872,7 +874,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             } catch (snapshotError) {
                 console.error("Error updating community assistant snapshot:", snapshotError);
             }
-            setAssistantConfig(subscribedAssistant);
+            setAssistantConfig({ assistantId: assistant_id, config: subscribedAssistant });
             dispatch({ type: "SET_SYSTEM_PROMPT", payload: subscribedAssistant.system_message });
             dispatch({ type: "SET_CREATIVITY", payload: subscribedAssistant.creativity });
             setFollowUpActions(subscribedAssistant.quick_prompts || []);

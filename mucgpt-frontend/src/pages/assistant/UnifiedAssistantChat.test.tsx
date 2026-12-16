@@ -103,6 +103,32 @@ it("starts a new chat with the current assistant while it can still be used", as
     expect(visitedLocations.every(location => location.startsWith("/assistant/a1"))).toBe(true);
 });
 
+it.each(["inactive", "pending_legal_review"] as const)(
+    "starts a chat with the new assistant while loading, then respects its resolved %s state",
+    async state => {
+        let resolveAssistant!: (assistant: Assistant) => void;
+        const nextAssistant = new Promise<Assistant>(resolve => {
+            resolveAssistant = resolve;
+        });
+        const strategy: AssistantStrategy = {
+            ...strategyLoading({ ...ASSISTANT, state }),
+            loadAssistantConfig: async id => (id === "a1" ? { ...ASSISTANT, state } : nextAssistant)
+        };
+
+        renderAssistantChat(strategy);
+        expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+        act(() => navigateTo("/assistant/a2"));
+
+        await clickNewChat();
+        await waitFor(() => expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a2\?new=\d+$/)));
+
+        await act(async () => resolveAssistant({ ...ASSISTANT, title: "Anderer Assistent", state }));
+        expect(await screen.findByRole("heading", { name: "Anderer Assistent" })).toBeInTheDocument();
+        await clickNewChat();
+        await waitFor(() => expect(visitedLocations.at(-1)).toMatch(/^\/chat\?new=\d+$/));
+    }
+);
+
 it("clears denied access when navigating to a different assistant", async () => {
     vi.mocked(getUserSubscriptionsApi).mockResolvedValue([{ id: "a2" } as Awaited<ReturnType<typeof getUserSubscriptionsApi>>[number]]);
     vi.spyOn(CommunityAssistantStorageService.prototype, "getAssistantConfig").mockResolvedValue(undefined);

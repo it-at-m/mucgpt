@@ -205,14 +205,24 @@ const McpTools = () => {
         if (error) return statusBar(error.startsWith("admin.mcp_tools.") ? t(error) : error, "error");
         if (reconciliation?.phase === "choose") {
             if (!source) {
-                return statusBar(t("admin.mcp_tools.source_missing"), "warning", <Button onClick={() => setReconciliation(null)}>{t("common.cancel")}</Button>);
+                return statusBar(
+                    t("admin.mcp_tools.source_missing"),
+                    "warning",
+                    <Button onClick={() => setReconciliation(null)} disabled={isLoading}>
+                        {t("common.cancel")}
+                    </Button>
+                );
             }
             return statusBar(
                 t("admin.mcp_tools.reconciled"),
                 "warning",
                 <>
-                    <Button onClick={useServerSelection}>{t("admin.mcp_tools.use_server")}</Button>
-                    <Button onClick={reapplySubmitted}>{t("admin.mcp_tools.reapply")}</Button>
+                    <Button onClick={useServerSelection} disabled={isLoading}>
+                        {t("admin.mcp_tools.use_server")}
+                    </Button>
+                    <Button onClick={reapplySubmitted} disabled={isLoading}>
+                        {t("admin.mcp_tools.reapply")}
+                    </Button>
                 </>
             );
         }

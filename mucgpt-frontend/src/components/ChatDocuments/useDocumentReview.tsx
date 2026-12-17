@@ -226,12 +226,6 @@ const useFluentDialogStyles = makeStyles({
     toolbarSearch: {
         backgroundColor: tokens.colorNeutralBackground1
     },
-    // Fluent Dropdown ships minWidth: 250px; the picker must stay narrower than that in the toolbar.
-    searchCategory: {
-        minWidth: 0,
-        width: "10rem",
-        maxWidth: "100%"
-    },
     sidebarCountBadge: {
         backgroundColor: tokens.colorNeutralBackground3,
         color: tokens.colorNeutralForeground2,
@@ -1533,17 +1527,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         {searchMatches.length > 0 && (
                                                             <>
                                                                 <Dropdown
-                                                                    className={dialogStyles.searchCategory}
                                                                     aria-label={t("document_library.review_redact_category_aria")}
                                                                     value={searchRedactCategoryLabel}
                                                                     selectedOptions={[searchRedactCategory]}
                                                                     onOptionSelect={handleSearchRedactCategoryChange}
                                                                     disabled={busy}
-                                                                    button={{
-                                                                        children: (
-                                                                            <span className={styles.searchCategoryValue}>{searchRedactCategoryLabel}</span>
-                                                                        )
-                                                                    }}
                                                                 >
                                                                     <Option value="" text={t("document_library.review_redacted_chip")}>
                                                                         {t("document_library.review_redacted_chip")}

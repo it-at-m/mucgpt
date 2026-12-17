@@ -113,7 +113,7 @@ export const documentLibraryTranslations = {
         review_confirm: "Dokument für Chats freigeben",
         review_later: "Später prüfen",
         review_keep_reviewing: "Weiter prüfen",
-        review_discard_confirm: "Verwerfen",
+        review_discard_confirm: "Änderungen verwerfen",
         review_defer_title: "Prüfung unterbrechen?",
         review_defer_message:
             "Deinen Text und deine Schwärzungen als Entwurf speichern oder die Änderungen verwerfen? Ein Entwurf bleibt in „Meine Dokumente“ als „Prüfung fortsetzen“ und ist noch nicht für Chats freigegeben. Bereits angenommene Stellen werden beim Fortsetzen erneut zur Prüfung angezeigt.",
@@ -307,7 +307,7 @@ export const documentLibraryTranslations = {
         review_confirm: "Make available",
         review_later: "Review later",
         review_keep_reviewing: "Keep reviewing",
-        review_discard_confirm: "Discard",
+        review_discard_confirm: "Discard changes",
         review_defer_title: "Pause the review?",
         review_defer_message:
             "Save your text and redactions as a draft, or discard the changes? A draft stays in “My documents” as “Resume review” and is not yet available for chats. Previously accepted passages are shown for review again when you resume.",
@@ -501,7 +501,7 @@ export const documentLibraryTranslations = {
         review_confirm: "Freigeben",
         review_later: "Später prüfen",
         review_keep_reviewing: "Weiter prüfen",
-        review_discard_confirm: "Verwerfen",
+        review_discard_confirm: "Änderungen verwerfen",
         review_defer_title: "Prüfung unterbrechen?",
         review_defer_message:
             "Deinen Text und deine Schwärzungen als Entwurf speichern oder die Änderungen verwerfen? Ein Entwurf bleibt in „Meine Dokumente“ als „Prüfung fortsetzen“ und ko no ned in Chats verwendet werden. Bereits angenommene Stelln werden beim Fortsetzen erneut zur Prüfung angezeigt.",
@@ -695,7 +695,7 @@ export const documentLibraryTranslations = {
         review_confirm: "Publier",
         review_later: "Vérifier plus tard",
         review_keep_reviewing: "Continuer la vérification",
-        review_discard_confirm: "Abandonner",
+        review_discard_confirm: "Abandonner les modifications",
         review_defer_title: "Interrompre la vérification ?",
         review_defer_message:
             "Enregistrer votre texte et vos occultations comme brouillon, ou abandonner les modifications ? Un brouillon reste dans « Mes documents » comme « Reprendre la vérification » et n'est pas encore disponible dans les chats. Les passages déjà acceptés sont de nouveau proposés à la vérification à la reprise.",

@@ -43,6 +43,10 @@ export type AssistantSwitcherSelection = { kind: "free" } | { kind: "assistant";
 
 interface Props {
     selection: AssistantSwitcherSelection;
+    /** In a chat with messages every pick starts a new chat and the old one stays in the history; the one-time hint is for empty chats only. */
+    hasMessages?: boolean;
+    /** False when no new chat can start with the current selection, e.g. a deleted assistant or one without access. */
+    canStartWithSelection?: boolean;
 }
 
 interface SwitcherOption {
@@ -104,8 +108,8 @@ const OPTION_ICONS = {
     discover: <CompassNorthwest20Regular />
 } as const;
 
-/** Lets the user choose free chat or an assistant for an empty chat; the chat header shows it as its title. */
-export const AssistantSwitcher = ({ selection }: Props) => {
+/** Lets the user choose free chat or an assistant for a new chat; an empty chat shows it as its title, a chat with messages in front of the title. */
+export const AssistantSwitcher = ({ selection, hasMessages = false, canStartWithSelection = true }: Props) => {
     const { t } = useTranslation();
     const classes = useStyles();
     const navigate = useNavigate();
@@ -116,7 +120,9 @@ export const AssistantSwitcher = ({ selection }: Props) => {
     const [triggerElement, setTriggerElement] = useState<HTMLButtonElement | null>(null);
     const [hintVisible, setHintVisible] = useState(false);
     const { dismissed: hintDismissed, dismiss: dismissHint } = useAssistantSwitcherHintDismissal();
-    const showHint = selection.kind === "free" && !hintDismissed;
+    const showHint = selection.kind === "free" && !hasMessages && !hintDismissed;
+    const restartsSelection = hasMessages && canStartWithSelection;
+    const description = t(hasMessages ? "chat_header.new_chat_description" : "chat_header.switch_description");
     const hintHighlighted = showHint && hintVisible;
 
     // A record marks a shortcut opening even when there was no focusable origin; null means no restoration is needed.
@@ -135,7 +141,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
         if (origin) (origin.element?.isConnected ? origin.element : triggerElement)?.focus();
     }, [open, triggerElement]);
 
-    // Only mounted while the chat is empty; shortcuts are unavailable on mobile layouts.
+    // Shortcuts are unavailable on mobile layouts.
     useKeyboardShortcut(
         KEYBOARD_SHORTCUTS.assistantSwitcher,
         () => {
@@ -166,7 +172,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
             goTo(option.linkTo);
             return;
         }
-        if (option.key === selectedKey) {
+        if (option.key === selectedKey && !restartsSelection) {
             setOpen(false);
             return;
         }
@@ -175,11 +181,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
 
     const trigger = (
         <Tooltip
-            content={
-                isMobile
-                    ? t("chat_header.switch_description")
-                    : `${t("chat_header.switch_description")} (${formatKeyboardShortcut(KEYBOARD_SHORTCUTS.assistantSwitcher, t)})`
-            }
+            content={isMobile ? description : `${description} (${formatKeyboardShortcut(KEYBOARD_SHORTCUTS.assistantSwitcher, t)})`}
             relationship="description"
             positioning="below"
         >
@@ -224,7 +226,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
                     </DrawerHeader>
                     <DrawerBody className={classes.sheetBody}>
                         <AriaLiveAnnouncer>
-                            <SwitcherPanel selectedKey={selectedKey} onPick={pick} variant="sheet" />
+                            <SwitcherPanel selectedKey={selectedKey} restartsSelection={restartsSelection} onPick={pick} variant="sheet" />
                         </AriaLiveAnnouncer>
                     </DrawerBody>
                 </OverlayDrawer>
@@ -239,7 +241,7 @@ export const AssistantSwitcher = ({ selection }: Props) => {
                 <PopoverTrigger>{trigger}</PopoverTrigger>
                 <PopoverSurface className={mergeClasses(classes.surface, styles.surface)} aria-label={t("chat_header.picker_label")}>
                     <AriaLiveAnnouncer>
-                        <SwitcherPanel selectedKey={selectedKey} onPick={pick} variant="popover" />
+                        <SwitcherPanel selectedKey={selectedKey} restartsSelection={restartsSelection} onPick={pick} variant="popover" />
                     </AriaLiveAnnouncer>
                 </PopoverSurface>
             </Popover>
@@ -250,11 +252,12 @@ export const AssistantSwitcher = ({ selection }: Props) => {
 
 interface PanelProps {
     selectedKey: string;
+    restartsSelection: boolean;
     onPick: (option: SwitcherOption) => void;
     variant: "popover" | "sheet";
 }
 
-const SwitcherPanel = ({ selectedKey, onPick, variant }: PanelProps) => {
+const SwitcherPanel = ({ selectedKey, restartsSelection, onPick, variant }: PanelProps) => {
     const { t } = useTranslation();
     const { announce } = useAnnounce();
     const { status, recent, own, subscribed } = useAssistantPickerData();
@@ -362,6 +365,13 @@ const SwitcherPanel = ({ selectedKey, onPick, variant }: PanelProps) => {
                     {OPTION_ICONS[option.kind]}
                 </span>
                 <span className={styles.optionTitle}>{option.title}</span>
+                {/* The space separates the note from the title in the option's accessible name; the flex row does not render it. */}
+                {isSelected && restartsSelection && (
+                    <>
+                        {" "}
+                        <span className={styles.optionNote}>{t("chat_header.restart_selection")}</span>
+                    </>
+                )}
                 <span className={option.kind === "discover" ? styles.optionIcon : styles.optionCheckmark} aria-hidden>
                     {option.kind === "discover" ? <ArrowRight20Regular /> : isSelected && <Checkmark20Regular />}
                 </span>

@@ -1315,11 +1315,12 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
     const layout = useMemo(() => {
         const assistantTitle = isAssistantMissing ? t("components.assistant_chat.assistant_not_found") : assistantConfig.title;
-        // Read-only chats belong to an assistant that can no longer be chosen, so they offer no switcher.
-        const emptyChatHeader = historyReadOnly ? (
-            assistantTitle
-        ) : (
-            <AssistantSwitcher selection={{ kind: "assistant", id: assistant_id, title: assistantTitle }} />
+        const switcher = (
+            <AssistantSwitcher
+                selection={{ kind: "assistant", id: assistant_id, title: assistantTitle }}
+                hasMessages={Boolean(lastQuestion)}
+                canStartWithSelection={canStartNewChat}
+            />
         );
 
         return (
@@ -1339,8 +1340,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         answers={answerList}
                         input={inputComponent}
                         showStarterPrompts={!lastQuestion}
-                        header={lastQuestion ? activeChatName || t("components.history.unnamed_chat") : emptyChatHeader}
-                        headerAssistant={lastQuestion ? assistantTitle : undefined}
+                        header={lastQuestion ? activeChatName || t("components.history.unnamed_chat") : switcher}
+                        headerSwitcher={lastQuestion ? switcher : undefined}
                         headerExtra={
                             !isAssistantMissing && assistantConfig.info_link ? (
                                 <AssistantInfoLinkButton href={assistantConfig.info_link} assistantName={assistantConfig.title} />
@@ -1385,6 +1386,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         lastQuestion,
         isLegacyAssistant,
         canChat,
+        canStartNewChat,
         t,
         canEdit,
         assistant_id,

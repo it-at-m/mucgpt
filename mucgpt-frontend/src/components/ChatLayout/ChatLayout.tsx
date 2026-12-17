@@ -1,7 +1,6 @@
 import { ReactNode, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@fluentui/react-components";
-import { ArrowDown24Regular, Bot20Regular } from "@fluentui/react-icons";
-import { useTranslation } from "react-i18next";
+import { ArrowDown24Regular } from "@fluentui/react-icons";
 
 import styles from "./ChatLayout.module.css";
 import { SafeMarkdown } from "../MarkdownRenderer/SafeMarkdown";
@@ -15,8 +14,8 @@ interface Props {
     showStarterPrompts: boolean;
     /** The chat title, or a control such as the assistant switcher while the chat is empty. */
     header: ReactNode;
-    /** Names the chat's assistant: in front of the title like a breadcrumb, in place of it on phones. */
-    headerAssistant?: string;
+    /** The assistant switcher of a chat with messages: in front of the title like a breadcrumb, in place of it on phones. */
+    headerSwitcher?: ReactNode;
     welcomeMessage?: string;
     header_as_markdown: boolean;
     messages_description: string;
@@ -34,7 +33,7 @@ export const ChatLayout = ({
     input,
     showStarterPrompts,
     header,
-    headerAssistant,
+    headerSwitcher,
     welcomeMessage,
     header_as_markdown,
     messages_description,
@@ -44,7 +43,6 @@ export const ChatLayout = ({
     actions,
     showDisclaimer = true
 }: Props) => {
-    const { t } = useTranslation();
     const chatInputRef = useRef<HTMLDivElement | null>(null);
     const chatMessagesRef = useRef<HTMLUListElement | null>(null);
     const [chatInputHeight, setChatInputHeight] = useState(0);
@@ -162,13 +160,9 @@ export const ChatLayout = ({
         <div className={styles.container} data-info-open={infoDrawerOpen ?? false} style={containerStyle}>
             <header className={styles.headerBar}>
                 <div className={styles.leftGroup}>
-                    {headerAssistant && (
+                    {headerSwitcher && (
                         <>
-                            <span className={styles.headerAssistant}>
-                                <Bot20Regular className={styles.headerAssistantIcon} aria-hidden />
-                                <span className={styles.visuallyHidden}>{t("chat_header.assistant_prefix")} </span>
-                                <span className={styles.headerAssistantName}>{headerAssistant}</span>
-                            </span>
+                            <span className={styles.headerSwitcher}>{headerSwitcher}</span>
                             {headerExtra}
                             <span className={styles.headerSeparator} aria-hidden>
                                 /
@@ -184,7 +178,7 @@ export const ChatLayout = ({
                             header
                         )}
                     </h1>
-                    {!headerAssistant && headerExtra}
+                    {!headerSwitcher && headerExtra}
                 </div>
 
                 <div className={styles.controlsContainer}>{actions}</div>

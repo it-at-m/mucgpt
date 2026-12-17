@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ComponentProps } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,11 +49,11 @@ const CurrentLocation = () => {
     return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
 };
 
-const renderSwitcher = (selection: AssistantSwitcherSelection = { kind: "free" }) =>
+const renderSwitcher = (selection: AssistantSwitcherSelection = { kind: "free" }, props: Omit<ComponentProps<typeof AssistantSwitcher>, "selection"> = {}) =>
     render(
         <MemoryRouter initialEntries={["/chat"]}>
             <h1>
-                <AssistantSwitcher selection={selection} />
+                <AssistantSwitcher selection={selection} {...props} />
             </h1>
             <Routes>
                 <Route path="*" element={<CurrentLocation />} />
@@ -200,6 +201,40 @@ describe("AssistantSwitcher", () => {
         await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
     });
 
+    it("starts a new chat with the current selection in a chat with messages and says so in the option", async () => {
+        renderSwitcher({ kind: "free" }, { hasMessages: true });
+        await openSwitcher();
+
+        const current = screen.getByRole("option", { name: "chat_header.free_chat chat_header.restart_selection" });
+        expect(current).toHaveAttribute("aria-selected", "true");
+        expect(screen.getByRole("option", { name: "Notizen" })).toBeInTheDocument();
+
+        await userEvent.click(current);
+
+        expect(location()).toMatch(/^\/chat\?new=\d+$/);
+    });
+
+    it("only closes on the current assistant when no new chat can start with it", async () => {
+        renderSwitcher({ kind: "assistant", id: "local-notes", title: "Notizen" }, { hasMessages: true, canStartWithSelection: false });
+        await openSwitcher("Notizen");
+
+        const current = screen.getByRole("option", { name: "Notizen" });
+        expect(current).not.toHaveTextContent("chat_header.restart_selection");
+
+        await userEvent.click(current);
+
+        expect(location()).toBe("/chat");
+        await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    });
+
+    it("describes the trigger as starting a new chat in a chat with messages", async () => {
+        renderSwitcher({ kind: "free" }, { hasMessages: true });
+
+        await userEvent.hover(screen.getByRole("button", { name: "chat_header.free_chat" }));
+
+        expect(await screen.findByRole("tooltip")).toHaveTextContent("chat_header.new_chat_description");
+    });
+
     it("moves through the options with the arrow keys and picks with Enter", async () => {
         renderSwitcher();
         await openSwitcher();
@@ -269,9 +304,11 @@ describe("AssistantSwitcher", () => {
 describe("AssistantSwitcher keyboard shortcut", () => {
     const SHORTCUT = "{Control>}{Shift>}[Space]{/Shift}{/Control}";
 
-    const renderEmptyChat = (switcherShown = true) => (
+    const renderEmptyChat = () => (
         <MemoryRouter initialEntries={["/chat"]}>
-            <h1>{switcherShown ? <AssistantSwitcher selection={{ kind: "free" }} /> : "Chat"}</h1>
+            <h1>
+                <AssistantSwitcher selection={{ kind: "free" }} />
+            </h1>
             <textarea aria-label="composer" />
         </MemoryRouter>
     );
@@ -330,14 +367,22 @@ describe("AssistantSwitcher keyboard shortcut", () => {
         await waitFor(() => expect(screen.getByRole("button", { name: "chat_header.free_chat" })).toHaveFocus());
     });
 
-    it("does nothing once the chat has started and the header no longer offers the switcher", async () => {
-        const { rerender } = render(renderEmptyChat());
-        rerender(renderEmptyChat(false));
+    it("opens the switcher in a chat with messages, without the one-time hint", async () => {
+        localStorage.removeItem("ASSISTANT_SWITCHER_HINT_SEEN");
+        render(
+            <MemoryRouter initialEntries={["/chat"]}>
+                <AssistantSwitcher selection={{ kind: "free" }} hasMessages />
+                <h1>Projektplanung</h1>
+                <textarea aria-label="composer" />
+            </MemoryRouter>
+        );
+        expect(screen.queryByRole("button", { name: "chat_header.hint.got_it" })).not.toBeInTheDocument();
         await userEvent.click(screen.getByRole("textbox", { name: "composer" }));
 
         await userEvent.keyboard(SHORTCUT);
 
-        expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+        expect(await screen.findByRole("listbox")).toBeInTheDocument();
+        expect(localStorage.getItem("ASSISTANT_SWITCHER_HINT_SEEN")).toBeNull();
     });
 
     it("ignores the shortcut on the phone layout", async () => {

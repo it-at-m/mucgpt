@@ -95,6 +95,15 @@
     white-space: nowrap;
 }
 
+/* Says what picking the current selection does in a chat with messages. */
+.optionNote {
+    flex-shrink: 0;
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    font-weight: var(--fontWeightRegular);
+    line-height: var(--lineHeightBase200);
+}
+
 .optionCheckmark {
     display: inline-flex;
     flex-shrink: 0;

@@ -169,7 +169,9 @@ it("preserves restricted saved names during unrelated edits and provides an expl
 
     await userEvent.click(screen.getByRole("checkbox", { name: "read" }));
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeEnabled();
-    expect(screen.getByRole("combobox", { name: "admin.mcp_tools.source" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "admin.mcp_tools.source" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("combobox", { name: "admin.mcp_tools.source" }));
+    expect(screen.getByRole("option", { name: "knowledge (other)" })).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.discard" }));
     expect(screen.getByRole("checkbox", { name: "read" })).toBeChecked();
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled();
@@ -377,6 +379,34 @@ it("keeps the other groups of a split server when one group is saved", async () 
     // The refresh after saving must not jump back to the server's first group.
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "notes" })).toBeEnabled());
     expect(screen.getByRole("checkbox", { name: "notes" })).not.toBeChecked();
+});
+
+it("preserves a source-wide draft across groups and blocks other sources until it is saved", async () => {
+    const initial = splitSource({ admin_allowed_tools: ["search"] });
+    const other = source({ id: "records", group: "records", tools: [tool("export", "records")] });
+    vi.mocked(getAdminMcpSourcesApi)
+        .mockResolvedValueOnce(response(initial, other))
+        .mockResolvedValueOnce(response(splitSource({ admin_allowed_tools: ["notes"] }), other));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "search" }));
+    const selector = screen.getByRole("combobox", { name: "admin.mcp_tools.source" });
+    expect(selector).toBeEnabled();
+    await userEvent.click(selector);
+    expect(await screen.findByRole("option", { name: "records" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByRole("option", { name: "records" }));
+    expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("option", { name: "Personal" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "notes" }));
+    await chooseGroup("Knowledge");
+    expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
+    expect(updateAdminMcpSourceToolsApi).not.toHaveBeenCalled();
+
+    await saveAndConfirm();
+    expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledExactlyOnceWith("knowledge", { allowed_tools: ["notes"] });
+    await waitFor(() => expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled());
+    await chooseGroup("records");
+    expect(screen.getByRole("checkbox", { name: "export" })).toBeInTheDocument();
 });
 
 it("sends nothing before the changes are confirmed and keeps the draft when the dialog is cancelled", async () => {

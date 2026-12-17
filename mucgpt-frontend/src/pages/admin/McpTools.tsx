@@ -137,9 +137,11 @@ const McpTools = () => {
     const setAllowed = (names: string[], allowed: boolean) => setDraft(current => sorted(allowed ? [...current, ...names] : without(current, names)));
     const chooseGroup = (key: string | undefined) => {
         const next = groups.find(item => item.key === key);
-        if (!next || dirty || reconciliation) return;
+        if (!next || reconciliation || (dirty && next.sourceId !== source?.id)) return;
         setSelectedKey(next.key);
-        applySource(sources.find(item => item.id === next.sourceId));
+        if (next.sourceId !== source?.id) {
+            applySource(sources.find(item => item.id === next.sourceId));
+        }
         setError(null);
     };
     const discardDraft = () => setDraft(baseline);
@@ -288,10 +290,10 @@ const McpTools = () => {
                             value={selectedGroup?.label ?? ""}
                             selectedOptions={selectedGroup ? [selectedGroup.key] : []}
                             onOptionSelect={(_, data) => chooseGroup(data.optionValue)}
-                            disabled={dirty || isLoading || isSaving || reconciliation !== null}
+                            disabled={isLoading || isSaving || reconciliation !== null}
                         >
                             {groups.map(item => (
-                                <Option key={item.key} value={item.key}>
+                                <Option key={item.key} value={item.key} disabled={dirty && item.sourceId !== source?.id}>
                                     {item.label}
                                 </Option>
                             ))}

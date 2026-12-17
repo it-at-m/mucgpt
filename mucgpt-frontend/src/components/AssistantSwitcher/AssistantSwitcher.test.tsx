@@ -13,7 +13,10 @@ vi.mock("react-i18next", () => {
 });
 
 const pickerData = vi.hoisted(() => ({ current: undefined as unknown as AssistantPickerData }));
-vi.mock("../../hooks/useAssistantPickerData", () => ({ useAssistantPickerData: () => pickerData.current }));
+vi.mock("../../hooks/useAssistantPickerData", async importOriginal => ({
+    ...(await importOriginal<typeof import("../../hooks/useAssistantPickerData")>()),
+    useAssistantPickerData: () => pickerData.current
+}));
 
 const ROUTES: Record<PickerAssistantSource, string> = {
     local: "/assistant",
@@ -260,5 +263,133 @@ describe("AssistantSwitcher", () => {
 
         expect(optionNames(listbox)).toEqual(["chat_header.free_chat", DISCOVER]);
         expect(within(listbox).getByRole("option", { name: "chat_header.load_error" })).toHaveAttribute("aria-disabled", "true");
+    });
+});
+
+describe("AssistantSwitcher keyboard shortcut", () => {
+    const SHORTCUT = "{Control>}{Shift>}[Space]{/Shift}{/Control}";
+
+    const renderEmptyChat = (switcherShown = true) => (
+        <MemoryRouter initialEntries={["/chat"]}>
+            <h1>{switcherShown ? <AssistantSwitcher selection={{ kind: "free" }} /> : "Chat"}</h1>
+            <textarea aria-label="composer" />
+        </MemoryRouter>
+    );
+
+    it("announces the shortcut on the trigger", () => {
+        renderSwitcher();
+
+        expect(screen.getByRole("button", { name: "chat_header.free_chat" })).toHaveAttribute("aria-keyshortcuts", "Control+Shift+Space");
+    });
+
+    it("opens the switcher from the composer with a focused search", async () => {
+        render(renderEmptyChat());
+        await userEvent.click(screen.getByRole("textbox", { name: "composer" }));
+
+        await userEvent.keyboard(SHORTCUT);
+
+        expect(await screen.findByRole("listbox")).toBeInTheDocument();
+        expect(screen.getByRole("combobox", { name: "chat_header.search_placeholder" })).toHaveFocus();
+        expect(screen.getByRole("textbox", { name: "composer" })).toHaveValue("");
+    });
+
+    it("returns to the composer after closing with Escape", async () => {
+        render(renderEmptyChat());
+        await userEvent.click(screen.getByRole("textbox", { name: "composer" }));
+        await userEvent.keyboard(SHORTCUT);
+        await screen.findByRole("listbox");
+
+        await userEvent.keyboard("{Escape}");
+
+        await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+        expect(screen.getByRole("textbox", { name: "composer" })).toHaveFocus();
+    });
+
+    it("returns to the switcher trigger when the shortcut dismissed its focused hint", async () => {
+        localStorage.removeItem("ASSISTANT_SWITCHER_HINT_SEEN");
+        render(renderEmptyChat());
+        const hintButton = await screen.findByRole("button", { name: "chat_header.hint.got_it" });
+        hintButton.focus();
+
+        await userEvent.keyboard(SHORTCUT);
+        await screen.findByRole("listbox");
+        expect(hintButton).not.toBeInTheDocument();
+        await userEvent.keyboard("{Escape}");
+
+        await waitFor(() => expect(screen.getByRole("button", { name: "chat_header.free_chat" })).toHaveFocus());
+    });
+
+    it("uses the trigger when the shortcut starts without a focused control", async () => {
+        render(renderEmptyChat());
+        expect(document.body).toHaveFocus();
+
+        await userEvent.keyboard(SHORTCUT);
+        await screen.findByRole("listbox");
+        await userEvent.keyboard("{Escape}");
+
+        await waitFor(() => expect(screen.getByRole("button", { name: "chat_header.free_chat" })).toHaveFocus());
+    });
+
+    it("does nothing once the chat has started and the header no longer offers the switcher", async () => {
+        const { rerender } = render(renderEmptyChat());
+        rerender(renderEmptyChat(false));
+        await userEvent.click(screen.getByRole("textbox", { name: "composer" }));
+
+        await userEvent.keyboard(SHORTCUT);
+
+        expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+
+    it("ignores the shortcut on the phone layout", async () => {
+        const matchMedia = vi
+            .spyOn(window, "matchMedia")
+            .mockImplementation(
+                query => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList
+            );
+        try {
+            render(renderEmptyChat());
+
+            await userEvent.keyboard(SHORTCUT);
+
+            expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "chat_header.free_chat" })).not.toHaveAttribute("aria-keyshortcuts");
+        } finally {
+            matchMedia.mockRestore();
+        }
+    });
+
+    it("leaves the keyboard to an open modal dialog", async () => {
+        render(
+            <>
+                {renderEmptyChat()}
+                <div role="dialog" aria-modal="true" aria-label="settings">
+                    <input aria-label="setting" />
+                </div>
+            </>
+        );
+        await userEvent.click(screen.getByRole("textbox", { name: "setting" }));
+
+        await userEvent.keyboard(SHORTCUT);
+
+        expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+
+    it("needs exactly Ctrl and Shift", async () => {
+        render(renderEmptyChat());
+        await userEvent.click(screen.getByRole("textbox", { name: "composer" }));
+
+        await userEvent.keyboard("{Control>}[Space]{/Control}{Shift>}[Space]{/Shift}{Control>}{Shift>}{Alt>}[Space]{/Alt}{/Shift}{/Control}");
+
+        expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+
+    it("dismisses the one-time hint like opening the switcher with a click", async () => {
+        localStorage.removeItem("ASSISTANT_SWITCHER_HINT_SEEN");
+        render(renderEmptyChat());
+
+        await userEvent.keyboard(SHORTCUT);
+
+        expect(await screen.findByRole("listbox")).toBeInTheDocument();
+        expect(localStorage.getItem("ASSISTANT_SWITCHER_HINT_SEEN")).toBe("true");
     });
 });

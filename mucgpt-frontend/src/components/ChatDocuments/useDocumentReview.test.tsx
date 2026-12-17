@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -234,6 +235,99 @@ it("supports always-visible search and bulk redaction of custom terms like names
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
     await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenCalledWith("review-1", "revision-1", "Herr [REDACTED] wohnt hier. Gruß [REDACTED]."));
     await waitFor(() => expect(confirmDocumentReviewApi).toHaveBeenCalledWith("review-1", "revision-2"));
+});
+
+const nameSearchSnapshot: DocumentReviewSnapshot = {
+    ...snapshot,
+    text: "Herr Max Mustermann wohnt hier. Gruß Max Mustermann.",
+    original_text: "Herr Max Mustermann wohnt hier. Gruß Max Mustermann.",
+    occurrences: []
+};
+
+it("redacts all search matches on Enter and refocuses the emptied search input", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(editor).toHaveTextContent("Herr [REDACTED] Mustermann wohnt hier. Gruß [REDACTED] Mustermann.");
+    expect(searchInput).toHaveValue("");
+    expect(document.activeElement).toBe(searchInput);
+});
+
+it("redacts search matches with the selected placeholder category and resets it to the generic marker", async () => {
+    const user = userEvent.setup();
+    const savedText = "Herr [REDACTED: EMAIL] [REDACTED] wohnt hier. Gruß [REDACTED: EMAIL] [REDACTED].";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValueOnce({
+        ...nameSearchSnapshot,
+        text: savedText,
+        revision: "revision-2",
+        edited: true
+    });
+    vi.mocked(confirmDocumentReviewApi).mockResolvedValueOnce({ id: "review-1" } as DocumentMetadata);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+
+    await user.click(screen.getByRole("combobox", { name: "document_library.review_redact_category_aria" }));
+    await user.click(screen.getByRole("option", { name: "email" }));
+
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(editor).toHaveTextContent("Herr [REDACTED: EMAIL] Mustermann wohnt hier. Gruß [REDACTED: EMAIL] Mustermann.");
+
+    // The picker resets to the generic marker after each redaction
+    fireEvent.change(searchInput, { target: { value: "Mustermann" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    expect(editor).toHaveTextContent(savedText);
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+    await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenCalledWith("review-1", "revision-1", savedText));
+});
+
+it("steps through search matches with ArrowDown and ArrowUp including wrap-around", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = await screen.findByPlaceholderText("document_library.review_search_placeholder");
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+
+    const match = (index: number) => document.querySelector<HTMLElement>(`[data-search-match="${index}"]`)!;
+    expect(match(0)).toHaveAttribute("aria-current", "location");
+
+    fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+    expect(match(1)).toHaveAttribute("aria-current", "location");
+    expect(match(0)).not.toHaveAttribute("aria-current");
+
+    fireEvent.keyDown(searchInput, { key: "ArrowUp" });
+    expect(match(0)).toHaveAttribute("aria-current", "location");
+
+    fireEvent.keyDown(searchInput, { key: "ArrowUp" });
+    expect(match(1)).toHaveAttribute("aria-current", "location");
+});
+
+it("leaves no-match search queries untouched when pressing Enter", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.change(searchInput, { target: { value: "does-not-exist" } });
+
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    expect(editor.textContent).toBe(nameSearchSnapshot.text);
+    expect(searchInput).toHaveValue("does-not-exist");
 });
 
 it("restores the clicked generic redaction chip with its own original text", async () => {

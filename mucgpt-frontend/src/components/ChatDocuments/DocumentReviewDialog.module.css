@@ -140,6 +140,12 @@
     white-space: nowrap;
 }
 
+.searchCategory {
+    width: 100%;
+    min-width: 0;
+    max-width: 11rem;
+}
+
 .toolbarRight {
     display: flex;
     align-items: center;

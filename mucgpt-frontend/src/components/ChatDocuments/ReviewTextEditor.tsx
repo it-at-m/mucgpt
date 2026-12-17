@@ -270,10 +270,17 @@ function buildDecorations(doc: ProseMirrorNode, meta: DecorationMeta): Decoratio
         matches.forEach((match, index) => {
             const isCurrent = index === meta.activeSearchIndex;
             decorations.push(
-                Decoration.inline(match.from, match.to, {
-                    class: isCurrent ? `${styles.searchMatch} ${styles.searchMatchActive}` : styles.searchMatch,
-                    "data-search-match": String(index)
-                })
+                Decoration.inline(
+                    match.from,
+                    match.to,
+                    isCurrent
+                        ? {
+                              class: `${styles.searchMatch} ${styles.searchMatchActive}`,
+                              "data-search-match": String(index),
+                              "aria-current": "location"
+                          }
+                        : { class: styles.searchMatch, "data-search-match": String(index) }
+                )
             );
         });
     }

@@ -5,6 +5,8 @@ import {
     DialogBody,
     DialogContent,
     DialogSurface,
+    Dropdown,
+    Option,
     MessageBar,
     MessageBarActions,
     MessageBarBody,
@@ -48,7 +50,8 @@ import type {
     DocumentMetadata,
     DocumentReviewDecision,
     DocumentReviewSnapshot,
-    PendingDocumentReviewReference
+    PendingDocumentReviewReference,
+    SensitiveContentCategory
 } from "../../api/models";
 import { useConfigContext } from "../../context/ConfigContext";
 import { Badge } from "../../ui/Badge";
@@ -66,6 +69,7 @@ import {
     findTextMatches,
     getOccurrenceText,
     groupFindings,
+    redactionMarker,
     preserveAcceptedDecisions,
     preserveAcceptedDecisionsAfterEdit,
     shouldUseReviewEditorSeed,
@@ -152,6 +156,23 @@ type FloatingPopoverState =
     | { kind: "finding"; indices: number[]; rect: DOMRect }
     | { kind: "selection"; from: number; to: number; text: string; matchCount: number; rect: DOMRect }
     | { kind: "chip"; from: number; to: number; marker: string; originalText?: string; rect: DOMRect };
+
+const SEARCH_REDACTION_CATEGORIES: SensitiveContentCategory[] = [
+    "email",
+    "phone",
+    "iban",
+    "credit_card",
+    "tax_id",
+    "social_security_number",
+    "id_document_number",
+    "date_of_birth",
+    "private_key",
+    "access_token",
+    "jwt",
+    "connection_string",
+    "credential_assignment",
+    "high_entropy_secret"
+];
 
 // Griffel styles win cleanly over Fluent DialogSurface/DialogBody/DialogContent defaults without !important or .fui-* hacks.
 const useFluentDialogStyles = makeStyles({
@@ -285,6 +306,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const redoStackRef = useRef<ReviewUndoEntry[]>([]);
     const [searchQuery, setSearchQuery] = useState("");
     const [activeSearchIndex, setActiveSearchIndex] = useState(0);
+    const [searchRedactCategory, setSearchRedactCategory] = useState<SensitiveContentCategory | "">("");
     const [manualRedactions, setManualRedactions] = useState<ReviewEditorRedaction[]>([]);
     const [popover, setPopover] = useState<FloatingPopoverState | null>(null);
     const [popoverPos, setPopoverPos] = useState<{ top: number; left: number } | null>(null);
@@ -342,6 +364,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopover(null);
         setSearchQuery("");
         setActiveSearchIndex(0);
+        setSearchRedactCategory("");
         setManualRedactions([]);
         undoStackRef.current = [];
         redoStackRef.current = [];
@@ -723,17 +746,31 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopover(null);
     };
 
+    const handleSearchRedactCategoryChange = (_: unknown, data: { optionValue?: string }) => {
+        setSearchRedactCategory((data.optionValue ?? "") as SensitiveContentCategory | "");
+    };
+
     const handleRedactSearchAll = () => {
         if (busy) return;
         const needle = searchQuery.trim();
         if (!needle) return;
         editorRef.current?.closeHistoryGroup();
-        const count = editorRef.current?.redactAllMatches(needle) ?? 0;
+        const replacement = redactionMarker(searchRedactCategory ? [searchRedactCategory] : []);
+        const count = editorRef.current?.redactAllMatches(needle, replacement) ?? 0;
         if (count > 0) {
             setSearchQuery("");
             setActiveSearchIndex(0);
             setPopover(null);
+            setSearchRedactCategory("");
+            setSearchFocusRequest(request => request + 1);
         }
+    };
+
+    const stepSearchMatch = (direction: 1 | -1) => {
+        if (searchMatches.length === 0) return;
+        const nextIndex = (activeSearchIndex + direction + searchMatches.length) % searchMatches.length;
+        setActiveSearchIndex(nextIndex);
+        editorRef.current?.focusSearchMatch(nextIndex);
     };
 
     const classificationValidationOptions = {
@@ -1457,11 +1494,16 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                                 setPopover(null);
                                                             }}
                                                             onKeyDown={event => {
-                                                                if (event.key === "Enter" && searchMatches.length > 0) {
+                                                                if (searchMatches.length === 0) return;
+                                                                if (event.key === "Enter" && !busy) {
                                                                     event.preventDefault();
-                                                                    const nextIndex = (activeSearchIndex + 1) % searchMatches.length;
-                                                                    setActiveSearchIndex(nextIndex);
-                                                                    editorRef.current?.focusSearchMatch(nextIndex);
+                                                                    handleRedactSearchAll();
+                                                                } else if (event.key === "ArrowDown") {
+                                                                    event.preventDefault();
+                                                                    stepSearchMatch(1);
+                                                                } else if (event.key === "ArrowUp") {
+                                                                    event.preventDefault();
+                                                                    stepSearchMatch(-1);
                                                                 }
                                                             }}
                                                         />
@@ -1472,11 +1514,39 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                                 {t("document_library.review_search_matches", { count: searchMatches.length })}
                                                             </Caption1>
                                                             {searchMatches.length > 0 && (
-                                                                <Button size="small" appearance="primary" disabled={busy} onClick={handleRedactSearchAll}>
-                                                                    {searchMatches.length === 1
-                                                                        ? t("document_library.review_search_redact_one")
-                                                                        : t("document_library.review_search_redact_all", { count: searchMatches.length })}
-                                                                </Button>
+                                                                <>
+                                                                    <Dropdown
+                                                                        className={styles.searchCategory}
+                                                                        placeholder={t("document_library.review_redacted_chip")}
+                                                                        aria-label={t("document_library.review_redact_category_aria")}
+                                                                        value={
+                                                                            searchRedactCategory
+                                                                                ? t(`document_library.guardrails_category_${searchRedactCategory}`)
+                                                                                : ""
+                                                                        }
+                                                                        selectedOptions={searchRedactCategory ? [searchRedactCategory] : []}
+                                                                        onOptionSelect={handleSearchRedactCategoryChange}
+                                                                        disabled={busy}
+                                                                    >
+                                                                        <Option value="" text={t("document_library.review_redacted_chip")}>
+                                                                            {t("document_library.review_redacted_chip")}
+                                                                        </Option>
+                                                                        {SEARCH_REDACTION_CATEGORIES.map(category => (
+                                                                            <Option
+                                                                                key={category}
+                                                                                value={category}
+                                                                                text={t(`document_library.guardrails_category_${category}`)}
+                                                                            >
+                                                                                {t(`document_library.guardrails_category_${category}`)}
+                                                                            </Option>
+                                                                        ))}
+                                                                    </Dropdown>
+                                                                    <Button size="small" appearance="primary" disabled={busy} onClick={handleRedactSearchAll}>
+                                                                        {searchMatches.length === 1
+                                                                            ? t("document_library.review_search_redact_one")
+                                                                            : t("document_library.review_search_redact_all", { count: searchMatches.length })}
+                                                                    </Button>
+                                                                </>
                                                             )}
                                                         </div>
                                                     )}

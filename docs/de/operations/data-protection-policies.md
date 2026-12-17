@@ -10,7 +10,7 @@ bereitgestellt und bilden die Grundlage für den Umgang mit Dokumenten, Chats,
 MCP-Quellen und Assistenten.
 
 Diese Seite dokumentiert die Konfiguration. Das Produktmodell dahinter
-beschreibt [Privacy by Design../product/privacy-by-design.md).
+beschreibt [Privacy by Design](../product/privacy-by-design.md).
 
 ## Konfiguration
 

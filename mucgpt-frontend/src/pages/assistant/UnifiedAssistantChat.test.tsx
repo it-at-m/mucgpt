@@ -205,7 +205,7 @@ describe("assistant switcher in a chat with messages", () => {
 
         await waitFor(() => expect(screen.queryByText(questionOf("a1"))).not.toBeInTheDocument());
         expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a1\?new=\d+$/));
-        expect(screen.getByRole("heading", { level: 1, name: ASSISTANT.title })).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { level: 1, name: ASSISTANT.title })).toBeInTheDocument();
     });
 
     it("offers the switcher in a read-only chat of a missing assistant", async () => {

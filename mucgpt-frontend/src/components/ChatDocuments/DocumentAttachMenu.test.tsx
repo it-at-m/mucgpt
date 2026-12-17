@@ -4,6 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { listDocumentsApi } from "../../api/documents-client";
 import type { DocumentLibraryEntry } from "../../api/models";
+import { DEFAULT_APP_CONFIG } from "../../constants";
+import { ConfigContext } from "../../context/ConfigContext";
 import { getStoredParsedDocuments } from "../../service/parsedDocumentStorage";
 import { DocumentAttachMenu } from "./DocumentAttachMenu";
 
@@ -102,7 +104,7 @@ it("attaches a library document from the submenu", async () => {
     expect(onToggleDocument).toHaveBeenCalledWith(document, true);
 });
 
-it("hides the sensitive-content submenu hint for confirmed documents", async () => {
+it("does not show sensitive-content hints in the submenu", async () => {
     const emailFinding = [{ category: "email" as const, kind: "pii" as const, confidence: "certain" as const, count: 1 }];
     vi.mocked(listDocumentsApi).mockResolvedValue([
         entry({
@@ -123,5 +125,46 @@ it("hides the sensitive-content submenu hint for confirmed documents", async () 
     const unconfirmedItem = screen.getByRole("menuitemcheckbox", { name: /Unconfirmed\.docx/ });
 
     expect(confirmedItem).not.toHaveTextContent("document_library.guardrails_menu_hint");
-    expect(unconfirmedItem).toHaveTextContent("document_library.guardrails_menu_hint");
+    expect(unconfirmedItem).not.toHaveTextContent("document_library.guardrails_menu_hint");
+});
+
+it("shows only the confidentiality level as compact secondary content for ready documents", async () => {
+    const config = {
+        ...DEFAULT_APP_CONFIG,
+        classifications: {
+            confidentiality: {
+                levels: [{ id: "internal", value: 1, title: "Beispielstufe 2", supported: true }]
+            },
+            personal_data: {
+                levels: [
+                    { id: "none", value: 0, title: "Keine personenbezogenen oder personenbeziehbaren Daten", supported: true },
+                    { id: "personal", value: 1, title: "Enthalten", supported: false }
+                ]
+            }
+        }
+    };
+    vi.mocked(listDocumentsApi).mockResolvedValue([
+        entry({
+            id: "unchanged",
+            filename: "Brief.docx",
+            source_confidentiality_level_id: "internal",
+            confidentiality_level_id: "internal",
+            source_personal_data_level_id: "none",
+            personal_data_level_id: "none",
+            attachable: true
+        })
+    ]);
+
+    render(
+        <ConfigContext.Provider value={config}>
+            <DocumentAttachMenu documents={[]} onToggleDocument={vi.fn()} onUploadFiles={vi.fn()} />
+        </ConfigContext.Provider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "document_library.menu_trigger" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "document_library.select_from_library" }));
+
+    const item = await screen.findByRole("menuitemcheckbox", { name: /Brief\.docx/ });
+    expect(item).toHaveTextContent("Beispielstufe 2");
+    expect(item).not.toHaveTextContent("Keine personenbezogenen");
+    expect(item).not.toHaveTextContent("→");
 });

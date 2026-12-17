@@ -11,9 +11,8 @@ import { Button } from "../../ui/Button";
 import { MenuItem, MenuItemCheckbox, MenuItemLink } from "../../ui/MenuItem";
 import styles from "./DocumentAttachMenu.module.css";
 import { DocumentTypeIcon } from "./DocumentTypeIcon";
-import { documentIsAttachable, getDocumentClassificationSummary } from "./DocumentClassificationFields";
+import { documentIsAttachable, getDocumentConfidentialityLabel } from "./DocumentClassificationFields";
 import { getClassificationIssueKey } from "./uploadErrors";
-import { describeFindings, getSensitiveFindings } from "./sensitiveContent";
 import { DOCUMENT_LIBRARY_LIMIT, getLibraryStatusKey, isLibraryDocument, type ChatDocument } from "./documentSelection";
 import { useFilePicker } from "./useFilePicker";
 
@@ -30,14 +29,30 @@ const DOCUMENTS_GROUP = "documents";
 // Fluent renders sub text at 10px and lets the item content grow past the capped popover width;
 // Griffel styles are needed to win over Fluent's own rules.
 const useStyles = makeStyles({
+    libraryPopover: {
+        maxWidth: "min(26rem, calc(100vw - 2rem))"
+    },
+    libraryItem: {
+        maxWidth: "none"
+    },
     documentContent: {
         minWidth: 0
+    },
+    secondaryContent: {
+        whiteSpace: "nowrap",
+        flexShrink: 0
     },
     // The plus glyph spans 15px of its 20px box while the neighbouring action icons span 16px, so it looks smaller next to them.
     triggerIcon: {
         transform: "scale(1.07)"
     },
-    subText: typographyStyles.caption1
+    subText: {
+        ...typographyStyles.caption1,
+        display: "block",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap"
+    }
 });
 
 type LibraryState = { status: "loading" } | { status: "error" } | { status: "ready"; documents: DocumentLibraryEntry[] };
@@ -140,23 +155,18 @@ export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocum
                             <MenuTrigger disableButtonEnhancement>
                                 <MenuItem icon={<DocumentMultiple20Regular />}>{t("document_library.select_from_library")}</MenuItem>
                             </MenuTrigger>
-                            <MenuPopover>
+                            <MenuPopover className={classes.libraryPopover}>
                                 <MenuList ref={libraryListRef}>
                                     {documents.map(document => {
                                         const statusKey = getLibraryStatusKey(document.status);
-                                        const unconfirmedFindings = document.guardrails.sensitive_content.confirmed_at
-                                            ? []
-                                            : getSensitiveFindings(document.guardrails.sensitive_content);
                                         const attachable = documentIsAttachable(document, config);
+                                        const confidentialityLabel =
+                                            document.status === "ready" && attachable ? getDocumentConfidentialityLabel(document, config) : undefined;
                                         const subText =
                                             [
                                                 statusKey ? t(statusKey) : undefined,
                                                 document.status === "ready" && !attachable
                                                     ? t(getClassificationIssueKey(document.classification_issue))
-                                                    : undefined,
-                                                getDocumentClassificationSummary(document, config),
-                                                unconfirmedFindings.length > 0
-                                                    ? t("document_library.guardrails_menu_hint", { findings: describeFindings(unconfirmedFindings, t) })
                                                     : undefined
                                             ]
                                                 .filter(Boolean)
@@ -165,11 +175,15 @@ export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocum
                                             <MenuItemCheckbox
                                                 key={document.id}
                                                 name={DOCUMENTS_GROUP}
+                                                className={classes.libraryItem}
                                                 icon={<DocumentTypeIcon filename={document.filename} size={20} />}
                                                 value={document.id}
                                                 disabled={(document.status !== "ready" || !attachable) && !attachedIds.includes(document.id)}
                                                 content={{ className: classes.documentContent }}
-                                                subText={subText ? { children: subText, className: classes.subText } : undefined}
+                                                secondaryContent={
+                                                    confidentialityLabel ? { children: confidentialityLabel, className: classes.secondaryContent } : undefined
+                                                }
+                                                subText={subText ? { children: subText, className: classes.subText, title: subText } : undefined}
                                             >
                                                 <span className={styles.documentName}>{document.filename}</span>
                                             </MenuItemCheckbox>
@@ -181,6 +195,7 @@ export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocum
                                     <MenuDivider />
                                     <MenuItemLink
                                         href="#/documents"
+                                        className={classes.libraryItem}
                                         icon={<Settings20Regular />}
                                         secondaryContent={library.status === "ready" ? t("document_library.usage", usage) : undefined}
                                     >

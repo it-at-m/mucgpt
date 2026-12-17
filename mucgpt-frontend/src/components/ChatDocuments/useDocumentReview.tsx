@@ -783,6 +783,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         editorRef.current?.focusSearchMatch(nextIndex);
     };
 
+    const changeSearchQuery = (value: string) => {
+        setSearchQuery(value);
+        setActiveSearchIndex(0);
+        setPopover(null);
+    };
+
     const classificationValidationOptions = {
         replaceSourceConfidentiality,
         recordedSourceConfidentialityId: active?.snapshot.source_confidentiality_level_id,
@@ -1497,12 +1503,14 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         aria-label={t("document_library.review_search_placeholder")}
                                                         value={searchQuery}
                                                         disabled={busy}
-                                                        onChange={(_, data) => {
-                                                            setSearchQuery(data.value);
-                                                            setActiveSearchIndex(0);
-                                                            setPopover(null);
-                                                        }}
+                                                        onChange={(_, data) => changeSearchQuery(data.value)}
                                                         onKeyDown={event => {
+                                                            if (event.key === "Escape" && searchQuery !== "" && !event.nativeEvent.isComposing) {
+                                                                event.preventDefault();
+                                                                event.stopPropagation();
+                                                                changeSearchQuery("");
+                                                                return;
+                                                            }
                                                             if (searchMatches.length === 0) return;
                                                             if (event.key === "Enter") {
                                                                 event.preventDefault();

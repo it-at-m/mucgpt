@@ -329,6 +329,44 @@ it("leaves no-match search queries untouched when pressing Enter", async () => {
     expect(searchInput).toHaveValue("does-not-exist");
 });
 
+it("clears the search query with Escape and keeps focus in the field", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    searchInput.focus();
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+    expect(screen.getByText("2 matches")).toBeInTheDocument();
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+
+    expect(searchInput).toHaveValue("");
+    expect(editor.textContent).toBe(nameSearchSnapshot.text);
+    expect(screen.queryByText("2 matches")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(searchInput);
+});
+
+it("clears a no-match query with Escape and leaves empty-field Escape unhandled", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    searchInput.focus();
+    fireEvent.change(searchInput, { target: { value: "does-not-exist" } });
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(searchInput).toHaveValue("");
+
+    // Empty-field Escape is a no-op on the redaction page: the dialog ignores it by design.
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(editor.textContent).toBe(nameSearchSnapshot.text);
+    expect(searchInput).toHaveValue("");
+});
+
 it("restores the clicked generic redaction chip with its own original text", async () => {
     const chipSnapshot: DocumentReviewSnapshot = {
         ...snapshot,

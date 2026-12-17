@@ -66,8 +66,10 @@ where the behaviour described in the development docs lives.
 
 ## Frontend entry points
 
-- `src/pages/` — `chat`, `assistant`, `discovery`, `documents`, `admin`,
-  `tutorials`, `home`.
+- `src/index.tsx` — hash router and root index route; `/` renders
+  `StartPageRedirect` and redirects to `/chat`. Feature pages live under
+  `src/pages/` (`chat`, `assistant`, `discovery`, `documents`, `admin`,
+  `tutorials`, `version`).
 - `src/api/` — `core-client`, `assistant-client`, `user-client`; the chat stream
   is handled in the AG-UI client layer.
 - `src/components/Canvas/` — canvas editor, diff review, versions drawer,

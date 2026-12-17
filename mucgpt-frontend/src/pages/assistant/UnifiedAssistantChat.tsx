@@ -71,7 +71,7 @@ interface UnifiedAssistantChatProps {
 }
 
 /** Strategy-driven chat page shared by the personal and community assistant views. */
-const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
+const AssistantChatPage = ({ strategy }: UnifiedAssistantChatProps) => {
     // useReducer für den Chat-Status
     const chatReducer = getChatReducer<Assistant>();
     // Combined states with useReducer
@@ -96,6 +96,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const isLoadingRef = useRef(false);
     const assistantInfoRequestIdRef = useRef(0);
     const handledNewChatTokenRef = useRef<string | null>(null);
+    // Counts the chats shown on this page. A request belongs to the chat shown when it was sent and stops updating the page once another chat is shown.
+    const shownChatRef = useRef(0);
 
     // useEffect für den Chat-Status
     useEffect(() => {
@@ -214,6 +216,22 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         isLoadingRef.current = value;
         setIsLoading(value);
     }, []);
+
+    /** Lets a running request finish in the background, so the next chat is ready to use right away. */
+    const leaveRunningRequest = useCallback(() => {
+        shownChatRef.current += 1;
+        setIsLoadingValue(false);
+        setIsStreaming(false);
+        setRunActivity(initialRunActivity);
+        setToolStatuses([]);
+    }, [setIsLoadingValue]);
+
+    useEffect(
+        () => () => {
+            shownChatRef.current += 1;
+        },
+        []
+    );
     const locationRef = useRef(location);
     locationRef.current = location;
 
@@ -330,6 +348,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     );
     const resetActiveChatState = useCallback(() => {
         cancelToolApproval();
+        leaveRunningRequest();
         setLastQuestionValue("");
         setError(undefined);
         // Image approvals are per conversation; a fresh chat must not write
@@ -340,7 +359,27 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         activeChatRef.current = undefined;
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
-    }, [setLastQuestionValue, cancelToolApproval]);
+    }, [setLastQuestionValue, cancelToolApproval, leaveRunningRequest]);
+
+    // The URL names the shown chat, so the browser's back button and a reload return to it.
+    const previousActiveChatRef = useRef(active_chat);
+    useEffect(() => {
+        const previousChatId = previousActiveChatRef.current;
+        previousActiveChatRef.current = active_chat;
+        const searchParams = new URLSearchParams(locationRef.current.search);
+        const chatIdFromUrl = searchParams.get("chatId");
+        if (searchParams.has("new") || chatIdFromUrl === (active_chat ?? null)) return;
+        if (active_chat) {
+            searchParams.set("chatId", active_chat);
+        } else if (chatIdFromUrl === previousChatId) {
+            // The shown chat is gone, e.g. a failed first question discarded it; the page would wait for it forever.
+            searchParams.delete("chatId");
+        } else {
+            return;
+        }
+        const nextSearch = searchParams.toString();
+        navigate({ pathname: locationRef.current.pathname, search: nextSearch ? `?${nextSearch}` : "" }, { replace: true });
+    }, [active_chat, navigate]);
 
     // useEffect to load the assistant config and chat history
     const loadDataRunIdRef = useRef(0);
@@ -631,6 +670,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             if (error) setError(undefined);
             setIsLoadingValue(true);
             setIsStreaming(true);
+            const shownChat = shownChatRef.current;
+            const isShown = () => shownChatRef.current === shownChat;
 
             const askResponse: AskResponse = {} as AskResponse;
             const options: ChatOptions = {
@@ -661,13 +702,16 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     undefined, // onAgUiEvent — event log is only wired up in the main chat
                     setRunActivity,
                     canvasWiring,
-                    requestToolApproval
+                    requestToolApproval,
+                    isShown
                 );
             } catch (e) {
-                setError(e);
+                if (isShown()) setError(e);
             } finally {
-                setIsLoadingValue(false);
-                setIsStreaming(false);
+                if (isShown()) {
+                    setIsLoadingValue(false);
+                    setIsStreaming(false);
+                }
             }
         },
         [
@@ -709,6 +753,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             }
 
             const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
+            leaveRunningRequest();
             const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
             const chat = loaded.chat;
             if (!chat) {
@@ -740,7 +785,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
             return true;
         },
-        [assistantChatStorage, assistant_id, assistantConfig, scrollToBottom, setLastQuestionValue, showWarning, t, cancelToolApproval]
+        [assistantChatStorage, assistant_id, assistantConfig, scrollToBottom, setLastQuestionValue, showWarning, t, cancelToolApproval, leaveRunningRequest]
     );
 
     useEffect(() => {
@@ -1518,6 +1563,12 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             )}
         </>
     );
+};
+
+/** Renders every assistant as its own page instance, so no chat state carries over to another assistant on the same route. */
+const UnifiedAssistantChat = (props: UnifiedAssistantChatProps) => {
+    const { id } = useParams();
+    return <AssistantChatPage key={id} {...props} />;
 };
 
 export default UnifiedAssistantChat;

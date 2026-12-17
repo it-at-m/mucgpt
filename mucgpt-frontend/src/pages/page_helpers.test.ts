@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatResponse, Model } from "../api";
 import type { StorageService } from "../service/storage";
 import type { ChatOptions } from "./chat/Chat";
@@ -11,18 +11,30 @@ type AgentHandlers = {
 
 const mockRunInputs: Array<Record<string, unknown>> = [];
 
+type ScriptedAgent = { pendingInterrupts: unknown[]; emit: (event: unknown) => void };
+// Lets a test script the run instead of the default answer.
+const mockAgentScript = vi.hoisted(() => ({
+    run: undefined as undefined | ((agent: ScriptedAgent, handlers: AgentHandlers) => void)
+}));
+
 vi.mock("../api/core-client", () => ({
     createChatName: vi.fn(),
     mucgptForwardedProps: vi.fn((request: Record<string, unknown>) => ({ mucgpt: request })),
     MucgptAgUiAgent: class {
-        pendingInterrupts = [];
+        pendingInterrupts: unknown[] = [];
+        onEvent?: (params: { event: unknown }) => void;
 
-        subscribe() {
+        subscribe(subscriber: { onEvent: (params: { event: unknown }) => void }) {
+            this.onEvent = subscriber.onEvent;
             return { unsubscribe: vi.fn() };
         }
 
         async runAgent(input: Record<string, unknown>, handlers: AgentHandlers) {
             mockRunInputs.push(input);
+            if (mockAgentScript.run) {
+                mockAgentScript.run({ pendingInterrupts: this.pendingInterrupts, emit: event => this.onEvent?.({ event }) }, handlers);
+                return;
+            }
             handlers.onTextMessageContentEvent({ event: { type: "TEXT_MESSAGE_CONTENT", delta: "AG-UI answer" } });
             handlers.onRunFinishedEvent({ event: { type: "RUN_FINISHED", usage: [] } });
         }
@@ -379,6 +391,112 @@ describe("chat title generation", () => {
             await request;
 
             expect(mockRunInputs.at(-1)?.forwardedProps).toEqual(expect.objectContaining({ mucgpt: expect.objectContaining({ canvas: outgoingCanvas }) }));
+        });
+    });
+
+    describe("a request whose chat is no longer shown", () => {
+        afterEach(() => {
+            mockAgentScript.run = undefined;
+        });
+
+        const canvasWiring = () => ({
+            getCanvasState: vi.fn(() => null),
+            streamContentLimit: 1000,
+            capturePreChatDraft: vi.fn(),
+            adoptNewConversation: vi.fn(),
+            onStreamEvent: vi.fn(),
+            onRunStarted: vi.fn(),
+            onRunFinished: vi.fn()
+        });
+
+        it("finishes for its own chat without touching the page that shows another chat", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            const { createChatName } = await import("../api/core-client");
+            vi.mocked(createChatName).mockReset().mockResolvedValue("Title");
+            let shown = true;
+            const activeChatRef = { current: "chat-a" };
+            const dispatch = vi.fn();
+            const onLoadingChange = vi.fn();
+            const onRunActivityChange = vi.fn();
+            const wiring = canvasWiring();
+            const storage = makeStorage();
+            let activityUpdatesWhileShown = 0;
+            mockAgentScript.run = (agent, handlers) => {
+                activityUpdatesWhileShown = onRunActivityChange.mock.calls.length;
+                shown = false;
+                activeChatRef.current = "chat-b";
+                agent.emit({ type: "RUN_STARTED" });
+                handlers.onTextMessageContentEvent({ event: { delta: "Answer" } });
+                agent.emit({ type: "RUN_FINISHED" });
+                handlers.onRunFinishedEvent({ event: { usage: [] } });
+            };
+
+            await makeApiRequest(
+                ...baseArgs({
+                    0: [{ user: "First question", response: { answer: "First answer" } }],
+                    2: dispatch,
+                    4: activeChatRef,
+                    5: storage,
+                    16: onLoadingChange,
+                    19: onRunActivityChange,
+                    20: wiring,
+                    22: () => shown
+                })
+            );
+
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(onLoadingChange).not.toHaveBeenCalled();
+            expect(onRunActivityChange).toHaveBeenCalledTimes(activityUpdatesWhileShown);
+            expect(wiring.onRunStarted).not.toHaveBeenCalled();
+            expect(wiring.onRunFinished).not.toHaveBeenCalled();
+            expect(activeChatRef.current).toBe("chat-b");
+            expect(storage.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ user: "Question" }), "chat-a", expect.anything());
+            await vi.waitFor(() => expect(createChatName).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "chat-a" })));
+        });
+
+        it("keeps a new chat in the background when another chat is shown before it exists", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            let shown = true;
+            const activeChatRef = { current: undefined as string | undefined };
+            const dispatch = vi.fn();
+            const fetchHistory = vi.fn();
+            const wiring = canvasWiring();
+            const { promise: createPending, resolve: resolveCreate } = deferred<string>();
+            const storage = makeStorage({ create: vi.fn().mockReturnValue(createPending) });
+
+            const request = makeApiRequest(...baseArgs({ 2: dispatch, 4: activeChatRef, 5: storage, 10: fetchHistory, 20: wiring, 22: () => shown }));
+            await flushMicrotasks();
+            shown = false;
+            resolveCreate("chat-1");
+            await request;
+
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(activeChatRef.current).toBeUndefined();
+            expect(wiring.adoptNewConversation).not.toHaveBeenCalled();
+            // The sidebar still lists the new chat.
+            expect(fetchHistory).toHaveBeenCalled();
+            expect(storage.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ user: "Question" }), "chat-1", expect.anything());
+        });
+
+        it("does not ask the page that shows another chat for a tool approval", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            let shown = true;
+            const isLoadingRef = { current: false };
+            const onToolApproval = vi.fn();
+            mockAgentScript.run = agent => {
+                shown = false;
+                agent.pendingInterrupts.push({
+                    id: "call-1",
+                    toolCallId: "call-1",
+                    reason: "tool_approval",
+                    metadata: { mucgpt: { toolName: "WebSuche", args: {}, dataClassification: "public" } }
+                });
+            };
+
+            await makeApiRequest(...baseArgs({ 4: { current: "chat-a" }, 5: makeStorage(), 9: isLoadingRef, 21: onToolApproval, 22: () => shown }));
+
+            expect(onToolApproval).not.toHaveBeenCalled();
+            expect(isLoadingRef.current).toBe(false);
         });
     });
 });

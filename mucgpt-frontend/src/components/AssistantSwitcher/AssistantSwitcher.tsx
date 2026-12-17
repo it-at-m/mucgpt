@@ -35,6 +35,7 @@ import { formatKeyboardShortcut, getAriaKeyShortcuts, KEYBOARD_SHORTCUTS, useKey
 import { useAssistantPickerData, type PickerAssistant, type PickerAssistantSource } from "../../hooks/useAssistantPickerData";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Button } from "../../ui/Button";
+import { requestComposerFocus } from "../QuestionInput/composerFocus";
 import { SearchBox, type SearchBoxProps } from "../../ui/SearchBox";
 import styles from "./AssistantSwitcher.module.css";
 import { AssistantSwitcherHint, useAssistantSwitcherHintDismissal } from "./AssistantSwitcherHint";
@@ -176,7 +177,11 @@ export const AssistantSwitcher = ({ selection, hasMessages = false, canStartWith
             setOpen(false);
             return;
         }
+        // The new chat's composer takes the focus instead of the place the switcher was opened from.
+        shortcutFocusOrigin.current = null;
         goTo(`${option.linkTo}?new=${Date.now()}`);
+        // On phones the focus would open the on-screen keyboard over the start page.
+        if (!isMobile) requestComposerFocus();
     };
 
     const trigger = (

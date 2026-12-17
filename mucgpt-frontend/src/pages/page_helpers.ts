@@ -15,7 +15,7 @@ import type { AgentSubscriber } from "@ag-ui/client";
 import { EventType, type BaseEvent, type CustomEvent, type ResumeEntry } from "@ag-ui/core";
 import { applyToolDecisions, initialRunActivity, reduceRunActivity, type RunActivity } from "../utils/agUiActivity";
 import { isCanvasToolCall, parseCanvasStreamEvent, type CanvasStreamEvent } from "../utils/canvasStream";
-import { buildToolApprovalResume, toToolApprovalRequests, type ToolApprovalHandler } from "../utils/toolApproval";
+import { buildToolApprovalResume, toToolApprovalRequests, type ToolApprovalHandler, type ToolDecisions } from "../utils/toolApproval";
 import { fromAgUiRunError, ChatProviderError } from "../utils/providerError";
 import { deleteConversationApi } from "../api/conversations-client";
 import { bindImageApprovals, flushPendingImageApprovals } from "../components/MarkdownRenderer/imageApprovals";
@@ -341,6 +341,8 @@ async function generateAndStoreChatTitle(params: {
  * @param onToolStatusUpdate - Optional callback for tool status updates
  * @param persist - When false, the answer is streamed and rendered but never written to
  *                  storage, the history list or the backend. Used by the ephemeral assistant preview chat.
+ * @param isShown - Whether the page still shows the chat this request belongs to. Once it returns
+ *                  false, the request finishes in the background for its own chat and leaves the page alone.
  */
 export const makeApiRequest = async (
     answers: any[],
@@ -364,7 +366,8 @@ export const makeApiRequest = async (
     onAgUiEvent?: (event: BaseEvent) => void,
     onRunActivityChange?: (activity: RunActivity) => void,
     canvasWiring?: CanvasWiring,
-    onToolApproval?: ToolApprovalHandler
+    onToolApproval?: ToolApprovalHandler,
+    isShown: () => boolean = () => true
 ) => {
     // Create conversation history for the API request
     const history: ChatTurn[] = answers.map((a: { user: any; response: { answer: any } }) => ({ user: a.user, assistant: a.response.answer }));
@@ -389,6 +392,9 @@ export const makeApiRequest = async (
             : conversationId
         : undefined;
 
+    // The chat this request belongs to, even after the page moved on to another chat.
+    let requestChatId = activeChatRef.current;
+
     let preChatDraftCapture: PreChatDraftCapture | undefined;
     // Placeholder creation is asynchronous. Preserve the outgoing canvas for
     // this first turn before it can be replaced by a chat selection.
@@ -402,13 +408,16 @@ export const makeApiRequest = async (
         // The generated title replaces the placeholder once the turn completes.
         const placeholderId = await storageService.create([], options, newChatLocalId, i18next.t("components.history.unnamed_chat"), false);
         if (placeholderId) {
-            // The id assignment below adopts the captured canvas content. Only
-            // announced while the pre-chat state survived the await: a
-            // selection during placeholder creation belongs to another
-            // conversation and must not be adopted.
-            if (!activeChatRef.current) canvasWiring?.adoptNewConversation?.(preChatDraftCapture);
-            activeChatRef.current = placeholderId;
-            dispatch({ type: "SET_ACTIVE_CHAT", payload: placeholderId });
+            requestChatId = placeholderId;
+            if (isShown()) {
+                // The id assignment below adopts the captured canvas content. Only
+                // announced while the pre-chat state survived the await: a
+                // selection during placeholder creation belongs to another
+                // conversation and must not be adopted.
+                if (!activeChatRef.current) canvasWiring?.adoptNewConversation?.(preChatDraftCapture);
+                activeChatRef.current = placeholderId;
+                dispatch({ type: "SET_ACTIVE_CHAT", payload: placeholderId });
+            }
             fetchHistory?.();
         }
     }
@@ -417,7 +426,7 @@ export const makeApiRequest = async (
     // capture: the new-conversation path awaits the placeholder creation while
     // the old conversation's review controls stay live, and the capture must
     // already hold the settled text for the request to match the canvas.
-    canvasWiring?.settleCanvasReview?.();
+    if (isShown()) canvasWiring?.settleCanvasReview?.();
 
     /** Fails the request, discarding an orphaned first persisted conversation. */
     const abortRequest = async (error: unknown): Promise<never> => {
@@ -426,7 +435,7 @@ export const makeApiRequest = async (
             // conversation existed with it: re-arm the pre-chat draft from the
             // still-current editor, so the conversation reset below restores
             // it as an unpersisted draft.
-            canvasWiring?.savePreChatDraft?.(preChatDraftCapture);
+            if (isShown()) canvasWiring?.savePreChatDraft?.(preChatDraftCapture);
             let serverConversationDeleted = false;
             try {
                 await deleteConversationApi(conversationId);
@@ -476,7 +485,7 @@ export const makeApiRequest = async (
         };
     };
 
-    if (persist) {
+    if (persist && isShown()) {
         // The backend row exists from this turn on: bind the image decision
         // store to the conversation so decisions issued before the next
         // reopen are persisted immediately.
@@ -523,6 +532,7 @@ export const makeApiRequest = async (
     const showInitialMessage = () => {
         if (initialMessageAdded) return;
         initialMessageAdded = true;
+        if (!isShown()) return;
         isLoadingRef.current = false;
         onLoadingChange?.(false);
         dispatch({ type: "ADD_ANSWER", payload: initialMessage });
@@ -532,6 +542,7 @@ export const makeApiRequest = async (
     // immediately after submit. We retry because the ref may not be attached
     // on the first frame right after dispatch.
     const scrollToCurrentGeneration = () => {
+        if (!isShown()) return;
         if (answerTopRef?.current) {
             scrollIntoNearestContainer(answerTopRef.current, { block: "start" });
             return;
@@ -572,8 +583,9 @@ export const makeApiRequest = async (
             };
 
             const updatedMessage = { user: question, response: updatedResponse };
-            dispatch({ type: "UPDATE_LAST_ANSWER", payload: updatedMessage });
             includeActiveToolsInUpdate = false;
+            if (!isShown()) return;
+            dispatch({ type: "UPDATE_LAST_ANSWER", payload: updatedMessage });
 
             requestAnimationFrame(() => {
                 scrollIntoNearestContainer(chatMessageStreamEnd.current);
@@ -588,10 +600,12 @@ export const makeApiRequest = async (
         const agent = new MucgptAgUiAgent(request);
         const eventSubscription = agent.subscribe({
             onEvent: ({ event }) => {
-                onAgUiEvent?.(event);
                 if (event.type === EventType.RUN_STARTED) runStarted = true;
                 if (event.type === EventType.RUN_FINISHED || event.type === EventType.RUN_ERROR) runTerminal = true;
-                if (canvasWiring) {
+                const shown = isShown();
+                if (shown) onAgUiEvent?.(event);
+                // The server keeps the canvas of a chat that is no longer shown; the editor already shows another chat.
+                if (canvasWiring && shown) {
                     if (event.type === EventType.CUSTOM) {
                         // Canvas chunks are forwarded as CustomEvents named "Canvas"
                         //; the value is the ToolStreamChunk.
@@ -618,7 +632,7 @@ export const makeApiRequest = async (
                 const nextActivity = reduceRunActivity(runActivity, event);
                 if (nextActivity !== runActivity) {
                     runActivity = nextActivity;
-                    onRunActivityChange?.(runActivity);
+                    if (shown) onRunActivityChange?.(runActivity);
                     // Tools can also run after the answer text started; keep its step list current.
                     if (initialMessageAdded) scheduleUpdate();
                 }
@@ -659,10 +673,13 @@ export const makeApiRequest = async (
                 if (runError || interrupts.length === 0) break;
 
                 scheduleUpdate();
-                const requests = toToolApprovalRequests(interrupts);
-                isLoadingRef.current = true;
-                const decisions = onToolApproval ? await onToolApproval(requests) : null;
-                isLoadingRef.current = false;
+                // Only the shown chat can ask for an approval; a chat left behind stops at the open approval.
+                let decisions: ToolDecisions | null = null;
+                if (onToolApproval && isShown()) {
+                    isLoadingRef.current = true;
+                    decisions = await onToolApproval(toToolApprovalRequests(interrupts));
+                    if (isShown()) isLoadingRef.current = false;
+                }
                 if (!decisions) {
                     eventSubscription.unsubscribe();
                     if (updateTimer) clearTimeout(updateTimer);
@@ -672,7 +689,7 @@ export const makeApiRequest = async (
 
                 if (textBuffer) textBuffer += "\n\n";
                 runActivity = applyToolDecisions(runActivity, decisions);
-                onRunActivityChange?.(runActivity);
+                if (isShown()) onRunActivityChange?.(runActivity);
                 scheduleUpdate();
             }
         } catch (error) {
@@ -686,7 +703,7 @@ export const makeApiRequest = async (
             eventSubscription.unsubscribe();
             // RUN_FINISHED/RUN_ERROR normally unlock; this covers the path where
             // the run throws before any event is emitted.
-            canvasWiring?.onRunFinished();
+            if (isShown()) canvasWiring?.onRunFinished();
         }
         if (runError) {
             if (updateTimer) {
@@ -731,10 +748,11 @@ export const makeApiRequest = async (
     };
 
     // Update the UI with the final complete message
-    dispatch({ type: "UPDATE_LAST_ANSWER", payload: finalMessage });
+    if (isShown()) dispatch({ type: "UPDATE_LAST_ANSWER", payload: finalMessage });
 
     // Auto-scroll to show the latest message
     requestAnimationFrame(() => {
+        if (!isShown()) return;
         if (answerTopRef?.current) {
             scrollIntoNearestContainer(answerTopRef.current, { block: "start" });
         } else {
@@ -750,13 +768,13 @@ export const makeApiRequest = async (
 
     // The backend row exists from this turn on: flush image decisions whose
     // bind-time save hit the not-yet-created row.
-    flushPendingImageApprovals();
+    if (isShown()) flushPendingImageApprovals();
 
     // Save the chat to storage
-    if (activeChatRef.current) {
+    if (requestChatId) {
         // Append to existing chat (the chat is created as an unnamed placeholder
         // before the first request; continuing chats already exist)
-        await storageService.appendMessage(finalMessage, activeChatRef.current, options);
+        await storageService.appendMessage(finalMessage, requestChatId, options);
         if (fetchHistory) fetchHistory();
 
         // Title handling: generate on completed turns 1, 2, 4, 8, ... with the
@@ -769,12 +787,12 @@ export const makeApiRequest = async (
             const previousTurn: TitleContextTurn | undefined =
                 isRegenerationTurn && priorTurn ? { query: priorTurn.user, answer: priorTurn.response.answer } : undefined;
             const conversationIdForTitle = assistant_id
-                ? activeChatRef.current.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id).length)
-                : activeChatRef.current;
+                ? requestChatId.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id).length)
+                : requestChatId;
             // Fire-and-forget: never delay history refresh or rendering; failures are swallowed.
             void generateAndStoreChatTitle({
                 storageService,
-                chatId: activeChatRef.current,
+                chatId: requestChatId,
                 conversationId: conversationIdForTitle,
                 question,
                 answer: finalResponse.answer,

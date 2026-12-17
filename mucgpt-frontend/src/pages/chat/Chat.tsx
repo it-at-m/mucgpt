@@ -153,11 +153,29 @@ const Chat = () => {
     const activeChatRef = useRef(active_chat);
     const documentSelectionRequestTokenRef = useRef(0);
     const isLoadingRef = useRef(false);
+    // Counts the chats shown on this page. A request belongs to the chat shown when it was sent and stops updating the page once another chat is shown.
+    const shownChatRef = useRef(0);
 
     const setLoadingState = useCallback((nextLoading: boolean) => {
         isLoadingRef.current = nextLoading;
         setIsLoading(nextLoading);
     }, []);
+
+    /** Lets a running request finish in the background, so the next chat is ready to use right away. */
+    const leaveRunningRequest = useCallback(() => {
+        shownChatRef.current += 1;
+        setLoadingState(false);
+        setIsStreaming(false);
+        setRunActivity(initialRunActivity);
+        setToolStatuses([]);
+    }, [setLoadingState]);
+
+    useEffect(
+        () => () => {
+            shownChatRef.current += 1;
+        },
+        []
+    );
 
     const handleAgUiEvent = useCallback((event: AgUiEventLogEntry["event"]) => {
         setAgUiEvents(current => [...current, { event, receivedAt: new Date().toISOString() }].slice(-200));
@@ -217,6 +235,7 @@ const Chat = () => {
         async (id: string) => {
             try {
                 cancelToolApproval();
+                leaveRunningRequest();
                 ++documentSelectionRequestTokenRef.current;
                 setError(undefined);
                 const loaded = await loadConversation(storageService, id, id, { system: "", creativity: CREATIVITY_LOW });
@@ -257,12 +276,13 @@ const Chat = () => {
                 return false;
             }
         },
-        [storageService, scrollToBottom, resetInputState, showWarning, t, cancelToolApproval]
+        [storageService, scrollToBottom, resetInputState, showWarning, t, cancelToolApproval, leaveRunningRequest]
     );
 
     // Clear chat state
     const clearChat = useCallback(() => {
         cancelToolApproval();
+        leaveRunningRequest();
         lastQuestionRef.current = "";
         setError(undefined);
         // Image approvals are per conversation; a fresh chat must not write
@@ -270,7 +290,7 @@ const Chat = () => {
         configureImageApprovals(null, []);
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
-    }, [lastQuestionRef.current, cancelToolApproval]);
+    }, [lastQuestionRef.current, cancelToolApproval, leaveRunningRequest]);
 
     useUnifiedHistoryRegistration(
         useMemo(
@@ -378,6 +398,8 @@ const Chat = () => {
             setError(undefined);
             setLoadingState(true);
             setIsStreaming(true);
+            const shownChat = shownChatRef.current;
+            const isShown = () => shownChatRef.current === shownChat;
 
             const askResponse: ChatResponse = { answer: "", tokens: 0, user_tokens: 0 } as AskResponse;
             const options: ChatOptions = {
@@ -408,13 +430,16 @@ const Chat = () => {
                     showAgUiEventLog ? handleAgUiEvent : undefined,
                     setRunActivity,
                     canvasWiring,
-                    requestToolApproval
+                    requestToolApproval,
+                    isShown
                 );
             } catch (e) {
-                setError(e);
+                if (isShown()) setError(e);
             } finally {
-                setLoadingState(false);
-                setIsStreaming(false);
+                if (isShown()) {
+                    setLoadingState(false);
+                    setIsStreaming(false);
+                }
             }
             return true;
         },
@@ -560,9 +585,10 @@ const Chat = () => {
         clearChat();
     }, [clearChat, resetInputState]);
 
+    // A first question still waiting for its answer makes the chat non-empty, so a new chat request leaves it.
     const isCurrentChatEmpty = useMemo(
-        () => answers.length === 0 && question.trim() === "" && chatDocuments.length === 0 && pendingQuestion === null,
-        [answers.length, pendingQuestion, question, chatDocuments.length]
+        () => answers.length === 0 && !isStreaming && question.trim() === "" && chatDocuments.length === 0 && pendingQuestion === null,
+        [answers.length, isStreaming, pendingQuestion, question, chatDocuments.length]
     );
 
     // Stable ref for callApi so the pending-question effect doesn't
@@ -703,6 +729,24 @@ const Chat = () => {
                 });
         }
     }, [clearChat, clearNavigationQueryParams, fetchHistory, getNavigationParams, loadChat, resetInputState]);
+
+    // The URL names the shown chat, so the browser's back button and a reload return to it.
+    // Declared before the effect that opens the chat named in the URL: that effect reads the URL right after this one updated it.
+    const locationPathnameRef = useRef(location.pathname);
+    locationPathnameRef.current = location.pathname;
+    const previousActiveChatRef = useRef(active_chat);
+    useEffect(() => {
+        const previousChatId = previousActiveChatRef.current;
+        previousActiveChatRef.current = active_chat;
+        const { chatIdFromUrl, newChatRequested } = getNavigationParams();
+        if (newChatRequested || chatIdFromUrl === (active_chat ?? null)) return;
+        if (active_chat) {
+            navigate({ pathname: locationPathnameRef.current, search: `?chatId=${encodeURIComponent(active_chat)}` }, { replace: true });
+        } else if (chatIdFromUrl === previousChatId) {
+            // The shown chat is gone, e.g. a failed first question discarded it; reloading would try to open it.
+            navigate({ pathname: locationPathnameRef.current, search: "" }, { replace: true });
+        }
+    }, [active_chat, navigate]);
 
     useEffect(() => {
         if (!isInitialized) {

@@ -110,6 +110,7 @@
 
 .searchCluster {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--spacingHorizontalS);
     flex: 1 1 16rem;

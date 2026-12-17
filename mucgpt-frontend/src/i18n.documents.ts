@@ -705,7 +705,7 @@ export const documentLibraryTranslations = {
         review_search_redact_one: "Masquer le résultat",
         review_search_redact_all: "Tout masquer ({{count}})",
         review_search_clear: "Effacer la recherche",
-        review_redact_category_aria: "Catégorie du marqueur de masquage, p. ex. E-MAIL",
+        review_redact_category_aria: "Catégorie du marqueur de masquage, p. ex. EMAIL",
         review_undo: "Annuler",
         review_redo: "Rétablir",
         review_redacted_counter: "{{count}} masqué(s)",

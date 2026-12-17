@@ -284,7 +284,6 @@ it("redacts search matches with the selected placeholder category and resets it 
     const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
     expect(editor).toHaveTextContent("Herr [REDACTED: EMAIL] Mustermann wohnt hier. Gruß [REDACTED: EMAIL] Mustermann.");
 
-    // The picker resets to the generic marker after each redaction
     fireEvent.change(searchInput, { target: { value: "Mustermann" } });
     fireEvent.keyDown(searchInput, { key: "Enter" });
     expect(editor).toHaveTextContent(savedText);

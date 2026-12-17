@@ -1495,7 +1495,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                             }}
                                                             onKeyDown={event => {
                                                                 if (searchMatches.length === 0) return;
-                                                                if (event.key === "Enter" && !busy) {
+                                                                if (event.key === "Enter") {
                                                                     event.preventDefault();
                                                                     handleRedactSearchAll();
                                                                 } else if (event.key === "ArrowDown") {

@@ -118,8 +118,9 @@ export class UnifiedHistoryStorage {
         }
         // A metadata sync started before the server rename landed holds a stale
         // snapshot and would overwrite the local rename; drain it and refresh
-        // the server metadata before the caller bumps the history list.
-        await resyncConversationHistory();
+        // the server metadata before the caller bumps the history list. A
+        // failed resync must not reject the already saved rename.
+        await resyncConversationHistory().catch(error => console.warn("Failed to resync conversation history after chat rename:", error));
     }
 
     async changeFavourite(entry: UnifiedHistoryEntry, favorite: boolean): Promise<void> {

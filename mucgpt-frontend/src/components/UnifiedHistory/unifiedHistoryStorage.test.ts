@@ -173,5 +173,14 @@ describe("unified history renaming", () => {
             vi.mocked(StorageService.prototype.renameChat).mockResolvedValue(undefined);
             await expect(service.renameEntry(entry, "New title")).rejects.toThrow("Failed to rename");
         });
+
+        it("keeps a completed rename successful when the resync fails", async () => {
+            fetchMock.mockResolvedValue(Response.json({ title: "New title" }));
+            vi.mocked(resyncConversationHistory).mockRejectedValueOnce(new Error("resync boom"));
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+            await expect(service.renameEntry(entry, "New title")).resolves.toBeUndefined();
+            expect(StorageService.prototype.renameChat).toHaveBeenCalledExactlyOnceWith(entry.id, "New title", true);
+            expect(warn).toHaveBeenCalledExactlyOnceWith("Failed to resync conversation history after chat rename:", expect.any(Error));
+        });
     });
 });

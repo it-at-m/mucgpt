@@ -14,10 +14,13 @@ extracted text through the read-only `/documents/` mount.
 
 ```text
 Upload (POST /v1/documents)
-  -> validate filename and bounded size
+  -> validate filename, classifications, and declared size
+  -> select configured parser
+     -> parser_backend=none: return 503 (no library slot reserved)
+  -> validate/read upload under byte limit
   -> advisory lock for new document UUID
   -> reserve library slot (processing)
-  -> parse with Xberg (none disables parsing)
+  -> parse with configured backend (Xberg)
   -> scan text with enabled guardrails
   -> store extracted text under a private draft revision key
   -> 202 pending_review

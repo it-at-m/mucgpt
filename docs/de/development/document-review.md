@@ -15,10 +15,13 @@ schreibgeschützten Mount `/documents/` lesen.
 
 ```text
 Upload (POST /v1/documents)
-  -> Dateiname und begrenzte Größe validieren
+  -> Dateiname, Klassifizierungen und angegebene Dateigröße prüfen
+  -> konfigurierten Parser auswählen
+     -> parser_backend=none: 503 zurückgeben (kein Bibliotheksplatz reserviert)
+  -> Upload innerhalb des Byte-Limits lesen und validieren
   -> Advisory Lock für neue Dokument-UUID
   -> Bibliotheksplatz reservieren (processing)
-  -> mit Xberg parsen (none deaktiviert das Parsing)
+  -> mit dem konfigurierten Backend parsen (Xberg)
   -> Text mit aktivierten Guardrails scannen
   -> extrahierten Text unter privatem Entwurfs-Revisionsschlüssel speichern
   -> 202 pending_review

@@ -141,11 +141,13 @@ deletes neither chats nor subscriptions nor the configuration.
 
 ### Unchanged Prompts
 
-An active version with the same exact prompt hash already represents a verified
-decision. Metadata-only updates therefore inherit that persisted compliance
-result and do not depend on the short-lived Redis cache. This avoids invalidating
-an approved version merely because its name, description, tools, or sharing
-metadata changed.
+An active version with the same exact prompt hash represents a verified decision
+only if it was saved while `compliance_require_verification` was enabled.
+Versions saved while verification was disabled are not verified, and enabling
+the setting later does not retroactively check them. Metadata-only updates to an
+active, verified version inherit its persisted compliance result and do not
+depend on the short-lived Redis cache. This avoids invalidating an approved
+version merely because its name, description, tools, or sharing metadata changed.
 
 If the system prompt changes, the previous result is not reused. A new check is
 required in strict mode, even when the new prompt looks similar to the old one.

@@ -111,7 +111,7 @@ Derselbe Endpunkt erlaubt es Administratoren, den Status jederzeit zu ändern: e
 
 ### Unveränderte Prompts
 
-Eine aktive Version mit exakt demselben Prompt-Hash repräsentiert bereits eine verifizierte Entscheidung. Aktualisierungen, die nur Metadaten betreffen, erben daher dieses gespeicherte Compliance-Ergebnis und hängen nicht vom kurzlebigen Redis-Cache ab. Dies vermeidet, dass eine genehmigte Version allein deshalb ungültig wird, weil sich ihr Name, ihre Beschreibung, ihre Werkzeuge oder ihre Freigabe-Metadaten geändert haben.
+Eine aktive Version mit exakt demselben Prompt-Hash repräsentiert nur dann eine verifizierte Entscheidung, wenn sie gespeichert wurde, während `compliance_require_verification` aktiviert war. Bei deaktivierter Verifikation gespeicherte Versionen sind nicht verifiziert; eine spätere Aktivierung der Einstellung prüft sie nicht rückwirkend. Metadatenänderungen an einer aktiven, verifizierten Version übernehmen deren gespeichertes Compliance-Ergebnis und hängen nicht vom kurzlebigen Redis-Cache ab. So wird eine genehmigte Version nicht allein deshalb ungültig, weil sich ihr Name, ihre Beschreibung, ihre Werkzeuge oder ihre Freigabe-Metadaten geändert haben.
 
 Ändert sich der Systemprompt, wird das vorherige Ergebnis nicht wiederverwendet. Im strikten Modus ist eine neue Prüfung erforderlich, auch wenn der neue Prompt dem alten ähnelt.
 

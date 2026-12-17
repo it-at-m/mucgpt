@@ -40,9 +40,11 @@ Chat-Runde
   -> ContextMiddleware hängt die Liste der angehängten Dokumente an den System-Prompt an
 ```
 
-Die ursprüngliche Binärdatei wird nie im Dokument-Store gespeichert; nur
-extrahierter und geprüfter Text wird persistiert. Die Referenz zum virtuellen
-Dateisystem in [Virtuelles Dateisystem](../../development/virtual-file-system.md) beschreibt
+Die ursprüngliche Binärdatei wird nie im Dokument-Store gespeichert. Der
+extrahierte Text wird zunächst als privater Prüfentwurf gespeichert und erst
+nach Prüfung und Bestätigung durch die besitzende Person veröffentlicht. Die
+Referenz zum virtuellen Dateisystem in
+[Virtuelles Dateisystem](../../development/virtual-file-system.md) beschreibt
 Mount, Store-Namespace und Pfadhelfer.
 
 ## Zentrale Code-Stellen

@@ -78,8 +78,9 @@ covers the lifecycle from first deployment to upgrades and incident response.
 MUCGPT releases are independently versioned per component. Follow the
 database migration ordering for every release:
 
-1. Stop accepting new generation requests and drain old writers where the
-   release requires it.
+1. For a core release, stop accepting new generation requests and stop or drain
+   every old writer before running the migration Job. Do not run the core
+   migration while old writers remain.
 2. Run the matching migration image as a deployment Job and wait for it to
    finish successfully **before** rolling out the new service image.
 3. Roll out the service image and verify health and core flows.

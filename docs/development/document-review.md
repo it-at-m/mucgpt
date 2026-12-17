@@ -39,8 +39,9 @@ Chat turn
   -> ContextMiddleware appends the attached-document list to the system prompt
 ```
 
-The original binary is never stored in the document store; only extracted and
-reviewed text is persisted. The virtual filesystem reference in
+The original binary is never stored in the document store. Extracted text is
+first persisted as a private review draft and becomes published text only after
+the owner reviews and confirms it. The virtual filesystem reference in
 [Virtual file system](./virtual-file-system.md) describes the mount, store
 namespace, and path helpers.
 

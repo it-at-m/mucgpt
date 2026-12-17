@@ -86,8 +86,11 @@ Bereitstellung über Aktualisierungen bis zur Störungsbehebung.
 MUCGPT-Veröffentlichungen sind je Komponente unabhängig versioniert. Befolgen
 Sie bei jeder Veröffentlichung die Reihenfolge der Datenbankmigrationen:
 
-1. Nehmen Sie keine neuen Generierungsanfragen mehr an und leeren Sie alte
-   schreibende Instanzen, wo die Veröffentlichung dies erfordert.
+1. Stoppen Sie bei einer Core-Veröffentlichung die Annahme neuer
+   Generierungsanfragen und stoppen Sie alle alten schreibenden Instanzen oder
+   lassen Sie diese vollständig auslaufen, bevor Sie den Migrationsjob starten.
+   Führen Sie die Core-Migration nicht aus, solange alte schreibende Instanzen
+   aktiv sind.
 2. Führen Sie das passende Migrationsimage als Deployment-Job aus und warten
    Sie auf den erfolgreichen Abschluss, **bevor** Sie das neue Service-Image
    ausrollen.

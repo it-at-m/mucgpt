@@ -55,7 +55,7 @@ The editor, review, and version UI lives in
 
 - `CanvasEditor.tsx` — editor surface; locks while the agent is working and
   renders agent changes inline.
-- `canvasDiff.ts`, `canvasDiffReview.ts`, `CanvasDiffReview.tsx` — compute and
+- `canvasDiff.ts`, `canvasDiffReview.ts` — compute and
   render changed phrases with accept/reject actions.
 - `CanvasVersionsDrawer.tsx`, `canvasDiffMarkup.ts` — manual and automatic
   version history, diff display, and non-destructive restore.

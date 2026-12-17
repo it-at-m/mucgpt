@@ -59,7 +59,7 @@ Editor-, Prüf- und Versionsoberfläche liegen in
 
 - `CanvasEditor.tsx` — Editor-Oberfläche; sie sperrt während der Arbeit des
   Agenten und rendert Agentenänderungen direkt im Dokument.
-- `canvasDiff.ts`, `canvasDiffReview.ts`, `CanvasDiffReview.tsx` — berechnen
+- `canvasDiff.ts`, `canvasDiffReview.ts` — berechnen
   und rendern geänderte Passagen mit Annehmen/Ablehnen-Aktionen.
 - `CanvasVersionsDrawer.tsx`, `canvasDiffMarkup.ts` — manueller und
   automatischer Versionsverlauf, Diff-Anzeige und nicht-destruktive

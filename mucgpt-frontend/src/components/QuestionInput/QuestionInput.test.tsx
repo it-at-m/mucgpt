@@ -159,4 +159,50 @@ describe("QuestionInput keyboard shortcut", () => {
         expect(screen.getByRole("textbox")).toHaveFocus();
         fireEvent.keyDown(document.body, { key: "Tab" });
     });
+
+    it("defers a desktop focus request while the layout is mobile", () => {
+        let mobile = false;
+        const listeners = new Set<(event: MediaQueryListEvent) => void>();
+        const matchMedia = vi.spyOn(window, "matchMedia").mockImplementation(
+            query =>
+                ({
+                    get matches() {
+                        return mobile;
+                    },
+                    media: query,
+                    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+                    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener)
+                }) as unknown as MediaQueryList
+        );
+        const resize = (matches: boolean) => {
+            mobile = matches;
+            act(() => listeners.forEach(listener => listener({ matches } as MediaQueryListEvent)));
+        };
+        try {
+            const view = render(
+                <>
+                    <button>elsewhere</button>
+                    <Harness transcription={{ status: "transcribing" }} />
+                </>
+            );
+            const elsewhere = screen.getByRole("button", { name: "elsewhere" });
+            elsewhere.focus();
+            act(() => requestComposerFocus());
+
+            resize(true);
+            view.rerender(
+                <>
+                    <button>elsewhere</button>
+                    <Harness />
+                </>
+            );
+            expect(elsewhere).toHaveFocus();
+
+            resize(false);
+            expect(screen.getByRole("textbox")).toHaveFocus();
+        } finally {
+            fireEvent.keyDown(document.body, { key: "Tab" });
+            matchMedia.mockRestore();
+        }
+    });
 });

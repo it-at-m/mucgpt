@@ -184,7 +184,7 @@ const QuestionInputContent = ({
 
     const focusTextarea = useCallback(() => textareaRef.current?.focus(), [textareaRef]);
     useKeyboardShortcut(KEYBOARD_SHORTCUTS.focusComposer, focusTextarea, !isMobile);
-    useComposerFocusRequest(focusTextarea, !disabled && !isTranscriptionActive);
+    useComposerFocusRequest(focusTextarea, !isMobile && !disabled && !isTranscriptionActive);
 
     const uploadFiles = useCallback((files: File[]) => void attachFiles(files), [attachFiles]);
     const { isDragActive, dropZoneProps } = useFileDropZone(uploadFiles, allowFileUpload && !disabled);

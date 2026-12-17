@@ -367,6 +367,28 @@ it("clears a no-match query with Escape and leaves empty-field Escape unhandled"
     expect(searchInput).toHaveValue("");
 });
 
+it("ignores search shortcuts while an IME composition is active", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    searchInput.focus();
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+
+    fireEvent.keyDown(searchInput, { key: "Enter", isComposing: true });
+    expect(editor.textContent).toBe(nameSearchSnapshot.text);
+    expect(searchInput).toHaveValue("Max");
+
+    fireEvent.keyDown(searchInput, { key: "ArrowDown", isComposing: true });
+    expect(document.querySelector('[data-search-match="0"]')).toHaveAttribute("aria-current", "location");
+    expect(document.querySelector('[data-search-match="1"]')).not.toHaveAttribute("aria-current");
+
+    fireEvent.keyDown(searchInput, { key: "Escape", isComposing: true });
+    expect(searchInput).toHaveValue("Max");
+});
+
 it("undoes and redoes search redactions with keyboard shortcuts from the search field", async () => {
     vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
 

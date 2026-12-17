@@ -1499,7 +1499,8 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         disabled={busy}
                                                         onChange={(_, data) => changeSearchQuery(data.value)}
                                                         onKeyDown={event => {
-                                                            if (event.key === "Escape" && searchQuery !== "" && !event.nativeEvent.isComposing) {
+                                                            if (event.nativeEvent.isComposing) return;
+                                                            if (event.key === "Escape" && searchQuery !== "") {
                                                                 event.preventDefault();
                                                                 event.stopPropagation();
                                                                 changeSearchQuery("");

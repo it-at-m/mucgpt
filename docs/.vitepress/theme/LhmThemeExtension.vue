@@ -15,6 +15,10 @@ const { frontmatter, lang } = useData();
 // GitHub Pages has no server-side redirects, so the client navigates instead.
 const redirectTo = computed(() => (typeof frontmatter.value.redirect === "string" ? frontmatter.value.redirect : null));
 const isGerman = computed(() => lang.value.startsWith("de"));
+const withRedirectFragment = target => {
+    const fragment = typeof window === "undefined" ? "" : window.location.hash;
+    return `${withBase(target)}${fragment}`;
+};
 
 // Zoom images marked with [data-zoomable]; re-apply after every route change.
 // One instance is reused: medium-zoom keeps attached images registered until
@@ -33,7 +37,7 @@ const setupMediumZoom = () => {
 
 onMounted(() => {
     setupMediumZoom();
-    if (redirectTo.value) window.location.replace(withBase(redirectTo.value));
+    if (redirectTo.value) window.location.replace(withRedirectFragment(redirectTo.value));
 });
 router.onAfterRouteChange = setupMediumZoom;
 
@@ -45,7 +49,7 @@ const lhmLogo = "https://assets.muenchen.de/logos/lhm/logo-lhm-muenchen.svg";
     <div v-if="redirectTo" class="redirect-notice">
         <p>
             {{ isGerman ? "Diese Seite wurde verschoben." : "This page has moved." }}
-            <a :href="withBase(redirectTo)">{{ isGerman ? "Weiter zur neuen Adresse" : "Continue to the new location" }}</a>
+            <a :href="withRedirectFragment(redirectTo)">{{ isGerman ? "Weiter zur neuen Adresse" : "Continue to the new location" }}</a>
         </p>
     </div>
     <Layout v-else>

@@ -178,18 +178,23 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     );
 
     //config
-    const [assistantConfig, setAssistantConfig] = useState<Assistant>({
-        title: "Titel",
-        description: "Beschreibung",
-        publish: false,
-        system_message: "",
-        creativity: "medium",
-        quick_prompts: [],
-        examples: [],
-        version: "0",
-        is_visible: true
+    const [{ assistantId: configAssistantId, config: assistantConfig }, setAssistantConfig] = useState<{ assistantId?: string; config: Assistant }>({
+        config: {
+            title: "Titel",
+            description: "Beschreibung",
+            publish: false,
+            system_message: "",
+            creativity: "medium",
+            quick_prompts: [],
+            examples: [],
+            version: "0",
+            is_visible: true
+        }
     });
     const isAssistantUnavailable = assistantConfig.state === "pending_legal_review" || assistantConfig.state === "inactive";
+    const canChat = !historyReadOnly && !isLegacyAssistant && !isAssistantUnavailable;
+    // A previous assistant's state must not determine eligibility while the current one loads.
+    const canStartNewChat = !historyReadOnly && !isLegacyAssistant && !noAccess && (configAssistantId !== assistant_id || !isAssistantUnavailable);
     const canEdit =
         strategy.canEdit &&
         !isAssistantMissing &&
@@ -349,6 +354,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             if (assistant_id) {
                 const runId = ++loadDataRunIdRef.current;
                 const isStale = () => loadDataRunIdRef.current !== runId;
+                setNoAccess(false);
                 setIsUnsubscribed(false);
                 setIsAssistantMissing(false);
                 setIsAccessRevoked(false);
@@ -410,7 +416,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                 }
                             }
 
-                            setAssistantConfig(assistant);
+                            setAssistantConfig({ assistantId: assistant_id, config: assistant });
                             dispatch({ type: "SET_SYSTEM_PROMPT", payload: assistant.system_message });
                             dispatch({ type: "SET_CREATIVITY", payload: assistant.creativity });
                             setFollowUpActions(assistant.quick_prompts || []);
@@ -465,7 +471,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                     const assistant = mapCommunitySnapshotToAssistant(snapshot);
                                     setIsAccessRevoked(true);
                                     configMissing = true;
-                                    setAssistantConfig(assistant);
+                                    setAssistantConfig({ assistantId: assistant_id, config: assistant });
                                     dispatch({ type: "SET_SYSTEM_PROMPT", payload: assistant.system_message });
                                     dispatch({ type: "SET_CREATIVITY", payload: assistant.creativity });
                                     setFollowUpActions([]);
@@ -868,7 +874,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             } catch (snapshotError) {
                 console.error("Error updating community assistant snapshot:", snapshotError);
             }
-            setAssistantConfig(subscribedAssistant);
+            setAssistantConfig({ assistantId: assistant_id, config: subscribedAssistant });
             dispatch({ type: "SET_SYSTEM_PROMPT", payload: subscribedAssistant.system_message });
             dispatch({ type: "SET_CREATIVITY", payload: subscribedAssistant.creativity });
             setFollowUpActions(subscribedAssistant.quick_prompts || []);
@@ -961,6 +967,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 kind: "assistant",
                 assistantId: assistant_id,
                 assistantTitle: assistantConfig.title,
+                canStartNewChat,
                 activeChatId: active_chat,
                 resetActiveChat: (chatId: string) => {
                     if (chatId === activeChatRef.current) {
@@ -968,7 +975,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     }
                 }
             }),
-            [active_chat, assistant_id, assistantConfig.title, resetActiveChatState]
+            [active_chat, assistant_id, assistantConfig.title, canStartNewChat, resetActiveChatState]
         )
     );
 
@@ -1056,8 +1063,9 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     }, [answers]);
 
     const startNewChatFromUsage = useCallback(() => {
-        navigate(`${location.pathname}?new=${Date.now()}`);
-    }, [location.pathname, navigate]);
+        const basePath = canStartNewChat ? location.pathname : "/chat";
+        navigate(`${basePath}?new=${Date.now()}`);
+    }, [canStartNewChat, location.pathname, navigate]);
 
     const starterPromptsComponent = useMemo(() => {
         if (isLegacyAssistant || historyReadOnly) {
@@ -1305,8 +1313,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     );
 
     const layout = useMemo(() => {
-        const canChat = !historyReadOnly && !isLegacyAssistant && !isAssistantUnavailable;
-
         return (
             <>
                 <CanvasSplitView
@@ -1369,7 +1375,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         isAssistantMissing,
         lastQuestion,
         isLegacyAssistant,
-        isAssistantUnavailable,
+        canChat,
         t,
         canEdit,
         assistantConfig.title,
@@ -1482,6 +1488,10 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         isLoading={isAssistantInfoLoading}
                         ownedAssistantIds={strategy.isOwned && assistantInfoData ? new Set([assistantInfoData.id]) : new Set()}
                         onStartChat={() => {
+                            if (!canStartNewChat) {
+                                navigate(`/chat?new=${Date.now()}`);
+                                return;
+                            }
                             clearRequestedChatId();
                             clearChat();
                             setIsInfoDrawerOpen(false);

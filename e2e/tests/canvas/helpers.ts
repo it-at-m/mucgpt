@@ -183,25 +183,25 @@ export function conversationIdFrom(url: string): string {
   return match[0];
 }
 
-/** Records conversation ids seen in API requests ( URLs, chat `threadId`, title `conversation_id`); keyed without depending on the background title generation. */
+/** Extracts the conversation id of the next chat turn from the AG-UI request body.
+ *
+ * Every caller registers the capture, then sends exactly one turn before
+ * resolving the id. Restricting the capture to that turn's request keeps the
+ * helper from picking up background traffic of the previous conversation
+ * (late canvas saves or title generation whose request URLs also carry the
+ * old UUID, which would otherwise win the first-position race).
+ */
 export async function captureConversationId(page: Page): Promise<() => string> {
   const ids = new Set<string>();
-  const capture = (url: string, body: string | null) => {
-    const match = url.match(CONVERSATION_ID);
-    if (match) {
-      ids.add(match[0]);
-      return;
-    }
-    if (!body || !(url.includes("/v1/chat/") || url.includes("/generations/chat-title"))) return;
+  const listener = (request: { url(): string; postData(): string | null }) => {
+    if (!request.url().includes("/v1/chat/v2/completions")) return;
     try {
-      const parsed = JSON.parse(body) as { conversation_id?: string; threadId?: string };
-      if (parsed.conversation_id) ids.add(parsed.conversation_id);
+      const parsed = JSON.parse(request.postData() ?? "{}") as { threadId?: string };
       if (parsed.threadId) ids.add(parsed.threadId);
     } catch {
-      // a capture miss is covered by the other requests
+      // unreadable bodies surface when the getter throws its capture miss
     }
   };
-  const listener = (request: { url(): string; postData(): string | null }) => capture(request.url(), request.postData());
   page.on("request", listener);
   return () => {
     page.off("request", listener);

@@ -26,6 +26,17 @@ export function syncConversationHistory(): Promise<void> {
     return pendingSync;
 }
 
+/**
+ * Drain any in-flight metadata sync and then run a fresh one. A local rename
+ * made while a sync is in flight would otherwise be overwritten by that
+ * sync's stale server snapshot; the fresh sync re-reads the server list, so
+ * a server-side rename that already landed wins.
+ */
+export async function resyncConversationHistory(): Promise<void> {
+    await pendingSync?.catch(() => {});
+    return syncConversationHistory();
+}
+
 /** Reconcile live server metadata while retaining local-only chats and browser preferences. */
 async function syncHistory(): Promise<void> {
     // TODO: remove after the browser chat migration. Has to run before listing,

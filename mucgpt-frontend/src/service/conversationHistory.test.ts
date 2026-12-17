@@ -4,7 +4,7 @@ import type { ChatResponse } from "../api/models";
 import { getConversationMessagesApi, listConversationsApi } from "../api/conversations-client";
 import { StorageService } from "./storage";
 import { ASSISTANT_STORE, CHAT_STORE } from "../constants";
-import { loadConversation, syncConversationHistory, toChatTurns } from "./conversationHistory";
+import { loadConversation, resyncConversationHistory, syncConversationHistory, toChatTurns } from "./conversationHistory";
 import { migrateLocalChatsToBackend } from "./chatMigration/chatMigration";
 import { getApprovedImageUrls } from "../components/MarkdownRenderer/imageApprovals";
 
@@ -75,6 +75,41 @@ describe("conversation history", () => {
 
         expect(listConversationsApi).toHaveBeenCalledTimes(1);
         expect(put).toHaveBeenCalledWith(CHAT_STORE.objectStore_name, expect.objectContaining({ id: "thread" }));
+    });
+
+    it("drains an in-flight sync and applies the fresh server title after a local rename", async () => {
+        let completeStaleList!: (conversations: Awaited<ReturnType<typeof listConversationsApi>>) => void;
+        vi.mocked(listConversationsApi)
+            .mockImplementationOnce(() => new Promise(resolve => (completeStaleList = resolve)))
+            .mockResolvedValueOnce([
+                {
+                    conversation_id: "thread",
+                    assistant_id: null,
+                    title: "Server title",
+                    created_at: "2026-10-20T10:00:00Z",
+                    updated_at: "2026-10-20T10:00:00Z"
+                }
+            ]);
+
+        const staleSync = syncConversationHistory();
+        // The rename lands while the in-flight sync still holds its stale snapshot.
+        await vi.waitFor(() => expect(listConversationsApi).toHaveBeenCalledOnce());
+        completeStaleList([
+            {
+                conversation_id: "thread",
+                assistant_id: null,
+                title: "New Chat",
+                created_at: "2026-10-20T10:00:00Z",
+                updated_at: "2026-10-20T10:00:00Z"
+            }
+        ]);
+
+        await resyncConversationHistory();
+        await staleSync;
+
+        // The resync waited for the stale sync before fetching the fresh list.
+        expect(listConversationsApi).toHaveBeenCalledTimes(2);
+        expect(put).toHaveBeenLastCalledWith(CHAT_STORE.objectStore_name, expect.objectContaining({ id: "thread", name: "Server title" }));
     });
 
     it("keeps chats migrated in this sync when the following server list is stale", async () => {

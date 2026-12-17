@@ -367,6 +367,46 @@ it("clears a no-match query with Escape and leaves empty-field Escape unhandled"
     expect(searchInput).toHaveValue("");
 });
 
+it("undoes and redoes search redactions with keyboard shortcuts from the search field", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    expect(editor).toHaveTextContent("Herr [REDACTED] Mustermann wohnt hier. Gruß [REDACTED] Mustermann.");
+    expect(document.activeElement).toBe(searchInput);
+
+    fireEvent.keyDown(searchInput, { key: "z", ctrlKey: true });
+    expect(editor).toHaveTextContent(nameSearchSnapshot.text);
+    expect(document.activeElement).toBe(searchInput);
+
+    fireEvent.keyDown(searchInput, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(editor).toHaveTextContent("Herr [REDACTED] Mustermann wohnt hier. Gruß [REDACTED] Mustermann.");
+    expect(document.activeElement).toBe(searchInput);
+});
+
+it("undoes only the last editor change when Ctrl+Z is pressed inside the editor", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" }) as HTMLElement;
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    fireEvent.change(searchInput, { target: { value: "Mustermann" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    expect(editor).toHaveTextContent("Herr [REDACTED] [REDACTED] wohnt hier. Gruß [REDACTED] [REDACTED].");
+
+    editor.focus();
+    fireEvent.keyDown(editor, { key: "z", ctrlKey: true });
+    expect(editor).toHaveTextContent("Herr [REDACTED] Mustermann wohnt hier. Gruß [REDACTED] Mustermann.");
+    expect(document.activeElement).toBe(editor);
+});
+
 it("restores the clicked generic redaction chip with its own original text", async () => {
     const chipSnapshot: DocumentReviewSnapshot = {
         ...snapshot,

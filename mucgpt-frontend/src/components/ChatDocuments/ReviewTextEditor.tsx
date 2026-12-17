@@ -588,9 +588,7 @@ export function ReviewTextEditor({
                 if (!editor) return false;
                 replayingHistoryRef.current = true;
                 try {
-                    const applied = undo(editor.state, tr => editor.dispatch(tr));
-                    if (applied) editor.focus();
-                    return applied;
+                    return undo(editor.state, tr => editor.dispatch(tr));
                 } finally {
                     replayingHistoryRef.current = false;
                 }
@@ -600,9 +598,7 @@ export function ReviewTextEditor({
                 if (!editor) return false;
                 replayingHistoryRef.current = true;
                 try {
-                    const applied = redo(editor.state, tr => editor.dispatch(tr));
-                    if (applied) editor.focus();
-                    return applied;
+                    return redo(editor.state, tr => editor.dispatch(tr));
                 } finally {
                     replayingHistoryRef.current = false;
                 }

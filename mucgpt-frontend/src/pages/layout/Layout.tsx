@@ -25,7 +25,7 @@ import { createMucgptTheme, createScaledTypographyTheme } from "../../ui/theme/f
 import { createAppCssVars, getAppTokens } from "../../ui/theme/appTokens";
 import { DEFAULTLLM, LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { AppThemeContext } from "../../ui/theme/AppThemeContext";
-import { DEFAULT_APP_CONFIG } from "../../constants";
+import { DEFAULT_APP_CONFIG, MOBILE_LAYOUT_BREAKPOINT } from "../../constants";
 import { UserContextProvider } from "./UserContextProvider";
 import { LanguageSelector } from "../../components/LanguageSelector";
 import { ThemeSelector } from "../../components/ThemeSelector";
@@ -48,7 +48,6 @@ import { Button } from "../../ui/Button";
 import { MenuItem } from "../../ui/MenuItem";
 
 const APP_NAV_COLLAPSED_KEY = "APP_NAV_COLLAPSED";
-const MOBILE_LAYOUT_BREAKPOINT = 640;
 
 /** Formats a date as d-m-yyyy for the display version string. */
 const formatDate = (date: Date) => {

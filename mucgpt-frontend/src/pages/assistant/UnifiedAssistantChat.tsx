@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
+import { AssistantSwitcher } from "../../components/AssistantSwitcher/AssistantSwitcher";
 import { ASSISTANT_STORE, COMMUNITY_ASSISTANT_STORE, CREATIVITY_LOW } from "../../constants";
 import { AssistantStorageService } from "../../service/assistantstorage";
 import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
@@ -1313,6 +1314,14 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     );
 
     const layout = useMemo(() => {
+        const assistantTitle = isAssistantMissing ? t("components.assistant_chat.assistant_not_found") : assistantConfig.title;
+        // Read-only chats belong to an assistant that can no longer be chosen, so they offer no switcher.
+        const emptyChatHeader = historyReadOnly ? (
+            assistantTitle
+        ) : (
+            <AssistantSwitcher selection={{ kind: "assistant", id: assistant_id, title: assistantTitle }} />
+        );
+
         return (
             <>
                 <CanvasSplitView
@@ -1330,7 +1339,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         answers={answerList}
                         input={inputComponent}
                         showStarterPrompts={!lastQuestion}
-                        header={isAssistantMissing ? t("components.assistant_chat.assistant_not_found") : assistantConfig.title}
+                        header={lastQuestion ? activeChatName || t("components.history.unnamed_chat") : emptyChatHeader}
+                        headerAssistant={lastQuestion ? assistantTitle : undefined}
                         headerExtra={
                             !isAssistantMissing && assistantConfig.info_link ? (
                                 <AssistantInfoLinkButton href={assistantConfig.info_link} assistantName={assistantConfig.title} />
@@ -1361,7 +1371,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                 )}
                             </>
                         }
-                        onHeaderClick={assistantInfoData || isAssistantInfoLoading ? () => setIsInfoDrawerOpen(prev => !prev) : undefined}
                         infoDrawerOpen={isInfoDrawerOpen}
                     />
                 </CanvasSplitView>
@@ -1378,7 +1387,9 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         canChat,
         t,
         canEdit,
+        assistant_id,
         assistantConfig.title,
+        assistantConfig.info_link,
         assistantInfoData,
         isAssistantInfoLoading,
         isInfoDrawerOpen,

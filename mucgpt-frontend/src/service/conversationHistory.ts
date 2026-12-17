@@ -222,6 +222,7 @@ export async function loadConversation<C>(
         ...cached,
         id,
         backendPersisted: true,
+        name: metadata.title,
         documentIds: metadata.document_ids ?? [],
         documentNames: metadata.document_names ?? cached?.documentNames ?? {},
         messages: toChatTurns(messages).map((turn, index) => {

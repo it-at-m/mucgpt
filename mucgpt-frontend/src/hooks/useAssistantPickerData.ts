@@ -16,6 +16,11 @@ import { resolveOrphanedAssistantChats } from "../utils/orphanedAssistantChats";
  */
 export type PickerAssistantSource = "local" | "owned" | "subscribed" | "community" | "orphaned";
 
+const STARTABLE_SOURCES = new Set<PickerAssistantSource>(["local", "owned", "subscribed"]);
+
+/** Whether a new chat can be started with the assistant, see {@link PickerAssistantSource}. */
+export const canStartChat = (assistant: Pick<PickerAssistant, "source">): boolean => STARTABLE_SOURCES.has(assistant.source);
+
 export interface PickerAssistant {
     id: string;
     title: string;

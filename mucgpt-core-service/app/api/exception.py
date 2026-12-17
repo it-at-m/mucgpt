@@ -12,6 +12,8 @@ import logging
 from typing import Any, Final
 
 import openai
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # Stable error codes. Part of the API contract with the frontend —
@@ -59,11 +61,21 @@ class ContentFilterError(Exception):
 
 
 class ChatDocumentUnavailableError(Exception):
-    """Raised when a chat turn references documents that can no longer be attached.
+    """Raised when a chat turn references documents that can no longer be attached."""
 
-    Rendered by a dedicated exception handler as a structured JSON body so the
-    frontend can localize the failure via ``DOCUMENT_UNAVAILABLE``.
-    """
+
+async def chat_document_unavailable_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Render the attachment failure as a structured 404 body with a stable code."""
+    return JSONResponse(
+        status_code=404,
+        content={
+            "code": DOCUMENT_UNAVAILABLE,
+            "detail": str(exc),
+            "status_code": 404,
+        },
+    )
 
 
 class ProviderErrorPayload(BaseModel):

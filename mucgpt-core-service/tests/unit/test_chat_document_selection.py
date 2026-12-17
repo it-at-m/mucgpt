@@ -12,7 +12,10 @@ from pydantic import ValidationError
 from tests.unit.helpers import request_with_body
 
 from api.api_models import ChatCompletionRequest
-from api.exception import ChatDocumentUnavailableError
+from api.exception import (
+    ChatDocumentUnavailableError,
+    chat_document_unavailable_handler,
+)
 from api.routers import chat_router
 from core import document_service, virtual_file_system_helper
 from core.auth_models import AuthenticationResult
@@ -160,15 +163,13 @@ async def _successful_work_lock():
 async def test_document_unavailable_handler_returns_structured_404():
     from fastapi.responses import JSONResponse
 
-    from backend import chat_document_unavailable_handler
-
     response = await chat_document_unavailable_handler(
         MagicMock(),
         ChatDocumentUnavailableError("One or more selected documents are unavailable"),
     )
     assert isinstance(response, JSONResponse)
     assert response.status_code == 404
-    assert json.loads(response.body) == {
+    assert json.loads(bytes(response.body)) == {
         "code": "document_unavailable",
         "detail": "One or more selected documents are unavailable",
         "status_code": 404,

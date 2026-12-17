@@ -27,7 +27,7 @@ Bring up the local stack (`stack/`, `podman compose up -d --build`) with:
   for chat, internal tasks and compliance checks.
 - **Provider capability flags** for strict OpenAI-compatible APIs
   (Mistral rejects unknown request fields; see `model_info` in
-  `docs/GETTING_STARTED.md`): `supports_temperature: false`,
+  `docs/operations/getting-started.md`): `supports_temperature: false`,
   `supports_user_param: false`, `supports_store_param: false`.
 - **Tool approval demo**: one MCP source with
   `require_approval: true` + `data_classification` (e.g. the local
@@ -62,9 +62,9 @@ auto-loads it):
 
 ```yaml
 services:
-  core-service:
-    volumes:
-      - /path/to/pool:/app/agent/prompt_pool:ro,Z
+    core-service:
+        volumes:
+            - /path/to/pool:/app/agent/prompt_pool:ro,Z
 ```
 
 ### Demo identity
@@ -81,26 +81,30 @@ One persistent browser context gives login, theme and language state:
 
 ```js
 // studio.js
-const { chromium } = require('playwright-core');
+const { chromium } = require("playwright-core");
 async function open() {
-  const browser = await chromium.launchPersistentContext('/path/to/profile', {
-    executablePath: '/usr/bin/google-chrome',
-    headless: true,
-    args: ['--no-sandbox'],
-    viewport: { width: 1600, height: 900 },
-    deviceScaleFactor: 1.6,          // → 2560×1440 PNGs, matches the docs set
-  });
-  const page = browser.pages()[0] || await browser.newPage();
-  await page.goto('http://localhost:8083/', { waitUntil: 'networkidle' });
-  if (page.url().includes('keycloak')) {           // scripted Keycloak login
-    await page.fill('#username', 'demo-user');
-    await page.fill('#password', 'mucgpt');
-    await page.click('button[type=submit]');
-    await page.waitForTimeout(4000);
-  }
-  const accept = page.locator('button:has-text("Zustimmen")');
-  if (await accept.count()) { await accept.click(); await page.waitForTimeout(1200); }
-  return { browser, page };
+    const browser = await chromium.launchPersistentContext("/path/to/profile", {
+        executablePath: "/usr/bin/google-chrome",
+        headless: true,
+        args: ["--no-sandbox"],
+        viewport: { width: 1600, height: 900 },
+        deviceScaleFactor: 1.6 // → 2560×1440 PNGs, matches the docs set
+    });
+    const page = browser.pages()[0] || (await browser.newPage());
+    await page.goto("http://localhost:8083/", { waitUntil: "networkidle" });
+    if (page.url().includes("keycloak")) {
+        // scripted Keycloak login
+        await page.fill("#username", "demo-user");
+        await page.fill("#password", "mucgpt");
+        await page.click("button[type=submit]");
+        await page.waitForTimeout(4000);
+    }
+    const accept = page.locator('button:has-text("Zustimmen")');
+    if (await accept.count()) {
+        await accept.click();
+        await page.waitForTimeout(1200);
+    }
+    return { browser, page };
 }
 ```
 
@@ -118,24 +122,24 @@ Cleanup helpers (run in the page, they carry the authenticated session):
   title generation with a **thinking model** — delete those conversations
   before shooting anything with the sidebar visible.
 
-## 3. Shot list (per docs/FEATURES.md)
+## 3. Shot list (per docs/product/features.md)
 
 All shots in the logged-in context; wait for streams to finish before
 capturing (poll `document.body.innerText` length / composer state).
 
-| File | Flow |
-| --- | --- |
-| `startpage.png` | Start page (recommendations come from subscribed/community assistants — own assistants only appear after being opened once) |
-| `chatscreen.png` | New chat → rich prompt ("Erkläre das Ummeldeverfahren …") → wait for the full answer |
-| `canvas.png` | "Neuer Chat mit Canvas" → "Schreibe einen kurzen Merktext … direkt ins Canvas" → wait for canvas content **and** the run to finish |
-| `chat_documents.png` | "Dokument hochladen" → dialog → `input[type=file]` → set sample file → check its checkbox |
-| `tool_approval.png` | Enable the `require_approval` tool → prompt that triggers it → wait for "MUCGPT möchte <tool> verwenden" → capture the card; click "Nicht senden" afterwards |
-| `assistant_creator.png` | Create-assistant → "Manuell erstellen" → fill title/description/prompt → creativity radio → (compliance check + checkbox if enabled) → scroll to top |
-| `share_assistants.png` | Edit an assistant → hash `#visibility-settings` (scrolls & expands) → select visibility |
-| `models.png` / `tools.png` | Open the model / tool selector on a chat page |
-| `tutorials.png` | `/#/tutorials` |
-| `discovery.png` | `/#/discovery` |
-| `darkmode_i18n.png` | Switch theme to dark (settings menu open in frame = shows the i18n toggle) |
+| File                       | Flow                                                                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `startpage.png`            | Start page (recommendations come from subscribed/community assistants — own assistants only appear after being opened once)                                        |
+| `chatscreen.png`           | New chat → rich prompt ("Erkläre das Ummeldeverfahren …") → wait for the full answer                                                                               |
+| `canvas.png`               | "Neuer Chat mit Canvas" → "Schreibe einen kurzen Merktext … direkt ins Canvas" → wait for canvas content **and** the run to finish                                 |
+| `chat_documents.png`       | "Dokument hochladen" → dialog → `input[type=file]` → set sample file → check its checkbox                                                                          |
+| `tool_approval.png`        | Enable the `require_approval` tool → prompt that triggers it → wait for "MUCGPT möchte &lt;tool&gt; verwenden" → capture the card; click "Nicht senden" afterwards |
+| `assistant_creator.png`    | Create-assistant → "Manuell erstellen" → fill title/description/prompt → creativity radio → (compliance check + checkbox if enabled) → scroll to top               |
+| `share_assistants.png`     | Edit an assistant → hash `#visibility-settings` (scrolls & expands) → select visibility                                                                            |
+| `models.png` / `tools.png` | Open the model / tool selector on a chat page                                                                                                                      |
+| `tutorials.png`            | `/#/tutorials`                                                                                                                                                     |
+| `discovery.png`            | `/#/discovery`                                                                                                                                                     |
+| `darkmode_i18n.png`        | Switch theme to dark (settings menu open in frame = shows the i18n toggle)                                                                                         |
 
 ## 4. Video pass
 
@@ -157,11 +161,11 @@ by extracting frames (`ffmpeg -i out.mp4 -vf "select=eq(n\,200)" -vsync vfr f.jp
 
 ## 5. Distribution
 
-| Target | Language | Files |
-| --- | --- | --- |
-| this repo, `docs/` | English | the FEATURES.md names; new sections get new files (`canvas.png`, `chat_documents.png`, `tool_approval.png`) |
-| `it-at-m/ki.muenchen.de`, `public/img/mucgpt/` | German | same names; videos into `public/img/mucgpt/videos/`, embedded with `<video src=… controls muted loop>` in `ki-systeme/mucgpt.md` |
-| `it-at-m/opensource.muenchen.de`, `public/inhouse/` | English | prefixed names (`mucgpt_*.png`) |
+| Target                                              | Language | Files                                                                                                                            |
+| --------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| this repo, `docs/`                                  | English  | the feature page image names; new sections get new files (`canvas.png`, `chat_documents.png`, `tool_approval.png`)               |
+| `it-at-m/ki.muenchen.de`, `public/img/mucgpt/`      | German   | same names; videos into `public/img/mucgpt/videos/`, embedded with `<video src=… controls muted loop>` in `ki-systeme/mucgpt.md` |
+| `it-at-m/opensource.muenchen.de`, `public/inhouse/` | English  | prefixed names (`mucgpt_*.png`)                                                                                                  |
 
 External updates ride the `docs/mucgpt-<version>` draft PRs (see the
 feature documentation checklist in `CONTRIBUTING.md`) and merge only when

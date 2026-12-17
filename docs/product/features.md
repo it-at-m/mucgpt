@@ -14,7 +14,15 @@ The chat provides a clear space to work with the underlying language model on al
 - Chats that so far only existed in your browser are uploaded to your account automatically the next time you open MUCGPT. Chats whose answers all failed stay in the browser.
 - Uploaded documents are reviewed before they can be attached. You can correct parsed text, inspect sensitive-content findings, and confirm the exact version that the agent may read; the original upload is unchanged. Redaction placeholders retain the finding type (for example, `[REDACTED: EMAIL]`) without retaining the original value. A review can be left and resumed later from your document library — the document is not attached until you confirm it.
 
+## Chat with Documents
+
+![Chat with Documents](../chat_documents.png)
+
+Upload documents and choose which ones the assistant may use in a conversation. MUCGPT extracts their text, and the assistant can read and search only the documents selected for that turn. The assistant cannot change the uploaded files.
+
 ## Canvas
+
+![Canvas](../canvas.png)
 
 Work side by side with the agent: open a rich-text canvas panel next to any chat and draft documents together.
 
@@ -51,6 +59,12 @@ Assistants can use built-in and extendable tools. Examples include:
 
 These examples are illustrative—the platform is designed to grow with additional tools as organizational needs evolve.
 
+### Tool confirmation (human in the loop)
+
+![Tool confirmation](../tool_approval.png)
+
+Some tools pause and ask for your approval before they run. The confirmation shows the tool, the exact arguments it would use, and the configured data classification. Approve the call or reject it; a rejected call does not run, and continuing with a new message cancels the pending call. See the [approval contract](../development/ag-ui-chat.md#tool-approval-human-in-the-loop) and [MCP configuration](../operations/mcp.md#approval-and-data-classification).
+
 ## AI Governance And Compliance Checks
 
 Assistant system prompts can be screened against configured EU AI Act high-risk
@@ -59,6 +73,10 @@ route the immutable assistant version to an administrator/legal review queue.
 See the [AI governance and
 compliance checks guide](ai-governance.md) for flow diagrams, configuration,
 verification rules, and the review lifecycle.
+
+In the admin area, administrators can see each assistant's lifecycle state
+(active, pending legal review, or inactive) and screening status, and resolve
+flagged assistants in the legal review queue.
 
 ## Start Page
 
@@ -70,7 +88,7 @@ A focused entry point to discover assistants, jump back into recent work, and ac
 ![Models](../models.png)
 Choose from available models and adjust creativity to fit the task. Model choices are transparent to the user.
 
-## Speech-to-Text (Beta)
+## Speech-to-Text
 
 Dictate directly into the chat input: a microphone button appears next to the input field once speech-to-text is enabled. Transcribed text is appended to what you have already typed, so typing and dictation can be freely combined.
 

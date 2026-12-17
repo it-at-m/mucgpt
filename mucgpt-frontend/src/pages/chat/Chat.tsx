@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
 import { AssistantSwitcher } from "../../components/AssistantSwitcher/AssistantSwitcher";
+import { dismissAssistantSwitcherHint } from "../../components/AssistantSwitcher/AssistantSwitcherHint";
 import { EmptyChatAssistants } from "../../components/EmptyChatAssistants/EmptyChatAssistants";
 import { configureImageApprovals } from "../../components/MarkdownRenderer/imageApprovals";
 import { CHAT_STORE, CREATIVITY_LOW } from "../../constants";
@@ -371,6 +372,8 @@ const Chat = () => {
     const callApi = useCallback(
         async (question: string, system?: string): Promise<boolean> => {
             if (!ensureDocumentsSendable()) return false;
+            // The first message fixes the chat to free chat, so the hint about switching no longer applies.
+            if (!lastQuestionRef.current) dismissAssistantSwitcherHint();
             lastQuestionRef.current = question;
             setError(undefined);
             setLoadingState(true);

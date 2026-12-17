@@ -13,6 +13,7 @@ import {
     makeStyles,
     mergeClasses,
     useAnnounce,
+    tokens,
     useId,
     type PopoverProps
 } from "@fluentui/react-components";
@@ -25,7 +26,7 @@ import {
     CompassNorthwest20Regular,
     Dismiss24Regular
 } from "@fluentui/react-icons";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
@@ -35,6 +36,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Button } from "../../ui/Button";
 import { SearchBox, type SearchBoxProps } from "../../ui/SearchBox";
 import styles from "./AssistantSwitcher.module.css";
+import { AssistantSwitcherHint, useAssistantSwitcherHintDismissal } from "./AssistantSwitcherHint";
 
 export type AssistantSwitcherSelection = { kind: "free" } | { kind: "assistant"; id: string; title: string };
 
@@ -80,6 +82,11 @@ const useStyles = makeStyles({
         lineHeight: "inherit",
         maxWidth: "100%",
         minWidth: 0
+    },
+    // Ties the hint to the control it explains; inset, because the heading clips everything outside the trigger.
+    hinted: {
+        backgroundColor: tokens.colorBrandBackground2,
+        boxShadow: `inset 0 0 0 ${tokens.strokeWidthThick} ${tokens.colorBrandStroke1}`
     }
 });
 
@@ -105,8 +112,18 @@ export const AssistantSwitcher = ({ selection }: Props) => {
     const isMobile = useMediaQuery(MOBILE_LAYOUT_MEDIA_QUERY);
     const label = selection.kind === "free" ? t("chat_header.free_chat") : selection.title;
     const selectedKey = selection.kind === "free" ? FREE_CHAT_KEY : selection.id;
+    const [triggerElement, setTriggerElement] = useState<HTMLButtonElement | null>(null);
+    const [hintVisible, setHintVisible] = useState(false);
+    const { dismissed: hintDismissed, dismiss: dismissHint } = useAssistantSwitcherHintDismissal();
+    const showHint = selection.kind === "free" && !hintDismissed;
+    const hintHighlighted = showHint && hintVisible;
 
-    const handleOpenChange: PopoverProps["onOpenChange"] = (_, data) => setOpen(data.open);
+    const openSwitcher = useCallback(() => {
+        if (showHint) dismissHint();
+        setOpen(true);
+    }, [dismissHint, showHint]);
+
+    const handleOpenChange: PopoverProps["onOpenChange"] = (_, data) => (data.open ? openSwitcher() : setOpen(false));
 
     const goTo = (path: string) => {
         setOpen(false);
@@ -128,17 +145,22 @@ export const AssistantSwitcher = ({ selection }: Props) => {
     const trigger = (
         <Tooltip content={t("chat_header.switch_description")} relationship="description" positioning="below">
             <Button
+                ref={setTriggerElement}
                 appearance="subtle"
-                className={classes.trigger}
+                className={mergeClasses(classes.trigger, hintHighlighted && classes.hinted)}
                 icon={<ChevronDown20Regular />}
                 iconPosition="after"
                 aria-haspopup="dialog"
                 // The popover trigger sets both itself; the sheet has no trigger wrapper.
-                {...(isMobile && { "aria-expanded": open, onClick: () => setOpen(true) })}
+                {...(isMobile && { "aria-expanded": open, onClick: openSwitcher })}
             >
                 <span className={styles.triggerLabel}>{label}</span>
             </Button>
         </Tooltip>
+    );
+
+    const hint = showHint && (
+        <AssistantSwitcherHint target={triggerElement} onVisibleChange={setHintVisible} onDismiss={dismissHint} onOpenSwitcher={openSwitcher} />
     );
 
     // On phones the picker is a bottom sheet within thumb reach; its close button takes the initial focus, so the keyboard does not cover the list.
@@ -166,19 +188,23 @@ export const AssistantSwitcher = ({ selection }: Props) => {
                         </AriaLiveAnnouncer>
                     </DrawerBody>
                 </OverlayDrawer>
+                {hint}
             </>
         );
     }
 
     return (
-        <Popover open={open} onOpenChange={handleOpenChange} trapFocus positioning={{ position: "below", align: "center", offset: 4 }}>
-            <PopoverTrigger>{trigger}</PopoverTrigger>
-            <PopoverSurface className={mergeClasses(classes.surface, styles.surface)} aria-label={t("chat_header.picker_label")}>
-                <AriaLiveAnnouncer>
-                    <SwitcherPanel selectedKey={selectedKey} onPick={pick} variant="popover" />
-                </AriaLiveAnnouncer>
-            </PopoverSurface>
-        </Popover>
+        <>
+            <Popover open={open} onOpenChange={handleOpenChange} trapFocus positioning={{ position: "below", align: "center", offset: 4 }}>
+                <PopoverTrigger>{trigger}</PopoverTrigger>
+                <PopoverSurface className={mergeClasses(classes.surface, styles.surface)} aria-label={t("chat_header.picker_label")}>
+                    <AriaLiveAnnouncer>
+                        <SwitcherPanel selectedKey={selectedKey} onPick={pick} variant="popover" />
+                    </AriaLiveAnnouncer>
+                </PopoverSurface>
+            </Popover>
+            {hint}
+        </>
     );
 };
 

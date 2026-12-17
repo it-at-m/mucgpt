@@ -74,6 +74,8 @@ const location = () => screen.getByTestId("location").textContent;
 
 beforeEach(() => {
     pickerData.current = readyData();
+    // The one-time hint has its own tests; here the user already knows the switcher.
+    localStorage.setItem("ASSISTANT_SWITCHER_HINT_SEEN", "true");
 });
 
 describe("AssistantSwitcher", () => {

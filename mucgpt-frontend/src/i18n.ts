@@ -408,6 +408,8 @@ i18n
                                 details_copy_failed: "Kopieren fehlgeschlagen",
                                 close_details: "Schließen",
                                 unknown: "Im Chat ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.",
+                                document_unavailable:
+                                    "Mindestens ein angehängtes Dokument ist nicht mehr verfügbar. Den genauen Grund finden Sie unter „{{documents}}“.",
                                 content_filter: "Die Antwort wurde vom Inhaltsfilter blockiert. Der Chat kann an dieser Stelle nicht fortgesetzt werden.",
                                 rate_limited: "Der KI-Dienst ist derzeit stark ausgelastet. Bitte versuchen Sie es in Kürze erneut.",
                                 authentication: "Die Anmeldung beim KI-Dienst ist fehlgeschlagen. Bitte wenden Sie sich an den Support.",
@@ -1487,6 +1489,8 @@ i18n
                                 details_copy_failed: "Copy failed",
                                 close_details: "Close",
                                 unknown: "A chat error occurred. Please try again.",
+                                document_unavailable:
+                                    'At least one attached document is no longer available. You can find the exact reason under "{{documents}}".',
                                 content_filter: "The response was blocked by the content filter. The chat cannot continue here.",
                                 rate_limited: "The AI service is currently under heavy load. Please try again shortly.",
                                 authentication: "Sign-in to the AI service failed. Please contact support.",
@@ -2420,6 +2424,7 @@ i18n
                                 details_copy_failed: "Kopiern hod ned funkzioniart",
                                 close_details: "Zuamacha",
                                 unknown: "Im Chat is a Fejla aufgtret. Bitte versuach's amoi nei.",
+                                document_unavailable: "Mindestns a oghängts Dokument is ned mehr verfügbar. Dn genaue Grund findst unter „{{documents}}“.",
                                 content_filter: "De Antwort is vom Inhaltsfilter blokiert worn. Da Chat ko an der Stej ned weitermachn.",
                                 rate_limited: "Da KI-Diest is grad staak ausglastet. Bitte versuach's noch a Weile amoi.",
                                 authentication: "De Ammedung beim KI-Diest is fehlgschlogt. Bitte wend di on'n Support.",
@@ -3558,6 +3563,7 @@ i18n
                                 details_copy_failed: "Échec de la copie",
                                 close_details: "Fermer",
                                 unknown: "Une erreur s'est produite dans le chat. Veuillez réessayer.",
+                                document_unavailable: "Au moins un document joint n'est plus disponible. Vous trouverez le motif exact dans « {{documents}} ».",
                                 content_filter: "La réponse a été bloquée par le filtre de contenu. Le chat ne peut pas continuer ici.",
                                 rate_limited: "Le service d'IA est actuellement très sollicité. Veuillez réessayer dans un instant.",
                                 authentication: "La connexion au service d'IA a échoué. Veuillez contacter le support.",
@@ -4604,6 +4610,8 @@ i18n
                                 details_copy_failed: "Не вдалося скопіювати",
                                 close_details: "Закрити",
                                 unknown: "У чаті сталася помилка. Спробуйте ще раз.",
+                                document_unavailable:
+                                    "Принаймні один прикріплений документ більше недоступний. Точну причину дивіться в розділі «{{documents}}».",
                                 content_filter: "Відповідь заблокував фільтр вмісту. Чат не можна продовжити в цьому місці.",
                                 rate_limited: "Служба ШІ зараз перевантажена. Спробуйте незабаром ще раз.",
                                 authentication: "Не вдалося увійти до служби ШІ. Зверніться до служби підтримки.",

@@ -85,6 +85,23 @@ describe("providerError", () => {
             const error = toChatProviderError({ detail: "Something else happened (42)" });
             expect(error.code).toBe("unknown");
         });
+
+        it("keeps the document_unavailable code from the structured 404 body", () => {
+            expect(providerErrorCodeToI18nKey("document_unavailable")).toBe("common.errors.provider.document_unavailable");
+            const error = toChatProviderError({
+                code: "document_unavailable",
+                detail: "One or more selected documents are unavailable",
+                status_code: 404
+            });
+            expect(error.code).toBe("document_unavailable");
+            expect(error.statusCode).toBe(404);
+        });
+
+        it("maps a plain 404 without a code to unknown", () => {
+            const error = toChatProviderError({ detail: "One or more selected documents are unavailable" }, 404);
+            expect(error.code).toBe("unknown");
+            expect(error.statusCode).toBe(404);
+        });
     });
 
     describe("fromChunk", () => {

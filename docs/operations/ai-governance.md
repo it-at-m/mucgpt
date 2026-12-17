@@ -34,26 +34,32 @@ changes.
 The frontend starts the check while an assistant is being created or edited. The
 core-service runs the four category checks in parallel using the configured
 internal task model. A successful result is returned to the frontend and, when
-enabled, cached in Redis for server-side verification.
+enabled, cached in Redis for server-side verification. The core-service flag
+controls whether the frontend check is available; `compliance_require_verification`
+independently controls whether the assistant-service requires a verified result.
+If the check is disabled while strict verification is enabled, creating an
+assistant or changing its prompt is rejected rather than saved normally.
 
 ```mermaid
 flowchart TD
-    A[User writes assistant system prompt] --> B{Compliance check enabled?}
-    B -- No --> C[Save follows normal assistant flow]
-    B -- Yes --> D[Frontend requests compliance check]
-    D --> E[Core-service hashes prompt]
-    E --> F[Run four category checks in parallel]
-    F --> G{Any category high risk?}
-    G -- No --> H[overall_status: passed]
-    G -- Yes --> I[overall_status: high_risk_detected]
-    F -. model or service failure .-> J[overall_status: error]
-    H --> K[Return result with prompt_hash]
-    I --> K
-    J --> K
-    K --> L[Cache result by prompt hash when enabled]
-    L --> M[Frontend displays result and asks user to confirm review]
-    M --> N[Frontend submits result with create/update request]
-    N --> O[Assistant-service verifies hash and authoritative cache entry]
+    A[Create assistant or change system prompt] --> B{Core compliance check enabled?}
+    B -- No --> C{Strict verification required?}
+    C -- No --> D[Save without compliance result]
+    C -- Yes --> E[Save rejected: verified result required]
+    B -- Yes --> F[Frontend requests compliance check]
+    F --> G[Core-service hashes prompt]
+    G --> H[Run four category checks in parallel]
+    H --> I{Any category high risk?}
+    I -- No --> J[overall_status: passed]
+    I -- Yes --> K[overall_status: high_risk_detected]
+    H -. model or service failure .-> L[overall_status: error]
+    J --> M[Return result with prompt_hash]
+    K --> M
+    L --> M
+    M --> N[Cache result by prompt hash when enabled]
+    N --> O[Frontend displays result and asks user to confirm review]
+    O --> P[Frontend submits result with create/update request]
+    P --> Q[Assistant-service verifies hash and authoritative cache entry]
 ```
 
 The check is advisory until the assistant-service accepts the result as

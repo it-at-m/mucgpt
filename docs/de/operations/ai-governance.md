@@ -24,26 +24,28 @@ neues Ergebnis nach Prompt-Änderungen.
 
 ## End-to-End-Ablauf
 
-Das Frontend startet die Prüfung, während ein Assistent erstellt oder bearbeitet wird. Der core-service führt die vier Kategorieprüfungen parallel mit dem konfigurierten internen Aufgabenmodell aus. Ein erfolgreiches Ergebnis wird an das Frontend zurückgegeben und, wenn aktiviert, in Redis für die serverseitige Verifikation zwischengespeichert.
+Das Frontend startet die Prüfung, während ein Assistent erstellt oder bearbeitet wird. Der core-service führt die vier Kategorieprüfungen parallel mit dem konfigurierten internen Aufgabenmodell aus. Ein erfolgreiches Ergebnis wird an das Frontend zurückgegeben und, wenn aktiviert, in Redis für die serverseitige Verifikation zwischengespeichert. Die Einstellung des core-service steuert, ob die Prüfung im Frontend verfügbar ist; `compliance_require_verification` steuert unabhängig davon, ob der assistant-service ein verifiziertes Ergebnis verlangt. Ist die Prüfung deaktiviert, während die strikte Verifikation aktiv ist, wird das Erstellen eines Assistenten oder Ändern seines Prompts abgelehnt und nicht normal gespeichert.
 
 ```mermaid
 flowchart TD
-    A[User writes assistant system prompt] --> B{Compliance check enabled?}
-    B -- No --> C[Save follows normal assistant flow]
-    B -- Yes --> D[Frontend requests compliance check]
-    D --> E[Core-service hashes prompt]
-    E --> F[Run four category checks in parallel]
-    F --> G{Any category high risk?}
-    G -- No --> H[overall_status: passed]
-    G -- Yes --> I[overall_status: high_risk_detected]
-    F -. model or service failure .-> J[overall_status: error]
-    H --> K[Return result with prompt_hash]
-    I --> K
-    J --> K
-    K --> L[Cache result by prompt hash when enabled]
-    L --> M[Frontend displays result and asks user to confirm review]
-    M --> N[Frontend submits result with create/update request]
-    N --> O[Assistant-service verifies hash and authoritative cache entry]
+    A[Create assistant or change system prompt] --> B{Core compliance check enabled?}
+    B -- No --> C{Strict verification required?}
+    C -- No --> D[Save without compliance result]
+    C -- Yes --> E[Save rejected: verified result required]
+    B -- Yes --> F[Frontend requests compliance check]
+    F --> G[Core-service hashes prompt]
+    G --> H[Run four category checks in parallel]
+    H --> I{Any category high risk?}
+    I -- No --> J[overall_status: passed]
+    I -- Yes --> K[overall_status: high_risk_detected]
+    H -. model or service failure .-> L[overall_status: error]
+    J --> M[Return result with prompt_hash]
+    K --> M
+    L --> M
+    M --> N[Cache result by prompt hash when enabled]
+    N --> O[Frontend displays result and asks user to confirm review]
+    O --> P[Frontend submits result with create/update request]
+    P --> Q[Assistant-service verifies hash and authoritative cache entry]
 ```
 
 Die Prüfung ist unverbindlich, bis der assistant-service das Ergebnis als verbindlich für den übermittelten Prompt akzeptiert. Ein Frontend-Ergebnis allein wird nicht als vertrauenswürdig behandelt.

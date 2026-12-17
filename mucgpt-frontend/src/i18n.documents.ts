@@ -98,7 +98,6 @@ export const documentLibraryTranslations = {
         review_edit_text_label: "Text für die Prüfung",
         review_dirty_error: "Der Text konnte nicht erneut geprüft werden. Deine Änderungen bleiben erhalten.",
         review_busy_notice: "Das Dokument wird gerade bearbeitet. Dein Entwurf bleibt erhalten. Versuche es gleich noch einmal.",
-        review_discard_title: "Änderungen verwerfen?",
         review_discard_message:
             "Deine Änderungen und Entscheidungen werden nicht gespeichert. Das Dokument bleibt mit ausstehender Prüfung in deiner Dokumentbibliothek und kann noch nicht in Chats verwendet werden.",
         review_leave_title: "Prüfung verlassen?",
@@ -293,7 +292,6 @@ export const documentLibraryTranslations = {
         review_edit_text_label: "Text for review",
         review_dirty_error: "Rescan failed. Your draft is still here.",
         review_busy_notice: "Another operation is using this document. Your draft is preserved; retry in a moment.",
-        review_discard_title: "Discard changes?",
         review_discard_message:
             "Your edits and decisions will not be saved. The document stays in your Document Library pending review and cannot be used in chats yet.",
         review_leave_title: "Leave the review?",
@@ -488,7 +486,6 @@ export const documentLibraryTranslations = {
         review_edit_text_label: "Text für die Prüfung",
         review_dirty_error: "Prüfung fehlgeschlagen. Dein Entwurf bleibt erhalten.",
         review_busy_notice: "Das Dokument wird gerade bearbeitet. Dein Entwurf bleibt erhalten. Versuch es gleich noch einmal.",
-        review_discard_title: "Änderungen verwerfen?",
         review_discard_message:
             "Deine Änderungen und Entscheidungen wern ned gspeichert. S Dokument bleibt mit ausstehender Prüfung in deiner Dokumentbibliothek und ko no ned in Chats verwendet werden.",
         review_leave_title: "Prüfung verlassen?",
@@ -683,7 +680,6 @@ export const documentLibraryTranslations = {
         review_edit_text_label: "Texte à vérifier",
         review_dirty_error: "La nouvelle vérification a échoué. Votre brouillon est conservé.",
         review_busy_notice: "Une autre opération utilise ce document. Votre brouillon est conservé ; réessayez dans un instant.",
-        review_discard_title: "Abandonner les modifications ?",
         review_discard_message:
             "Vos modifications et décisions ne seront pas enregistrées. Le document restera en attente de vérification dans votre bibliothèque et ne pourra pas encore être utilisé dans les chats.",
         review_leave_title: "Quitter le contrôle ?",
@@ -879,7 +875,6 @@ export const documentLibraryTranslations = {
         review_edit_text_label: "Текст для перевірки",
         review_dirty_error: "Не вдалося перевірити. Чернетку збережено.",
         review_busy_notice: "Документ зараз використовується іншою операцією. Чернетку збережено; спробуйте ще раз трохи пізніше.",
-        review_discard_title: "Скасувати зміни?",
         review_discard_message:
             "Ваші зміни та рішення не буде збережено. Документ залишиться у вашій бібліотеці з очікуванням перевірки й поки що буде недоступний у чатах.",
         review_leave_title: "Залишити перевірку?",

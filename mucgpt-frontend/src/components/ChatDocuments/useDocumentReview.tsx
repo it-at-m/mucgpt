@@ -993,14 +993,18 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setError(false);
         setErrorMessageKey(undefined);
         setRevisionConflict(false);
+        setDocumentBusy(false);
+        setNewFindingsNotice(false);
 
         const currentRedactionChanges = editorRef.current?.getFindingRedactionChanges(decisions) ?? [];
-        const finalText = currentRedactionChanges.length > 0 ? applyReviewTextChanges(textDraft, currentRedactionChanges) : textDraft;
+        const composedText = currentRedactionChanges.length > 0 ? applyReviewTextChanges(textDraft, currentRedactionChanges) : textDraft;
+        // A stashed conflict draft is the only unsaved work while textDraft matches the server text.
+        const draftText = conflictedDraft !== undefined && !dirty ? conflictedDraft : composedText;
 
         setBusy(true);
         try {
-            if (finalText !== task.snapshot.text) {
-                await saveDocumentReviewTextApi(task.snapshot.id, task.snapshot.revision, finalText);
+            if (draftText !== task.snapshot.text) {
+                await saveDocumentReviewTextApi(task.snapshot.id, task.snapshot.revision, draftText);
                 if (queue.current[0]?.resolve !== task.resolve) return;
             }
             finish({ id: task.snapshot.id, filename: task.snapshot.filename, status: "pending_review" });

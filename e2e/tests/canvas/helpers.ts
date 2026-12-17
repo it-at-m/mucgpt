@@ -1,6 +1,8 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
-import { COMPOSER_PLACEHOLDER, type FakeLLM, TURN_TIMEOUT } from "../fixtures";
+import { expect, type Download, type Locator, type Page } from "@playwright/test";
+
+import { COMPOSER_PLACEHOLDER, type FakeLLM, TURN_TIMEOUT, waitForTurnComplete } from "../fixtures";
 
 export { TURN_TIMEOUT };
 
@@ -90,6 +92,7 @@ export async function askCanvasWriteTurn(
   });
   await llm.send(page, WRITE_TURN_QUESTION);
   await expect(page.getByText(WRITE_TURN_REPLY)).toBeVisible({ timeout: TURN_TIMEOUT });
+  await waitForTurnComplete(page);
 }
 
 export async function askCanvasEditTurn(llm: FakeLLM, page: Page, texts: CanvasTexts = REVIEW_BASELINE): Promise<void> {
@@ -102,6 +105,7 @@ export async function askCanvasEditTurn(llm: FakeLLM, page: Page, texts: CanvasT
   });
   await llm.send(page, EDIT_TURN_QUESTION);
   await expect(page.getByText(EDIT_TURN_REPLY)).toBeVisible({ timeout: 30_000 });
+  await waitForTurnComplete(page);
 }
 
 export async function openVersionsDrawer(page: Page): Promise<void> {
@@ -118,3 +122,98 @@ export async function closeVersionsDrawer(page: Page): Promise<void> {
 /** A versions-drawer article by its immutable source label ("Vor Agent-Änderung", ...). */
 export const versionEntry = (page: Page, sourceLabel: string): Locator =>
   page.locator("article").filter({ hasText: sourceLabel }).first();
+
+// ---------------------------------------------------------------------------
+// Link/image policy and export (canvas-scoped locators; shared image routing,
+// dialog and chat-message helpers live in tests/markdown-helpers.ts)
+// ---------------------------------------------------------------------------
+
+export const imagePlaceholder = (page: Page): Locator => canvasPanel(page).locator('[role="group"]');
+/** The policy image (by its alt text); ProseMirror's invisible separator imgs are excluded. */
+export const editorImage = (page: Page, name: string): Locator => canvasPanel(page).getByRole("img", { name });
+export const canvasLink = (page: Page, url: string): Locator => canvasEditor(page).locator("a").filter({ hasText: url });
+
+/** Generic agent write: registers one canvas_write turn and waits for the reply; returns the turn's short ID when titled. */
+export async function askCanvasContentTurn(
+  llm: FakeLLM,
+  page: Page,
+  question: string,
+  content: string,
+  reply: string,
+  title?: string
+): Promise<string | undefined> {
+  const shortId = await llm.expectChatTurn(question, {
+    answer: { toolCall: { name: "canvas_write", args: { content } }, reply },
+    title
+  });
+  await llm.send(page, question);
+  await expect(page.getByText(reply)).toBeVisible({ timeout: TURN_TIMEOUT });
+  await waitForTurnComplete(page);
+  return shortId;
+}
+
+export const EXPORT_MD = "Markdown (.md)";
+export const EXPORT_PDF = "PDF (.pdf)";
+export const EXPORT_WORD = "Word (.docx)";
+export const EXPORT_EXCEL = "Excel (.xlsx)";
+
+/** Opens the toolbar export menu, clicks the item and returns the download. */
+export async function runExport(page: Page, menuItem: string): Promise<Download> {
+  await canvasPanel(page).getByRole("button", { name: "Export" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: menuItem }).click()
+  ]);
+  return download;
+}
+
+export const downloadBytes = async (download: Download): Promise<Buffer> => readFile(await download.path());
+
+/** Waits for the generated chat title (short ID prefix) to reach the sidebar; exports need it for the file name. */
+export async function waitForChatRename(page: Page, shortId: string): Promise<void> {
+  await expect(page.getByRole("button", { name: shortId })).toBeVisible({ timeout: TURN_TIMEOUT });
+}
+
+const CONVERSATION_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+/** Extracts the conversation id from an API response URL. */
+export function conversationIdFrom(url: string): string {
+  const match = url.match(CONVERSATION_ID);
+  if (!match) throw new Error(`no conversation id in: ${url}`);
+  return match[0];
+}
+
+/** Records conversation ids seen in API requests ( URLs, chat `threadId`, title `conversation_id`); keyed without depending on the background title generation. */
+export async function captureConversationId(page: Page): Promise<() => string> {
+  const ids = new Set<string>();
+  const capture = (url: string, body: string | null) => {
+    const match = url.match(CONVERSATION_ID);
+    if (match) {
+      ids.add(match[0]);
+      return;
+    }
+    if (!body || !(url.includes("/v1/chat/") || url.includes("/generations/chat-title"))) return;
+    try {
+      const parsed = JSON.parse(body) as { conversation_id?: string; threadId?: string };
+      if (parsed.conversation_id) ids.add(parsed.conversation_id);
+      if (parsed.threadId) ids.add(parsed.threadId);
+    } catch {
+      // a capture miss is covered by the other requests
+    }
+  };
+  const listener = (request: { url(): string; postData(): string | null }) => capture(request.url(), request.postData());
+  page.on("request", listener);
+  return () => {
+    page.off("request", listener);
+    const id = [...ids][0];
+    if (!id) throw new Error("no conversation request observed");
+    return id;
+  };
+}
+
+/** Loads a conversation fresh, like its sidebar entry does; the reload is forced because a hash-only navigation would keep the SPA running. */
+export async function openConversation(page: Page, chatId: string): Promise<void> {
+  await page.goto(`/#/chat?chatId=${chatId}`);
+  await page.reload();
+  await expectCanvasOpen(page);
+}

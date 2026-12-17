@@ -7,6 +7,15 @@ export const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument ho
 /** a completed chat turn can take longer than the fast-fail 10s either under parallel stack load */
 export const TURN_TIMEOUT = 30_000;
 
+/**
+ * Waits for the active run to end: the composer stays disabled while loading
+ * or streaming. Tests that navigate or reload right after a reply text must
+ * wait for this, otherwise the aborted stream deletes the conversation.
+ */
+export async function waitForTurnComplete(page: Page): Promise<void> {
+  await expect(page.getByPlaceholder(COMPOSER_PLACEHOLDER)).toBeEnabled({ timeout: TURN_TIMEOUT });
+}
+
 type SendTarget = Page | Locator;
 
 function resolveComposer(target: SendTarget): Locator {
@@ -142,8 +151,11 @@ export class FakeLLM {
     // not been accepted: once a run streams, the chat input is disabled until
     // first content arrives (tool-only starts have no user echo at all), so a
     // late echo must be awaited - never resubmitted, the mock would replay its
-    // last step as a second turn.
-    const echo = page.getByText(text).first();
+    // last step as a second turn. The echo matches on the embedded token
+    // instead of the full text: markdown messages (images, links) are
+    // serialized across rendered elements, so no single element carries the
+    // whole string.
+    const echo = page.getByText(`(mock: ${token})`).first();
     // a streaming run disables the chat input; a lost fill never does
     const disabledComposer = page.locator(`textarea[placeholder="${COMPOSER_PLACEHOLDER}"][disabled]`).first();
 

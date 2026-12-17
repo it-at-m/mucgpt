@@ -24,9 +24,9 @@ organization’s control through its own gateway or provider agreement.
 
 Assistants can use built-in tools as well as tools from **MCP servers** (Model
 Context Protocol). MCP servers are configured by the operator, loaded per user,
-and constrained by per-turn tool budgets and an approval flow. This allows
-internal systems to be exposed as governed tools without changing the MUCGPT
-codebase.
+and constrained by per-turn tool budgets. Operators can enable an approval flow
+for each MCP source with `require_approval`. This allows internal systems to be
+exposed as governed tools without changing the MUCGPT codebase.
 
 - Operator guide: [MCP & tool budgets](../operations/mcp.md)
 - Internal design: [Tools & MCP](../development/tools-mcp.md)

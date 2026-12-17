@@ -25,9 +25,10 @@ Anbietervereinbarung unter Kontrolle der Organisation.
 
 Assistenten können integrierte Werkzeuge sowie Werkzeuge von **MCP-Servern**
 (Model Context Protocol) nutzen. MCP-Server werden von Betreibenden
-konfiguriert, pro Nutzer geladen und durch Tool-Budgets pro Anfrage sowie einen
-Freigabeablauf begrenzt. So können interne Systeme als kontrollierte Werkzeuge
-bereitgestellt werden, ohne den MUCGPT-Code zu ändern.
+konfiguriert, pro Nutzer geladen und durch Tool-Budgets pro Anfrage begrenzt.
+Betreibende können einen Freigabeablauf pro MCP-Server mit `require_approval`
+aktivieren. So können interne Systeme als kontrollierte Werkzeuge bereitgestellt
+werden, ohne den MUCGPT-Code zu ändern.
 
 - Betreiberleitfaden: [MCP & Tool-Budgets](../operations/mcp.md)
 - Interne technische Details: [Werkzeuge & MCP](../../development/tools-mcp.md)

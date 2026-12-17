@@ -10,7 +10,7 @@ MUCGPT ist ein assistentenzentriertes Produkt. Assistenten sind wiederverwendbar
 Der Chat bietet einen klaren Arbeitsbereich, um mit dem zugrunde liegenden Sprachmodell zu nahezu jedem Thema zu arbeiten.
 
 - Konfigurieren Sie eine Systemanweisung, um die Antworten zu steuern, und passen Sie die Temperatur an, um zwischen sachlicher und kreativer Ausgabe auszubalancieren.
-- Konversationen mit mehreren Runden werden unterstützt. Ihr Chatverlauf wird in Ihrem Konto gespeichert, sodass Sie frühere Konversationen auf jedem Gerät fortsetzen können. Favoriten für kontogebundene Konversationen werden im Konto gespeichert und sind auf allen Geräten verfügbar; Favoriten browserbasierter Einträge bleiben im Browser.
+- Konversationen mit mehreren Runden werden unterstützt. Ihr Chatverlauf wird in Ihrem Konto gespeichert, sodass Sie frühere Konversationen auf jedem Gerät fortsetzen können. Favoriten kontogebundener Konversationen werden ebenfalls im Konto gespeichert und sind auf allen Geräten verfügbar. Favoriten browserbasierter Einträge bleiben dagegen im Browser.
 - Chats, die bisher nur in Ihrem Browser existierten, werden beim nächsten Öffnen von MUCGPT automatisch in Ihr Konto hochgeladen. Chats, bei denen alle Antworten fehlgeschlagen sind, bleiben im Browser.
 - Hochgeladene Dokumente werden vor dem Anhängen geprüft. Sie können den extrahierten Text korrigieren, markierte Stellen sensibler Inhalte prüfen und genau die Fassung bestätigen, die der Agent lesen darf; die ursprüngliche Datei bleibt unverändert. Eine Prüfung lässt sich verlassen und später in der Dokumentbibliothek fortsetzen — angehängt wird das Dokument erst nach Ihrer Bestätigung.
 
@@ -49,9 +49,9 @@ Assistenten können eingebaute und erweiterbare Werkzeuge nutzen. Beispiele:
 
 Diese Beispiele sind illustrativ — die Plattform ist darauf ausgelegt, mit weiteren Werkzeugen zu wachsen, wenn sich organisatorische Anforderungen weiterentwickeln.
 
-## AI Governance und Compliance-Prüfungen
+## KI-Governance und Compliance-Prüfungen
 
-Systemprompts von Assistenten können vor dem Speichern gegen konfigurierte Hochrisiko-Anwendungsfälle des EU AI Act geprüft werden. Bei aktivierter Rechtsprüfung leiten Hochrisiko-Feststellungen die unveränderliche Assistentenversion an eine Warteschlange für die Prüfung durch Administratoren oder die Rechtsabteilung weiter. Details zu Ablaufdiagrammen, Konfiguration, Verifikationsregeln und dem Lebenszyklus der Prüfung finden Sie im [Leitfaden zu AI Governance und Compliance-Prüfungen](ai-governance.md).
+Systemprompts von Assistenten können vor dem Speichern auf konfigurierte Hochrisiko-Anwendungsfälle des EU AI Act geprüft werden. Bei aktivierter rechtlicher Prüfung wird die unveränderliche Assistentenversion bei einer Hochrisiko-Feststellung in eine Warteschlange für Administratoren oder die Rechtsabteilung gestellt. Ablaufdiagramme, Konfiguration, Verifikationsregeln und den Prüflebenszyklus beschreibt der [Leitfaden zu KI-Governance und Compliance-Prüfungen](ai-governance.md).
 
 ## Startseite
 

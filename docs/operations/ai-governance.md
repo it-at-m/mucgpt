@@ -149,8 +149,11 @@ deletes neither chats nor subscriptions nor the configuration.
 
 An active version with the same exact prompt hash represents a verified decision
 only if it was saved while `compliance_require_verification` was enabled.
-Versions saved while verification was disabled are not verified, and enabling
-the setting later does not retroactively check them. Metadata-only updates to an
+Versions saved while verification was disabled are not retroactively verified
+when the setting is enabled later. **Migration caveat:** such a version may still
+contain a persisted result with a prompt hash. A metadata-only update can inherit
+that result without verifying it again. Review existing versions with hash-bearing
+results before relying on strict verification. Metadata-only updates to an
 active, verified version inherit its persisted compliance result and do not
 depend on the short-lived Redis cache. This avoids invalidating an approved
 version merely because its name, description, tools, or sharing metadata changed.

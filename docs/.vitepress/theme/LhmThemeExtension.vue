@@ -2,7 +2,7 @@
 import mediumZoom from "medium-zoom";
 import { useData, useRouter, withBase } from "vitepress";
 import DefaultTheme from "vitepress/theme";
-import { computed, onMounted } from "vue";
+import { computed, onMounted, watch } from "vue";
 
 import SiteFooter from "./SiteFooter.vue";
 import AnimatedEdelweiss from "./components/AnimatedEdelweiss.vue";
@@ -19,6 +19,11 @@ const withRedirectFragment = target => {
     const fragment = typeof window === "undefined" ? "" : window.location.hash;
     return `${withBase(target)}${fragment}`;
 };
+
+// Also redirect when an old URL is opened through in-site client navigation.
+watch(redirectTo, target => {
+    if (target) window.location.replace(withRedirectFragment(target));
+});
 
 // Zoom images marked with [data-zoomable]; re-apply after every route change.
 // One instance is reused: medium-zoom keeps attached images registered until

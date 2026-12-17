@@ -6,13 +6,13 @@ description: Wie MUCGPT Assistenten-Prompts auf Hochrisiko-Anwendungsfälle des 
 # KI-Governance & Compliance
 
 MUCGPT enthält einen optionalen Governance-Ablauf, der System-Prompts von
-Assistenten gegen ausgewählte Hochrisiko-Anwendungsfälle des EU AI Act prüft.
-Er unterstützt Prüfung und Nachvollziehbarkeit beim Erstellen oder Ändern von
+Assistenten auf ausgewählte Hochrisiko-Anwendungsfälle des EU AI Act prüft.
+Er unterstützt die Prüfung und Nachvollziehbarkeit beim Erstellen oder Ändern von
 Assistenten.
 
-Die Prüfung ist beratend. Sie trifft keine rechtliche Feststellung, ersetzt
-keine qualifizierte rechtliche Prüfung und garantiert nicht, dass ein
-Assistent compliant ist.
+Die Prüfung dient der Orientierung. Sie trifft keine rechtliche Feststellung,
+ersetzt keine qualifizierte rechtliche Prüfung und garantiert nicht, dass ein
+Assistent rechtskonform ist.
 
 ## Was die Prüfung leistet
 
@@ -28,7 +28,7 @@ Jede Kategorie liefert ein Ergebnis `passed` oder `high_risk_detected`. Ein
 fehlgeschlagener Modellaufruf liefert `error`; ein übermitteltes Ergebnis mit
 `error` wird unabhängig davon abgelehnt, ob die strikte Verifikation aktiviert
 ist. Im strikten Modus wird das Speichern außerdem blockiert, wenn das
-erforderliche Ergebnis fehlt oder nicht verifiziert werden kann. Das Ergebnis
+erforderliche Ergebnis fehlt oder nicht verifiziert werden kann.
 Der core-service ergänzt das Ergebnis um einen SHA-256-Hash des exakten
 System-Prompts. Nur wenn `compliance_require_verification` aktiviert ist,
 verifiziert der assistant-service die Hash-Bindung und verlangt bei einer
@@ -50,7 +50,7 @@ Lebenszyklusstatus werden an der geprüften Version gespeichert.
 - Eine Version, deren Prüfung fehlgeschlagen ist, kann nicht als verifiziert
   gespeichert werden.
 - Administratorinnen und Administratoren können einen aktiven Assistenten auch
-  dann deaktivieren, wenn ein Missbrauch oder ein widerrufener Freigabe bekannt
+  dann deaktivieren, wenn ein Missbrauch oder eine widerrufene Freigabe bekannt
   wird.
 
 Der Ablauf sollte durch Organisationsrichtlinien, Risikobewertung,

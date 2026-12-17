@@ -2,7 +2,7 @@
 
 > **Nur für lokale Entwicklung und Demo:** Das hier beschriebene Docker-Compose-Setup ist ausschließlich für isolierte lokale Entwicklung und Demonstrationen gedacht. Verwenden Sie es nicht unverändert für Produktions- oder Testsysteme; diese erfordern ein separates, nicht öffentliches und angemessen abgesichertes Bereitstellungsverfahren.
 
-Diese Seite startet den vollständigen Stack auf einem Rechner. Container-Images, Release-Tags und die Reihenfolge der Datenbankmigrationen finden Sie unter [Bereitstellung](./docker-stack.md).
+Diese Anleitung zeigt, wie Sie den vollständigen Stack auf einem Rechner starten. Container-Images, Release-Tags und die Reihenfolge der Datenbankmigrationen finden Sie unter [Bereitstellung](./docker-stack.md).
 
 Betreiber finden die vollständige Betriebsdokumentation unter [Betriebsübersicht](./index.md).
 

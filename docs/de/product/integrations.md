@@ -35,9 +35,9 @@ werden, ohne den MUCGPT-Code zu ändern.
 
 ## Identität und Organisation
 
-Nutzer authentifizieren sich über **OpenID Connect** über das RefArch-API-Gateway
-(typischerweise mit Keycloak). Rollen unterscheiden normale Nutzer von
-Administrierenden. Eine optionale **LDAP**-Anbindung liefert den
+Nutzerinnen und Nutzer authentifizieren sich per **OpenID Connect** am
+RefArch-API-Gateway (typischerweise mit Keycloak). Rollen unterscheiden normale
+Nutzer von Administrierenden. Eine optionale **LDAP**-Anbindung liefert den
 Abteilungsbaum, der den Freigabeumfang von Assistenten eingrenzt.
 
 - Betreiberleitfaden: [SSO & Rollen](../operations/sso.md) und [LDAP-Organisationsbaum](../operations/ldap.md)
@@ -46,8 +46,8 @@ Abteilungsbaum, der den Freigabeumfang von Assistenten eingrenzt.
 
 Hochgeladene Dokumente werden serverseitig von Xberg verarbeitet und
 durchlaufen eine verpflichtende Prüfung durch die besitzende Person, bevor ein
-Assistent sie lesen darf. Die gemeinsame Canvas erlaubt es, ein Dokument
-gemeinsam mit dem Agenten nebeneinander zu bearbeiten. Vertrauenswürdige
+Assistent sie lesen darf. Auf der Canvas können Nutzerinnen und Nutzer ein
+Dokument gemeinsam mit dem Agenten bearbeiten. Vertrauenswürdige
 Domains für Links und Bilder, erlaubtes rohes HTML in der Canvas und
 Datenschutzstufen für Dokumente werden von Betreibenden konfiguriert.
 

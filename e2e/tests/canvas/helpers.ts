@@ -39,15 +39,15 @@ export async function expectNoReviewBanner(page: Page): Promise<void> {
   await expect(page.getByText(/Änderung(?:en)? zu prüfen/)).toHaveCount(0);
 }
 
-/** App-wide entry to a fresh plain chat: sidebar button, then "Freien Chat starten". */
+/** App-wide entry to a fresh plain chat: the sidebar button starts one directly. */
 export async function newPlainChat(page: Page): Promise<void> {
   // The sidebar exists on every app page; navigating first keeps callers URL-agnostic.
   await page.goto("/");
   await page.getByRole("button", { name: "Neuen Chat starten" }).click();
-  await page.getByRole("button", { name: "Freien Chat starten" }).click();
-  // The dialog is modal: until it is really gone, it would intercept the next
-  // steps (composer fill, send button, header actions) behind it.
-  await expect(page.getByRole("dialog", { name: "Neuen Chat starten" })).toBeHidden({ timeout: TURN_TIMEOUT });
+  // The click starts the fresh chat in place; wait for the chat route and its
+  // composer before callers interact with the new chat.
+  await expect(page).toHaveURL(/#\/chat(\?|$)/, { timeout: TURN_TIMEOUT });
+  await expect(composer(page)).toBeVisible({ timeout: TURN_TIMEOUT });
 }
 
 export interface CanvasTexts {

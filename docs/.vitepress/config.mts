@@ -27,6 +27,7 @@ const enOperationsSidebar = [
         items: [
             { text: "Overview", link: "/operations/" },
             { text: "Quick start", link: "/operations/getting-started" },
+            { text: "Operating safely", link: "/operations/safe-operation" },
             { text: "Configuration basics", link: "/operations/configuration" },
             { text: "Branding & links", link: "/operations/branding-and-links" },
             { text: "Services & storage", link: "/operations/services" },
@@ -87,13 +88,27 @@ const enDevelopmentSidebar = [
             { text: "Overview", link: "/development/" },
             { text: "Development guide", link: "/development/workflow" },
             { text: "E2E testing", link: "/development/e2e-testing" },
+            { text: "Code map", link: "/development/code-map" },
+            { text: "For AI agents", link: "/development/for-ai-agents" }
+        ]
+    },
+    {
+        text: "Architecture & contracts",
+        items: [
             { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
             { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
             { text: "Tools & MCP", link: "/development/tools-mcp" },
             { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
             { text: "Conversation persistence", link: "/development/conversation-persistence" },
-            { text: "Virtual file system", link: "/development/virtual-file-system" }
+            { text: "Browser chat migration", link: "/development/chat-migration" },
+            { text: "Virtual file system", link: "/development/virtual-file-system" },
+            { text: "Document review pipeline", link: "/development/document-review" },
+            { text: "Canvas", link: "/development/canvas" }
         ]
+    },
+    {
+        text: "Extending",
+        items: [{ text: "Extending MUCGPT", link: "/development/extending" }]
     }
 ];
 
@@ -118,6 +133,7 @@ const deOperationsSidebar = [
         items: [
             { text: "Übersicht", link: "/de/operations/" },
             { text: "Schnellstart", link: "/de/operations/getting-started" },
+            { text: "Sicher betreiben", link: "/de/operations/safe-operation" },
             { text: "Konfigurationsgrundlagen", link: "/de/operations/configuration" },
             { text: "Branding & Links", link: "/de/operations/branding-and-links" },
             { text: "Dienste & Speicher", link: "/de/operations/services" },
@@ -176,15 +192,29 @@ const deDevelopmentSidebar = [
         text: "MUCGPT entwickeln",
         items: [
             { text: "Übersicht", link: "/development/" },
-            { text: "Development guide", link: "/development/workflow" },
-            { text: "E2E testing", link: "/development/e2e-testing" },
-            { text: "AG-UI streaming", link: "/development/ag-ui-streaming" },
-            { text: "Deep-Agent runtime", link: "/development/deep-agent-runtime" },
-            { text: "Tools & MCP", link: "/development/tools-mcp" },
-            { text: "AG-UI chat contract", link: "/development/ag-ui-chat" },
-            { text: "Conversation persistence", link: "/development/conversation-persistence" },
-            { text: "Virtual file system", link: "/development/virtual-file-system" }
+            { text: "Entwicklungsleitfaden", link: "/development/workflow" },
+            { text: "E2E-Tests", link: "/development/e2e-testing" },
+            { text: "Code-Landkarte", link: "/de/development/code-map" },
+            { text: "Für KI-Agenten", link: "/de/development/for-ai-agents" }
         ]
+    },
+    {
+        text: "Architektur & Verträge",
+        items: [
+            { text: "AG-UI-Streaming", link: "/development/ag-ui-streaming" },
+            { text: "Deep-Agent-Laufzeit", link: "/development/deep-agent-runtime" },
+            { text: "Werkzeuge & MCP", link: "/development/tools-mcp" },
+            { text: "AG-UI-Chat-Vertrag", link: "/development/ag-ui-chat" },
+            { text: "Konversationspersistenz", link: "/development/conversation-persistence" },
+            { text: "Browser-Chat-Migration", link: "/de/development/chat-migration" },
+            { text: "Virtuelles Dateisystem", link: "/development/virtual-file-system" },
+            { text: "Dokumentenprüfungs-Ablauf", link: "/de/development/document-review" },
+            { text: "Canvas", link: "/de/development/canvas" }
+        ]
+    },
+    {
+        text: "Erweitern",
+        items: [{ text: "MUCGPT erweitern", link: "/de/development/extending" }]
     }
 ];
 

@@ -7,9 +7,9 @@
     "DESIGN.md",
     "README.md",
     "PRODUCT.md",
-    "docs/getting-started.md",
+    "docs/operations/getting-started.md",
     "docs/development/workflow.md",
-    "docs/features.md",
+    "docs/product/features.md",
     "stack/README.md"
   ],
 

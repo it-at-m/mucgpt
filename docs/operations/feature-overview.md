@@ -13,7 +13,7 @@ Everything an operator can switch on, off or tune, and where the details live. A
 - Turn on dictation in the browser → [On-device models](./transcription.md)
 - Configure confidentiality and personal-data levels → [Data protection levels](./data-protection-policies.md)
 - Share assistants with departments → [LDAP](./ldap.md)
-- Enable EU AI Act screening and legal review → [AI governance](../ai-governance.md)
+- Enable EU AI Act screening and legal review → [AI governance](./ai-governance.md)
 - Turn on tracing or check service health → [Tracing & observability](./observability.md)
 - Configure the database, cache, branding or support links → [Services & storage](./services.md), [Branding & links](./branding-and-links.md)
 
@@ -70,10 +70,10 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 | Setting                                                    | Service   | Default        | What it controls                          | Details                                                 |
 | ---------------------------------------------------------- | --------- | -------------- | ----------------------------------------- | ------------------------------------------------------- |
 | `classifications.*`                                        | core      | empty          | confidentiality and personal-data levels  | [Data protection levels](./data-protection-policies.md) |
-| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU AI Act screening of assistant prompts  | [AI governance](../ai-governance.md)                    |
-| `compliance_require_verification`                          | assistant | `true`         | requires server-side result verification  | [AI governance](../ai-governance.md)                    |
-| `compliance_require_legal_review`                          | assistant | `true`         | holds high-risk versions for legal review | [AI governance](../ai-governance.md)                    |
-| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | cache for screening results               | [AI governance](../ai-governance.md)                    |
+| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU AI Act screening of assistant prompts  | [AI governance](./ai-governance.md)                     |
+| `compliance_require_verification`                          | assistant | `true`         | requires server-side result verification  | [AI governance](./ai-governance.md)                     |
+| `compliance_require_legal_review`                          | assistant | `true`         | holds high-risk versions for legal review | [AI governance](./ai-governance.md)                     |
+| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | cache for screening results               | [AI governance](./ai-governance.md)                     |
 
 ## On-device features
 

@@ -55,21 +55,13 @@ Treat enabling tracing as a data-processing decision for the deployment:
 - Only point `LANGFUSE_HOST` at a host that is approved for the protection levels in use (see [Data protection levels](./data-protection-policies.md)).
 - Agree on retention in Langfuse before enabling tracing in a productive environment; MUCGPT does not delete traces.
 - Tracing is not the same as the sensitive-content guardrails: the guardrails inspect content before it is sent on, whereas tracing records what was already exchanged.
-- The [AI governance guide](../ai-governance.md) lists keeping the observability configuration available and monitored as an operator responsibility.
+- The [AI governance guide](./ai-governance.md) lists keeping the observability configuration available and monitored as an operator responsibility.
 
 ## Analyzing a single run
 
-The core service ships a diagnostic script that prints the chronological timeline of one trace:
+The core service ships a diagnostic script that prints the chronological timeline of one trace. It is usually the fastest way to explain an answer that stopped mid-stream (see [Troubleshooting](./troubleshooting.md#chat-and-model-responses)).
 
-```bash
-uv run python app/scripts/analyze_langfuse_trace.py <trace-id>
-```
-
-It shows the model, finish reason and tool calls of each observation and marks provider terminations (`content_filter`, `content_policy_violation`) as `CONTENT_FILTERED`. That is usually the fastest way to explain an answer that stopped mid-stream (see [Troubleshooting](./troubleshooting.md#chat-and-model-responses)).
-
-Use `--api-version v4` for a Langfuse v4 instance (the default is the legacy v3 trace API), `--from-start-time` / `--to-start-time` when the trace is outside the default seven-day window, and `--env-file <path>` to read credentials from a different dotenv file. The report excludes observation content by default; `--show-content` includes it and should only be used in an approved environment.
-
-The script is a developer tool, so its full reference lives in the [development guide](../development/workflow.md#analyze-a-langfuse-trace).
+Its full reference — API versions, time windows, credentials, and content options — lives in the [Langfuse trace analysis guide](./scripts/agent-ops/langfuse-trace.md).
 
 ## Health checks
 

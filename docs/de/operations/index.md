@@ -16,12 +16,13 @@ Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim Star
 
 ## Erste Schritte
 
-- [Schnellstart](../getting-started.md) — den vollständigen Stack auf einem Rechner starten.
+- [Schnellstart](./getting-started.md) — den vollständigen Stack auf einem Rechner starten.
 - [Konfigurationsgrundlagen](./configuration.md) — wo Einstellungen liegen, wie Secrets bereitgestellt werden, welche Quelle Vorrang hat.
 - [Dienste & Speicher](./services.md) — Verbindungen zu PostgreSQL und Redis/Valkey, Sicherungen, Cache-Laufzeiten.
 - [Tracing & Observability](./observability.md) — optionales Langfuse-Tracing und die Health-Checks.
 - [Bereitstellung](./docker-stack.md) — vorgebaute Images, Release-Tags, Reihenfolge der Datenbankmigrationen.
 - [Fehlerbehebung](./troubleshooting.md) — Einstiegspunkte nach Symptom auf die zuständige Seite.
+- [Hilfsskripte](./scripts/index.md) — operative Skripte, beginnend mit der Agent-Ops-Diagnose.
 
 ## Identität & Zugriff
 
@@ -44,7 +45,7 @@ Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim Star
 ## Governance
 
 - [Guardrails](./guardrails.md) — zentral konfigurierte Prüfungen und ihre aktuelle Zuordnung zu Dokumenten.
-- [KI-Governance & Compliance](../ai-governance.md) — EU-AI-Act-Prüfung von Assistenten-Prompts und der Ablauf der rechtlichen Freigabe.
+- [KI-Governance & Compliance](./ai-governance.md) — EU-AI-Act-Prüfung von Assistenten-Prompts und der Ablauf der rechtlichen Freigabe.
 - [Datenschutzstufen](./data-protection-policies.md) — Stufen für Vertraulichkeit und personenbezogene Daten.
 
 ## Alle Einstellungen

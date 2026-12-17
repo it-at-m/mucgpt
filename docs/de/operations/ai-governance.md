@@ -15,7 +15,12 @@ Die Prüfung bewertet den **Systemprompt** des Assistenten unabhängig gegen vie
 
 Jede Kategorie liefert `passed` oder `high_risk_detected`. Das Gesamtergebnis ist `high_risk_detected`, wenn eine Kategorie einen Hochrisiko-Anwendungsfall erkennt. Ein fehlgeschlagener Modellaufruf liefert `error` und kann nicht als verifizierte Assistentenversion gespeichert werden.
 
-Das Ergebnis enthält einen SHA-256-`prompt_hash`. Der Hash bindet das Ergebnis an den exakt geprüften Systemprompt; eine Änderung von Leerzeichen oder Formulierung ändert den Hash und erfordert eine neue Prüfung.
+Der core-service ergänzt das Ergebnis um einen SHA-256-`prompt_hash`. Wenn
+`compliance_require_verification` aktiviert ist, prüft der assistant-service,
+ob der Hash zum exakt geprüften Systemprompt passt; Änderungen an Leerzeichen
+oder Formulierung erfordern dann eine neue Prüfung. Bei deaktivierter
+Verifikation erzwingt der assistant-service weder den Hashvergleich noch ein
+neues Ergebnis nach Prompt-Änderungen.
 
 ## End-to-End-Ablauf
 

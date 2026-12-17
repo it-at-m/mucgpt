@@ -25,9 +25,12 @@ screening evaluates the prompt against four categories:
 Each category produces a finding of `passed` or `high_risk_detected`. A failed
 model call produces `error`; a submitted `error` result is rejected whether
 strict verification is enabled or disabled. Strict mode also blocks saving when
-the required result is missing or cannot be verified. The result is
-bound to a SHA-256 hash of the exact system prompt, so any wording change
-requires a new check.
+the required result is missing or cannot be verified. The core-service adds a
+SHA-256 hash of the exact system prompt to its result. The assistant-service
+enforces that binding and requires a new check after wording changes only when
+`compliance_require_verification` is enabled. When it is `false` — as in
+`mucgpt-assistant-service/config.yaml.example` — neither the hash comparison nor
+the recheck is enforced server-side.
 
 ## Review and accountability
 

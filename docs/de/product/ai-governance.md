@@ -29,8 +29,12 @@ fehlgeschlagener Modellaufruf liefert `error`; ein übermitteltes Ergebnis mit
 `error` wird unabhängig davon abgelehnt, ob die strikte Verifikation aktiviert
 ist. Im strikten Modus wird das Speichern außerdem blockiert, wenn das
 erforderliche Ergebnis fehlt oder nicht verifiziert werden kann. Das Ergebnis
-ist an einen SHA-256-Hash des exakten System-Prompts
-gebunden; jede Formulierungsänderung erfordert eine neue Prüfung.
+Der core-service ergänzt das Ergebnis um einen SHA-256-Hash des exakten
+System-Prompts. Nur wenn `compliance_require_verification` aktiviert ist,
+verifiziert der assistant-service die Hash-Bindung und verlangt bei einer
+Formulierungsänderung eine neue Prüfung. Bei `false` — wie in
+`mucgpt-assistant-service/config.yaml.example` — werden weder der Hash noch die
+erneute Prüfung serverseitig erzwungen.
 
 ## Prüfung und Verantwortlichkeit
 

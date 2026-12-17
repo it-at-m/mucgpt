@@ -22,9 +22,12 @@ Each category returns `passed` or `high_risk_detected`. The overall result is
 `high_risk_detected` if any category detects a high-risk use case. A failed model
 call produces `error` and cannot be persisted as a verified assistant version.
 
-The result includes a SHA-256 `prompt_hash`. The hash binds the result to the
-exact system prompt that was screened; changing whitespace or wording changes
-the hash and requires a new check.
+The core-service includes a SHA-256 `prompt_hash` in its result. When
+`compliance_require_verification` is enabled, the assistant-service verifies
+that the hash matches the exact screened prompt; changing whitespace or wording
+then requires a new check. When verification is disabled, the assistant-service
+does not enforce the hash comparison or require a new result after prompt
+changes.
 
 ## End-To-End Flow
 

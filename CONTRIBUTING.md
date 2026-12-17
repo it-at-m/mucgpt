@@ -52,7 +52,7 @@ Install the pre-commit hooks once per clone — they run ruff lint+format, gitle
 uv run pre-commit install
 ```
 
-See the [development guide](docs/DEVELOPMENT.md) for the uv workflow and release tags, and the [getting started guide](docs/GETTING_STARTED.md) for configuration.
+See the [development guide](docs/development/workflow.md) for the development workflow and release tags, and the [getting started guide](docs/operations/getting-started.md) for configuration.
 
 ## Documenting big features
 
@@ -60,14 +60,14 @@ When a big new user-facing feature is implemented, update the documentation **as
 
 **In this repository:**
 
-- `docs/FEATURES.md` — user-facing description; add an availability note ("available from MUCGPT X.Y") when the feature only ships with a future release.
+- `docs/product/features.md` and its German counterpart, `docs/de/product/features.md` — user-facing description; add an availability note when a feature only ships with a future release.
 - `publiccode.yml` — de/en `features` lists.
 - `README.md` — roadmap/architecture when affected.
-- `docs/GETTING_STARTED.md` (and service docs like `mucgpt-core-service/app/agent/tools/README.md`) when the feature needs configuration.
+- Relevant pages under `docs/operations/` and `docs/de/operations/` (and service docs like `mucgpt-core-service/app/agent/tools/README.md`) when the feature needs configuration.
 
 **External repositories** (separate draft PRs; they merge only when the feature may be communicated publicly — see e.g. the `docs/mucgpt-2.1` branches):
 
 - [it-at-m/ki.muenchen.de](https://github.com/it-at-m/ki.muenchen.de) — `ki-systeme/mucgpt.md` (German public page)
 - [it-at-m/opensource.muenchen.de](https://github.com/it-at-m/opensource.muenchen.de) — `software/mucgpt.md` (English portal page)
 
-Screenshots for new sections go into `docs/` here and the external repos' image directories (e.g. `public/img/mucgpt/`). New or refreshed screenshot/video sets follow the [media production guide](docs/media-production.md).
+Screenshots for new sections go into `docs/` here and the external repos' image directories (e.g. `public/img/mucgpt/`). New or refreshed screenshot/video sets follow the [media production guide](docs/development/media-production.md).

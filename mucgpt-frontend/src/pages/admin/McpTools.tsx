@@ -287,16 +287,19 @@ const McpTools = () => {
                 {groups.length > 0 && (
                     <Field className={styles.groupField} label={t("admin.mcp_tools.source")}>
                         <Dropdown
-                            value={selectedGroup?.label ?? ""}
+                            value={selectedGroup ? `${selectedGroup.label} — ${t("admin.mcp_tools.source_id", { id: selectedGroup.sourceId })}` : ""}
                             selectedOptions={selectedGroup ? [selectedGroup.key] : []}
                             onOptionSelect={(_, data) => chooseGroup(data.optionValue)}
                             disabled={isLoading || isSaving || reconciliation !== null}
                         >
-                            {groups.map(item => (
-                                <Option key={item.key} value={item.key} disabled={dirty && item.sourceId !== source?.id}>
-                                    {item.label}
-                                </Option>
-                            ))}
+                            {groups.map(item => {
+                                const optionLabel = `${item.label} — ${t("admin.mcp_tools.source_id", { id: item.sourceId })}`;
+                                return (
+                                    <Option key={item.key} value={item.key} disabled={dirty && item.sourceId !== source?.id}>
+                                        {optionLabel}
+                                    </Option>
+                                );
+                            })}
                         </Dropdown>
                     </Field>
                 )}
@@ -381,6 +384,7 @@ const McpTools = () => {
                             open={isConfirming}
                             added={added}
                             removed={removed}
+                            sourceId={source.id}
                             isFirstSave={!source.admin_policy_configured}
                             onClose={() => setIsConfirming(false)}
                             onConfirm={() => void save()}

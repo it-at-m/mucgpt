@@ -18,6 +18,7 @@ interface McpToolsSaveDialogProps {
     open: boolean;
     added: string[];
     removed: string[];
+    sourceId: string;
     /** The server has no saved list yet, so saving starts blocking tools added to it later. */
     isFirstSave: boolean;
     onClose: () => void;
@@ -25,7 +26,7 @@ interface McpToolsSaveDialogProps {
 }
 
 /** Lists the pending allowlist changes of one MCP server before they take effect for all users. */
-export const McpToolsSaveDialog = ({ open, added, removed, isFirstSave, onClose, onConfirm }: McpToolsSaveDialogProps) => {
+export const McpToolsSaveDialog = ({ open, added, removed, sourceId, isFirstSave, onClose, onConfirm }: McpToolsSaveDialogProps) => {
     const { t } = useTranslation();
 
     const nameList = (label: string, names: string[]) =>
@@ -46,6 +47,7 @@ export const McpToolsSaveDialog = ({ open, added, removed, isFirstSave, onClose,
                 <DialogBody>
                     <DialogTitle>{t("admin.mcp_tools.confirm_title")}</DialogTitle>
                     <DialogContent className={styles.dialogContent}>
+                        <Body1Strong>{t("admin.mcp_tools.source_id", { id: sourceId })}</Body1Strong>
                         {nameList(t("admin.mcp_tools.newly_allowed"), added)}
                         {nameList(t("admin.mcp_tools.no_longer_allowed"), removed)}
                         {isFirstSave && (

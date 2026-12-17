@@ -11,7 +11,9 @@ import { UserContext } from "../layout/UserContextProvider";
 import McpTools from "./McpTools";
 
 vi.mock("react-i18next", () => ({
-    useTranslation: () => ({ t: (key: string) => key })
+    useTranslation: () => ({
+        t: (key: string, options?: { id?: string }) => (key === "admin.mcp_tools.source_id" ? `${key}: ${options?.id}` : key)
+    })
 }));
 
 vi.mock("../../api/core-client", () => ({
@@ -61,9 +63,9 @@ const saveAndConfirm = async () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 };
 
-const chooseGroup = async (name: string) => {
+const chooseGroup = async (index: number) => {
     await userEvent.click(screen.getByRole("combobox", { name: "admin.mcp_tools.source" }));
-    await userEvent.click(await screen.findByRole("option", { name }));
+    await userEvent.click(screen.getAllByRole("option")[index]);
 };
 
 const row = (toolName: string) => screen.getByText(toolName).closest("li")!;
@@ -171,7 +173,7 @@ it("preserves restricted saved names during unrelated edits and provides an expl
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeEnabled();
     expect(screen.getByRole("combobox", { name: "admin.mcp_tools.source" })).toBeEnabled();
     await userEvent.click(screen.getByRole("combobox", { name: "admin.mcp_tools.source" }));
-    expect(screen.getByRole("option", { name: "knowledge (other)" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(screen.getByRole("button", { name: "admin.mcp_tools.discard" }));
     expect(screen.getByRole("checkbox", { name: "read" })).toBeChecked();
     expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled();
@@ -336,13 +338,36 @@ it("shows only the chosen group's tools and lists a server without a group by it
     expect(await screen.findByRole("checkbox", { name: "search" })).toBeInTheDocument();
     expect(screen.queryByText("notes")).not.toBeInTheDocument();
 
-    await chooseGroup("Personal");
+    await chooseGroup(1);
     expect(screen.getByRole("checkbox", { name: "notes" })).toBeInTheDocument();
     expect(screen.queryByText("search")).not.toBeInTheDocument();
 
-    await chooseGroup("records");
+    await chooseGroup(2);
     expect(screen.getByRole("checkbox", { name: "export" })).toBeInTheDocument();
     expect(screen.queryByText("notes")).not.toBeInTheDocument();
+});
+
+it("distinguishes colliding group labels by source ID and identifies the source in save confirmation", async () => {
+    const sourceA = source({ id: "A", group: "Knowledge", tools: [tool("first", "Knowledge")] });
+    const sourceB = source({ id: "B", group: "Knowledge", tools: [tool("second", "Knowledge")] });
+    const sourceC = source({ id: "C", group: "Knowledge (A)", tools: [tool("third", "Knowledge (A)")] });
+    vi.mocked(getAdminMcpSourcesApi).mockResolvedValue(response(sourceA, sourceB, sourceC));
+    renderPage();
+
+    await screen.findByRole("checkbox", { name: "first" });
+    await userEvent.click(screen.getByRole("combobox", { name: "admin.mcp_tools.source" }));
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(3);
+    expect(options[0]).toHaveAccessibleName(/Knowledge \(A\).*admin\.mcp_tools\.source_id: A/);
+    expect(options[1]).toHaveAccessibleName(/Knowledge \(B\).*admin\.mcp_tools\.source_id: B/);
+    expect(options[2]).toHaveAccessibleName(/Knowledge \(A\).*admin\.mcp_tools\.source_id: C/);
+    await userEvent.click(options[2]);
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "third" }));
+    await userEvent.click(saveButton());
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("admin.mcp_tools.source_id: C")).toBeInTheDocument();
+    expect(within(dialog).getByText("third")).toBeInTheDocument();
 });
 
 it("keeps descriptions closed until they are opened", async () => {
@@ -370,7 +395,7 @@ it("keeps the other groups of a split server when one group is saved", async () 
         .mockResolvedValueOnce(response(splitSource({ admin_allowed_tools: ["read", "search"] })));
     renderPage();
     await screen.findByRole("checkbox", { name: "search" });
-    await chooseGroup("Personal");
+    await chooseGroup(1);
 
     await userEvent.click(screen.getByRole("checkbox", { name: "notes" }));
     await saveAndConfirm();
@@ -393,19 +418,20 @@ it("preserves a source-wide draft across groups and blocks other sources until i
     const selector = screen.getByRole("combobox", { name: "admin.mcp_tools.source" });
     expect(selector).toBeEnabled();
     await userEvent.click(selector);
-    expect(await screen.findByRole("option", { name: "records" })).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(screen.getByRole("option", { name: "records" }));
+    const groupOptions = screen.getAllByRole("option");
+    expect(groupOptions[2]).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(groupOptions[2]);
     expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
-    await userEvent.click(screen.getByRole("option", { name: "Personal" }));
+    await userEvent.click(groupOptions[1]);
     await userEvent.click(screen.getByRole("checkbox", { name: "notes" }));
-    await chooseGroup("Knowledge");
+    await chooseGroup(0);
     expect(screen.getByRole("checkbox", { name: "search" })).not.toBeChecked();
     expect(updateAdminMcpSourceToolsApi).not.toHaveBeenCalled();
 
     await saveAndConfirm();
     expect(updateAdminMcpSourceToolsApi).toHaveBeenCalledExactlyOnceWith("knowledge", { allowed_tools: ["notes"] });
     await waitFor(() => expect(screen.getByRole("button", { name: "components.assistant_editor.save" })).toBeDisabled());
-    await chooseGroup("records");
+    await chooseGroup(2);
     expect(screen.getByRole("checkbox", { name: "export" })).toBeInTheDocument();
 });
 

@@ -25,8 +25,11 @@ bewertet die konfigurierte Prüfung den Prompt gegen vier Kategorien:
 - Bildung und berufliche Ausbildung.
 
 Jede Kategorie liefert ein Ergebnis `passed` oder `high_risk_detected`. Ein
-fehlgeschlagener Modellaufruf liefert `error` und verhindert im strengen Modus
-das Speichern. Das Ergebnis ist an einen SHA-256-Hash des exakten System-Prompts
+fehlgeschlagener Modellaufruf liefert `error`; ein übermitteltes Ergebnis mit
+`error` wird unabhängig davon abgelehnt, ob die strikte Verifikation aktiviert
+ist. Im strikten Modus wird das Speichern außerdem blockiert, wenn das
+erforderliche Ergebnis fehlt oder nicht verifiziert werden kann. Das Ergebnis
+ist an einen SHA-256-Hash des exakten System-Prompts
 gebunden; jede Formulierungsänderung erfordert eine neue Prüfung.
 
 ## Prüfung und Verantwortlichkeit

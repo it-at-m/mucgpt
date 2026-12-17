@@ -23,7 +23,9 @@ screening evaluates the prompt against four categories:
 - education and vocational training.
 
 Each category produces a finding of `passed` or `high_risk_detected`. A failed
-model call produces `error` and blocks saving in strict mode. The result is
+model call produces `error`; a submitted `error` result is rejected whether
+strict verification is enabled or disabled. Strict mode also blocks saving when
+the required result is missing or cannot be verified. The result is
 bound to a SHA-256 hash of the exact system prompt, so any wording change
 requires a new check.
 

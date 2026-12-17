@@ -277,12 +277,12 @@ export default withMermaid(
                     nav: [
                         { text: "Produkt", link: "/de/product/", activeMatch: "^/de/product/" },
                         { text: "Betrieb", link: "/de/operations/", activeMatch: "^/de/operations/" },
-                        { text: "Entwicklung", link: "/de/development/", activeMatch: "^/de/development/" }
+                        { text: "Entwicklung", link: "/development/", activeMatch: "^/development/" }
                     ],
                     sidebar: {
                         "/de/product/": deProductSidebar,
                         "/de/operations/": deOperationsSidebar,
-                        "/de/development/": deDevelopmentSidebar
+                        "/development/": deDevelopmentSidebar
                     },
                     outline: { level: [2, 3], label: "Seiteninhalt" },
                     socialLinks: [{ icon: "github", link: "https://github.com/it-at-m/mucgpt" }],

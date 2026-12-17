@@ -15,7 +15,7 @@ hero:
           link: /de/operations/
         - theme: alt
           text: MUCGPT entwickeln
-          link: /de/development/
+          link: /development/
 
 features:
     - icon: 🧭
@@ -29,5 +29,5 @@ features:
     - icon: 💻
       title: MUCGPT entwickeln
       details: Für Mitwirkende und KI-Coding-Agenten — Architekturdetails, Verträge, Persistenz, virtuelles Dateisystem und Arbeitsabläufe.
-      link: /de/development/
+      link: /development/
 ---

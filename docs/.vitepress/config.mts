@@ -114,7 +114,7 @@ const enDevelopmentSidebar = [
 
 const deProductSidebar = [
     {
-        text: "MUCGPT bewerten",
+        text: "MUCGPT im Überblick",
         items: [
             { text: "Übersicht", link: "/de/product/" },
             { text: "Funktionen", link: "/de/product/features" },
@@ -199,7 +199,7 @@ const deDevelopmentSidebar = [
         ]
     },
     {
-        text: "Architektur & Verträge",
+        text: "Architektur & Schnittstellen",
         items: [
             { text: "AG-UI-Streaming", link: "/development/ag-ui-streaming" },
             { text: "Deep-Agent-Laufzeit", link: "/development/deep-agent-runtime" },

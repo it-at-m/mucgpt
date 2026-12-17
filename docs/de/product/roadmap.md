@@ -13,7 +13,7 @@ timeline
         Canvas: Dokumente gemeinsam mit dem Agenten entwerfen
         Chatverlauf im Konto (geräteübergreifende Synchronisierung)
         Dokumenten-Upload & -Parsing
-        Sprache-zu-Text (Beta)
+        Diktierfunktion (Beta)
         Compliance-Prüfungen nach EU AI Act
         MCP-Tool-Integrationen
     section 🔄 Laufend

@@ -174,6 +174,7 @@ it("rejects malformed Unicode and keeps an unchanged review revision", async () 
     const { id } = (await upload.json()) as { id: string };
     const response = await startMockDocumentReview(id);
     const review = (await response.json()) as DocumentReviewSnapshot;
+    expect(review.content_format).toBe("markdown");
 
     const validPair = await saveMockDocumentReviewText({
         request: new Request("http://mucgpt.test", {
@@ -185,6 +186,7 @@ it("rejects malformed Unicode and keeps an unchanged review revision", async () 
     });
     const updated = (await validPair.json()) as DocumentReviewSnapshot;
     expect(validPair.status).toBe(200);
+    expect(updated.content_format).toBe("markdown");
 
     const unchanged = await saveMockDocumentReviewText({
         request: new Request("http://mucgpt.test", {

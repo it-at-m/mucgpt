@@ -235,7 +235,7 @@ const McpTools = () => {
     };
 
     if (isLoadingUser) return <Spinner label={t("common.loading")} />;
-    if (!isAdmin) return <main className={styles.page}>{statusBar(t("common.errors.unauthorized_title"), "error")}</main>;
+    if (!isAdmin) return <div className={styles.page}>{statusBar(t("common.errors.unauthorized_title"), "error")}</div>;
 
     const groupTools = source?.tools.filter(tool => tool.group === selectedGroup?.group) ?? [];
     const editableNames = groupTools.filter(tool => tool.deployment_permitted).map(tool => tool.name);
@@ -264,7 +264,7 @@ const McpTools = () => {
         : t(source?.admin_policy_configured ? "admin.mcp_tools.no_changes" : "admin.mcp_tools.no_fixed_list");
 
     return (
-        <main className={styles.page}>
+        <div className={styles.page}>
             <div className={styles.contentWrapper}>
                 <header className={styles.header}>
                     <div className={styles.headerCopy}>
@@ -386,7 +386,7 @@ const McpTools = () => {
                     </>
                 )}
             </div>
-        </main>
+        </div>
     );
 };
 

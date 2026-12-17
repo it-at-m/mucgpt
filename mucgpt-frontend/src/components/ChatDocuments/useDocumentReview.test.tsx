@@ -837,6 +837,31 @@ it("shows the revision conflict notice when the draft save hits a stale revision
     expect(onResult).not.toHaveBeenCalled();
 });
 
+it("saves the stashed conflict draft when deferring after a reload", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi)
+        .mockRejectedValueOnce(new ApiError("The document changed", 409))
+        .mockResolvedValueOnce({ ...snapshot, revision: "revision-2" });
+    vi.mocked(getDocumentReviewApi).mockResolvedValue({ ...snapshot, revision: "revision-2" });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later", hidden: true })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later", hidden: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft", hidden: true }));
+
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" }));
+    expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "unsaved email phone");
+});
+
 it("always opens the defer dialog when finding decisions have not been submitted", async () => {
     const onResult = vi.fn();
     render(<ReviewHarness onResult={onResult} />);

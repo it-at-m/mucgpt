@@ -412,6 +412,7 @@ class DocumentReviewSnapshot:
     revision: str
     redacted: bool
     edited: bool
+    content_format: str | None = None
     edited_by: str | None = None
     edited_at: datetime | None = None
     source_confidentiality_level_id: str | None = None
@@ -1208,6 +1209,11 @@ class DocumentIngestionService:
 
                 text = await parser.parse(file)
                 self._validate_text(text)
+                # Third-party/test parsers may not declare a format. Never infer
+                # it from text or from the current deployment configuration.
+                parser_format = getattr(parser, "output_format", None)
+                if not isinstance(parser_format, str):
+                    parser_format = None
                 # The guardrail scan only produces values used after this await, so
                 # abandoning the worker on cancellation keeps the deadline hard. The
                 # scan is bounded by max_text_bytes, so the thread ends soon.
@@ -1235,6 +1241,7 @@ class DocumentIngestionService:
                 )
                 review_state = {
                     "mode": "new",
+                    "content_format": parser_format,
                     "draft_storage_key": draft_key,
                     "original_storage_key": draft_key,
                     "draft_cleanup_keys": [],
@@ -1288,6 +1295,7 @@ class DocumentIngestionService:
                             user_info.user_id,
                             document_id,
                             review_state=review_state,
+                            content_format=parser_format,
                         ):
                             raise DocumentStorageError(
                                 "Document review could not be started"
@@ -1579,6 +1587,7 @@ class DocumentReviewService:
             existing_guardrail = (row.guardrails or {}).get("sensitive_content", {})
             state = {
                 "mode": "manual",
+                "content_format": row.content_format,
                 "draft_storage_key": draft_key,
                 "original_storage_key": draft_key,
                 "draft_cleanup_keys": [],
@@ -2657,6 +2666,7 @@ class DocumentReviewService:
             revision=state["revision"],
             redacted=bool(state.get("redacted", False)),
             edited=bool(state.get("edited", False)),
+            content_format=state.get("content_format"),
             edited_by=state.get("edited_by"),
             edited_at=(
                 datetime.fromisoformat(state["edited_at"])

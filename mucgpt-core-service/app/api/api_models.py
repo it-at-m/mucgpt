@@ -158,6 +158,9 @@ class DocumentReviewSnapshot(BaseModel):
     filename: str
     original_text: str
     text: str
+    content_format: (
+        Literal["plain", "markdown", "djot", "html", "json", "doctags"] | None
+    ) = None
     occurrences: list[SensitiveContentOccurrence]
     findings: list[SensitiveContentFinding]
     revision: str

@@ -1247,6 +1247,7 @@ def test_flagged_upload_is_pending_until_owner_reviews_and_confirms(upload_api):
     assert snapshot.status_code == 200
     assert snapshot.headers["cache-control"] == "no-store"
     assert snapshot.json()["text"] == "Email: user@example.org"
+    assert snapshot.json()["content_format"] is None
     assert "user@example.org" not in str(snapshot.json()["occurrences"])
     decisions = [
         {"occurrence_index": index, "decision": "accept"}
@@ -1266,6 +1267,32 @@ def test_flagged_upload_is_pending_until_owner_reviews_and_confirms(upload_api):
     assert guardrail["confirmed_at"]
     assert guardrail["findings"][0]["category"] == "email"
     assert rows(engine)[0].status == "ready"
+
+
+def test_document_format_survives_review_publication_and_rereview(upload_api):
+    client, _, parser, engine, _, _, _ = upload_api
+    parser.output_format = "markdown"
+    parser.parse.return_value = "# Heading\n\nA document."
+    document_id = post_document(client).json()["id"]
+    assert rows(engine)[0].content_format == "markdown"
+
+    snapshot = client.post(f"/api/v1/documents/{document_id}/review").json()
+    assert snapshot["content_format"] == "markdown"
+    updated = client.put(
+        f"/api/v1/documents/{document_id}/review/text",
+        json={"revision": snapshot["revision"], "text": "# Edited\n\nA document."},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["content_format"] == "markdown"
+    confirmed = client.post(
+        f"/api/v1/documents/{document_id}/review/confirm",
+        json={"revision": updated.json()["revision"]},
+    )
+    assert confirmed.status_code == 200
+    assert rows(engine)[0].content_format == "markdown"
+    rereview = client.post(f"/api/v1/documents/{document_id}/review")
+    assert rereview.status_code == 200
+    assert rereview.json()["content_format"] == "markdown"
 
 
 @pytest.mark.asyncio

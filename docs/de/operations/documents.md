@@ -18,6 +18,7 @@ Derzeit ist Xberg das einzige unterstützte Parser-Backend. Setzen Sie zum Aktiv
 parser_backend: "xberg" # Default is "none"
 xberg_url: "http://xberg-full:8000"
 xberg_timeout: 120.0
+xberg_output_format: "markdown"
 ```
 
 Bedeutung:
@@ -25,6 +26,16 @@ Bedeutung:
 - `parser_backend`: Legt den verwendeten Parser fest (`none` zum Deaktivieren oder `xberg`).
 - `xberg_url`: Verweist auf Ihren Xberg-Parsing-Dienst.
 - `xberg_timeout`: HTTP-Inaktivitäts-Timeout für eine Parseranfrage in Sekunden.
+- `xberg_output_format`: Ausgabeformat für jede Xberg-Anfrage: `markdown` (Standard),
+  `plain`, `djot`, `html`, `json` oder `doctags`. Die Anfrage überschreibt
+  die Standardeinstellung des Xberg-Servers. Per Umgebung mit
+  `MUCGPT_CORE_XBERG_OUTPUT_FORMAT` überschreibbar. Das Format wird für neue
+  Dokumente gespeichert; ältere Dokumente haben ein unbekanntes Format. Mit `plain`
+  bleibt die Extraktion für neue Dokumente und `/v1/parse`-Anfragen bei Klartext.
+  Markdown kann formatiert angezeigt werden; Änderungen und Schwärzungen
+  erfolgen im Quelltext. Andere Formate werden als Quelltext angezeigt.
+  Die Erkennung sensibler Inhalte prüft den Quelltext, nicht die formatierte
+  Ansicht; Markup zwischen Zeichen kann die Erkennung eines Musters verhindern.
 - `parse_timeout`: Frist für eine einzelne `/v1/parse`-Anfrage (Standard: 180 Sekunden); ein später eintreffendes Ergebnis wird verworfen. Uploads in der Dokumentenbibliothek werden stattdessen durch `documents.ingestion_timeout` begrenzt. Die Antwort wird in einem Worker-Thread dekodiert, der nicht unterbrochen werden kann. Daher kann die Anfrage auch nach Ablauf der Frist noch laufen; die Antwortgrößenbegrenzung begrenzt den Arbeitsumfang, nicht die Laufzeit. Eine Parserantwort über `documents.parser_response_max_bytes` führt zu HTTP 502.
 
 ## Fristen für Dokumentoperationen

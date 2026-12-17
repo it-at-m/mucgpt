@@ -168,6 +168,7 @@ class DocumentRepository:
         review_state: dict[str, Any],
         from_status: str = "processing",
         retired_storage_keys: list[str] | None = None,
+        content_format: str | None = None,
     ) -> bool:
         """Publish a review draft without making it attachable."""
         get_document_namespace(user_id)
@@ -177,6 +178,8 @@ class DocumentRepository:
         }
         if retired_storage_keys is not None:
             values["retired_storage_keys"] = retired_storage_keys
+        if from_status == "processing":
+            values["content_format"] = content_format
         result = await self.session.execute(
             update(Document)
             .where(

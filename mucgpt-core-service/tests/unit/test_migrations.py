@@ -1,9 +1,13 @@
+from importlib import import_module
 from unittest.mock import Mock, patch
 
 import pytest
 from alembic import command
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from migrations import run_migrations
 from migrations.settings import MigrationSettings, get_migration_settings
+from sqlalchemy import create_engine, text
 
 
 @pytest.fixture(autouse=True)
@@ -102,3 +106,29 @@ def test_runner_check_only_does_not_apply_migrations(monkeypatch) -> None:
 
     current.assert_called_once()
     upgrade.assert_not_called()
+
+
+def test_content_format_migration_preserves_unknown_legacy_format() -> None:
+    migration = import_module("migrations.versions.0014_document_content_format")
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("CREATE TABLE documents (id TEXT PRIMARY KEY)"))
+            connection.execute(text("INSERT INTO documents (id) VALUES ('legacy')"))
+            with Operations.context(MigrationContext.configure(connection)):
+                migration.upgrade()
+            assert (
+                connection.execute(
+                    text("SELECT content_format FROM documents")
+                ).scalar_one()
+                is None
+            )
+            connection.execute(text("UPDATE documents SET content_format = 'markdown'"))
+            assert (
+                connection.execute(
+                    text("SELECT content_format FROM documents")
+                ).scalar_one()
+                == "markdown"
+            )
+    finally:
+        engine.dispose()

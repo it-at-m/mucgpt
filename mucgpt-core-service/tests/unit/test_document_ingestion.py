@@ -419,6 +419,7 @@ async def test_empty_xberg_response_releases_reservation(
     settings = SimpleNamespace(
         xberg_url="http://xberg.test",
         xberg_timeout=120.0,
+        xberg_output_format="plain",
         documents=DocumentConfig(),
     )
     monkeypatch.setattr(xberg, "get_settings", lambda: settings)

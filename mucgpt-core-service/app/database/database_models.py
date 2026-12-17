@@ -105,6 +105,9 @@ class Document(Base):
     slot: Mapped[int] = mapped_column(Integer, nullable=False)
     filename: Mapped[str] = mapped_column(String, nullable=False)
     mime_type: Mapped[str] = mapped_column(String, nullable=False)
+    # Format of the extracted body, not the uploaded file's MIME type. NULL
+    # denotes a legacy document whose format was not recorded.
+    content_format: Mapped[str | None] = mapped_column(String, nullable=True)
     original_size: Mapped[int] = mapped_column(Integer, nullable=False)
     text_length: Mapped[int | None] = mapped_column(Integer, nullable=True)
     preview: Mapped[str | None] = mapped_column(String, nullable=True)

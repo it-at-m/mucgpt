@@ -50,6 +50,7 @@ i18n
                     chat_header: {
                         free_chat: "Freier Chat",
                         switch_description: "Assistent wechseln",
+                        new_chat_description: "Neuen Chat starten, frei oder mit Assistent",
                         picker_label: "Assistent auswählen",
                         search_placeholder: "Assistenten suchen",
                         recent: "Zuletzt genutzt",
@@ -61,10 +62,10 @@ i18n
                         loading: "Assistenten werden geladen …",
                         load_error: "Assistenten konnten nicht geladen werden.",
                         discover_all: "Alle Assistenten entdecken",
-                        assistant_prefix: "Assistent:",
+                        restart_selection: "Neuer Chat",
                         hint: {
                             title: "Neu: Assistent direkt hier wählen",
-                            text: "Solange der Chat leer ist, wechselst du hier zwischen freiem Chat und deinen Assistenten. Ab der ersten Nachricht ist die Auswahl festgelegt.",
+                            text: "Hier wechselst du zwischen freiem Chat und deinen Assistenten. In einem laufenden Chat startest du damit einen neuen Chat.",
                             got_it: "Verstanden",
                             open_switcher: "Auswahl öffnen",
                             close: "Hinweis schließen"
@@ -1131,6 +1132,7 @@ i18n
                     chat_header: {
                         free_chat: "Free chat",
                         switch_description: "Switch assistant",
+                        new_chat_description: "Start a new chat, free or with an assistant",
                         picker_label: "Choose an assistant",
                         search_placeholder: "Search assistants",
                         recent: "Recently used",
@@ -1142,10 +1144,10 @@ i18n
                         loading: "Loading assistants …",
                         load_error: "Assistants could not be loaded.",
                         discover_all: "Discover all assistants",
-                        assistant_prefix: "Assistant:",
+                        restart_selection: "New chat",
                         hint: {
                             title: "New: choose an assistant right here",
-                            text: "While the chat is empty, switch here between free chat and your assistants. Your choice is fixed once you send the first message.",
+                            text: "Switch here between free chat and your assistants. In an ongoing chat, this starts a new chat.",
                             got_it: "Got it",
                             open_switcher: "Open selection",
                             close: "Close hint"
@@ -2195,6 +2197,7 @@ i18n
                     chat_header: {
                         free_chat: "Freier Chat",
                         switch_description: "Assistent wechsln",
+                        new_chat_description: "Neian Chat startn, frei oder mit Assistent",
                         picker_label: "Assistent aussuacha",
                         search_placeholder: "Assistentn suacha",
                         recent: "Zletzt gnutzt",
@@ -2206,10 +2209,10 @@ i18n
                         loading: "Assistentn wern glodn …",
                         load_error: "Assistentn ham ned glodn wern kenna.",
                         discover_all: "Olle Assistentn entdeckn",
-                        assistant_prefix: "Assistent:",
+                        restart_selection: "Neia Chat",
                         hint: {
                             title: "Nei: Assistent glei do aussuacha",
-                            text: "Solang da Chat no laar is, wechslst do zwischn freiem Chat und deine Assistentn. Ab da erstn Nachricht is d'Auswahl fest.",
+                            text: "Do wechslst zwischn freiem Chat und deine Assistentn. In am laffadn Chat startst damit an neian Chat.",
                             got_it: "Passt",
                             open_switcher: "Auswahl aufmacha",
                             close: "Hinweis zuamacha"
@@ -3227,6 +3230,7 @@ i18n
                     chat_header: {
                         free_chat: "Chat libre",
                         switch_description: "Changer d’assistant",
+                        new_chat_description: "Démarrer un nouveau chat, libre ou avec un assistant",
                         picker_label: "Choisir un assistant",
                         search_placeholder: "Rechercher des assistants",
                         recent: "Utilisés récemment",
@@ -3238,10 +3242,10 @@ i18n
                         loading: "Chargement des assistants …",
                         load_error: "Les assistants n’ont pas pu être chargés.",
                         discover_all: "Découvrir tous les assistants",
-                        assistant_prefix: "Assistant :",
+                        restart_selection: "Nouveau chat",
                         hint: {
                             title: "Nouveau : choisissez un assistant directement ici",
-                            text: "Tant que le chat est vide, basculez ici entre le chat libre et vos assistants. Votre choix est fixé dès le premier message.",
+                            text: "Basculez ici entre le chat libre et vos assistants. Dans un chat en cours, cela démarre un nouveau chat.",
                             got_it: "Compris",
                             open_switcher: "Ouvrir la sélection",
                             close: "Fermer l'astuce"
@@ -4264,6 +4268,7 @@ i18n
                     chat_header: {
                         free_chat: "Вільний чат",
                         switch_description: "Змінити асистента",
+                        new_chat_description: "Розпочати новий чат, вільний або з асистентом",
                         picker_label: "Вибрати асистента",
                         search_placeholder: "Шукати асистентів",
                         recent: "Нещодавно використані",
@@ -4277,10 +4282,10 @@ i18n
                         loading: "Завантаження асистентів …",
                         load_error: "Не вдалося завантажити асистентів.",
                         discover_all: "Переглянути всіх асистентів",
-                        assistant_prefix: "Асистент:",
+                        restart_selection: "Новий чат",
                         hint: {
                             title: "Нове: обирайте асистента прямо тут",
-                            text: "Поки чат порожній, тут можна перемикатися між вільним чатом і вашими асистентами. Після першого повідомлення вибір фіксується.",
+                            text: "Тут можна перемикатися між вільним чатом і вашими асистентами. У поточному чаті це розпочне новий чат.",
                             got_it: "Зрозуміло",
                             open_switcher: "Відкрити вибір",
                             close: "Закрити підказку"

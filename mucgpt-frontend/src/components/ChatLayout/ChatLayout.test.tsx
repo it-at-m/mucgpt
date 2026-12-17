@@ -24,21 +24,22 @@ const renderLayout = (props: Partial<Parameters<typeof ChatLayout>[0]>) =>
         />
     );
 
-it("names the chat's assistant in front of the chat title", () => {
-    renderLayout({ headerAssistant: "Meeting Minutes" });
+it("shows the switcher in front of the chat title, outside the heading", () => {
+    renderLayout({ headerSwitcher: <button>Meeting Minutes</button> });
 
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Projektplanung$/);
-    const assistant = screen.getByText("Meeting Minutes").parentElement!;
-    expect(assistant).toHaveTextContent("chat_header.assistant_prefix Meeting Minutes");
-    expect(assistant.compareDocumentPosition(screen.getByRole("heading", { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent(/^Projektplanung$/);
+    const switcher = screen.getByRole("button", { name: "Meeting Minutes" });
+    expect(heading).not.toContainElement(switcher);
+    expect(switcher.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Projektplanung" })).not.toBeInTheDocument();
 });
 
-it("shows only the title for a free chat", () => {
-    renderLayout({});
+it("shows only the header content without a switcher", () => {
+    renderLayout({ header: <button>Freier Chat</button> });
 
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Projektplanung");
-    expect(screen.queryByText("chat_header.assistant_prefix", { exact: false })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toContainElement(screen.getByRole("button", { name: "Freier Chat" }));
+    expect(screen.queryByText("/")).not.toBeInTheDocument();
 });
 
 it("shows the suggestions below the composer of an empty chat", () => {

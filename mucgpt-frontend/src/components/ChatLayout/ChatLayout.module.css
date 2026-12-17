@@ -65,45 +65,20 @@
     max-width: 100%;
 }
 
-/* Next to the assistant, the chat title stays complete up to 70% of the header; the assistant name gives way first. */
+/* Next to the switcher, the chat title stays complete up to 70% of the header; the switcher gives way first. */
 .headerSeparator + .headerTitle {
     max-width: 70%;
 }
 
-.headerAssistant {
+.headerSwitcher {
     display: inline-flex;
-    align-items: center;
-    gap: var(--spacingHorizontalXS);
     flex: 0 1 auto;
     min-width: 0;
-    color: var(--colorNeutralForeground2);
-}
-
-.headerAssistantIcon {
-    flex-shrink: 0;
-}
-
-.headerAssistantName {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .headerSeparator {
     flex-shrink: 0;
     color: var(--colorNeutralForeground3);
-}
-
-.visuallyHidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
 }
 
 .controlsContainer {
@@ -393,10 +368,9 @@
         line-height: var(--lineHeightBase400);
     }
 
-    /* Phones show only the assistant, like the empty chat's switcher; the title stays in the history and for screen readers. */
-    .headerAssistant {
+    /* Phones show only the switcher, like in an empty chat; the title stays in the history and for screen readers. */
+    .headerSwitcher {
         max-width: 100%;
-        color: var(--colorNeutralForeground1);
         font-weight: var(--fontWeightSemibold);
     }
 
@@ -404,7 +378,7 @@
         display: none;
     }
 
-    .headerAssistant ~ .headerTitle {
+    .headerSwitcher ~ .headerTitle {
         position: absolute;
         width: 1px;
         height: 1px;

@@ -961,6 +961,7 @@ const Chat = () => {
                     suggestions={<EmptyChatAssistants />}
                     showStarterPrompts={!lastQuestionRef.current}
                     header={lastQuestionRef.current ? headerChatName : <AssistantSwitcher selection={{ kind: "free" }} />}
+                    headerSwitcher={lastQuestionRef.current ? <AssistantSwitcher selection={{ kind: "free" }} hasMessages /> : undefined}
                     welcomeMessage={welcomeMessage}
                     header_as_markdown={false}
                     messages_description={t("common.messages")}

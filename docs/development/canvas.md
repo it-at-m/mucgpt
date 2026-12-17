@@ -27,8 +27,8 @@ The canvas tools are local tools in
 
 The canvas content is part of the graph state and is injected into the tools via
 `InjectedState("canvas")`. The tool results enter the model context only through
-`canvas_read`; older read results are removed from the context when the document
-is changed.
+`canvas_read`. Editing the document does not replace earlier read results; the
+next successful `canvas_read` replaces the previous read results in context.
 
 ## Persistence
 
@@ -67,10 +67,11 @@ The editor, review, and version UI lives in
 - `canvasDraft.ts` — browser-local draft for text typed before a chat exists.
 
 Agent changes to existing content are presented for review; unreviewed changes
-are accepted automatically on the next agent write. An agent write into an
-empty canvas is applied directly. Every agent change of existing content keeps
-the state before and after the change, and manual restores are also stored as
-versions.
+are accepted automatically on the next agent write. Submitting another chat
+message also accepts all pending changes, even if the agent does not write to
+the canvas during that run. An agent write into an empty canvas is applied
+directly. Every agent change of existing content keeps the state before and
+after the change, and manual restores are also stored as versions.
 
 ## Seeking through the document
 

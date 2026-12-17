@@ -30,8 +30,9 @@ Die Canvas-Werkzeuge sind lokale Werkzeuge in
 
 Der Canvas-Inhalt ist Teil des Graph-Zustands und wird den Werkzeugen über
 `InjectedState("canvas")` zugeführt. Die Werkzeugergebnisse gelangen nur über
-`canvas_read` in den Modellkontext; ältere Leseergebnisse werden aus dem
-Kontext entfernt, wenn das Dokument geändert wird.
+`canvas_read` in den Modellkontext. Eine Bearbeitung ersetzt frühere
+Leseergebnisse nicht; erst der nächste erfolgreiche Aufruf von `canvas_read`
+ersetzt die vorherigen Leseergebnisse im Kontext.
 
 ## Persistenz
 
@@ -74,9 +75,11 @@ Editor-, Prüf- und Versionsoberfläche liegen in
 
 Agentenänderungen an bestehendem Inhalt werden zur Prüfung angezeigt; nicht
 geprüfte Änderungen werden beim nächsten Schreibvorgang des Agenten automatisch
-angenommen. Ein Agentenschreibvorgang in eine leere Canvas wird direkt
-übernommen. Jede Agentenänderung an bestehendem Inhalt behält den Zustand vor
-und nach der Änderung, und auch manuelle Wiederherstellungen werden als
+angenommen. Auch beim Absenden einer weiteren Chatnachricht werden alle
+ausstehenden Änderungen angenommen – selbst wenn der Agent die Canvas in diesem
+Durchlauf nicht ändert. Ein Agentenschreibvorgang in eine leere Canvas wird
+direkt übernommen. Jede Agentenänderung an bestehendem Inhalt behält den Zustand
+vor und nach der Änderung, und auch manuelle Wiederherstellungen werden als
 Versionen gespeichert.
 
 ## Durch das Dokument navigieren

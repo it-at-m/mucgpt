@@ -144,6 +144,16 @@ compliance_require_verification: true
 
 Die entsprechende Umgebungsvariable ist `MUCGPT_ASSISTANT_COMPLIANCE_REQUIRE_VERIFICATION=true`.
 
+Die strikte Verifikation setzt den verbindlichen Redis-Eintrag voraus, den der
+core-service nach einer Prüfung schreibt. `compliance_cache_enabled` muss
+aktiviert und Redis erreichbar sein. Ist das Caching deaktiviert, wird kein
+Eintrag geschrieben. Ist ein Eintrag nach Ablauf von
+`compliance_cache_ttl_seconds` abgelaufen oder Redis nicht erreichbar, schlägt
+das Erstellen eines neuen Assistenten oder das Übermitteln eines Ergebnisses für
+einen geänderten Prompt mit HTTP 422 fehl. Metadatenänderungen an einem
+unveränderten Prompt mit aktiver Freigabe überspringen den Cache-Lookup und
+können weiterhin gespeichert werden.
+
 Separat steuert er, ob ein gespeichertes Hochrisiko-Ergebnis eine Entscheidung durch Administratoren oder die Rechtsabteilung erfordert, bevor die Version verwendet werden kann:
 
 ```yaml

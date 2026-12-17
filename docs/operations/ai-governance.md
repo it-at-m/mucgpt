@@ -182,6 +182,14 @@ compliance_require_verification: true
 The corresponding environment variable is
 `MUCGPT_ASSISTANT_COMPLIANCE_REQUIRE_VERIFICATION=true`.
 
+Strict verification depends on the authoritative Redis entry written by the
+core-service after a check. Keep `compliance_cache_enabled` enabled and Redis
+reachable. If caching is disabled, no entry is written; if a result's entry has
+expired after `compliance_cache_ttl_seconds`, or Redis is unavailable, creating
+a new assistant or submitting a result for a changed prompt fails with HTTP
+422. Metadata-only updates to an unchanged prompt with an active approval skip
+the cache lookup and can still be saved.
+
 It separately controls whether a persisted high-risk result requires an
 administrator/legal decision before the version can be used:
 

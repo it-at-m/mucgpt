@@ -450,7 +450,8 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopoverPos({ top: Math.round(top), left: Math.round(left) });
     }, [popover]);
 
-    // Ctrl+F focuses inline search; Ctrl+Z / Ctrl+Y trigger unified undo/redo; Escape closes floating popover.
+    // Ctrl+F focuses inline search; Ctrl+Z / Ctrl+Y trigger unified undo/redo from any focus
+    // (the ProseMirror editor handles its own Mod-z keys via keymap, hence the textbox skip); Escape closes floating popover.
     useEffect(() => {
         if (!active) return;
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -463,7 +464,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 setSearchFocusRequest(request => request + 1);
             } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
                 const target = event.target as HTMLElement | null;
-                if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
                 if (target?.closest('[role="textbox"]')) return;
                 event.preventDefault();
                 if (key === "y" || event.shiftKey) {

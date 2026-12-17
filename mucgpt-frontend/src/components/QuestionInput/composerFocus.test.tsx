@@ -5,11 +5,11 @@ import { afterEach, expect, it } from "vitest";
 
 import { requestComposerFocus, useComposerFocusRequest } from "./composerFocus";
 
-const Composer = () => {
+const Composer = ({ disabled = false }: { disabled?: boolean }) => {
     const ref = useRef<HTMLTextAreaElement>(null);
     const focus = useCallback(() => ref.current?.focus(), []);
-    useComposerFocusRequest(focus);
-    return <textarea ref={ref} aria-label="composer" />;
+    useComposerFocusRequest(focus, !disabled);
+    return <textarea ref={ref} aria-label="composer" disabled={disabled} />;
 };
 
 // Requests outlive a test until a key is pressed.
@@ -51,5 +51,25 @@ it("lets the user take over once they press a key", () => {
     fireEvent.keyDown(document.body, { key: "Tab" });
     rerender(<Page composerKey="new-chat" />);
 
+    expect(screen.getByRole("textbox")).not.toHaveFocus();
+});
+
+it("does not retry after the user takes over while the composer is disabled", () => {
+    const { rerender } = render(
+        <>
+            <button>elsewhere</button>
+            <Composer disabled />
+        </>
+    );
+    screen.getByRole("button").focus();
+    act(() => requestComposerFocus());
+    fireEvent.pointerDown(screen.getByRole("button"));
+
+    rerender(
+        <>
+            <button>elsewhere</button>
+            <Composer />
+        </>
+    );
     expect(screen.getByRole("textbox")).not.toHaveFocus();
 });

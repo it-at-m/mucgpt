@@ -21,15 +21,15 @@ export const requestComposerFocus = () => {
 };
 
 /** Lets a composer answer focus requests with `focus`. */
-export const useComposerFocusRequest = (focus: () => void) => {
+export const useComposerFocusRequest = (focus: () => void, enabled = true) => {
     useEffect(() => {
         const focusIfRequested = () => {
-            if (focusRequested) focus();
+            if (focusRequested && enabled) focus();
         };
         focusIfRequested();
         listeners.add(focusIfRequested);
         return () => {
             listeners.delete(focusIfRequested);
         };
-    }, [focus]);
+    }, [focus, enabled]);
 };

@@ -305,6 +305,31 @@ describe("AssistantSwitcher keyboard shortcut", () => {
         expect(screen.getByRole("textbox", { name: "composer" })).toHaveFocus();
     });
 
+    it("returns to the switcher trigger when the shortcut dismissed its focused hint", async () => {
+        localStorage.removeItem("ASSISTANT_SWITCHER_HINT_SEEN");
+        render(renderEmptyChat());
+        const hintButton = await screen.findByRole("button", { name: "chat_header.hint.got_it" });
+        hintButton.focus();
+
+        await userEvent.keyboard(SHORTCUT);
+        await screen.findByRole("listbox");
+        expect(hintButton).not.toBeInTheDocument();
+        await userEvent.keyboard("{Escape}");
+
+        await waitFor(() => expect(screen.getByRole("button", { name: "chat_header.free_chat" })).toHaveFocus());
+    });
+
+    it("uses the trigger when the shortcut starts without a focused control", async () => {
+        render(renderEmptyChat());
+        expect(document.body).toHaveFocus();
+
+        await userEvent.keyboard(SHORTCUT);
+        await screen.findByRole("listbox");
+        await userEvent.keyboard("{Escape}");
+
+        await waitFor(() => expect(screen.getByRole("button", { name: "chat_header.free_chat" })).toHaveFocus());
+    });
+
     it("does nothing once the chat has started and the header no longer offers the switcher", async () => {
         const { rerender } = render(renderEmptyChat());
         rerender(renderEmptyChat(false));

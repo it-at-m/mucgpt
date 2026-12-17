@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { QuestionInput } from "./QuestionInput";
+import { requestComposerFocus } from "./composerFocus";
 import { GlobalToastProvider } from "../GlobalToastHandler/GlobalToastContext";
 import { TranscriptionContext, type ITranscription, type TranscriptionModelState, type TranscriptionStatus } from "../Transcription/TranscriptionContext";
 
@@ -36,17 +37,18 @@ interface HarnessProps {
     transcription?: Partial<ITranscription>;
     /** Passthrough prop for the opt-out. */
     transcriptionDisabled?: boolean;
+    disabled?: boolean;
 }
 
 /** Stateful harness: question lives in real state so transcript merges can be asserted on the textarea. */
-const Harness = ({ transcription = {}, transcriptionDisabled = false }: HarnessProps) => {
+const Harness = ({ transcription = {}, transcriptionDisabled = false, disabled = false }: HarnessProps) => {
     const [question, setQuestion] = useState("");
     return (
         <GlobalToastProvider>
             <TranscriptionContext.Provider value={{ ...baseTranscription, ...transcription }}>
                 <QuestionInput
                     onSend={() => {}}
-                    disabled={false}
+                    disabled={disabled}
                     question={question}
                     setQuestion={setQuestion}
                     selectedTools={[]}
@@ -108,5 +110,53 @@ describe("QuestionInput keyboard shortcut", () => {
         await userEvent.keyboard("{Shift>}{Escape}{/Shift}");
 
         expect(screen.getByRole("textbox")).toHaveFocus();
+    });
+
+    it("leaves Shift+Escape alone on the mobile layout", async () => {
+        const matchMedia = vi
+            .spyOn(window, "matchMedia")
+            .mockImplementation(
+                query => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList
+            );
+        try {
+            render(
+                <>
+                    <button>elsewhere</button>
+                    <Harness />
+                </>
+            );
+            const elsewhere = screen.getByRole("button", { name: "elsewhere" });
+            elsewhere.focus();
+            const event = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", shiftKey: true, bubbles: true, cancelable: true });
+            expect(elsewhere.dispatchEvent(event)).toBe(true);
+            expect(elsewhere).toHaveFocus();
+        } finally {
+            matchMedia.mockRestore();
+        }
+    });
+
+    it.each([
+        ["streaming", { disabled: true }],
+        ["transcribing", { transcription: { status: "transcribing" as TranscriptionStatus } }]
+    ])("retries a pending focus request after %s ends", (_reason, props) => {
+        const view = render(
+            <>
+                <button>elsewhere</button>
+                <Harness {...props} />
+            </>
+        );
+        const elsewhere = screen.getByRole("button", { name: "elsewhere" });
+        elsewhere.focus();
+        act(() => requestComposerFocus());
+        expect(elsewhere).toHaveFocus();
+
+        view.rerender(
+            <>
+                <button>elsewhere</button>
+                <Harness />
+            </>
+        );
+        expect(screen.getByRole("textbox")).toHaveFocus();
+        fireEvent.keyDown(document.body, { key: "Tab" });
     });
 });

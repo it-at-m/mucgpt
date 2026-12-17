@@ -73,7 +73,7 @@ interface AppShellProps {
     termsOfUseRead: boolean;
 }
 
-const AppShell = ({
+export const AppShell = ({
     config,
     isLight,
     languagePreference,
@@ -97,6 +97,7 @@ const AppShell = ({
     const [keyboardShortcutsOpen, setKeyboardShortcutsOpen] = useState<boolean>(false);
     // The overview has no trigger to return to, so Fluent would drop the focus to the page start when it closes.
     const keyboardShortcutsFocusOrigin = useRef<HTMLElement | null>(null);
+    const utilitiesTriggerRef = useRef<HTMLButtonElement>(null);
 
     useKeyboardShortcut(
         KEYBOARD_SHORTCUTS.shortcutOverview,
@@ -158,7 +159,13 @@ const AppShell = ({
                 {t("header.go_to_tutorials", { defaultValue: "Tutorials" })}
             </MenuItem>
             {!isMobile && (
-                <MenuItem icon={<Keyboard24Regular />} onClick={() => setKeyboardShortcutsOpen(true)}>
+                <MenuItem
+                    icon={<Keyboard24Regular />}
+                    onClick={() => {
+                        keyboardShortcutsFocusOrigin.current = utilitiesTriggerRef.current;
+                        setKeyboardShortcutsOpen(true);
+                    }}
+                >
                     {t("keyboard_shortcuts.title")}
                 </MenuItem>
             )}
@@ -235,6 +242,7 @@ const AppShell = ({
                                     secondaryContent={secondaryContent}
                                     secondaryTitle={secondaryTitle}
                                     utilitiesContent={utilitiesContent}
+                                    utilitiesTriggerRef={utilitiesTriggerRef}
                                     logoSrc={logoSrc}
                                     appTitle={config.env_name}
                                     appTitleAriaLabel={appTitleAriaLabel}

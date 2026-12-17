@@ -119,8 +119,8 @@ export const AssistantSwitcher = ({ selection }: Props) => {
     const showHint = selection.kind === "free" && !hintDismissed;
     const hintHighlighted = showHint && hintVisible;
 
-    // Fluent only returns the focus to a trigger that had it; after the shortcut it would fall back to the page start instead of the composer.
-    const shortcutFocusOrigin = useRef<HTMLElement | null>(null);
+    // A record marks a shortcut opening even when there was no focusable origin; null means no restoration is needed.
+    const shortcutFocusOrigin = useRef<{ element: HTMLElement | null } | null>(null);
 
     const openSwitcher = useCallback(() => {
         shortcutFocusOrigin.current = null;
@@ -132,16 +132,16 @@ export const AssistantSwitcher = ({ selection }: Props) => {
         if (open) return;
         const origin = shortcutFocusOrigin.current;
         shortcutFocusOrigin.current = null;
-        if (origin?.isConnected) origin.focus();
-    }, [open]);
+        if (origin) (origin.element?.isConnected ? origin.element : triggerElement)?.focus();
+    }, [open, triggerElement]);
 
-    // Only mounted while the chat is empty, so the shortcut never reaches a running chat; phones have no keyboard to use it.
+    // Only mounted while the chat is empty; shortcuts are unavailable on mobile layouts.
     useKeyboardShortcut(
         KEYBOARD_SHORTCUTS.assistantSwitcher,
         () => {
             const origin = document.activeElement;
             openSwitcher();
-            shortcutFocusOrigin.current = origin instanceof HTMLElement ? origin : null;
+            shortcutFocusOrigin.current = { element: origin instanceof HTMLElement && origin !== document.body ? origin : null };
         },
         !isMobile
     );

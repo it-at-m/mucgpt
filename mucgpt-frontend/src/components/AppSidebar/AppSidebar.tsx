@@ -10,7 +10,7 @@ import {
     Shield20Regular
 } from "@fluentui/react-icons";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { useUnifiedHistory } from "../UnifiedHistory";
 import { UserSidebarProfile } from "../UserSidebarProfile/UserSidebarProfile";
@@ -30,6 +30,7 @@ interface AppSidebarProps {
     secondaryContent?: ReactNode | null;
     secondaryTitle?: string | null;
     utilitiesContent?: ReactNode | null;
+    utilitiesTriggerRef?: Ref<HTMLButtonElement>;
     logoSrc: string;
     appTitle: string;
     appTitleAriaLabel: string;
@@ -68,6 +69,7 @@ export const AppSidebar = ({
     secondaryContent = null,
     secondaryTitle = null,
     utilitiesContent = null,
+    utilitiesTriggerRef,
     logoSrc,
     appTitle,
     appTitleAriaLabel
@@ -354,7 +356,12 @@ export const AppSidebar = ({
                     {utilitiesContent && (
                         <div className={styles.footerSection}>
                             <Divider className={styles.edgeDivider} />
-                            <UserSidebarProfile collapsed={collapsed} isMobile={isMobile} utilitiesContent={utilitiesContent} />
+                            <UserSidebarProfile
+                                collapsed={collapsed}
+                                isMobile={isMobile}
+                                utilitiesContent={utilitiesContent}
+                                utilitiesTriggerRef={utilitiesTriggerRef}
+                            />
                         </div>
                     )}
                 </div>

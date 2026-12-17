@@ -19,8 +19,10 @@ import { useAutoGrowTextarea } from "./useAutoGrowTextarea";
 import { useQuestionDraft } from "./useQuestionDraft";
 import { useUsageNudges } from "./useUsageNudges";
 import { Model, ToolListResponse } from "../../api/models";
+import { MOBILE_LAYOUT_MEDIA_QUERY } from "../../constants";
 import { useConfigContext } from "../../context/ConfigContext";
 import { KEYBOARD_SHORTCUTS, useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { DocumentAttachMenu } from "../ChatDocuments/DocumentAttachMenu";
 import { DocumentChips } from "../ChatDocuments/DocumentChips";
 import { DuplicateDocumentNotice } from "../ChatDocuments/DuplicateDocumentNotice";
@@ -107,6 +109,7 @@ const QuestionInputContent = ({
 }: Props) => {
     const { t } = useTranslation();
     const config = useConfigContext();
+    const isMobile = useMediaQuery(MOBILE_LAYOUT_MEDIA_QUERY);
     const { enabled: isTranscriptionEnabled, status: transcriptionStatus } = useTranscription();
     const allowFileUpload = config.document_processing_enabled && setDocuments !== undefined;
     const resolvedPlaceholder = placeholder ?? (allowFileUpload ? t("chat.prompt") : t("chat.prompt_no_upload"));
@@ -180,8 +183,8 @@ const QuestionInputContent = ({
     );
 
     const focusTextarea = useCallback(() => textareaRef.current?.focus(), [textareaRef]);
-    useKeyboardShortcut(KEYBOARD_SHORTCUTS.focusComposer, focusTextarea);
-    useComposerFocusRequest(focusTextarea);
+    useKeyboardShortcut(KEYBOARD_SHORTCUTS.focusComposer, focusTextarea, !isMobile);
+    useComposerFocusRequest(focusTextarea, !disabled && !isTranscriptionActive);
 
     const uploadFiles = useCallback((files: File[]) => void attachFiles(files), [attachFiles]);
     const { isDragActive, dropZoneProps } = useFileDropZone(uploadFiles, allowFileUpload && !disabled);

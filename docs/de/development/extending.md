@@ -24,12 +24,15 @@ in `app/agent/tools/` beschrieben werden:
 3. Ergänzen Sie Tests für das Werkzeug und seine Metadaten; `GET /v1/tools` und
    `ToolCollection.get_tools()` finden das Werkzeug automatisch.
 
-Werkzeug-Factories erhalten das ungebundene Modell; verwenden Sie das
-bestehende Muster aus `brainstorm.py`, `simplify.py` oder `canvas.py`, um das
-Modell der aktuellen Anfrage über `ToolRuntime.context` aufzulösen. Beachten
-Sie `LocalTool.run_limit` und den Vertrag der Middleware für Statusmeldungen, wie
-in der Werkzeug-README beschrieben. Ein neuer bereitstellungsspezifischer Schalter
-gehört über Einstellungen und `is_configured()` gelöst, nicht über fest
+`LocalTool.build()` ruft bei `needs_model=True` `factory(model, logger)` auf und
+bei `needs_model=False` `factory(logger)`. Modellabhängige Factories erhalten
+das ungebundene Modell; verwenden Sie das Muster aus `brainstorm.py` oder
+`simplify.py`, um das Modell der aktuellen Anfrage über `ToolRuntime.context`
+aufzulösen. Beachten Sie `LocalTool.run_limit`. `ToolStatusMiddleware` in
+`mucgpt-core-service/app/agent/middleware.py` ergänzt das für das Modell sichtbare
+Werkzeugschema um das erforderliche Argument `status_message` und entfernt es
+normalerweise vor der Werkzeugausführung. Ein neuer bereitstellungsspezifischer
+Schalter gehört über Einstellungen und `is_configured()` gelöst, nicht über fest
 codierte Umgebungsprüfungen.
 
 Betreibersicht: [Werkzeuge & MCP](../operations/mcp.md).

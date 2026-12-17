@@ -22,11 +22,14 @@ Local tools are code changes described by a `LocalTool` spec in
 3. Add tests for the tool and its metadata; `GET /v1/tools` and
    `ToolCollection.get_tools()` pick the tool up automatically.
 
-Tool factories receive the unbound model; use the existing pattern in
-`brainstorm.py`, `simplify.py`, or `canvas.py` to resolve the current request’s
-model through `ToolRuntime.context`. Respect `LocalTool.run_limit` and the
-status-message middleware contract described in the tools README. A new
-deployment-specific switch should go through settings and
+`LocalTool.build()` calls `factory(model, logger)` when `needs_model=True` and
+`factory(logger)` when `needs_model=False`. Model-dependent factories receive
+the unbound model; follow the pattern in `brainstorm.py` or `simplify.py` to
+resolve the current request’s model through `ToolRuntime.context`. Respect
+`LocalTool.run_limit`. `ToolStatusMiddleware` in
+`mucgpt-core-service/app/agent/middleware.py` adds the required `status_message`
+argument to the model-visible tool schema and normally removes it before tool
+execution. A new deployment-specific switch should go through settings and
 `is_configured()` rather than hard-coded environment checks.
 
 Operator view: [Tools & MCP configuration](../operations/mcp.md).

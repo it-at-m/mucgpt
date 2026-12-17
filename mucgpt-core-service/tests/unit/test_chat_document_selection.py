@@ -85,7 +85,7 @@ def test_document_ids_require_a_list_of_strings(document_ids):
 )
 async def test_selection_uses_authenticated_service_and_closes_session(
     monkeypatch, user_info, error, expected, status_code, detail
-):
+) -> None:
     session_context = MagicMock()
     session = session_context.__aenter__.return_value
     factory = MagicMock(return_value=session_context)
@@ -160,7 +160,7 @@ async def _successful_work_lock():
 
 
 @pytest.mark.asyncio
-async def test_document_unavailable_handler_returns_structured_404():
+async def test_document_unavailable_handler_returns_structured_404() -> None:
     from fastapi.responses import JSONResponse
 
     response = await chat_document_unavailable_handler(

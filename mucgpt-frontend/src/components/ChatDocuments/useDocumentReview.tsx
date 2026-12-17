@@ -226,6 +226,12 @@ const useFluentDialogStyles = makeStyles({
     toolbarSearch: {
         backgroundColor: tokens.colorNeutralBackground1
     },
+    // Fluent Dropdown ships minWidth: 250px; the picker must stay narrower than that in the toolbar.
+    searchCategory: {
+        minWidth: 0,
+        width: "10rem",
+        maxWidth: "100%"
+    },
     sidebarCountBadge: {
         backgroundColor: tokens.colorNeutralBackground3,
         color: tokens.colorNeutralForeground2,
@@ -749,6 +755,10 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const handleSearchRedactCategoryChange = (_: unknown, data: { optionValue?: string }) => {
         setSearchRedactCategory((data.optionValue ?? "") as SensitiveContentCategory | "");
     };
+
+    const searchRedactCategoryLabel = searchRedactCategory
+        ? t(`document_library.guardrails_category_${searchRedactCategory}`)
+        : t("document_library.review_redacted_chip");
 
     const handleRedactSearchAll = () => {
         if (busy) return;
@@ -1476,81 +1486,79 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                         {/* Left: Calm Directly-Editable Document Pane */}
                                         <div className={mergeClasses(styles.documentPane, mobilePane !== "document" && styles.paneHiddenMobile)}>
                                             <div className={styles.editorToolbar}>
-                                                <div className={styles.searchCluster}>
-                                                    <div className={styles.searchInputWrap}>
-                                                        <SearchBox
-                                                            ref={searchInputRef}
-                                                            size="medium"
-                                                            appearance="filled-lighter"
-                                                            className={mergeClasses(styles.searchInput, dialogStyles.toolbarSearch)}
-                                                            dismiss={{ "aria-label": t("document_library.review_search_clear") }}
-                                                            placeholder={t("document_library.review_search_placeholder")}
-                                                            aria-label={t("document_library.review_search_placeholder")}
-                                                            value={searchQuery}
-                                                            disabled={busy}
-                                                            onChange={(_, data) => {
-                                                                setSearchQuery(data.value);
-                                                                setActiveSearchIndex(0);
-                                                                setPopover(null);
-                                                            }}
-                                                            onKeyDown={event => {
-                                                                if (searchMatches.length === 0) return;
-                                                                if (event.key === "Enter") {
-                                                                    event.preventDefault();
-                                                                    handleRedactSearchAll();
-                                                                } else if (event.key === "ArrowDown") {
-                                                                    event.preventDefault();
-                                                                    stepSearchMatch(1);
-                                                                } else if (event.key === "ArrowUp") {
-                                                                    event.preventDefault();
-                                                                    stepSearchMatch(-1);
-                                                                }
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    {searchQuery.trim() && (
-                                                        <div className={styles.searchMeta}>
-                                                            <Caption1 className={styles.searchCount}>
-                                                                {t("document_library.review_search_matches", { count: searchMatches.length })}
-                                                            </Caption1>
-                                                            {searchMatches.length > 0 && (
-                                                                <>
-                                                                    <Dropdown
-                                                                        className={styles.searchCategory}
-                                                                        placeholder={t("document_library.review_redacted_chip")}
-                                                                        aria-label={t("document_library.review_redact_category_aria")}
-                                                                        value={
-                                                                            searchRedactCategory
-                                                                                ? t(`document_library.guardrails_category_${searchRedactCategory}`)
-                                                                                : ""
-                                                                        }
-                                                                        selectedOptions={searchRedactCategory ? [searchRedactCategory] : []}
-                                                                        onOptionSelect={handleSearchRedactCategoryChange}
-                                                                        disabled={busy}
-                                                                    >
-                                                                        <Option value="" text={t("document_library.review_redacted_chip")}>
-                                                                            {t("document_library.review_redacted_chip")}
-                                                                        </Option>
-                                                                        {SEARCH_REDACTION_CATEGORIES.map(category => (
-                                                                            <Option
-                                                                                key={category}
-                                                                                value={category}
-                                                                                text={t(`document_library.guardrails_category_${category}`)}
-                                                                            >
-                                                                                {t(`document_library.guardrails_category_${category}`)}
-                                                                            </Option>
-                                                                        ))}
-                                                                    </Dropdown>
-                                                                    <Button size="small" appearance="primary" disabled={busy} onClick={handleRedactSearchAll}>
-                                                                        {searchMatches.length === 1
-                                                                            ? t("document_library.review_search_redact_one")
-                                                                            : t("document_library.review_search_redact_all", { count: searchMatches.length })}
-                                                                    </Button>
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                    )}
+                                                <div className={styles.searchInputWrap}>
+                                                    <SearchBox
+                                                        ref={searchInputRef}
+                                                        size="medium"
+                                                        appearance="filled-lighter"
+                                                        className={mergeClasses(styles.searchInput, dialogStyles.toolbarSearch)}
+                                                        dismiss={{ "aria-label": t("document_library.review_search_clear") }}
+                                                        placeholder={t("document_library.review_search_placeholder")}
+                                                        aria-label={t("document_library.review_search_placeholder")}
+                                                        value={searchQuery}
+                                                        disabled={busy}
+                                                        onChange={(_, data) => {
+                                                            setSearchQuery(data.value);
+                                                            setActiveSearchIndex(0);
+                                                            setPopover(null);
+                                                        }}
+                                                        onKeyDown={event => {
+                                                            if (searchMatches.length === 0) return;
+                                                            if (event.key === "Enter") {
+                                                                event.preventDefault();
+                                                                handleRedactSearchAll();
+                                                            } else if (event.key === "ArrowDown") {
+                                                                event.preventDefault();
+                                                                stepSearchMatch(1);
+                                                            } else if (event.key === "ArrowUp") {
+                                                                event.preventDefault();
+                                                                stepSearchMatch(-1);
+                                                            }
+                                                        }}
+                                                    />
                                                 </div>
+                                                {searchQuery.trim() && (
+                                                    <div className={styles.searchMeta}>
+                                                        <Caption1 className={styles.searchCount}>
+                                                            {t("document_library.review_search_matches", { count: searchMatches.length })}
+                                                        </Caption1>
+                                                        {searchMatches.length > 0 && (
+                                                            <>
+                                                                <Dropdown
+                                                                    className={dialogStyles.searchCategory}
+                                                                    aria-label={t("document_library.review_redact_category_aria")}
+                                                                    value={searchRedactCategoryLabel}
+                                                                    selectedOptions={[searchRedactCategory]}
+                                                                    onOptionSelect={handleSearchRedactCategoryChange}
+                                                                    disabled={busy}
+                                                                    button={{
+                                                                        children: (
+                                                                            <span className={styles.searchCategoryValue}>{searchRedactCategoryLabel}</span>
+                                                                        )
+                                                                    }}
+                                                                >
+                                                                    <Option value="" text={t("document_library.review_redacted_chip")}>
+                                                                        {t("document_library.review_redacted_chip")}
+                                                                    </Option>
+                                                                    {SEARCH_REDACTION_CATEGORIES.map(category => (
+                                                                        <Option
+                                                                            key={category}
+                                                                            value={category}
+                                                                            text={t(`document_library.guardrails_category_${category}`)}
+                                                                        >
+                                                                            {t(`document_library.guardrails_category_${category}`)}
+                                                                        </Option>
+                                                                    ))}
+                                                                </Dropdown>
+                                                                <Button size="small" appearance="primary" disabled={busy} onClick={handleRedactSearchAll}>
+                                                                    {searchMatches.length === 1
+                                                                        ? t("document_library.review_search_redact_one")
+                                                                        : t("document_library.review_search_redact_all", { count: searchMatches.length })}
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                )}
 
                                                 <div className={styles.toolbarRight}>
                                                     {totalPendingRedactions > 0 && (

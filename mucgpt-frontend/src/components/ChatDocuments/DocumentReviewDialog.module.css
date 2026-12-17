@@ -108,19 +108,10 @@
     flex-shrink: 0;
 }
 
-.searchCluster {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--spacingHorizontalS);
-    flex: 1 1 16rem;
-    min-width: 0;
-}
-
 .searchInputWrap {
-    flex: 1;
+    flex: 1 1 16rem;
+    min-width: min(16rem, 100%);
     max-width: 28rem;
-    min-width: 0;
 }
 
 .searchInput {
@@ -129,10 +120,13 @@
 }
 
 .searchMeta {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--spacingHorizontalS);
-    flex-shrink: 0;
+    order: 3;
+    flex: 0 0 100%;
+    min-width: 0;
 }
 
 .searchCount {
@@ -141,16 +135,18 @@
     white-space: nowrap;
 }
 
-.searchCategory {
-    width: 100%;
+.searchCategoryValue {
     min-width: 0;
-    max-width: 11rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .toolbarRight {
     display: flex;
     align-items: center;
     gap: var(--spacingHorizontalXS);
+    order: 2;
     margin-inline-start: auto;
     flex-shrink: 0;
 }

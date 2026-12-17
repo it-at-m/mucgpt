@@ -15,8 +15,7 @@ const diagrams = [
     ["roadmap.en.excalidraw", "roadmap.en.png", false],
     ["roadmap.en.excalidraw", "roadmap.en-dark.png", true],
     ["roadmap.de.excalidraw", "roadmap.de.png", false],
-    ["roadmap.de.excalidraw", "roadmap.de-dark.png", true],
-    ["architecture/01-overview.excalidraw", "architecture/01-overview.png", false]
+    ["roadmap.de.excalidraw", "roadmap.de-dark.png", true]
 ];
 
 export function parseArguments(args) {

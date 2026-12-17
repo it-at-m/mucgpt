@@ -40,12 +40,5 @@
         "dark": true,
         "sourceSha256": "6cdf2c53bdfbbb377fffa4d43e2845835a413f9a35a45144e0d463b0545f0496",
         "imageSha256": "a39767fbffeaa92a0f55a9d9a951b6d1348edea7153152c3b5596ddf4ad883d5"
-    },
-    {
-        "input": "architecture/01-overview.excalidraw",
-        "output": "architecture/01-overview.png",
-        "dark": false,
-        "sourceSha256": "355ae5a1a2eb05c919925877db25e35672ffe331b3ea25509b3910146cf6d610",
-        "imageSha256": "282e4127ddf25447374a1bc8f8f0dfaeeef346b429c980017db8507b318dddff"
     }
 ]

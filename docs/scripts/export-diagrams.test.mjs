@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { checkManifest, createManifest, parseArguments, validateScene } from "./export-diagrams.mjs";
 
 test("validates CLI arguments and Excalidraw scenes", () => {
-    assert.equal(parseArguments(["--all"]).length, 7);
+    assert.equal(parseArguments(["--all"]).length, 6);
     assert.equal(parseArguments(["source.excalidraw", "result.png", "--dark"])[0][2], true);
     assert.throws(() => parseArguments(["bad", "result.png"]), /Usage/);
     assert.throws(() => validateScene({ type: "excalidraw", elements: [] }, "source"), /non-empty/);

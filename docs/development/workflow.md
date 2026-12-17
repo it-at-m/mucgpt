@@ -147,9 +147,8 @@ the [E2E testing guide](e2e-testing.md).
 `docs/architecture.excalidraw` is the canonical product architecture overview.
 The English and German roadmaps are `docs/roadmap.en.excalidraw` and
 `docs/roadmap.de.excalidraw`; update the corresponding text on both roadmap
-pages as well. `docs/architecture/01-overview.excalidraw` is a historical
-reference, not a second current overview. Open sources in Excalidraw or a
-compatible editor, then regenerate the committed PNGs:
+pages as well. Open sources in Excalidraw or a compatible editor, then
+regenerate the committed PNGs:
 
 ```bash
 cd docs

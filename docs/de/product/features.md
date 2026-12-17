@@ -10,7 +10,7 @@ MUCGPT ist ein assistentenzentriertes Produkt. Assistenten sind wiederverwendbar
 Der Chat bietet einen klaren Arbeitsbereich, um mit dem zugrunde liegenden Sprachmodell zu nahezu jedem Thema zu arbeiten.
 
 - Konfigurieren Sie eine Systemanweisung, um die Antworten zu steuern, und passen Sie die Temperatur an, um zwischen sachlicher und kreativer Ausgabe auszubalancieren.
-- Konversationen mit mehreren Runden werden unterstützt. Ihr Chatverlauf wird in Ihrem Konto gespeichert, sodass Sie frühere Konversationen auf jedem Gerät fortsetzen können. Favoriten werden für den schnellen Zugriff im Browser gespeichert.
+- Konversationen mit mehreren Runden werden unterstützt. Ihr Chatverlauf wird in Ihrem Konto gespeichert, sodass Sie frühere Konversationen auf jedem Gerät fortsetzen können. Favoriten für kontogebundene Konversationen werden im Konto gespeichert und sind auf allen Geräten verfügbar; Favoriten browserbasierter Einträge bleiben im Browser.
 - Chats, die bisher nur in Ihrem Browser existierten, werden beim nächsten Öffnen von MUCGPT automatisch in Ihr Konto hochgeladen. Chats, bei denen alle Antworten fehlgeschlagen sind, bleiben im Browser.
 - Hochgeladene Dokumente werden vor dem Anhängen geprüft. Sie können den extrahierten Text korrigieren, markierte Stellen sensibler Inhalte prüfen und genau die Fassung bestätigen, die der Agent lesen darf; die ursprüngliche Datei bleibt unverändert. Eine Prüfung lässt sich verlassen und später in der Dokumentbibliothek fortsetzen — angehängt wird das Dokument erst nach Ihrer Bestätigung.
 

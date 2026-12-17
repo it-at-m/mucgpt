@@ -731,7 +731,7 @@ it("stays in Step 1 and surfaces a notice if server rescan discovers brand-new f
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeDisabled();
 });
 
-it("does not offer upload cancellation after parsing and defers clean reviews or warns on unsaved edits", async () => {
+it("does not offer upload cancellation after parsing and defers clean reviews or asks on unsaved edits", async () => {
     const onResult = vi.fn();
 
     render(<ReviewHarness onResult={onResult} />);
@@ -739,28 +739,105 @@ it("does not offer upload cancellation after parsing and defers clean reviews or
     await screen.findByRole("dialog");
     expect(screen.queryByRole("button", { name: "document_library.review_discard_upload" })).not.toBeInTheDocument();
 
-    // Clean review: "Review later" defers directly without an extra confirmation step
+    // Clean review: "Review later" defers directly, the stored draft already matches the server state
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
     expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" });
+    expect(saveDocumentReviewTextApi).not.toHaveBeenCalled();
 
-    // With unsaved edits: clicking "Review later" shows the unsaved-changes confirmation bar first
+    // Dirty review: "Review later" opens the defer dialog; "Keep reviewing" closes it and keeps the editor
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
     const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
     fireEvent.paste(editor, { clipboardData: { getData: () => "draft " } });
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
-    expect(await screen.findByText("document_library.review_discard_message")).toBeInTheDocument();
+    expect(await screen.findByText("document_library.review_defer_title")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_keep_reviewing" }));
-    await waitFor(() => expect(screen.queryByText("document_library.review_discard_title")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("document_library.review_defer_title")).not.toBeInTheDocument());
     expect(editor).toHaveTextContent("draft email phone");
+    expect(onResult).toHaveBeenCalledTimes(1);
 
+    // "Discard" defers without saving
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
     fireEvent.click(await screen.findByRole("button", { name: "document_library.review_discard_confirm" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
+    expect(onResult).toHaveBeenCalledTimes(2);
+    expect(saveDocumentReviewTextApi).not.toHaveBeenCalled();
     expect(cancelDocumentReviewApi).not.toHaveBeenCalled();
 });
 
-it("warns before deferring when finding decisions have not been submitted", async () => {
+it("saves a draft with composed redactions and defers without confirming", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValue({ ...snapshot, text: "draft [REDACTED: EMAIL, PHONE] phone", edited: true });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    const sidebar = await screen.findByRole("complementary");
+    fireEvent.paste(editor, { clipboardData: { getData: () => "draft " } });
+    fireEvent.click(within(sidebar).getAllByRole("button", { name: "document_library.review_redact_short" })[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" }));
+    expect(saveDocumentReviewTextApi).toHaveBeenCalledWith("review-1", "revision-1", "draft [REDACTED: EMAIL, PHONE] phone");
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+});
+
+it("saves a draft from unsubmitted decisions without text edits", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockResolvedValue({ ...snapshot, text: "[REDACTED: EMAIL, PHONE] phone", edited: true });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const sidebar = await screen.findByRole("complementary");
+    fireEvent.click(within(sidebar).getAllByRole("button", { name: "document_library.review_redact_short" })[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    await waitFor(() => expect(saveDocumentReviewTextApi).toHaveBeenCalledWith("review-1", "revision-1", "[REDACTED: EMAIL, PHONE] phone"));
+    expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" });
+});
+
+it("keeps the editor open and surfaces an error when the draft save fails, then defers on discard", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValue(new Error("scan failed"));
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "draft " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    expect(await screen.findByText("document_library.review_save_draft_error")).toBeInTheDocument();
+    expect(onResult).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later", hidden: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_discard_confirm" }));
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" }));
+    expect(saveDocumentReviewTextApi).toHaveBeenCalledTimes(1);
+});
+
+it("shows the revision conflict notice when the draft save hits a stale revision", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValue(new ApiError("The document changed", 409));
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "draft " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    expect(await screen.findByText("document_library.review_revision_conflict_notice")).toBeInTheDocument();
+    expect(onResult).not.toHaveBeenCalled();
+});
+
+it("always opens the defer dialog when finding decisions have not been submitted", async () => {
     const onResult = vi.fn();
     render(<ReviewHarness onResult={onResult} />);
     fireEvent.click(screen.getByRole("button", { name: "Open review" }));
@@ -769,7 +846,7 @@ it("warns before deferring when finding decisions have not been submitted", asyn
     fireEvent.click(within(sidebar).getAllByRole("button", { name: "document_library.review_redact_short" })[0]);
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
 
-    expect(await screen.findByText("document_library.review_discard_title")).toBeInTheDocument();
+    expect(await screen.findByText("document_library.review_defer_title")).toBeInTheDocument();
     expect(onResult).not.toHaveBeenCalled();
 });
 

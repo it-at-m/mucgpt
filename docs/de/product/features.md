@@ -6,7 +6,7 @@ MUCGPT ist ein assistentenzentriertes Produkt. Assistenten sind wiederverwendbar
 
 ## Chat
 
-![Chat../../chatscreen.png)
+![Chat](../../chatscreen.png)
 Der Chat bietet einen klaren Arbeitsbereich, um mit dem zugrunde liegenden Sprachmodell zu nahezu jedem Thema zu arbeiten.
 
 - Konfigurieren Sie eine Systemanweisung, um die Antworten zu steuern, und passen Sie die Temperatur an, um zwischen sachlicher und kreativer Ausgabe auszubalancieren.
@@ -30,17 +30,17 @@ Arbeiten Sie Seite an Seite mit dem Agenten: Öffnen Sie ein Rich-Text-Canvas-Pa
 
 ## Assistenten erstellen
 
-![Assistenten-Erstellung../../assistant_creator.png)
+![Assistenten-Erstellung](../../assistant_creator.png)
 Entwerfen Sie Assistenten, die wiederkehrende Anweisungen, Tonalität, Einschränkungen und Modelleinstellungen festlegen. Fügen Sie optional Startvorschläge, Folgeaktionen und Werkzeuge hinzu. Private Assistenten bleiben Ihre; Sie entscheiden, wann Sie sie breiter freigeben.
 
 ## Assistenten teilen
 
-![Assistenten teilen../../share_assistants.png)
+![Assistenten teilen](../../share_assistants.png)
 Teilen Sie Assistenten mit ausgewählten Teams oder einem breiteren Publikum. MUCGPT macht Verantwortlichkeit, Geltungsbereich und Konfiguration transparent, damit Kolleginnen und Kollegen verstehen, was ein Assistent tut, bevor sie sich auf ihn verlassen.
 
 ## Erweiterbare Werkzeuge
 
-![Werkzeuge../../tools.png)
+![Werkzeuge](../../tools.png)
 Assistenten können eingebaute und erweiterbare Werkzeuge nutzen. Beispiele:
 
 - Zusammenfassung, um lange Texte zu kondensieren.
@@ -55,12 +55,12 @@ Systemprompts von Assistenten können vor dem Speichern gegen konfigurierte Hoch
 
 ## Startseite
 
-![Startseite../../startpage.png)
+![Startseite](../../startpage.png)
 Ein fokussierter Einstieg, um Assistenten zu entdecken, zu jüngsten Arbeiten zurückzukehren und Tutorials zu öffnen.
 
 ## Modellauswahl
 
-![Modelle../../models.png)
+![Modelle](../../models.png)
 Wählen Sie aus verfügbaren Modellen und passen Sie die Kreativität an die Aufgabe an. Die Modellwahl ist für Nutzer transparent.
 
 ## Speech-to-Text (Beta)
@@ -78,12 +78,12 @@ Die Funktion muss pro Bereitstellung aktiviert werden; fehlt die Mikrofonschaltf
 
 ## Tutorials
 
-![Tutorials../../tutorials.png)
+![Tutorials](../../tutorials.png)
 Geführte Beispiele und Tipps, damit Erstnutzer wie erfahrene Nutzer schnell Nutzen finden.
 
 ## Dark Mode und i18n
 
-![Dark Mode & i18n../../darkmode_i18n.png)
+![Dark Mode & i18n](../../darkmode_i18n.png)
 Barrierefreie Oberfläche mit Dark-Mode-Unterstützung und Internationalisierung.
 
 ## Allgemeine Funktionen

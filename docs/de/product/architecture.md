@@ -13,8 +13,8 @@ MUCGPT verwendet eine moderne Microservices-Architektur, die auf Skalierbarkeit 
 - **PostgreSQL**: Datenbank für die Persistenz
 - **Keycloak**: Authentifizierung und Benutzerverwaltung
 
-![MUCGPT-Architekturübersicht../../architecture.png){.light-only}
-![MUCGPT-Architekturübersicht (Dunkelmodus)../../architecture-dark.png){.dark-only}
+![MUCGPT-Architekturübersicht](../../architecture.png){.light-only}
+![MUCGPT-Architekturübersicht (Dunkelmodus)](../../architecture-dark.png){.dark-only}
 
 ## Komponenten im Detail
 
@@ -23,8 +23,8 @@ Die Nutzer kommunizieren mit einem Java-**API-Gateway**, das die OpenID-Connect-
 - **MUCGPT-Core** orchestriert den LLM-Agenten mit [LangGraph](https://www.langchain.com/langgraph) und Deep Agents, stellt lokale und MCP-Tools bereit, analysiert hochgeladene Dokumente (via Xberg) und persistiert Konversationen und Canvas-Dokumente in PostgreSQL.
 - **MUCGPT-Assistants** verwaltet Assistentenkonfigurationen und deren Freigabeumfang und nutzt den LDAP-Abteilungsbaum für die organisatorische Eingrenzung.
 
-Der Core-Dienst verbindet sich mit einem beliebigen **OpenAI-kompatiblen LLM-Gateway oder -Anbieter**, mit optionalen **MCP-Servern** für zusätzliche Werkzeuge, mit optionalem **Tracing** via [Langfuse](https://langfuse.com/) (siehe [Tracing & Observability../operations/observability.md)) und mit einem optionalen **Dienst zum Parsen von Dokumenten** (Xberg). Redis/Valkey dient als Cache-Schicht für MCP-Tool-Metadaten, den LDAP-Verzeichnisbaum und Compliance-Prüfungen.
+Der Core-Dienst verbindet sich mit einem beliebigen **OpenAI-kompatiblen LLM-Gateway oder -Anbieter**, mit optionalen **MCP-Servern** für zusätzliche Werkzeuge, mit optionalem **Tracing** via [Langfuse](https://langfuse.com/) (siehe [Tracing & Observability](../../operations/observability.md)) und mit einem optionalen **Dienst zum Parsen von Dokumenten** (Xberg). Redis/Valkey dient als Cache-Schicht für MCP-Tool-Metadaten, den LDAP-Verzeichnisbaum und Compliance-Prüfungen.
 
 ## Vertiefung
 
-Detaillierte Laufzeitdiagramme finden Sie im Abschnitt Entwicklung: [AG-UI-Streaming../../development/ag-ui-streaming.md), die [Deep-Agent-Laufzeitumgebung../../development/deep-agent-runtime.md) und [Tools & MCP../../development/tools-mcp.md).
+Detaillierte Laufzeitdiagramme finden Sie im Abschnitt Entwicklung: [AG-UI-Streaming](../../development/ag-ui-streaming.md), die [Deep-Agent-Laufzeitumgebung](../../development/deep-agent-runtime.md) und [Tools & MCP](../../development/tools-mcp.md).

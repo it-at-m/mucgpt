@@ -287,7 +287,12 @@ async def test_confirm_derives_redacted_from_final_text(monkeypatch) -> None:
         assert published.status_code == 200
         guardrail = published.json()["guardrails"]["sensitive_content"]
         assert guardrail["redacted"] is True
-        assert guardrail["review_history"][-1]["redacted"] is True
+        row = await _catalog_document(harness.owner.user_id, document_id)
+        assert row is not None and row.status == "ready"
+        assert (
+            row.guardrails["sensitive_content"]["review_history"][-1]["redacted"]
+            is True
+        )
 
 
 @pytest.mark.asyncio
@@ -343,7 +348,12 @@ async def test_confirm_recomputes_redacted_after_markers_are_removed(
         assert published.status_code == 200
         guardrail = published.json()["guardrails"]["sensitive_content"]
         assert guardrail["redacted"] is False
-        assert guardrail["review_history"][-1]["redacted"] is False
+        row = await _catalog_document(harness.owner.user_id, document_id)
+        assert row is not None and row.status == "ready"
+        assert (
+            row.guardrails["sensitive_content"]["review_history"][-1]["redacted"]
+            is False
+        )
 
 
 @pytest.mark.asyncio

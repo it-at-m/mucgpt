@@ -986,6 +986,35 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         }
     };
 
+    const saveDraftAndDefer = async () => {
+        if (!active) return;
+        const task = active;
+        setPopover(null);
+        setError(false);
+        setErrorMessageKey(undefined);
+        setRevisionConflict(false);
+
+        const currentRedactionChanges = editorRef.current?.getFindingRedactionChanges(decisions) ?? [];
+        const finalText = currentRedactionChanges.length > 0 ? applyReviewTextChanges(textDraft, currentRedactionChanges) : textDraft;
+
+        setBusy(true);
+        try {
+            if (finalText !== task.snapshot.text) {
+                await saveDocumentReviewTextApi(task.snapshot.id, task.snapshot.revision, finalText);
+                if (queue.current[0]?.resolve !== task.resolve) return;
+            }
+            finish({ id: task.snapshot.id, filename: task.snapshot.filename, status: "pending_review" });
+        } catch (err) {
+            if (queue.current[0]?.resolve === task.resolve) {
+                setError(true);
+                setErrorMessageKey("document_library.review_save_draft_error");
+                setRevisionConflict(err instanceof ApiError && err.status === 409 && err.message.startsWith("The document changed"));
+            }
+        } finally {
+            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
+        }
+    };
+
     const findingExcerpt = (index: number) => {
         const occurrence = active?.snapshot.occurrences[index];
         if (!active || !occurrence) return "";
@@ -1137,7 +1166,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 <div className={styles.alertStrip} data-testid="document-review-status">
                     <MessageBar intent="error" layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
                         <MessageBarBody>
-                            {t(dirty ? "document_library.review_dirty_error" : (errorMessageKey ?? "document_library.review_error"))}
+                            {t(errorMessageKey ?? (dirty ? "document_library.review_dirty_error" : "document_library.review_error"))}
                         </MessageBarBody>
                         {!dirty && (
                             <MessageBarActions>
@@ -1860,12 +1889,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                 <CloseConfirmationDialog
                                     open={unsavedDeferConfirmOpen}
                                     onOpenChange={setUnsavedDeferConfirmOpen}
-                                    onConfirmClose={deferReview}
-                                    title={t("document_library.review_discard_title")}
-                                    message={t("document_library.review_discard_message")}
+                                    onConfirmClose={() => void saveDraftAndDefer()}
+                                    title={t("document_library.review_defer_title")}
+                                    message={t("document_library.review_defer_message")}
                                     cancelLabel={t("document_library.review_keep_reviewing")}
-                                    confirmLabel={t("document_library.review_discard_confirm")}
-                                    confirmIntent="danger"
+                                    confirmLabel={t("document_library.review_save_draft")}
+                                    secondaryAction={{ label: t("document_library.review_discard_confirm"), onClick: deferReview }}
                                     confirmDisabled={busy}
                                     initialFocus="cancel"
                                 />

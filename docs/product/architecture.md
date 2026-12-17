@@ -10,8 +10,8 @@ MUCGPT uses a modern microservices architecture optimized for scalability and ma
 - **API Gateway**: Entry point for all client requests, based on the Spring-based [RefArch gateway](https://refarch.oss.muenchen.de/gateway.html) with OAuth2/OpenID Connect
 - **Core service**: LLM agent orchestration (LangGraph / Deep Agents), tool integration, document parsing, and server-side conversation persistence
 - **Assistant service**: Configuration management for assistants — creation, modification, and sharing
-- **PostgreSQL**: Database for persistence
-- **Keycloak**: Authentication and user management
+- **PostgreSQL**: Separate core and assistant databases for persistent data
+- **Identity provider**: OpenID Connect authentication (Keycloak in the local stack)
 
 ![MUCGPT architecture overview](../architecture.png){.light-only}
 ![MUCGPT architecture overview (dark mode)](../architecture-dark.png){.dark-only}
@@ -23,7 +23,7 @@ The user talks to a Java **API gateway** that handles OpenID Connect login and t
 - **MUCGPT-Core** orchestrates the LLM agent with [LangGraph](https://www.langchain.com/langgraph) and Deep Agents, exposes local and MCP tools, parses uploaded documents (via Xberg), and persists conversations and canvas documents in PostgreSQL.
 - **MUCGPT-Assistants** manages assistant configurations and their sharing scope, using the LDAP department tree for organizational scoping.
 
-The core service connects to any **OpenAI-compatible LLM gateway or provider**, optional **MCP servers** for additional tools, optional **tracing** via [Langfuse](https://langfuse.com/) (see [Tracing & observability](../operations/observability.md)), and an optional **document parsing service** (Xberg). Redis/Valkey serves as the cache layer for MCP tool metadata, the LDAP directory tree, and compliance verifications.
+The core service connects to an **OpenAI-compatible or Azure LLM provider**, optional **MCP servers** for additional tools, optional **tracing and prompts** via [Langfuse](https://langfuse.com/) (see [Tracing & observability](../operations/observability.md)), and an optional **document parsing service** (Xberg). Both services use Redis/Valkey for caching and coordination, including shared compliance verification results. They use separate PostgreSQL databases, which may reside on the same server. The local Compose stack uses separate PostgreSQL instances and Keycloak; other deployments can use a different OIDC provider. Each database has a separate run-once migration component.
 
 ## Deep dive
 

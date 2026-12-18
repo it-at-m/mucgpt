@@ -253,7 +253,7 @@ class TestHandlerRobustness:
 
     @pytest.mark.unit
     def test_codes_are_unique_and_disjoint(self) -> None:
-        assert len(PROVIDER_ERROR_CODES) == 10
+        assert len(PROVIDER_ERROR_CODES) == 11
 
 
 class TestPayloadToMessage:

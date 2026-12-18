@@ -171,6 +171,11 @@ How a paused run works (`deep_agent.py`, `agent_executor.py`,
   `status: "resolved"` with `payload: {"decision": "approve"}` runs a call;
   anything else counts as a rejection. The call that runs is always the one in
   the checkpoint, never arguments from the client.
+- The server checkpoints the resolved tool identity with the model's tool call.
+  MCP identity includes its source and a digest of the configured URL (never the
+  URL itself). Resume is refused if that identity is missing, ambiguous, or no
+  longer matches the registered tool; this also applies to older pending
+  approvals, which must be restarted with a new message.
 - A new user message instead of an answer cancels the paused calls (deepagents'
   `PatchToolCallsMiddleware` answers them as cancelled); they never run.
 - A persisted conversation runs one request at a time (Redis lock in

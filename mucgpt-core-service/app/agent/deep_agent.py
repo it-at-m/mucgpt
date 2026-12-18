@@ -25,6 +25,10 @@ from agent.middleware import (
 from agent.state_models.default_state import DefaultAgentState
 from agent.tool_limits import MultiToolRunLimitMiddleware, tool_run_limit_middleware
 from agent.tools.approval import data_classification, requires_approval
+from agent.tools.approval_provenance import (
+    get_tool_identity_for_call,
+    tool_identity_for_name,
+)
 from agent.tools.mcp import McpBearerAuthProvider
 from config.settings import DataClassification
 from core.auth_models import AuthenticationResult
@@ -277,6 +281,14 @@ class _ConfiguredLangChainDeepAgentGraph:
             for request in interrupt.value.get("action_requests", [])
         ]
         if not action_requests:
+            if any(
+                isinstance(interrupt.value, dict)
+                and "action_requests" in interrupt.value
+                for interrupt in state.interrupts
+            ):
+                raise ValueError(
+                    "The paused approval can no longer be continued, send a new message instead"
+                )
             return []
         last_ai_message = next(
             (
@@ -286,9 +298,13 @@ class _ConfiguredLangChainDeepAgentGraph:
             ),
             None,
         )
+        if last_ai_message is None:
+            raise ValueError(
+                "The paused run can no longer be continued, send a new message instead"
+            )
         tool_calls = [
             tool_call
-            for tool_call in (last_ai_message.tool_calls if last_ai_message else [])
+            for tool_call in last_ai_message.tool_calls
             if tool_call["name"] in self.approval_tools
             # Over-budget calls were not interrupted (see _approval_config).
             and (
@@ -304,6 +320,16 @@ class _ConfiguredLangChainDeepAgentGraph:
             raise ValueError(
                 "The paused run can no longer be continued, send a new message instead"
             )
+        for tool_call in tool_calls:
+            stored_identity = get_tool_identity_for_call(
+                last_ai_message, tool_call.get("id")
+            )
+            current_identity = tool_identity_for_name(self.tools, tool_call["name"])
+            if stored_identity is None or stored_identity != current_identity:
+                raise ValueError(
+                    "The paused approval no longer identifies the original tool, "
+                    "send a new message instead"
+                )
         return [
             PendingToolApproval(
                 tool_call_id=str(tool_call["id"]),

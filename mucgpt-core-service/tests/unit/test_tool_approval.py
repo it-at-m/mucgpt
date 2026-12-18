@@ -23,7 +23,7 @@ from agent.tools.approval import (
 from agent.tools.mcp import CachedMCPTool, McpLoader
 from agent.tools.spec import LocalTool
 from api.api_models import CanvasState, ToolApprovalResumeEntry
-from config.settings import MCPSourceConfig, MCPToolOverride
+from config.settings import MCPConfig, MCPSourceConfig, MCPToolOverride
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import ResolvedPrompt
 
@@ -315,6 +315,16 @@ class TestPausedRun:
         )
 
         assert searched == []
+        state = await graph.agent.aget_state(config)
+        approval_message = next(
+            message
+            for message in reversed(state.values["messages"])
+            if isinstance(message, AIMessage) and message.tool_calls
+        )
+        provenance = approval_message.response_metadata["mucgpt_tool_provenance"]
+        assert provenance == [
+            {"id": "call_web", "identity": {"kind": "tool", "name": "web_search"}}
+        ]
         assert await graph.get_pending_approvals(config) == [
             PendingToolApproval(
                 tool_call_id="call_web",
@@ -335,6 +345,99 @@ class TestPausedRun:
 
         with pytest.raises(ValueError, match="paused run can no longer be continued"):
             await graph.get_pending_approvals(config)
+
+    @pytest.mark.asyncio
+    async def test_legacy_pending_approval_without_identity_fails_closed(
+        self, graph, config
+    ):
+        await self.run(
+            graph, config, {"messages": [("user", "Wie teuer ist die Kita?")]}
+        )
+        state = await graph.agent.aget_state(config)
+        approval_message = next(
+            message
+            for message in reversed(state.values["messages"])
+            if isinstance(message, AIMessage) and message.tool_calls
+        )
+        metadata = {
+            key: value
+            for key, value in approval_message.response_metadata.items()
+            if key != "mucgpt_tool_provenance"
+        }
+        legacy_message = approval_message.model_copy(
+            update={"response_metadata": metadata}
+        )
+        graph.agent.aget_state = AsyncMock(
+            return_value=SimpleNamespace(
+                interrupts=[
+                    SimpleNamespace(value={"action_requests": [{"name": "web_search"}]})
+                ],
+                values={"messages": [legacy_message]},
+            )
+        )
+        graph.run_limits = None
+
+        with pytest.raises(ValueError, match="original tool"):
+            await graph.get_pending_approvals(config)
+
+    @pytest.mark.asyncio
+    async def test_repointed_mcp_source_cannot_resume_its_approval(
+        self, graph, config, monkeypatch: pytest.MonkeyPatch
+    ):
+        original_url = "https://mcp.example.org/mcp?api_key=secret-original"
+        source = MCPSourceConfig(url=original_url, transport="sse")
+        monkeypatch.setattr(
+            "agent.tools.approval_provenance.get_mcp_settings",
+            lambda: MCPConfig(sources={"search": source}),
+        )
+        graph.tools[0].metadata = {
+            **(graph.tools[0].metadata or {}),
+            "mcp_source": "search",
+        }
+
+        await self.run(
+            graph, config, {"messages": [("user", "Wie teuer ist die Kita?")]}
+        )
+
+        state = await graph.agent.aget_state(config)
+        approval_message = next(
+            message
+            for message in reversed(state.values["messages"])
+            if isinstance(message, AIMessage) and message.tool_calls
+        )
+        encoded_checkpoint = str(approval_message.response_metadata)
+        assert original_url not in encoded_checkpoint
+        assert "secret-original" not in encoded_checkpoint
+        assert await graph.get_pending_approvals(config) == [
+            PendingToolApproval(
+                tool_call_id="call_web",
+                tool_name="web_search",
+                args={"query": "Kita"},
+                data_classification="public",
+            )
+        ]
+
+        monkeypatch.setattr(
+            "agent.tools.approval_provenance.get_mcp_settings",
+            lambda: MCPConfig(
+                sources={
+                    "search": MCPSourceConfig(
+                        url="https://other.example.org/mcp?api_key=secret-new",
+                        transport="sse",
+                    )
+                }
+            ),
+        )
+        with pytest.raises(ValueError, match="original tool"):
+            await graph.get_pending_approvals(config)
+
+    def test_tool_name_collision_has_no_resumable_identity(self, graph):
+        from agent.tools.approval_provenance import tool_identity_for_name
+
+        assert (
+            tool_identity_for_name([graph.tools[0], graph.tools[0]], "web_search")
+            is None
+        )
 
     @pytest.mark.asyncio
     async def test_an_approved_call_runs_as_it_was_shown(self, graph, config, searched):

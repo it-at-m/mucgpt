@@ -1,6 +1,6 @@
 import { Avatar, Body1, Menu, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
 import { Settings20Regular } from "@fluentui/react-icons";
-import { ReactNode, useContext, useMemo, useState } from "react";
+import { ReactNode, useContext, useMemo, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { User } from "../../api/models";
 import { useConfigContext } from "../../context/ConfigContext";
@@ -13,6 +13,7 @@ interface UserSidebarProfileProps {
     collapsed: boolean;
     isMobile: boolean;
     utilitiesContent: ReactNode;
+    utilitiesTriggerRef?: Ref<HTMLButtonElement>;
 }
 
 interface DerivedUserProfile {
@@ -108,7 +109,7 @@ const deriveUserProfile = (user: User | null, fallbackName: string): DerivedUser
     };
 };
 
-export const UserSidebarProfile = ({ collapsed, isMobile, utilitiesContent }: UserSidebarProfileProps) => {
+export const UserSidebarProfile = ({ collapsed, isMobile, utilitiesContent, utilitiesTriggerRef }: UserSidebarProfileProps) => {
     const { t } = useTranslation();
     const { user } = useContext(UserContext);
     const config = useConfigContext();
@@ -134,7 +135,13 @@ export const UserSidebarProfile = ({ collapsed, isMobile, utilitiesContent }: Us
     );
 
     const trigger = (
-        <Button appearance="subtle" className={triggerClassName} aria-label={t("common.settings")} icon={{ className: itemStyles.icon, children: avatar }}>
+        <Button
+            ref={utilitiesTriggerRef}
+            appearance="subtle"
+            className={triggerClassName}
+            aria-label={t("common.settings")}
+            icon={{ className: itemStyles.icon, children: avatar }}
+        >
             <span className={itemStyles.label} aria-hidden={isCollapsed}>
                 <span className={`${itemStyles.text} ${styles.labelContent}`}>
                     <Body1 className={styles.name}>{userProfile.firstName}</Body1>

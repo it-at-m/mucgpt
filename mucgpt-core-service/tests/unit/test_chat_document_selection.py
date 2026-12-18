@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -11,6 +12,10 @@ from pydantic import ValidationError
 from tests.unit.helpers import request_with_body
 
 from api.api_models import ChatCompletionRequest
+from api.exception import (
+    ChatDocumentUnavailableError,
+    chat_document_unavailable_handler,
+)
 from api.routers import chat_router
 from core import document_service, virtual_file_system_helper
 from core.auth_models import AuthenticationResult
@@ -61,20 +66,26 @@ def test_document_ids_require_a_list_of_strings(document_ids):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "error, status_code, detail",
+    "error, expected, status_code, detail",
     [
-        (None, None, None),
-        (InvalidDocumentSelectionError("Invalid IDs"), 400, "Invalid IDs"),
+        (None, None, None, None),
+        (
+            InvalidDocumentSelectionError("Invalid IDs"),
+            HTTPException,
+            400,
+            "Invalid IDs",
+        ),
         (
             DocumentUnavailableError("Documents unavailable"),
+            ChatDocumentUnavailableError,
             404,
             "Documents unavailable",
         ),
     ],
 )
 async def test_selection_uses_authenticated_service_and_closes_session(
-    monkeypatch, user_info, error, status_code, detail
-):
+    monkeypatch, user_info, error, expected, status_code, detail
+) -> None:
     session_context = MagicMock()
     session = session_context.__aenter__.return_value
     factory = MagicMock(return_value=session_context)
@@ -121,10 +132,13 @@ async def test_selection_uses_authenticated_service_and_closes_session(
     request = completion_request(document_ids=[document_id])
 
     if error:
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(expected) as exc:
             await virtual_file_system_helper.get_documents_for_agent(request, user_info)
-        assert exc.value.status_code == status_code
-        assert exc.value.detail == detail
+        if expected is HTTPException:
+            assert exc.value.status_code == status_code
+            assert exc.value.detail == detail
+        else:
+            assert str(exc.value) == detail
     else:
         assert await virtual_file_system_helper.get_documents_for_agent(
             request, user_info
@@ -143,6 +157,23 @@ async def test_selection_uses_authenticated_service_and_closes_session(
 @asynccontextmanager
 async def _successful_work_lock():
     yield True
+
+
+@pytest.mark.asyncio
+async def test_document_unavailable_handler_returns_structured_404() -> None:
+    from fastapi.responses import JSONResponse
+
+    response = await chat_document_unavailable_handler(
+        MagicMock(),
+        ChatDocumentUnavailableError("One or more selected documents are unavailable"),
+    )
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 404
+    assert json.loads(bytes(response.body)) == {
+        "code": "document_unavailable",
+        "detail": "One or more selected documents are unavailable",
+        "status_code": 404,
+    }
 
 
 @pytest.mark.asyncio

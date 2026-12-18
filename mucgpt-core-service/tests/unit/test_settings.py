@@ -148,6 +148,187 @@ class TestSettings:
         assert defaults.cleanup_timeout == 60.0
         assert DocumentConfig(cleanup_timeout=0.25).cleanup_timeout == 0.25
 
+    def test_document_guardrail_defaults_to_central_sensitive_content_id(self):
+        settings = Settings()
+
+        assert settings.documents.guardrails == ["sensitive_content"]
+        assert settings.guardrails["sensitive_content"].enabled is True
+
+    def test_document_guardrails_can_be_disabled_by_omitting_attachments(self):
+        settings = Settings(documents={"guardrails": []})
+
+        assert settings.documents.guardrails == []
+
+    def test_document_guardrail_reference_must_resolve(self):
+        with pytest.raises(ValidationError, match="undefined guardrail ID"):
+            Settings(documents={"guardrails": ["missing"]})
+
+    def test_document_guardrails_reject_duplicate_or_multiple_ids(self):
+        with pytest.raises(ValidationError, match="duplicate IDs"):
+            DocumentConfig(guardrails=["sensitive_content", "sensitive_content"])
+        with pytest.raises(ValidationError, match="Only one document guardrail"):
+            Settings(
+                guardrails={
+                    "sensitive_content": {},
+                    "sensitive_content_extra": {},
+                },
+                documents={
+                    "guardrails": ["sensitive_content", "sensitive_content_extra"]
+                },
+            )
+
+    def test_document_local_guardrail_configuration_requires_migration(self):
+        with pytest.raises(ValueError, match="Move each guardrail definition"):
+            Settings(
+                documents={"guardrails": {"sensitive_content": {"enabled": False}}}
+            )
+
+    @pytest.mark.parametrize("filename", ["config.yaml", "shared-config.yaml"])
+    def test_yaml_legacy_document_guardrail_is_rejected_when_env_overrides_it(
+        self, monkeypatch, filename
+    ):
+        yaml_content = """
+documents:
+  guardrails:
+    sensitive_content:
+      enabled: false
+        """
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            (Path(tmpdir) / filename).write_text(yaml_content)
+            monkeypatch.chdir(tmpdir)
+            with (
+                patch.dict(
+                    os.environ,
+                    {"MUCGPT_CORE_DOCUMENTS__GUARDRAILS": '["sensitive_content"]'},
+                    clear=True,
+                ),
+                pytest.raises(ValueError, match="Move each guardrail definition"),
+            ):
+                Settings()
+
+    def test_env_legacy_document_guardrail_is_rejected_when_init_overrides_it(self):
+        legacy_documents = json.dumps(
+            {"guardrails": {"sensitive_content": {"enabled": False}}}
+        )
+        with (
+            patch.dict(
+                os.environ,
+                {"MUCGPT_CORE_DOCUMENTS": legacy_documents},
+                clear=True,
+            ),
+            pytest.raises(ValueError, match="Move each guardrail definition"),
+        ):
+            Settings(documents={"guardrails": ["sensitive_content"]})
+
+    def test_nested_env_guardrail_override_cannot_hide_legacy_documents_json(
+        self,
+    ) -> None:
+        legacy_documents = json.dumps(
+            {"guardrails": {"sensitive_content": {"enabled": False}}}
+        )
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "MUCGPT_CORE_DOCUMENTS": legacy_documents,
+                    "MUCGPT_CORE_DOCUMENTS__GUARDRAILS": '["sensitive_content"]',
+                },
+                clear=True,
+            ),
+            pytest.raises(ValueError, match="Move each guardrail definition"),
+        ):
+            Settings()
+
+    @pytest.mark.parametrize("source", ["environment", "dotenv"])
+    @pytest.mark.parametrize("guardrails_key", ["GUARDRAILS", "GuArDrAiLs"])
+    def test_case_insensitive_legacy_guardrails_are_rejected_before_nested_override(
+        self, monkeypatch, source, guardrails_key
+    ):
+        legacy_documents = json.dumps(
+            {guardrails_key: {"sensitive_content": {"enabled": False}}}
+        )
+        environment = {
+            "MUCGPT_CORE_DOCUMENTS": legacy_documents,
+            "MUCGPT_CORE_DOCUMENTS__GUARDRAILS": '["sensitive_content"]',
+        }
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            monkeypatch.chdir(tmpdir)
+            if source == "dotenv":
+                (Path(tmpdir) / ".env").write_text(
+                    "\n".join(f"{key}='{value}'" for key, value in environment.items())
+                )
+            with (
+                patch.dict(
+                    os.environ,
+                    environment if source == "environment" else {},
+                    clear=True,
+                ),
+                pytest.raises(ValueError, match="Move each guardrail definition"),
+            ):
+                Settings()
+
+    @pytest.mark.parametrize("source", ["environment", "dotenv"])
+    def test_case_insensitive_document_guardrail_reference_lists_are_accepted(
+        self, monkeypatch, source
+    ):
+        documents = json.dumps({"GUARDRAILS": ["sensitive_content"]})
+        environment = {"MUCGPT_CORE_DOCUMENTS": documents}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            monkeypatch.chdir(tmpdir)
+            if source == "dotenv":
+                (Path(tmpdir) / ".env").write_text(
+                    f"MUCGPT_CORE_DOCUMENTS='{documents}'\n"
+                )
+            with patch.dict(
+                os.environ, environment if source == "environment" else {}, clear=True
+            ):
+                settings = Settings()
+
+        assert settings.documents.guardrails == ["sensitive_content"]
+
+    def test_dotenv_legacy_document_guardrail_is_rejected_when_init_overrides_it(
+        self, monkeypatch
+    ):
+        legacy_documents = json.dumps(
+            {"guardrails": {"sensitive_content": {"enabled": False}}}
+        )
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            (Path(tmpdir) / ".env").write_text(
+                f"MUCGPT_CORE_DOCUMENTS='{legacy_documents}'\n"
+            )
+            monkeypatch.chdir(tmpdir)
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                pytest.raises(ValueError, match="Move each guardrail definition"),
+            ):
+                Settings(documents={"guardrails": ["sensitive_content"]})
+
+    def test_guardrail_definition_and_document_reference_from_env(self):
+        guardrails = json.dumps(
+            {
+                "sensitive_content": {
+                    "enabled": False,
+                    "ignored_email_domains": ["example.org"],
+                    "disabled_categories": ["phone"],
+                }
+            }
+        )
+        with patch.dict(
+            os.environ,
+            {
+                "MUCGPT_CORE_GUARDRAILS": guardrails,
+                "MUCGPT_CORE_DOCUMENTS__GUARDRAILS": '["sensitive_content"]',
+            },
+            clear=True,
+        ):
+            settings = Settings()
+
+        assert settings.documents.guardrails == ["sensitive_content"]
+        assert settings.guardrails["sensitive_content"].enabled is False
+        assert settings.guardrails["sensitive_content"].ignored_email_domains == [
+            "example.org"
+        ]
+
     def test_db_statement_timeout_must_fit_postgres(self):
         # PostgreSQL stores the value in a signed 32-bit millisecond field.
         assert DBConfig(statement_timeout=0.25)

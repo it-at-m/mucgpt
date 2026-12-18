@@ -149,11 +149,11 @@ The [documentation](https://mucgpt.oss.muenchen.de/) describes all capabilities 
 
 ## 🏃‍♂️‍➡️ Getting started
 
-Please check the [Getting Started documentation](https://mucgpt.oss.muenchen.de/getting-started) for detailed instructions on configuration, LDAP, SSO, MCP setup, and running the application.
+Please check the [Getting Started documentation](https://mucgpt.oss.muenchen.de/operations/getting-started) for detailed instructions on configuration, LDAP, SSO, MCP setup, and running the application.
 
 ## 🛤️ Roadmap
 
-The roadmap — what shipped in 2026 and what is planned next — lives in the [documentation](https://mucgpt.oss.muenchen.de/roadmap).
+The roadmap — what shipped in 2026 and what is planned next — lives in the [documentation](https://mucgpt.oss.muenchen.de/product/roadmap).
 
 ## 📃 Documentation
 
@@ -170,7 +170,7 @@ MUCGPT uses a modern microservices architecture: a React frontend that receives 
 </picture>
 <!-- markdownlint-enable MD033 -->
 
-The full component overview — service responsibilities, integrations (LLM gateways, MCP servers, Langfuse), and the rendered diagram — is part of the [architecture documentation](https://mucgpt.oss.muenchen.de/architecture).
+The full component overview — service responsibilities, integrations (LLM gateways, MCP servers, Langfuse), and the rendered diagram — is part of the [architecture documentation](https://mucgpt.oss.muenchen.de/product/architecture).
 
 ## 🖊️ Contributing
 

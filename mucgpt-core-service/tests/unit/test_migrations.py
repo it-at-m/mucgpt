@@ -16,17 +16,14 @@ def clear_migration_settings_cache():
     get_migration_settings.cache_clear()
 
 
-def test_migration_graph_has_one_head_after_merging_mcp_and_document_branches() -> None:
+def test_mcp_policy_migration_follows_main_and_is_the_only_head() -> None:
     config = Config(str(Path(__file__).parents[2] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["b01984057e9a"]
-    merge_revision = script.get_revision("b01984057e9a")
-    assert merge_revision is not None
-    assert merge_revision.down_revision == (
-        "0010_mcp_tool_policy",
-        "0013_doc_source_dim_refs",
-    )
+    assert script.get_heads() == ["0014_mcp_tool_policy"]
+    mcp_policy_revision = script.get_revision("0014_mcp_tool_policy")
+    assert mcp_policy_revision is not None
+    assert mcp_policy_revision.down_revision == "0013_doc_source_dim_refs"
 
 
 def test_migration_settings_require_only_database_configuration(monkeypatch) -> None:

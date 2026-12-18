@@ -2,6 +2,7 @@ import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, Button, Tool
 import { Dismiss24Regular } from "@fluentui/react-icons";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { AppCredit } from "../../components/AppCredit";
 import { MarkdownRenderer } from "../../components/MarkdownRenderer/MarkdownRenderer";
 import { useConfigContext } from "../../context/ConfigContext";
 import styles from "./Version.module.css";
@@ -43,6 +44,7 @@ const Version = () => {
                     })}
                 </Accordion>
             </div>
+            <AppCredit className={styles.credit} />
         </div>
     );
 };

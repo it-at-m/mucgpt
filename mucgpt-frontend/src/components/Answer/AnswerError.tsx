@@ -56,7 +56,7 @@ export const AnswerError = ({ error, onRetry, retryUnavailableReason }: Props) =
                 <ErrorCircle24Regular aria-hidden="true" aria-label="Error icon" primaryFill="var(--colorStatusDangerForeground1)" />
 
                 <div className={styles.growItem}>
-                    <p className={styles.answerText}>{t(providerErrorCodeToI18nKey(error.code))}</p>
+                    <p className={styles.answerText}>{t(providerErrorCodeToI18nKey(error.code), { documents: t("document_library.nav_label") })}</p>
                     {hasDetails && (
                         <Button
                             appearance="subtle"

@@ -325,6 +325,18 @@ class TestPausedRun:
         ]
 
     @pytest.mark.asyncio
+    async def test_removed_approval_tool_cannot_be_resumed_as_generic_interrupt(
+        self, graph, config
+    ):
+        await self.run(
+            graph, config, {"messages": [("user", "Wie teuer ist die Kita?")]}
+        )
+        graph.approval_tools = {}
+
+        with pytest.raises(ValueError, match="paused run can no longer be continued"):
+            await graph.get_pending_approvals(config)
+
+    @pytest.mark.asyncio
     async def test_an_approved_call_runs_as_it_was_shown(self, graph, config, searched):
         await self.run(
             graph, config, {"messages": [("user", "Wie teuer ist die Kita?")]}

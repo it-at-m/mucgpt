@@ -306,6 +306,63 @@ class TestApplyToolCustomizations:
 
 
 class TestWrapRawTools:
+    def test_source_allowlist_defaults_to_unrestricted(self) -> None:
+        source = make_source("http://mcp.example/sse")
+
+        assert source.allowed_tools is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("allowed_tools", "expected"),
+        [
+            (None, ["search_docs", "read_doc"]),
+            ([], []),
+            (["read_doc"], ["read_doc"]),
+        ],
+    )
+    async def test_allowed_tools_filters_by_original_tool_name(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        allowed_tools: list[str] | None,
+        expected: list[str],
+    ) -> None:
+        source = make_source("http://mcp.example/sse", allowed_tools=allowed_tools)
+        raw = {"src": [make_cached_tool("search_docs"), make_cached_tool("read_doc")]}
+        wrapped_names: list[str] = []
+
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+
+        async def wrap(raw_tool: MCPTool, _client: FakeClient) -> StructuredTool:
+            wrapped_names.append(raw_tool.name)
+            return make_tool(raw_tool.name)
+
+        monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+
+        tools = await McpLoader._wrap_raw_tools(raw, make_user(), {"src": source})
+
+        assert [tool.name for tool in tools] == expected
+        assert wrapped_names == expected
+
+    @pytest.mark.asyncio
+    async def test_same_tool_name_is_evaluated_against_each_source_policy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sources = {
+            "allowed-source": make_source(
+                "http://allowed/sse", allowed_tools=["shared"]
+            ),
+            "denied-source": make_source("http://denied/sse", allowed_tools=[]),
+        }
+        raw = {source_id: [make_cached_tool("shared")] for source_id in sources}
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+
+        tools = await McpLoader._wrap_raw_tools(raw, make_user(), sources)
+
+        assert len(tools) == 1
+        assert tools[0].name == "shared"
+        assert tools[0].metadata is not None
+        assert tools[0].metadata["mcp_source"] == "allowed-source"
+
     def test_cached_tool_serializes_server_identity(self) -> None:
         server_info = MagicMock()
         server_info.model_dump.return_value = {
@@ -408,6 +465,57 @@ class TestWrapRawTools:
 
 
 class TestLoadMcpTools:
+    @pytest.mark.asyncio
+    async def test_fresh_discovery_caches_complete_inventory_but_returns_allowed_tools(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse", allowed_tools=["allowed"])
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        monkeypatch.setattr(
+            "agent.tools.mcp.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("allowed"), make_tool("new-tool")]),
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+        )
+
+        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
+            tools = await McpLoader.load_mcp_tools(make_user(), force_reload=True)
+
+        cached = set_object.call_args.kwargs["obj"]
+        assert [tool.name for tool in tools] == ["allowed"]
+        assert [tool.tool.name for tool in cached["src"]] == ["allowed", "new-tool"]
+
+    @pytest.mark.asyncio
+    async def test_cache_hit_applies_current_policy_without_rediscovery(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse", allowed_tools=["newly-allowed"])
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        cached = {
+            "src": [make_cached_tool("newly-allowed"), make_cached_tool("denied")]
+        }
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_object", AsyncMock(return_value=cached)
+        )
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        adapter = MagicMock(side_effect=AssertionError("cache hit rediscovered tools"))
+        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter)
+
+        tools = await McpLoader.load_mcp_tools(make_user())
+
+        assert [tool.name for tool in tools] == ["newly-allowed"]
+        adapter.assert_not_called()
+
     @pytest.mark.asyncio
     async def test_no_secret_material_is_cached(
         self, monkeypatch: pytest.MonkeyPatch

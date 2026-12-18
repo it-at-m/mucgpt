@@ -16,6 +16,7 @@ mcp:
         "<source_id>":
             url: "http://mcpdoc-server:8088/sse"
             transport: "sse"
+            # allowed_tools: ["search", "fetch"]
     cache_ttl: 43200 # seconds, default: 12h
 ```
 
@@ -31,10 +32,13 @@ export MUCGPT_CORE_MCP__CACHE_TTL=43200
         - `url`: URL of the MCP endpoint.
         - `transport`: Transport protocol (`"sse"` or `"streamable_http"`), see <https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>
         - `group`: Group the source's tools appear under in the UI (default: the source id). Users select tool groups, not individual tools.
+        - `allowed_tools`: Optional list of exact, original MCP tool names permitted from this source. Omitted or `null` preserves the default and allows all discovered tools; `[]` disables all tools from the source. When set, newly advertised names remain unavailable until added. The list affects tools exposed to the agent and `/v1/tools`; it does not restrict discovery at the MCP server. The full discovered inventory remains cached, so policy changes do not need cache invalidation, but core services must be restarted to load changed configuration.
 - `cache_ttl`: Time-to-live of cached MCP tools in seconds (default: 12h).
 - `force_reload`: If `true`, agent tool loads bypass the cache and rediscover tools every time (default: `false`). This is a persistent setting, not a one-time refresh; changing core configuration requires a core-service restart.
 
 MCP tools are discovered per user and cached in Redis/Valkey under the configured `cache_ttl`. To refresh the tool list immediately for the current user, call the authenticated gateway endpoint `GET /api/backend/v1/tools?force_reload=true` (direct core-service URL: `/api/v1/tools?force_reload=true`). This bypasses and refreshes that user's cache. The endpoint's `force_reload` query parameter defaults to `false` and is separate from the `mcp.force_reload` setting, which controls agent tool loads. Otherwise, server-side changes become visible after the cache expires.
+
+Tool selections are still stored by tool name, while users select MCP tools by group. If an allowlist removes the only saved member of a group's selection, that group fails closed and is not enabled. Update the assistant or user selection to include a remaining permitted member to enable the group again.
 
 ## Authentication
 

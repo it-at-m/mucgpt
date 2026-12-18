@@ -8,7 +8,6 @@ import { Button } from "../../ui/Button";
 import { EdelweissSpinner } from "../EdelweissSpinner";
 import styles from "./DocumentChips.module.css";
 import { DocumentTypeIcon } from "./DocumentTypeIcon";
-import { SensitiveContentBadge } from "./SensitiveContentBadge";
 import type { ChatDocument } from "./documentSelection";
 
 interface Props {
@@ -141,7 +140,6 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
                     <span className={styles.name} title={document.name}>
                         {document.name}
                     </span>
-                    {document.status === "ready" && !document.confirmed && <SensitiveContentBadge findings={document.sensitiveFindings} />}
                     {statusText && (
                         <span className={styles.status} title={statusText}>
                             {statusText}

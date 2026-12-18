@@ -1,41 +1,24 @@
-import {
-    Avatar,
-    Body1,
-    Body1Strong,
-    Card,
-    CardHeader,
-    Dialog,
-    DialogActions,
-    DialogBody,
-    DialogContent,
-    DialogSurface,
-    Divider,
-    Tooltip
-} from "@fluentui/react-components";
+import { Divider, Tooltip } from "@fluentui/react-components";
 import {
     Bot20Regular,
     ChatAdd20Regular,
-    Chat24Regular,
     ChevronLeft24Regular,
     ChevronRight24Regular,
-    CompassNorthwest24Regular,
     Dismiss24Regular,
     DocumentMultiple20Regular,
     PeopleCommunity20Regular,
-    Shield20Regular,
-    Sparkle24Regular
+    Shield20Regular
 } from "@fluentui/react-icons";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { useUnifiedHistory, UnifiedHistoryStorage } from "../UnifiedHistory";
-import { AssistantStorageService } from "../../service/assistantstorage";
-import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
-import { ASSISTANT_STORE, COMMUNITY_ASSISTANT_STORE } from "../../constants";
+import { useUnifiedHistory } from "../UnifiedHistory";
 import { UserSidebarProfile } from "../UserSidebarProfile/UserSidebarProfile";
 import { Button } from "../../ui/Button";
 import { UserContext } from "../../pages/layout/UserContextProvider";
 import { useConfigContext } from "../../context/ConfigContext";
+import { requestComposerFocus } from "../QuestionInput/composerFocus";
+import { formatKeyboardShortcut, getAriaKeyShortcuts, KEYBOARD_SHORTCUTS, useKeyboardShortcut, type KeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 import styles from "./AppSidebar.module.css";
 import itemStyles from "./SidebarItem.module.css";
 
@@ -47,6 +30,7 @@ interface AppSidebarProps {
     secondaryContent?: ReactNode | null;
     secondaryTitle?: string | null;
     utilitiesContent?: ReactNode | null;
+    utilitiesTriggerRef?: Ref<HTMLButtonElement>;
     logoSrc: string;
     appTitle: string;
     appTitleAriaLabel: string;
@@ -60,12 +44,6 @@ interface NavigationItem {
     to?: string;
     icon: ReactElement;
     isActive: boolean;
-}
-
-interface RecentAssistant {
-    id: string;
-    title: string;
-    basePath: string;
 }
 
 const isAssistantRoute = (pathname: string) => {
@@ -91,6 +69,7 @@ export const AppSidebar = ({
     secondaryContent = null,
     secondaryTitle = null,
     utilitiesContent = null,
+    utilitiesTriggerRef,
     logoSrc,
     appTitle,
     appTitleAriaLabel
@@ -101,20 +80,16 @@ export const AppSidebar = ({
     const { pageContext } = useUnifiedHistory();
     const { isAdmin } = useContext(UserContext);
     const { document_processing_enabled: isDocumentProcessingEnabled } = useConfigContext();
-    const [isNewChatDialogOpen, setIsNewChatDialogOpen] = useState(false);
     const [visibleTooltip, setVisibleTooltip] = useState<string | null>(null);
     const handleTooltipVisibility = (id: string, visible: boolean) => {
         setVisibleTooltip(current => (visible ? id : current === id ? null : current));
     };
-    const [recentAssistant, setRecentAssistant] = useState<RecentAssistant | null>(null);
-    const historyStorage = useMemo(() => new UnifiedHistoryStorage(), []);
-    const assistantStorageService = useMemo(() => new AssistantStorageService(ASSISTANT_STORE), []);
-    const communityAssistantStorageService = useMemo(() => new CommunityAssistantStorageService(COMMUNITY_ASSISTANT_STORE), []);
     const isCurrentAssistantChatRoute =
         pageContext?.kind === "assistant" &&
         (/^\/assistant\/[^/]+$/.test(location.pathname) ||
             /^\/communityassistant\/[^/]+$/.test(location.pathname) ||
-            /^\/owned\/communityassistant\/[^/]+$/.test(location.pathname));
+            /^\/owned\/communityassistant\/[^/]+$/.test(location.pathname) ||
+            /^\/deleted\/communityassistant\/[^/]+$/.test(location.pathname));
 
     const navigationItems = useMemo<NavigationItem[]>(
         () => [
@@ -123,7 +98,6 @@ export const AppSidebar = ({
                 kind: "action",
                 label: t("app_sidebar.new_chat"),
                 ariaLabel: t("app_sidebar.start_new_chat"),
-                to: "/chat?new=1",
                 icon: <ChatAdd20Regular />,
                 isActive: false
             },
@@ -176,9 +150,16 @@ export const AppSidebar = ({
     );
 
     const handleNavigate = (to: string) => {
-        const target = to === "/chat?new=1" ? `/chat?new=${Date.now()}` : to;
-        navigate(target);
+        navigate(to);
         onNavigate?.();
+    };
+
+    const handleNewChat = () => {
+        const startsAssistantChat = isCurrentAssistantChatRoute && pageContext.canStartNewChat;
+        const basePath = startsAssistantChat ? location.pathname : "/chat";
+        handleNavigate(`${basePath}?new=${Date.now()}`);
+        // A new chat is ready to type into; on phones the focus would open the on-screen keyboard over the start page.
+        if (!isMobile) requestComposerFocus();
     };
 
     const handleNavLinkClick = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
@@ -210,87 +191,6 @@ export const AppSidebar = ({
         onToggleCollapsed?.();
     };
 
-    const handleNewChatOption = (to: string) => {
-        navigate(to);
-        setIsNewChatDialogOpen(false);
-        onNavigate?.();
-    };
-
-    const handlePlainChat = () => handleNewChatOption(`/chat?new=${Date.now()}`);
-    const handleCurrentAssistantChat = () => handleNewChatOption(`${location.pathname}?new=${Date.now()}`);
-    const handleDiscoverAssistants = () => handleNewChatOption("/discovery");
-    const handleAssistantPathChat = (basePath: string) => handleNewChatOption(`${basePath}?new=${Date.now()}`);
-    const handleRecentAssistantChat = () => {
-        if (recentAssistant) {
-            handleAssistantPathChat(recentAssistant.basePath);
-        }
-    };
-    const handleCardKeyDown = (event: KeyboardEvent<HTMLDivElement>, action: () => void) => {
-        if (event.key !== "Enter" && event.key !== " ") {
-            return;
-        }
-
-        event.preventDefault();
-        action();
-    };
-
-    const loadRecentAssistant = useCallback(async (): Promise<RecentAssistant | null> => {
-        const entries = await historyStorage.getAllHistoryEntries();
-        const latestAssistantEntry = entries
-            .filter(entry => entry.kind === "assistant" && entry.assistantId)
-            .toSorted((a, b) => b.lastEdited - a.lastEdited)[0];
-
-        if (!latestAssistantEntry?.assistantId) {
-            return null;
-        }
-
-        const assistantId = latestAssistantEntry.assistantId;
-        const localAssistant = await assistantStorageService.getAssistantConfig(assistantId);
-        if (localAssistant) {
-            return {
-                id: assistantId,
-                title: localAssistant.title || t("app_sidebar.new_chat_recent_assistant_fallback"),
-                basePath: `/assistant/${assistantId}`
-            };
-        }
-
-        const communityAssistant = await communityAssistantStorageService.getAssistantConfig(assistantId);
-        return {
-            id: assistantId,
-            title: communityAssistant?.title || t("app_sidebar.new_chat_recent_assistant_fallback"),
-            basePath: `/communityassistant/${assistantId}`
-        };
-    }, [assistantStorageService, communityAssistantStorageService, historyStorage, t]);
-
-    useEffect(() => {
-        if (!isNewChatDialogOpen) {
-            return;
-        }
-
-        if (isCurrentAssistantChatRoute) {
-            return;
-        }
-
-        let isCurrent = true;
-        setRecentAssistant(null);
-        loadRecentAssistant()
-            .then(assistant => {
-                if (isCurrent) {
-                    setRecentAssistant(assistant);
-                }
-            })
-            .catch(error => {
-                console.error("Failed to load recent assistant", error);
-                if (isCurrent) {
-                    setRecentAssistant(null);
-                }
-            });
-
-        return () => {
-            isCurrent = false;
-        };
-    }, [isCurrentAssistantChatRoute, isNewChatDialogOpen, loadRecentAssistant]);
-
     const isCollapsed = collapsed && !isMobile;
     const collapseButtonRef = useRef<HTMLButtonElement>(null);
     const expandButtonRef = useRef<HTMLButtonElement>(null);
@@ -309,6 +209,20 @@ export const AppSidebar = ({
     }, [isCollapsed]);
     const toggleLabel = isCollapsed ? t("app_sidebar.open_navigation") : t("app_sidebar.close_navigation");
     const isExpandableRail = isCollapsed && !!onToggleCollapsed;
+    const withShortcut = (label: string, shortcut: KeyboardShortcut) => (isMobile ? label : `${label} (${formatKeyboardShortcut(shortcut, t)})`);
+    const ariaKeyShortcuts = (shortcut: KeyboardShortcut) => (isMobile ? undefined : getAriaKeyShortcuts(shortcut));
+
+    // Only the desktop sidebar listens; the phone layout has no keyboard to use the shortcuts.
+    useKeyboardShortcut(KEYBOARD_SHORTCUTS.newChat, handleNewChat, !isMobile);
+    // Unlike the toggle button, the shortcut leaves the focus where the user works.
+    useKeyboardShortcut(
+        KEYBOARD_SHORTCUTS.toggleSidebar,
+        () => {
+            setVisibleTooltip(null);
+            onToggleCollapsed?.();
+        },
+        !isMobile && !!onToggleCollapsed
+    );
     return (
         <div className={`${styles.root} ${isMobile ? styles.rootMobile : ""}`}>
             <div className={`${styles.body} ${isExpandableRail ? styles.bodyExpandable : ""}`} onClick={isExpandableRail ? handleBodyClick : undefined}>
@@ -332,7 +246,7 @@ export const AppSidebar = ({
                         </Button>
                         {onToggleCollapsed && (
                             <Tooltip
-                                content={toggleLabel}
+                                content={withShortcut(toggleLabel, KEYBOARD_SHORTCUTS.toggleSidebar)}
                                 relationship="description"
                                 positioning="after"
                                 visible={!isCollapsed && visibleTooltip === "collapse"}
@@ -345,6 +259,7 @@ export const AppSidebar = ({
                                     className={`${styles.topCollapseButton} ${isCollapsed ? styles.topCollapseButtonHidden : ""}`}
                                     icon={isMobile ? <Dismiss24Regular /> : <ChevronLeft24Regular />}
                                     aria-label={toggleLabel}
+                                    aria-keyshortcuts={ariaKeyShortcuts(KEYBOARD_SHORTCUTS.toggleSidebar)}
                                     aria-expanded={true}
                                     aria-hidden={isCollapsed}
                                     tabIndex={isCollapsed ? -1 : undefined}
@@ -384,7 +299,8 @@ export const AppSidebar = ({
                                         icon={icon}
                                         className={navItemClassName}
                                         aria-label={item.ariaLabel}
-                                        onClick={() => (item.id === "new-chat" ? setIsNewChatDialogOpen(true) : item.to && handleNavigate(item.to))}
+                                        aria-keyshortcuts={ariaKeyShortcuts(KEYBOARD_SHORTCUTS.newChat)}
+                                        onClick={handleNewChat}
                                     >
                                         {navLabel}
                                     </Button>
@@ -393,7 +309,7 @@ export const AppSidebar = ({
                             return (
                                 <Tooltip
                                     key={item.id}
-                                    content={item.label}
+                                    content={item.kind === "action" ? withShortcut(item.label, KEYBOARD_SHORTCUTS.newChat) : item.label}
                                     relationship="description"
                                     positioning="after"
                                     visible={isCollapsed && visibleTooltip === item.id}
@@ -416,7 +332,7 @@ export const AppSidebar = ({
 
                 {isExpandableRail && (
                     <Tooltip
-                        content={toggleLabel}
+                        content={withShortcut(toggleLabel, KEYBOARD_SHORTCUTS.toggleSidebar)}
                         relationship="description"
                         positioning="after"
                         visible={visibleTooltip === "expand"}
@@ -429,6 +345,7 @@ export const AppSidebar = ({
                             className={styles.expandButton}
                             icon={<ChevronRight24Regular />}
                             aria-label={toggleLabel}
+                            aria-keyshortcuts={ariaKeyShortcuts(KEYBOARD_SHORTCUTS.toggleSidebar)}
                             aria-expanded={false}
                             onClick={handleToggleCollapsed}
                         />
@@ -439,118 +356,16 @@ export const AppSidebar = ({
                     {utilitiesContent && (
                         <div className={styles.footerSection}>
                             <Divider className={styles.edgeDivider} />
-                            <UserSidebarProfile collapsed={collapsed} isMobile={isMobile} utilitiesContent={utilitiesContent} />
+                            <UserSidebarProfile
+                                collapsed={collapsed}
+                                isMobile={isMobile}
+                                utilitiesContent={utilitiesContent}
+                                utilitiesTriggerRef={utilitiesTriggerRef}
+                            />
                         </div>
                     )}
                 </div>
             </div>
-            <Dialog open={isNewChatDialogOpen} onOpenChange={(_event, data) => setIsNewChatDialogOpen(data.open)}>
-                <DialogSurface aria-label={t("app_sidebar.start_new_chat")}>
-                    <DialogBody>
-                        <DialogContent className={styles.newChatDialogContent}>
-                            <Body1 className={styles.newChatDialogSubtitle}>{t("app_sidebar.new_chat_dialog_subtitle")}</Body1>
-                            <div className={styles.newChatCards}>
-                                {isCurrentAssistantChatRoute ? (
-                                    <Card
-                                        appearance="outline"
-                                        size="large"
-                                        className={styles.newChatCard}
-                                        onClick={handleCurrentAssistantChat}
-                                        onKeyDown={event => handleCardKeyDown(event, handleCurrentAssistantChat)}
-                                        role="button"
-                                    >
-                                        <CardHeader
-                                            image={<Avatar shape="square" size={48} color="brand" icon={<Sparkle24Regular />} />}
-                                            header={
-                                                <Body1Strong>
-                                                    {t("app_sidebar.new_chat_recent_assistant_title", {
-                                                        assistantName:
-                                                            pageContext?.kind === "assistant"
-                                                                ? (pageContext.assistantTitle ?? t("app_sidebar.new_chat_recent_assistant_fallback"))
-                                                                : t("app_sidebar.new_chat_recent_assistant_fallback")
-                                                    })}
-                                                </Body1Strong>
-                                            }
-                                        />
-                                    </Card>
-                                ) : (
-                                    <Card
-                                        appearance="outline"
-                                        size="large"
-                                        className={styles.newChatCard}
-                                        onClick={handlePlainChat}
-                                        onKeyDown={event => handleCardKeyDown(event, handlePlainChat)}
-                                        role="button"
-                                    >
-                                        <CardHeader
-                                            image={<Avatar shape="square" size={48} color="brand" icon={<Chat24Regular />} />}
-                                            header={<Body1Strong>{t("app_sidebar.new_chat_default_primary")}</Body1Strong>}
-                                        />
-                                    </Card>
-                                )}
-
-                                {isCurrentAssistantChatRoute ? (
-                                    <Card
-                                        appearance="outline"
-                                        size="large"
-                                        className={styles.newChatCard}
-                                        onClick={handlePlainChat}
-                                        onKeyDown={event => handleCardKeyDown(event, handlePlainChat)}
-                                        role="button"
-                                    >
-                                        <CardHeader
-                                            image={<Avatar shape="square" size={48} color="brand" icon={<Chat24Regular />} />}
-                                            header={<Body1Strong>{t("app_sidebar.new_chat_plain_title")}</Body1Strong>}
-                                        />
-                                    </Card>
-                                ) : recentAssistant ? (
-                                    <Card
-                                        appearance="outline"
-                                        size="large"
-                                        className={styles.newChatCard}
-                                        onClick={handleRecentAssistantChat}
-                                        onKeyDown={event => handleCardKeyDown(event, handleRecentAssistantChat)}
-                                        role="button"
-                                    >
-                                        <CardHeader
-                                            image={<Avatar shape="square" size={48} color="brand" icon={<Sparkle24Regular />} />}
-                                            header={
-                                                <Body1Strong>
-                                                    {t("app_sidebar.new_chat_recent_assistant_title", { assistantName: recentAssistant.title })}
-                                                </Body1Strong>
-                                            }
-                                        />
-                                    </Card>
-                                ) : (
-                                    <Card
-                                        appearance="outline"
-                                        size="large"
-                                        className={styles.newChatCard}
-                                        onClick={handleDiscoverAssistants}
-                                        onKeyDown={event => handleCardKeyDown(event, handleDiscoverAssistants)}
-                                        role="button"
-                                    >
-                                        <CardHeader
-                                            image={<Avatar shape="square" size={48} color="brand" icon={<CompassNorthwest24Regular />} />}
-                                            header={<Body1Strong>{t("app_sidebar.new_chat_discovery_card_title")}</Body1Strong>}
-                                        />
-                                    </Card>
-                                )}
-                            </div>
-                            {(isCurrentAssistantChatRoute || recentAssistant) && (
-                                <Button appearance="subtle" icon={<CompassNorthwest24Regular />} onClick={handleDiscoverAssistants}>
-                                    {t("app_sidebar.new_chat_discovery_title")}
-                                </Button>
-                            )}
-                        </DialogContent>
-                        <DialogActions>
-                            <Button appearance="subtle" onClick={() => setIsNewChatDialogOpen(false)}>
-                                {t("common.cancel")}
-                            </Button>
-                        </DialogActions>
-                    </DialogBody>
-                </DialogSurface>
-            </Dialog>
         </div>
     );
 };

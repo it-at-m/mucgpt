@@ -1,0 +1,72 @@
+.section {
+    container: empty-chat-assistants / inline-size;
+    width: 100%;
+    max-width: var(--chatContentWidth, 100%);
+    margin: 0 auto;
+}
+
+.headerRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalM);
+    margin-bottom: var(--spacingVerticalM);
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+    gap: var(--spacingVerticalM) var(--spacingHorizontalM);
+}
+
+/* The card limits keep rows complete: two rows when the viewport is tall enough, one row otherwise. */
+@container empty-chat-assistants (width < 440px) {
+    .grid {
+        --columns: 1;
+    }
+
+    .grid > :nth-child(n + 4) {
+        display: none;
+    }
+}
+
+@container empty-chat-assistants (440px <= width < 660px) {
+    .grid {
+        --columns: 2;
+    }
+
+    .grid > :nth-child(n + 5) {
+        display: none;
+    }
+}
+
+@container empty-chat-assistants (width >= 660px) {
+    .grid {
+        --columns: 3;
+    }
+
+    .grid > :nth-child(n + 7) {
+        display: none;
+    }
+}
+
+/* One row reads calmer; a second row only appears on very tall screens, where it still leaves the composer centered. */
+@media (max-height: 1199px) {
+    @container empty-chat-assistants (width < 440px) {
+        .grid > :nth-child(n + 2) {
+            display: none;
+        }
+    }
+
+    @container empty-chat-assistants (440px <= width < 660px) {
+        .grid > :nth-child(n + 3) {
+            display: none;
+        }
+    }
+
+    @container empty-chat-assistants (width >= 660px) {
+        .grid > :nth-child(n + 4) {
+            display: none;
+        }
+    }
+}

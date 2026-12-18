@@ -1,0 +1,202 @@
+.triggerLabel {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.surface {
+    width: min(420px, calc(100vw - 32px));
+    box-sizing: border-box;
+}
+
+.panel {
+    display: flex;
+    flex-direction: column;
+}
+
+/* One inset of spacingXS on every side keeps search, list and footer aligned with each other. */
+.search {
+    margin: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+}
+
+.scrollArea {
+    display: flex;
+    flex-direction: column;
+    max-height: min(360px, 50vh);
+    overflow-y: auto;
+    padding: 0 var(--spacingHorizontalXS) var(--spacingVerticalXS);
+}
+
+.footer {
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+    border-top: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+}
+
+.groupHeader {
+    padding: var(--spacingVerticalS) var(--spacingHorizontalS) var(--spacingVerticalXS);
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    font-weight: var(--fontWeightSemibold);
+    line-height: var(--lineHeightBase200);
+}
+
+.option {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    min-height: 32px;
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    border-radius: var(--borderRadiusMedium);
+    color: var(--colorNeutralForeground1);
+    font-size: var(--fontSizeBase300);
+    line-height: var(--lineHeightBase300);
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.option[data-active="true"] {
+    background-color: var(--colorSubtleBackgroundHover);
+}
+
+.option:active {
+    background-color: var(--colorSubtleBackgroundPressed);
+}
+
+/* The search field keeps focus, so the keyboard-active option needs its own focus indicator. */
+.option[data-keyboard-active="true"] {
+    outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+    outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+/* Matches the current page and chat in the sidebar. */
+.option[aria-selected="true"],
+.option[data-selected] {
+    background-color: var(--colorSubtleBackgroundPressed);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.option[aria-selected="true"] .optionIcon,
+.option[data-selected] .optionIcon {
+    color: var(--colorNeutralForeground1);
+}
+
+.optionIcon {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--colorNeutralForeground3);
+}
+
+.optionTitle {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Says what picking the current selection does in a chat with messages. */
+.optionNote {
+    flex-shrink: 0;
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    font-weight: var(--fontWeightRegular);
+    line-height: var(--lineHeightBase200);
+}
+
+.optionCheckmark {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 20px;
+    color: var(--colorBrandForeground1);
+}
+
+/* Mirrors an option row, so the list does not shift when the assistants arrive. */
+.skeletonRow {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    min-height: 32px;
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    box-sizing: border-box;
+}
+
+.note {
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+}
+
+/* [class] outweighs the drawer's own Griffel styles, as for the mobile sidebar in Layout.module.css. */
+.sheet[class] {
+    height: auto;
+    max-height: 85dvh;
+    border-top-left-radius: var(--borderRadiusXLarge);
+    border-top-right-radius: var(--borderRadiusXLarge);
+}
+
+.sheetHeader[class] {
+    padding: var(--spacingVerticalM) var(--spacingHorizontalM) var(--spacingVerticalXS);
+}
+
+/* The sheet grows with its list up to its maximum height; then only the list scrolls and discovery stays in view. */
+.panel[data-variant="sheet"] {
+    flex: 1;
+    min-height: 0;
+}
+
+.panel[data-variant="sheet"] .list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.panel[data-variant="sheet"] .scrollArea {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+}
+
+.panel[data-variant="sheet"] .option,
+.panel[data-variant="sheet"] .skeletonRow {
+    min-height: 44px;
+}
+
+.panel[data-variant="sheet"] .footer {
+    padding-bottom: max(var(--spacingVerticalXS), env(safe-area-inset-bottom));
+}
+
+.hint {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalM);
+}
+
+.hintHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalS);
+}
+
+/* A picture of the switcher's list with its own option rows, so the user recognizes it once it opens. */
+.preview {
+    display: flex;
+    flex-direction: column;
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+    border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    background-color: var(--colorNeutralBackground2);
+}
+
+.preview .option {
+    cursor: default;
+}
+
+.hintActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacingHorizontalS);
+}

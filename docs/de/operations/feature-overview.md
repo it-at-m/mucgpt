@@ -13,7 +13,7 @@ Alles, was Betreiber ein-, ausschalten oder justieren können — und wo die Det
 - Diktat im Browser aktivieren → [Modelle im Browser](./transcription.md)
 - Stufen für Vertraulichkeit und personenbezogene Daten konfigurieren → [Datenschutzstufen](./data-protection-policies.md)
 - Assistenten mit Abteilungen teilen → [LDAP](./ldap.md)
-- EU-AI-Act-Prüfung und rechtliche Freigabe aktivieren → [KI-Governance](../ai-governance.md)
+- EU-AI-Act-Prüfung und rechtliche Freigabe aktivieren → [KI-Governance](./ai-governance.md)
 - Tracing aktivieren oder die Dienst-Health prüfen → [Tracing & Observability](./observability.md)
 - Datenbank, Cache, Branding oder Support-Links konfigurieren → [Dienste & Speicher](./services.md), [Branding & Links](./branding-and-links.md)
 
@@ -59,7 +59,8 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | Einstellung                                           | Dienst | Standard                  | Steuert                                                        | Details                                      |
 | ----------------------------------------------------- | ------ | ------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
 | `parser_backend`, `xberg_url`, `xberg_timeout`        | core   | `none` (aus)              | Dokumentenparsing über den Xberg-Dienst                        | [Dokumente](./documents.md)                  |
-| `documents.guardrails.sensitive_content.*`            | core   | aktiviert                 | Funde, die die Prüfung vor dem Anhängen klären muss            | [Dokumente](./documents.md)                  |
+| `guardrails.sensitive_content.*`                      | core   | aktiviert                 | Konfiguration des Scans auf sensible Inhalte                   | [Guardrails](./guardrails.md)                |
+| `documents.guardrails`                                | core   | `[sensitive_content]`     | IDs der für Dokumente aktivierten Guardrails                   | [Guardrails](./guardrails.md)                |
 | `canvas_allowed_html_tags`                            | core   | `["u"]`                   | rohe HTML-Tags, die die Canvas rendern darf                    | [Canvas](./canvas-whitelist.md)              |
 | `canvas_content_max_chars`, `canvas_editor_max_chars` | core   | 262 144 / 524 288 Zeichen | wie viel Canvas-Inhalt gelesen, gespeichert und editierbar ist | [Canvas](./canvas-whitelist.md)              |
 | `allowed_link_domains`                                | core   | `[]`                      | vertrauenswürdige Domains für Links und Bilder                 | [Links & Bilder](./link-domain-allowlist.md) |
@@ -69,10 +70,10 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | Einstellung                                                | Dienst    | Standard       | Steuert                                                 | Details                                            |
 | ---------------------------------------------------------- | --------- | -------------- | ------------------------------------------------------- | -------------------------------------------------- |
 | `classifications.*`                                        | core      | leer           | Stufen für Vertraulichkeit und personenbezogene Daten   | [Datenschutzstufen](./data-protection-policies.md) |
-| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU-AI-Act-Prüfung von Assistenten-Prompts               | [KI-Governance](../ai-governance.md)               |
-| `compliance_require_verification`                          | assistant | `true`         | verifiziert übermittelte Ergebnisse serverseitig        | [KI-Governance](../ai-governance.md)               |
-| `compliance_require_legal_review`                          | assistant | `true`         | hält Hochrisiko-Versionen für die rechtliche Prüfung an | [KI-Governance](../ai-governance.md)               |
-| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | Cache für Prüfergebnisse                                | [KI-Governance](../ai-governance.md)               |
+| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU-AI-Act-Prüfung von Assistenten-Prompts               | [KI-Governance](./ai-governance.md)                |
+| `compliance_require_verification`                          | assistant | `true`         | verifiziert übermittelte Ergebnisse serverseitig        | [KI-Governance](./ai-governance.md)                |
+| `compliance_require_legal_review`                          | assistant | `true`         | hält Hochrisiko-Versionen für die rechtliche Prüfung an | [KI-Governance](./ai-governance.md)                |
+| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | Cache für Prüfergebnisse                                | [KI-Governance](./ai-governance.md)                |
 
 ## Funktionen im Browser
 

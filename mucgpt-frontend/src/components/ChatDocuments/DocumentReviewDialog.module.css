@@ -110,16 +110,17 @@
 
 .searchCluster {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--spacingHorizontalS);
-    flex: 1 1 16rem;
+    gap: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    flex: 1 1 18rem;
     min-width: 0;
 }
 
 .searchInputWrap {
-    flex: 1;
-    max-width: 28rem;
-    min-width: 0;
+    flex: 1 1 14rem;
+    min-width: min(14rem, 100%);
+    max-width: 24rem;
 }
 
 .searchInput {
@@ -130,8 +131,14 @@
 .searchMeta {
     display: inline-flex;
     align-items: center;
-    gap: var(--spacingHorizontalS);
+    gap: var(--spacingHorizontalXS);
     flex-shrink: 0;
+}
+
+.searchNavGroup {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXXS);
 }
 
 .searchCount {
@@ -286,6 +293,7 @@
     background-color: var(--colorBrandBackground2);
     border-bottom: var(--strokeWidthThick) solid var(--colorBrandStroke1);
     border-radius: 2px;
+    cursor: pointer;
 }
 
 .searchMatchActive {

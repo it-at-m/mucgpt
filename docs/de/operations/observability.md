@@ -55,21 +55,13 @@ Behandeln Sie das Aktivieren des Tracings als Datenschutz-Entscheidung für die 
 - Richten Sie `LANGFUSE_HOST` nur auf einen Host, der für die verwendeten Schutzstufen freigegeben ist (siehe [Datenschutzstufen](./data-protection-policies.md)).
 - Legen Sie die Aufbewahrung in Langfuse fest, bevor Sie das Tracing in einer produktiven Umgebung aktivieren; MUCGPT löscht keine Traces.
 - Das Tracing ersetzt nicht die Guardrails für sensible Inhalte: Die Guardrails prüfen Inhalte, bevor sie weitergegeben werden, während das Tracing aufzeichnet, was bereits ausgetauscht wurde.
-- Der [KI-Governance-Leitfaden](../ai-governance.md) führt es als Betreiberpflicht, die Observability-Konfiguration verfügbar und überwacht zu halten.
+- Der [KI-Governance-Leitfaden](./ai-governance.md) führt es als Betreiberpflicht, die Observability-Konfiguration verfügbar und überwacht zu halten.
 
 ## Einen einzelnen Lauf analysieren
 
-Der Core-Service enthält ein Diagnoseskript, das die zeitliche Abfolge eines Traces ausgibt:
+Der Core-Service enthält ein Diagnoseskript, das die zeitliche Abfolge eines Traces ausgibt. Es ist meist der schnellste Weg, eine mitten im Stream abgebrochene Antwort zu erklären (siehe [Fehlerbehebung](./troubleshooting.md#chat-und-modellantworten)).
 
-```bash
-uv run python app/scripts/analyze_langfuse_trace.py <trace-id>
-```
-
-Es zeigt Modell, Finish-Grund und Werkzeugaufrufe jeder Observation und markiert Abbrüche durch den Provider (`content_filter`, `content_policy_violation`) als `CONTENT_FILTERED`. Das ist meist der schnellste Weg, eine mitten im Stream abgebrochene Antwort zu erklären (siehe [Fehlerbehebung](./troubleshooting.md#chat-und-modellantworten)).
-
-Verwenden Sie `--api-version v4` für eine Langfuse-v4-Instanz (Standard ist die alte v3-Trace-API), `--from-start-time` / `--to-start-time`, wenn der Trace außerhalb des standardmäßigen Sieben-Tage-Fensters liegt, und `--env-file <path>`, um die Zugangsdaten aus einer anderen dotenv-Datei zu lesen. Der Bericht lässt Inhalte von Observations standardmäßig aus; `--show-content` nimmt sie auf und sollte nur in einer freigegebenen Umgebung verwendet werden.
-
-Das Skript ist ein Entwicklerwerkzeug; die vollständige Referenz steht im [Entwicklungsleitfaden](../../development/workflow.md#analyze-a-langfuse-trace).
+Die vollständige Referenz — API-Versionen, Zeitfenster, Zugangsdaten und Inhaltsoptionen — steht in der [Anleitung zur Langfuse-Trace-Analyse](./scripts/agent-ops/langfuse-trace.md).
 
 ## Health-Checks
 

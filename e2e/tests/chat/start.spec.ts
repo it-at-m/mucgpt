@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test } from "../fixtures";
 
 test("asking from the start page creates a titled chat", async ({ page, llm }) => {
   const question = "Wie viele Einwohner hat München?";

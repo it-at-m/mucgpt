@@ -1,8 +1,9 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { type CSSProperties, type ReactNode } from "react";
 import { OverlayDrawer } from "@fluentui/react-components";
 import { useTranslation } from "react-i18next";
 
 import type { CanvasControllerInstance } from "../../hooks/useCanvasController";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useSplitView } from "../../hooks/useSplitView";
 import { CanvasPanel } from "./CanvasPanel";
 import styles from "./CanvasSplitView.module.css";
@@ -24,17 +25,6 @@ interface Props {
     onAgentRevise?: (markdown: string) => void;
 }
 
-const useIsNarrowLayout = () => {
-    const [isNarrow, setIsNarrow] = useState(() => window.matchMedia(NARROW_MEDIA_QUERY).matches);
-    useEffect(() => {
-        const media = window.matchMedia(NARROW_MEDIA_QUERY);
-        const onChange = (event: MediaQueryListEvent) => setIsNarrow(event.matches);
-        media.addEventListener("change", onChange);
-        return () => media.removeEventListener("change", onChange);
-    }, []);
-    return isNarrow;
-};
-
 export const CanvasSplitView = ({
     controller,
     conversationId,
@@ -47,7 +37,7 @@ export const CanvasSplitView = ({
     onAgentRevise
 }: Props) => {
     const { t } = useTranslation();
-    const isNarrow = useIsNarrowLayout();
+    const isNarrow = useMediaQuery(NARROW_MEDIA_QUERY);
     const split = useSplitView();
 
     const panel = (

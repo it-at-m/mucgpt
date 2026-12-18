@@ -7,11 +7,15 @@ import { SafeMarkdown } from "../MarkdownRenderer/SafeMarkdown";
 import { ChatDisclaimer } from "../ChatDisclaimer";
 
 interface Props {
-    starterPrompts?: ReactNode;
+    /** Shown below the composer of an empty chat, e.g. starter prompts or assistant suggestions. */
+    suggestions?: ReactNode;
     answers: ReactNode;
     input: ReactNode;
     showStarterPrompts: boolean;
-    header: string;
+    /** The chat title, or a control such as the assistant switcher while the chat is empty. */
+    header: ReactNode;
+    /** The assistant switcher of a chat with messages: in front of the title like a breadcrumb, in place of it on phones. */
+    headerSwitcher?: ReactNode;
     welcomeMessage?: string;
     header_as_markdown: boolean;
     messages_description: string;
@@ -24,11 +28,12 @@ interface Props {
 }
 
 export const ChatLayout = ({
-    starterPrompts,
+    suggestions,
     answers,
     input,
     showStarterPrompts,
     header,
+    headerSwitcher,
     welcomeMessage,
     header_as_markdown,
     messages_description,
@@ -155,6 +160,15 @@ export const ChatLayout = ({
         <div className={styles.container} data-info-open={infoDrawerOpen ?? false} style={containerStyle}>
             <header className={styles.headerBar}>
                 <div className={styles.leftGroup}>
+                    {headerSwitcher && (
+                        <>
+                            <span className={styles.headerSwitcher}>{headerSwitcher}</span>
+                            {headerExtra}
+                            <span className={styles.headerSeparator} aria-hidden>
+                                /
+                            </span>
+                        </>
+                    )}
                     <h1 className={styles.headerTitle}>
                         {onHeaderClick ? (
                             <Button appearance="transparent" className={styles.headerTitleButton} onClick={onHeaderClick}>
@@ -164,7 +178,7 @@ export const ChatLayout = ({
                             header
                         )}
                     </h1>
-                    {headerExtra}
+                    {!headerSwitcher && headerExtra}
                 </div>
 
                 <div className={styles.controlsContainer}>{actions}</div>
@@ -174,18 +188,20 @@ export const ChatLayout = ({
                 <div className={styles.chatContainer}>
                     {showStarterPrompts ? (
                         <div className={styles.chatEmptyState} tabIndex={0}>
-                            {welcomeMessage &&
-                                (header_as_markdown ? (
-                                    <div className={styles.chatEmptyStateSubtitleMarkdown}>
-                                        <div className={styles.answerText}>
-                                            <SafeMarkdown>{welcomeMessage}</SafeMarkdown>
+                            <div className={styles.chatEmptyStateWelcome}>
+                                {welcomeMessage &&
+                                    (header_as_markdown ? (
+                                        <div className={styles.chatEmptyStateSubtitleMarkdown}>
+                                            <div className={styles.answerText}>
+                                                <SafeMarkdown>{welcomeMessage}</SafeMarkdown>
+                                            </div>
                                         </div>
-                                    </div>
-                                ) : (
-                                    <h2 className={styles.chatEmptyStateSubtitle}>{welcomeMessage}</h2>
-                                ))}
+                                    ) : (
+                                        <h2 className={styles.chatEmptyStateSubtitle}>{welcomeMessage}</h2>
+                                    ))}
+                            </div>
                             <div className={styles.chatEmptyStateInput}>{input}</div>
-                            {starterPrompts && <div className={styles.chatEmptyStateStarterPrompts}>{starterPrompts}</div>}
+                            <div className={styles.chatEmptyStateSuggestions}>{suggestions}</div>
                         </div>
                     ) : (
                         <ul

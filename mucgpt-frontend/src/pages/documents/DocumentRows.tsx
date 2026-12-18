@@ -1,4 +1,4 @@
-import { Caption1, Menu, MenuDivider, MenuList, MenuPopover, MenuTrigger, Tooltip, mergeClasses } from "@fluentui/react-components";
+import { Caption1, Menu, MenuDivider, MenuList, MenuPopover, MenuTrigger, Tooltip, makeStyles, mergeClasses } from "@fluentui/react-components";
 import {
     ArrowClockwise16Regular,
     ArrowImport16Regular,
@@ -22,8 +22,6 @@ import { useTranslation } from "react-i18next";
 
 import type { ApplicationConfig, ClassificationColor, ClassificationDimension, ClassificationLevel, DocumentLibraryEntry } from "../../api/models";
 import { DocumentTypeIcon } from "../../components/ChatDocuments/DocumentTypeIcon";
-import { SensitiveContentBadge } from "../../components/ChatDocuments/SensitiveContentBadge";
-import { getSensitiveFindings } from "../../components/ChatDocuments/sensitiveContent";
 import { documentIsAttachable } from "../../components/ChatDocuments/DocumentClassificationFields";
 import { getClassificationIssueKey } from "../../components/ChatDocuments/uploadErrors";
 import { formatFileSize } from "../../components/ChatDocuments/documentSelection";
@@ -112,7 +110,16 @@ const renderLevelIcon = (slug?: string | null): ReactElement | undefined => {
     }
 };
 
-const renderLevelBadge = (level: ClassificationLevel, key: string, tooltip: string) => {
+const useBadgeStyles = makeStyles({
+    // Override Fluent Badge's centered inline-flex alignment so long labels truncate cleanly at the right edge instead of wrapping/clipping.
+    tag: {
+        justifyContent: "flex-start",
+        maxWidth: "100%",
+        overflow: "hidden"
+    }
+});
+
+const renderLevelBadge = (level: ClassificationLevel, key: string, tooltip: string, badgeClassName: string) => {
     const colorMap: Record<ClassificationColor, "informative" | "success" | "warning" | "danger" | "brand" | undefined> = {
         neutral: undefined,
         info: "informative",
@@ -135,9 +142,9 @@ const renderLevelBadge = (level: ClassificationLevel, key: string, tooltip: stri
                 appearance={isNeutral ? undefined : "tint"}
                 color={fluentColor}
                 icon={renderLevelIcon(level.icon)}
-                className={styles.tagBadge}
+                className={mergeClasses(styles.tagBadge, badgeClassName)}
             >
-                {level.title}
+                <span className={styles.tagBadgeLabel}>{level.title}</span>
             </Badge>
         </Tooltip>
     );
@@ -153,7 +160,8 @@ const renderMiddleContent = (
     document: DocumentLibraryEntry,
     attachable: boolean,
     config: ApplicationConfig,
-    t: ReturnType<typeof useTranslation>["t"]
+    t: ReturnType<typeof useTranslation>["t"],
+    badgeClassName: string
 ): ReactNode => {
     if (document.status === "processing") {
         return null;
@@ -208,12 +216,7 @@ const renderMiddleContent = (
                 : `${dimensionLabel}: ${level.title}`;
         const tooltip = level.description ? `${labelWithChange} (${level.description})` : labelWithChange;
 
-        items.push(renderLevelBadge(level, dimension, tooltip));
-    }
-
-    const findings = getSensitiveFindings(document.guardrails.sensitive_content);
-    if (findings.length > 0 && !document.guardrails.sensitive_content.confirmed_at) {
-        items.push(<SensitiveContentBadge key="sensitive-content" size="medium" shape="rounded" findings={findings} />);
+        items.push(renderLevelBadge(level, dimension, tooltip, badgeClassName));
     }
 
     return items.length > 0 ? items : null;
@@ -271,6 +274,7 @@ interface LibraryDocumentRowProps {
 export const LibraryDocumentRow = ({ document, isBusy, showClassificationColumn, formatDate, onStartChat, onReview, onDelete }: LibraryDocumentRowProps) => {
     const { t } = useTranslation();
     const config = useConfigContext();
+    const badgeStyles = useBadgeStyles();
     const attachable = documentIsAttachable(document, config);
     const hasOverflowMenu = document.status === "ready" || document.status === "pending_review";
     const needsAttention = document.status === "pending_review" || document.status === "deleting" || (document.status === "ready" && !attachable);
@@ -289,7 +293,7 @@ export const LibraryDocumentRow = ({ document, isBusy, showClassificationColumn,
             }
             name={document.filename}
             meta={joinMeta([formatDate(document.created_at), formatFileSize(document.original_size), processingHint])}
-            middleContent={renderMiddleContent(document, attachable, config, t)}
+            middleContent={renderMiddleContent(document, attachable, config, t, badgeStyles.tag)}
             actions={
                 <>
                     {document.status === "ready" && attachable && (

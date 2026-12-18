@@ -6,7 +6,7 @@ title: Prompts
 
 Der Core-Dienst löst seine Prompts über einen Prompt-Pool auf: Unter `prompts:` in `config.yaml` konfigurierte Prompts werden aus Langfuse geladen, mit eingecheckten lokalen Markdown-Dateien als Fallback.
 
-Siehe den [Leitfaden zu KI-Governance und Compliance-Prüfungen](../ai-governance.md) für den End-to-End-Prüfablauf, den Versionslebenszyklus, die Prüfwarteschlange und die betrieblichen Zuständigkeiten.
+Siehe den [Leitfaden zu KI-Governance und Compliance-Prüfungen](./ai-governance.md) für den End-to-End-Prüfablauf, den Versionslebenszyklus, die Prüfwarteschlange und die betrieblichen Zuständigkeiten.
 
 ::: info Prompt-Verwaltung ist unabhängig vom Tracing
 Prompts aus Langfuse zu laden und Ausführungs-Traces an Langfuse zu senden sind zwei getrennte, optionale Funktionen, die sich nur die Zugangsdaten teilen. Eine Bereitstellung kann eines von beidem, beides oder keines nutzen. Das Tracing ist unter [Tracing & Observability](./observability.md) dokumentiert.

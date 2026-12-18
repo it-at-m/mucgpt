@@ -5,6 +5,7 @@ import {
     Book24Regular,
     CalendarNote24Regular,
     DocumentBulletListMultiple24Regular,
+    Keyboard24Regular,
     Lightbulb24Regular,
     Mail24Regular,
     Navigation24Regular,
@@ -25,7 +26,7 @@ import { createMucgptTheme, createScaledTypographyTheme } from "../../ui/theme/f
 import { createAppCssVars, getAppTokens } from "../../ui/theme/appTokens";
 import { DEFAULTLLM, LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { AppThemeContext } from "../../ui/theme/AppThemeContext";
-import { DEFAULT_APP_CONFIG } from "../../constants";
+import { DEFAULT_APP_CONFIG, MOBILE_LAYOUT_BREAKPOINT } from "../../constants";
 import { UserContextProvider } from "./UserContextProvider";
 import { LanguageSelector } from "../../components/LanguageSelector";
 import { ThemeSelector } from "../../components/ThemeSelector";
@@ -39,6 +40,7 @@ import { TranscriptionProvider } from "../../components/Transcription/Transcript
 import { ToolsProvider } from "../../components/ToolsProvider";
 import Unauthorized from "../Unauthorized";
 import { ConfigContext } from "../../context/ConfigContext";
+import { TermsOfUseContext } from "../../context/TermsOfUseContext";
 import { AppSidebar } from "../../components/AppSidebar";
 import { UnifiedHistoryProvider, UnifiedSidebarHistory } from "../../components/UnifiedHistory";
 import { ExternalLinkDialog } from "../../components/MarkdownRenderer/ExternalLinkDialog";
@@ -46,9 +48,10 @@ import { EdelweissSpinner } from "../../components/EdelweissSpinner";
 import { VersionInfo } from "../../components/VersionInfo";
 import { Button } from "../../ui/Button";
 import { MenuItem } from "../../ui/MenuItem";
+import { KeyboardShortcutsDialog } from "../../components/KeyboardShortcutsDialog";
+import { KEYBOARD_SHORTCUTS, useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 
 const APP_NAV_COLLAPSED_KEY = "APP_NAV_COLLAPSED";
-const MOBILE_LAYOUT_BREAKPOINT = 640;
 
 /** Formats a date as d-m-yyyy for the display version string. */
 const formatDate = (date: Date) => {
@@ -70,7 +73,7 @@ interface AppShellProps {
     termsOfUseRead: boolean;
 }
 
-const AppShell = ({
+export const AppShell = ({
     config,
     isLight,
     languagePreference,
@@ -91,6 +94,27 @@ const AppShell = ({
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => localStorage.getItem(APP_NAV_COLLAPSED_KEY) === "true");
     const [termsOfUseOpen, setTermsOfUseOpen] = useState<boolean>(false);
+    const [keyboardShortcutsOpen, setKeyboardShortcutsOpen] = useState<boolean>(false);
+    // The overview has no trigger to return to, so Fluent would drop the focus to the page start when it closes.
+    const keyboardShortcutsFocusOrigin = useRef<HTMLElement | null>(null);
+    const utilitiesTriggerRef = useRef<HTMLButtonElement>(null);
+
+    useKeyboardShortcut(
+        KEYBOARD_SHORTCUTS.shortcutOverview,
+        () => {
+            const origin = document.activeElement;
+            keyboardShortcutsFocusOrigin.current = origin instanceof HTMLElement ? origin : null;
+            setKeyboardShortcutsOpen(true);
+        },
+        !isMobile
+    );
+
+    useEffect(() => {
+        if (keyboardShortcutsOpen) return;
+        const origin = keyboardShortcutsFocusOrigin.current;
+        keyboardShortcutsFocusOrigin.current = null;
+        if (origin?.isConnected) origin.focus();
+    }, [keyboardShortcutsOpen]);
 
     useEffect(() => {
         /** Tracks the viewport against the mobile breakpoint and closes mobile chrome on desktop. */
@@ -134,6 +158,17 @@ const AppShell = ({
             <MenuItem icon={<Book24Regular />} onClick={() => navigate("/tutorials")}>
                 {t("header.go_to_tutorials", { defaultValue: "Tutorials" })}
             </MenuItem>
+            {!isMobile && (
+                <MenuItem
+                    icon={<Keyboard24Regular />}
+                    onClick={() => {
+                        keyboardShortcutsFocusOrigin.current = utilitiesTriggerRef.current;
+                        setKeyboardShortcutsOpen(true);
+                    }}
+                >
+                    {t("keyboard_shortcuts.title")}
+                </MenuItem>
+            )}
             {faqUrl && (
                 <ExternalLinkMenuItem
                     href={faqUrl}
@@ -207,6 +242,7 @@ const AppShell = ({
                                     secondaryContent={secondaryContent}
                                     secondaryTitle={secondaryTitle}
                                     utilitiesContent={utilitiesContent}
+                                    utilitiesTriggerRef={utilitiesTriggerRef}
                                     logoSrc={logoSrc}
                                     appTitle={config.env_name}
                                     appTitleAriaLabel={appTitleAriaLabel}
@@ -258,6 +294,7 @@ const AppShell = ({
 
             <TermsOfUseDialog defaultOpen={!termsOfUseRead} onAccept={onAcceptTermsOfUse} />
             <TermsOfUseDialog defaultOpen={false} requireAcceptance={false} open={termsOfUseOpen} onOpenChange={setTermsOfUseOpen} />
+            <KeyboardShortcutsDialog open={keyboardShortcutsOpen} onOpenChange={setKeyboardShortcutsOpen} />
         </>
     );
 };
@@ -280,7 +317,9 @@ export const Layout = () => {
     const [isUnauthorized, setIsUnauthorized] = useState<boolean>(false);
     const [unauthorizedRedirectUrl, setUnauthorizedRedirectUrl] = useState<string | undefined>(undefined);
 
-    const termsOfUseRead = localStorage.getItem(STORAGE_KEYS.TERMS_OF_USE_READ) === formatDate(new Date());
+    const [termsOfUseAcceptedOn, setTermsOfUseAcceptedOn] = useState(() => localStorage.getItem(STORAGE_KEYS.TERMS_OF_USE_READ));
+    // Compared on every render, so the terms are asked again once the date changes while the app stays open.
+    const termsOfUseRead = termsOfUseAcceptedOn === formatDate(new Date());
     const [languagePreference, setLanguagePreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LANGUAGE) || DEFAULTLANG);
     const [llmPreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LLM) || config.models?.[0]?.id || DEFAULTLLM);
 
@@ -335,7 +374,9 @@ export const Layout = () => {
     }, [i18n, languagePreference, llmPreference, setAvailableLLMs, setLLM, showError, t]);
 
     const onAcceptTermsOfUse = useCallback(() => {
-        localStorage.setItem(STORAGE_KEYS.TERMS_OF_USE_READ, formatDate(new Date()));
+        const today = formatDate(new Date());
+        localStorage.setItem(STORAGE_KEYS.TERMS_OF_USE_READ, today);
+        setTermsOfUseAcceptedOn(today);
         if (localStorage.getItem(STORAGE_KEYS.VERSION_UPDATE_SEEN) !== config.frontend_version) {
             localStorage.setItem(STORAGE_KEYS.VERSION_UPDATE_SEEN, config.frontend_version);
             navigate("version");
@@ -368,16 +409,18 @@ export const Layout = () => {
                             <TranscriptionProvider transcriptionEnabled={config.transcription_enabled} transcriptionModelId={config.transcription_model}>
                                 <ToolsProvider>
                                     <UnifiedHistoryProvider>
-                                        <AppShell
-                                            config={config}
-                                            isLight={isLight}
-                                            languagePreference={languagePreference}
-                                            onLanguageSelectionChanged={onLanguageSelectionChanged}
-                                            themePreference={themePreference}
-                                            onThemePreferenceChange={setThemePreference}
-                                            onAcceptTermsOfUse={onAcceptTermsOfUse}
-                                            termsOfUseRead={termsOfUseRead}
-                                        />
+                                        <TermsOfUseContext.Provider value={termsOfUseRead}>
+                                            <AppShell
+                                                config={config}
+                                                isLight={isLight}
+                                                languagePreference={languagePreference}
+                                                onLanguageSelectionChanged={onLanguageSelectionChanged}
+                                                themePreference={themePreference}
+                                                onThemePreferenceChange={setThemePreference}
+                                                onAcceptTermsOfUse={onAcceptTermsOfUse}
+                                                termsOfUseRead={termsOfUseRead}
+                                            />
+                                        </TermsOfUseContext.Provider>
                                     </UnifiedHistoryProvider>
                                 </ToolsProvider>
                             </TranscriptionProvider>

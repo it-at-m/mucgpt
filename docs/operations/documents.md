@@ -273,16 +273,8 @@ HTTP 503 and leaves the current revision unavailable for publication. Text edits
 do not alter the source file. Apply core database migrations before rolling out
 the service and frontend.
 
-Configure the document-local guardrail under `documents.guardrails.sensitive_content`:
-
-```yaml
-documents:
-    guardrails:
-        sensitive_content:
-            enabled: true # scan uploads for the review
-            ignored_email_domains: ["muenchen.de"]
-            disabled_categories: [] # e.g. ["phone"]
-```
+Configure the scan and its document attachment on the dedicated
+[Guardrails](./guardrails.md#configuration) page.
 
 Documents uploaded before the scan existed, or while it was disabled, are not
 flagged.

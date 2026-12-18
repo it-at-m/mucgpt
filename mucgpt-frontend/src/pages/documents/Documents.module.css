@@ -247,8 +247,14 @@
 
 .tagBadge {
     max-width: 100%;
+    min-width: 0;
+}
+
+.tagBadgeLabel {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* The badges are focusable so their tooltips work with a keyboard. */

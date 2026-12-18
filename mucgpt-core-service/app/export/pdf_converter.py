@@ -13,10 +13,13 @@ from export.image_fetcher import FetchFailure, fetch_allowed_image
 # links look like body text (the click annotation still exists). The color
 # matches the DOCX converter's hyperlink styling. Images render at natural
 # size without the max-width rule, overflowing the page; the rule scales
-# them to the page content width and only shrinks.
+# them to the page content width and only shrinks. The page rule pins the
+# A4 page format (WeasyPrint defaults to it anyway) at the same 2 cm margins
+# the DOCX export uses.
 _BASE_CSS = (
     "a { color: #0563C1; text-decoration: underline; }"
     "img { max-width: 100%; height: auto; }"
+    "@page { size: A4; margin: 2cm; }"
 )
 
 

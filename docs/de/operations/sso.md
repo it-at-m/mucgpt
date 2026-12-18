@@ -10,12 +10,12 @@ Das API-Gateway ist die erforderliche Sicherheitsgrenze: Es übernimmt die OpenI
 
 Rollen werden aus dem Access-Token gelesen (`resource_access.mucgpt.roles` sowie alle Einträge aus `authorities`; bei `ROLE_`-präfixierten Einträgen wird das Präfix entfernt, alle anderen Einträge bleiben unverändert):
 
-| Einstellung                   | Wirkung                                                                                                                                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sso.role`                    | Basis-Zugriffsrolle. Wer sie — oder die Admin-Rolle — besitzt, darf MUCGPT nutzen. Sind weder `role` noch `admin_role` konfiguriert, wird jedes gültige Token akzeptiert.                                                       |
-| `sso.admin_role`              | Separat konfigurierte Administratorrolle. Sie gewährt auch den normalen Zugriff und ist Voraussetzung für Admin-Endpunkte (`/api/admin/*`), einschließlich der Prüf-Warteschlange (siehe [KI-Governance](../ai-governance.md)). |
-| `sso.user_id_claim`           | Token-Claim mit der stabilen Benutzer-ID (Standard `user_id`).                                                                                                                                                                  |
-| `sso.organization_unit_claim` | Token-Claim mit der Organisationseinheit (Standard `organization_unit`); wird mit dem [LDAP-Abteilungsbaum](./ldap.md) kombiniert, um Veröffentlichung und Zugriff von Assistenten einzugrenzen.                                |
+| Einstellung                   | Wirkung                                                                                                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sso.role`                    | Basis-Zugriffsrolle. Wer sie — oder die Admin-Rolle — besitzt, darf MUCGPT nutzen. Sind weder `role` noch `admin_role` konfiguriert, wird jedes gültige Token akzeptiert.                                                      |
+| `sso.admin_role`              | Separat konfigurierte Administratorrolle. Sie gewährt auch den normalen Zugriff und ist Voraussetzung für Admin-Endpunkte (`/api/admin/*`), einschließlich der Prüf-Warteschlange (siehe [KI-Governance](./ai-governance.md)). |
+| `sso.user_id_claim`           | Token-Claim mit der stabilen Benutzer-ID (Standard `user_id`).                                                                                                                                                                 |
+| `sso.organization_unit_claim` | Token-Claim mit der Organisationseinheit (Standard `organization_unit`); wird mit dem [LDAP-Abteilungsbaum](./ldap.md) kombiniert, um Veröffentlichung und Zugriff von Assistenten einzugrenzen.                               |
 
 Die API-Pfade unterscheiden sich: Reguläre Assistant-Endpunkte verwenden `/api/assistant/...`, Admin-Endpunkte dagegen `/api/admin/...`. Im mitgelieferten Compose-Gateway werden beide Pfade an den Assistant-Service geleitet und nicht umgeschrieben.
 

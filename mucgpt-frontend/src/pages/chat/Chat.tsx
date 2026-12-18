@@ -7,6 +7,9 @@ import { LanguageContext } from "../../components/LanguageSelector/LanguageConte
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
+import { AssistantSwitcher } from "../../components/AssistantSwitcher/AssistantSwitcher";
+import { dismissAssistantSwitcherHint } from "../../components/AssistantSwitcher/AssistantSwitcherHint";
+import { EmptyChatAssistants } from "../../components/EmptyChatAssistants/EmptyChatAssistants";
 import { configureImageApprovals } from "../../components/MarkdownRenderer/imageApprovals";
 import { CHAT_STORE, CREATIVITY_LOW } from "../../constants";
 import { DBMessage, StorageService } from "../../service/storage";
@@ -236,7 +239,6 @@ const Chat = () => {
                     dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
                     dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
                     dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-                    resetInputState();
                     setChatDocuments(selection);
                     lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
 
@@ -254,7 +256,7 @@ const Chat = () => {
                 return false;
             }
         },
-        [storageService, scrollToBottom, resetInputState, showWarning, t, cancelToolApproval]
+        [storageService, scrollToBottom, showWarning, t, cancelToolApproval]
     );
 
     // Clear chat state
@@ -369,6 +371,8 @@ const Chat = () => {
     const callApi = useCallback(
         async (question: string, system?: string): Promise<boolean> => {
             if (!ensureDocumentsSendable()) return false;
+            // The first message fixes the chat to free chat, so the hint about switching no longer applies.
+            if (!lastQuestionRef.current) dismissAssistantSwitcherHint();
             lastQuestionRef.current = question;
             setError(undefined);
             setLoadingState(true);
@@ -704,11 +708,14 @@ const Chat = () => {
             return;
         }
 
-        const { chatIdFromUrl, newChatRequested, newChatToken } = getNavigationParams();
+        const { chatIdFromUrl, newChatRequested, newChatToken, questionFromUrl } = getNavigationParams();
 
         if (chatIdFromUrl && chatIdFromUrl !== activeChatRef.current) {
+            // Switching chats discards the unsent question; a reload keeps it (see the initial load).
             void loadChat(chatIdFromUrl).then(async loaded => {
-                if (!loaded) {
+                if (loaded) {
+                    setQuestion("");
+                } else {
                     clearNavigationQueryParams();
                     resetInputState();
                     clearChat();
@@ -723,12 +730,14 @@ const Chat = () => {
         }
 
         lastHandledNewChatTokenRef.current = newChatToken;
+        // A start page link such as `/?q=…` opened inside a running chat asks its question in the new chat.
         if (isCurrentChatEmpty) {
+            setPendingQuestion(questionFromUrl);
             clearNavigationQueryParams();
             return;
         }
 
-        setPendingQuestion(null);
+        setPendingQuestion(questionFromUrl);
         void startFreshChat();
         clearNavigationQueryParams();
     }, [clearNavigationQueryParams, fetchHistory, getNavigationParams, isCurrentChatEmpty, isInitialized, loadChat, resetInputState, startFreshChat]);
@@ -951,8 +960,10 @@ const Chat = () => {
                 <ChatLayout
                     answers={answerList}
                     input={inputComponent}
+                    suggestions={<EmptyChatAssistants />}
                     showStarterPrompts={!lastQuestionRef.current}
-                    header={headerChatName}
+                    header={lastQuestionRef.current ? headerChatName : <AssistantSwitcher selection={{ kind: "free" }} />}
+                    headerSwitcher={lastQuestionRef.current ? <AssistantSwitcher selection={{ kind: "free" }} hasMessages /> : undefined}
                     welcomeMessage={welcomeMessage}
                     header_as_markdown={false}
                     messages_description={t("common.messages")}

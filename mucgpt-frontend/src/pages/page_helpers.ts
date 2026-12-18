@@ -18,6 +18,7 @@ import { isCanvasToolCall, parseCanvasStreamEvent, type CanvasStreamEvent } from
 import { buildToolApprovalResume, toToolApprovalRequests, type ToolApprovalHandler } from "../utils/toolApproval";
 import { fromAgUiRunError, ChatProviderError } from "../utils/providerError";
 import { deleteConversationApi } from "../api/conversations-client";
+import { resyncConversationHistory } from "../service/conversationHistory";
 import { bindImageApprovals, flushPendingImageApprovals } from "../components/MarkdownRenderer/imageApprovals";
 import { scrollIntoNearestContainer } from "../utils/scrollIntoNearestContainer";
 import { getConversationActionCapabilities } from "../utils/conversationActions";
@@ -311,6 +312,11 @@ async function generateAndStoreChatTitle(params: {
         }
         const renamed = await params.storageService.renameChat(params.chatId, chatName);
         if (renamed) {
+            // A metadata sync that started before the server-side title landed
+            // holds a stale snapshot and would overwrite the local rename; a
+            // drained, fresh sync re-reads the server title before the history
+            // bump reloads the sidebar.
+            await resyncConversationHistory().catch(error => console.warn("Failed to resync conversation history after chat rename:", error));
             params.onRenamed?.();
         }
     } catch (error) {

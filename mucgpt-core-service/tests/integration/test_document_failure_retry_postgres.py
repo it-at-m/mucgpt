@@ -23,7 +23,7 @@ from starlette.datastructures import Headers
 from tests.integration.postgres_http_harness import postgres_http_harness
 
 import core.document_service as document_service
-from config.settings import DocumentConfig
+from config.settings import DocumentConfig, SensitiveContentGuardrailConfig
 from core import virtual_file_system_helper
 from core.document_recovery import DocumentRecoveryService
 from core.virtual_file_system_helper import (
@@ -491,7 +491,10 @@ async def test_late_store_write_is_fenced_from_deletion_and_recovery(
         monkeypatch.setattr(
             document_service,
             "get_settings",
-            lambda: SimpleNamespace(documents=settings),
+            lambda: SimpleNamespace(
+                documents=settings,
+                guardrails={"sensitive_content": SensitiveContentGuardrailConfig()},
+            ),
         )
 
         write_started = anyio.Event()
@@ -774,7 +777,10 @@ async def test_stalled_catalog_commit_compensates_and_releases_the_work_lock(
         monkeypatch.setattr(
             document_service,
             "get_settings",
-            lambda: SimpleNamespace(documents=settings),
+            lambda: SimpleNamespace(
+                documents=settings,
+                guardrails={"sensitive_content": SensitiveContentGuardrailConfig()},
+            ),
         )
         document_id = str(UUID(int=7))
         monkeypatch.setattr(document_service, "uuid4", lambda: UUID(document_id))

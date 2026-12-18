@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { AnswerError } from "./AnswerError";
 import { ChatProviderError } from "../../utils/providerError";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const t = vi.hoisted(() => vi.fn((key: string) => key));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
 
 describe("AnswerError details dialog", () => {
     const detail = "exception: openai.InternalServerError\nbody: {..secret..}";
@@ -28,6 +29,7 @@ describe("AnswerError details dialog", () => {
         renderClosedError();
 
         expect(screen.getByText("common.errors.provider.server_error")).toBeInTheDocument();
+        expect(t).toHaveBeenCalledWith("common.errors.provider.server_error", { documents: "document_library.nav_label" });
         expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "common.errors.provider.details" }));

@@ -5,6 +5,10 @@ from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from api.exception import (
+    ChatDocumentUnavailableError,
+    chat_document_unavailable_handler,
+)
 from api.routers import (
     chat_router,
     compliance_router,
@@ -98,6 +102,10 @@ api_app.include_router(document_router.router, tags=["Documents"])
 api_app.include_router(export_router.router, prefix="", tags=["Export"])
 # TODO: remove after the browser chat migration
 api_app.include_router(chat_migration_router.router, tags=["Chat migration"])
+
+api_app.add_exception_handler(
+    ChatDocumentUnavailableError, chat_document_unavailable_handler
+)
 
 
 @api_app.exception_handler(AuthError)

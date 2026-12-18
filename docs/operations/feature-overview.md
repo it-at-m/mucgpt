@@ -13,7 +13,7 @@ Everything an operator can switch on, off or tune, and where the details live. A
 - Turn on dictation in the browser → [On-device models](./transcription.md)
 - Configure confidentiality and personal-data levels → [Data protection levels](./data-protection-policies.md)
 - Share assistants with departments → [LDAP](./ldap.md)
-- Enable EU AI Act screening and legal review → [AI governance](../ai-governance.md)
+- Enable EU AI Act screening and legal review → [AI governance](./ai-governance.md)
 - Turn on tracing or check service health → [Tracing & observability](./observability.md)
 - Configure the database, cache, branding or support links → [Services & storage](./services.md), [Branding & links](./branding-and-links.md)
 
@@ -57,23 +57,24 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 
 ## Documents, canvas and links
 
-| Setting                                               | Service | Default                 | What it controls                                   | Details                                      |
-| ----------------------------------------------------- | ------- | ----------------------- | -------------------------------------------------- | -------------------------------------------- |
-| `parser_backend`, `xberg_url`, `xberg_timeout`        | core    | `none` (off)            | document parsing via the Xberg service             | [Documents](./documents.md)                  |
-| `documents.guardrails.sensitive_content.*`            | core    | enabled                 | findings the review must resolve before attachment | [Documents](./documents.md)                  |
-| `canvas_allowed_html_tags`                            | core    | `["u"]`                 | raw HTML tags the canvas may render                | [Canvas](./canvas-whitelist.md)              |
-| `canvas_content_max_chars`, `canvas_editor_max_chars` | core    | 262 144 / 524 288 chars | how much canvas content is read, stored, editable  | [Canvas](./canvas-whitelist.md)              |
-| `allowed_link_domains`                                | core    | `[]`                    | trusted domains for links and images               | [Links & images](./link-domain-allowlist.md) |
+| Setting                                               | Service | Default                 | What it controls                                  | Details                                      |
+| ----------------------------------------------------- | ------- | ----------------------- | ------------------------------------------------- | -------------------------------------------- |
+| `parser_backend`, `xberg_url`, `xberg_timeout`        | core    | `none` (off)            | document parsing via the Xberg service            | [Documents](./documents.md)                  |
+| `guardrails.sensitive_content.*`                      | core    | enabled                 | sensitive-content scan policy                     | [Guardrails](./guardrails.md)                |
+| `documents.guardrails`                                | core    | `[sensitive_content]`   | guardrail IDs attached to documents               | [Guardrails](./guardrails.md)                |
+| `canvas_allowed_html_tags`                            | core    | `["u"]`                 | raw HTML tags the canvas may render               | [Canvas](./canvas-whitelist.md)              |
+| `canvas_content_max_chars`, `canvas_editor_max_chars` | core    | 262 144 / 524 288 chars | how much canvas content is read, stored, editable | [Canvas](./canvas-whitelist.md)              |
+| `allowed_link_domains`                                | core    | `[]`                    | trusted domains for links and images              | [Links & images](./link-domain-allowlist.md) |
 
 ## Governance
 
 | Setting                                                    | Service   | Default        | What it controls                          | Details                                                 |
 | ---------------------------------------------------------- | --------- | -------------- | ----------------------------------------- | ------------------------------------------------------- |
 | `classifications.*`                                        | core      | empty          | confidentiality and personal-data levels  | [Data protection levels](./data-protection-policies.md) |
-| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU AI Act screening of assistant prompts  | [AI governance](../ai-governance.md)                    |
-| `compliance_require_verification`                          | assistant | `true`         | requires server-side result verification  | [AI governance](../ai-governance.md)                    |
-| `compliance_require_legal_review`                          | assistant | `true`         | holds high-risk versions for legal review | [AI governance](../ai-governance.md)                    |
-| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | cache for screening results               | [AI governance](../ai-governance.md)                    |
+| `ai_act_compliance_check_enabled`                          | core      | `true`         | EU AI Act screening of assistant prompts  | [AI governance](./ai-governance.md)                     |
+| `compliance_require_verification`                          | assistant | `true`         | requires server-side result verification  | [AI governance](./ai-governance.md)                     |
+| `compliance_require_legal_review`                          | assistant | `true`         | holds high-risk versions for legal review | [AI governance](./ai-governance.md)                     |
+| `compliance_cache_enabled`, `compliance_cache_ttl_seconds` | core      | `true`, 30 min | cache for screening results               | [AI governance](./ai-governance.md)                     |
 
 ## On-device features
 

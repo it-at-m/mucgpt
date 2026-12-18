@@ -319,6 +319,24 @@ def scan_document_text(
         raise DocumentScanError("Document scan failed. Retry upload.") from None
 
 
+def _document_sensitive_content_config(
+    settings: DocumentConfig,
+    guardrail_configs: dict[str, SensitiveContentGuardrailConfig],
+) -> SensitiveContentGuardrailConfig:
+    """Resolve the single currently supported document guardrail by configured ID."""
+    if len(settings.guardrails) > 1:
+        raise ValueError("Only one document guardrail is currently supported")
+    if not settings.guardrails:
+        return SensitiveContentGuardrailConfig(enabled=False)
+    guardrail_id = settings.guardrails[0]
+    try:
+        return guardrail_configs[guardrail_id]
+    except KeyError:
+        raise ValueError(
+            f"Document guardrail ID {guardrail_id!r} is not configured"
+        ) from None
+
+
 def validate_document_text(text: str, settings: DocumentConfig) -> None:
     """Enforce the same nonempty, NUL-free UTF-8 byte limits on every revision."""
     if not isinstance(text, str):
@@ -1082,13 +1100,25 @@ class DocumentIngestionService:
         self,
         session_factory: async_sessionmaker[AsyncSession] | None = None,
         settings: DocumentConfig | None = None,
+        guardrail_configs: dict[str, SensitiveContentGuardrailConfig] | None = None,
     ):
+        configured_settings = get_settings()
+        self.guardrail_configs = (
+            guardrail_configs
+            if guardrail_configs is not None
+            else configured_settings.guardrails
+        )
         self.session_factory = (
             session_factory
             if session_factory is not None
             else DocumentCatalogManager.get_session_factory()
         )
-        self.settings = settings if settings is not None else get_settings().documents
+        self.settings = (
+            settings if settings is not None else configured_settings.documents
+        )
+        self.sensitive_content_guardrail = _document_sensitive_content_config(
+            self.settings, self.guardrail_configs
+        )
 
     async def ingest_document(
         self,
@@ -1184,7 +1214,7 @@ class DocumentIngestionService:
                 report = await to_thread.run_sync(
                     scan_document_text,
                     text,
-                    self.settings.guardrails.sensitive_content,
+                    self.sensitive_content_guardrail,
                     abandon_on_cancel=True,
                 )
                 occurrences = (
@@ -1486,13 +1516,25 @@ class DocumentReviewService:
         self,
         session_factory: async_sessionmaker[AsyncSession] | None = None,
         settings: DocumentConfig | None = None,
+        guardrail_configs: dict[str, SensitiveContentGuardrailConfig] | None = None,
     ):
+        configured_settings = get_settings()
+        self.guardrail_configs = (
+            guardrail_configs
+            if guardrail_configs is not None
+            else configured_settings.guardrails
+        )
         self.session_factory = (
             session_factory
             if session_factory is not None
             else DocumentCatalogManager.get_session_factory()
         )
-        self.settings = settings if settings is not None else get_settings().documents
+        self.settings = (
+            settings if settings is not None else configured_settings.documents
+        )
+        self.sensitive_content_guardrail = _document_sensitive_content_config(
+            self.settings, self.guardrail_configs
+        )
 
     async def start_or_resume(
         self, user_info: AuthenticationResult, document_id: str
@@ -1523,7 +1565,7 @@ class DocumentReviewService:
             report = await to_thread.run_sync(
                 scan_document_text,
                 text,
-                self.settings.guardrails.sensitive_content,
+                self.sensitive_content_guardrail,
             )
             occurrences = (
                 []
@@ -1648,7 +1690,7 @@ class DocumentReviewService:
             report = await to_thread.run_sync(
                 scan_document_text,
                 updated_text,
-                self.settings.guardrails.sensitive_content,
+                self.sensitive_content_guardrail,
             )
             previous_sensitive = (
                 ((state.get("previous") or {}).get("guardrails") or {}).get(
@@ -1790,7 +1832,7 @@ class DocumentReviewService:
                 report = await to_thread.run_sync(
                     scan_document_text,
                     updated_text,
-                    self.settings.guardrails.sensitive_content,
+                    self.sensitive_content_guardrail,
                 )
                 if report is None:
                     raise DocumentScanError("Document review scan failed. Retry.")

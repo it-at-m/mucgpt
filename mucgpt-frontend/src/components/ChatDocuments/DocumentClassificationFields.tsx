@@ -216,21 +216,10 @@ export const documentIsAttachable = (document: DocumentLibraryEntry, config: App
     return document.status === "ready" && documentIsClassified(document, config);
 };
 
-export const getDocumentClassificationSummary = (document: DocumentClassifications, config: ApplicationConfig) => {
-    const dimensions: ClassificationDimension[] = ["confidentiality", "personal_data"];
-    const lines = dimensions.flatMap(dimension => {
-        const levels = classificationLevels(config, dimension);
-        if (levels.length === 0) return [];
-        const label = i18next.t(`document_library.classification_dimension_${dimension}`);
-        const valueLabel = (id: string | null | undefined) => {
-            if (!id) return i18next.t("document_library.classification_missing");
-            const level = levels.find(item => item.id === id);
-            if (!level) return i18next.t("document_library.classification_unknown", { id });
-            return level.supported ? level.title : i18next.t("document_library.classification_retired", { title: level.title });
-        };
-        const source = valueLabel(document[valueKey(dimension, true)]);
-        const final = valueLabel(document[valueKey(dimension, false)]);
-        return [`${label}: ${source} → ${final}`];
-    });
-    return lines.join(" · ");
+export const getDocumentConfidentialityLabel = (document: DocumentClassifications, config: ApplicationConfig): string | undefined => {
+    const levels = classificationLevels(config, "confidentiality");
+    if (levels.length === 0 || !document.confidentiality_level_id) return undefined;
+    const level = levels.find(item => item.id === document.confidentiality_level_id);
+    if (!level) return i18next.t("document_library.classification_unknown", { id: document.confidentiality_level_id });
+    return level.supported ? level.title : i18next.t("document_library.classification_retired", { title: level.title });
 };

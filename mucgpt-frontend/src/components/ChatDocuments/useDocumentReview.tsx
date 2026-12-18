@@ -1085,6 +1085,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setRevisionConflict(false);
     };
 
+    const composedDraftText = () => {
+        const changes = editorRef.current?.getFindingRedactionChanges(decisions) ?? [];
+        return changes.length > 0 ? applyReviewTextChanges(textDraft, changes) : textDraft;
+    };
+
     const deferReview = () => {
         if (!active) return;
         finish({ id: active.snapshot.id, filename: active.snapshot.filename, status: "pending_review" });
@@ -1108,8 +1113,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setDocumentBusy(false);
         setNewFindingsNotice(false);
 
-        const currentRedactionChanges = editorRef.current?.getFindingRedactionChanges(decisions) ?? [];
-        const composedText = currentRedactionChanges.length > 0 ? applyReviewTextChanges(textDraft, currentRedactionChanges) : textDraft;
+        const composedText = composedDraftText();
         // A stashed conflict draft is the only unsaved work while textDraft matches the server text.
         const draftText = conflictedDraft !== undefined && !dirty ? conflictedDraft : composedText;
 
@@ -1252,7 +1256,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                 icon={<ArrowSync20Regular />}
                                 disabled={busy}
                                 onClick={() => {
-                                    setConflictedDraft(textDraft);
+                                    setConflictedDraft(composedDraftText());
                                     void reload();
                                 }}
                             >
@@ -1266,8 +1270,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         if (conflictedDraft !== undefined) {
             return (
                 <div className={styles.alertStrip} data-testid="document-review-status">
-                    <MessageBar intent="info" layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
-                        <MessageBarBody>{t("document_library.review_conflict_draft_notice")}</MessageBarBody>
+                    <MessageBar intent={error ? "error" : "info"} layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
+                        <MessageBarBody>
+                            <div>{t("document_library.review_conflict_draft_notice")}</div>
+                            {error && <div>{t(errorMessageKey ?? "document_library.review_error")}</div>}
+                        </MessageBarBody>
                         <MessageBarActions>
                             <Button size="small" appearance="secondary" icon={<ArrowRedo20Regular />} disabled={busy} onClick={reapplyConflictedDraft}>
                                 {t("document_library.review_reapply_edits")}

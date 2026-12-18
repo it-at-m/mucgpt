@@ -179,6 +179,8 @@ compliance_cache_ttl_seconds: 1800
 # Parsing settings
 parser_backend: "xberg"
 xberg_url: "http://xberg-full:8000"
+# Sent on every extraction request; overrides Xberg's server default.
+xberg_output_format: "markdown"
 # HTTP inactivity timeout for one parser request.
 xberg_timeout: 120.0
 # Deadline for one /v1/parse request; a result that arrives later is rejected

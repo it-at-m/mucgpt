@@ -146,6 +146,29 @@ it("synchronizes text highlights, floating popover, and grouped findings in both
     expect(screen.getByText("Finding 3: phone: phone")).toHaveAttribute("role", "status");
 });
 
+it("renders a Markdown preview without exposing a pending redaction", async () => {
+    const text = "# Report\n\nemail\n\n| A | B |\n| --- | --- |\n| one | two |";
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce({
+        ...snapshot,
+        content_format: "markdown",
+        text,
+        original_text: text,
+        occurrences: [{ ...snapshot.occurrences[0], start: 10, end: 15 }]
+    });
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const previewToggle = await screen.findByText("document_library.review_markdown_preview");
+    fireEvent.click(previewToggle);
+    expect(await screen.findByRole("heading", { name: "Report" })).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "document_library.review_redact_short" }));
+    const preview = previewToggle.closest("details")!;
+    await waitFor(() => expect(preview).not.toHaveTextContent("email"));
+    expect(preview).toHaveTextContent("REDACTED");
+    expect(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" })).toBeInTheDocument();
+});
+
 it("groups duplicate findings and lets one click decide all identical occurrences", async () => {
     const duplicateSnapshot: DocumentReviewSnapshot = {
         ...snapshot,

@@ -146,6 +146,7 @@ export type PendingDocumentReviewReference = {
 };
 
 export type DocumentReviewSnapshot = {
+    content_format?: "plain" | "markdown" | "djot" | "html" | "json" | "doctags" | null;
     id: string;
     filename: string;
     original_text: string;

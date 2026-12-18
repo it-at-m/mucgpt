@@ -14,6 +14,9 @@ class ParserResponseError(RuntimeError):
 class ParserBackend(ABC):
     """Abstract base class for file parsing backends."""
 
+    # Unknown is distinct from plain: legacy documents may contain markup.
+    output_format: str | None = None
+
     @abstractmethod
     async def parse(self, file: UploadFile) -> str:
         """Parse the uploaded file and return the extracted content as a string.

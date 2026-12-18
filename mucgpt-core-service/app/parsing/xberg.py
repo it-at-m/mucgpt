@@ -19,6 +19,7 @@ class XbergBackend(ParserBackend):
         settings = get_settings()
         self._extract_url = f"{settings.xberg_url.rstrip('/')}/extract"
         self._timeout = settings.xberg_timeout
+        self.output_format = settings.xberg_output_format
         logger.info(f"XbergBackend configured with URL {settings.xberg_url}")
 
     async def parse(self, file: UploadFile) -> str:
@@ -43,6 +44,7 @@ class XbergBackend(ParserBackend):
                 "POST",
                 self._extract_url,
                 files=files,
+                data={"output_format": self.output_format},
                 timeout=self._timeout,
                 # The response cap must bound decoded bytes, so refuse compression:
                 # httpx decompresses each block before handing it to this loop.

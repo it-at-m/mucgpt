@@ -176,6 +176,19 @@
     background-color: var(--colorNeutralBackground1);
 }
 
+.markdownPreview {
+    margin-bottom: var(--spacingVerticalM);
+    padding: var(--spacingVerticalM) var(--spacingHorizontalL);
+    border: var(--strokeWidthThin) solid var(--colorNeutralStroke3);
+    border-radius: var(--borderRadiusLarge);
+    background-color: var(--colorNeutralBackground1);
+}
+
+.markdownPreview summary {
+    cursor: pointer;
+    font-weight: var(--fontWeightSemibold);
+}
+
 .documentSheet:focus-within {
     border-color: var(--colorStrokeFocus2);
     box-shadow: 0 0 0 1px var(--colorStrokeFocus2);

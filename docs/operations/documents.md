@@ -18,6 +18,7 @@ Currently, Xberg is the only supported parser backend. To enable it, set the par
 parser_backend: "xberg" # Default is "none"
 xberg_url: "http://xberg-full:8000"
 xberg_timeout: 120.0
+xberg_output_format: "markdown"
 ```
 
 Where:
@@ -25,6 +26,17 @@ Where:
 - `parser_backend`: Defines the parser used (`none` to disable, or `xberg`).
 - `xberg_url`: Points to your Xberg parsing service.
 - `xberg_timeout`: HTTP inactivity timeout in seconds for one parser request.
+- `xberg_output_format`: Format requested from Xberg for each extraction. The
+  default is `markdown`; supported values are `plain`, `markdown`, `djot`, `html`,
+  `json`, and `doctags`. The request overrides Xberg's server default. Set
+  `MUCGPT_CORE_XBERG_OUTPUT_FORMAT` to override the YAML. The selected format is
+  recorded per new document, so changing this setting does not reinterpret
+  existing documents. Earlier documents have an unknown format. Set it to `plain`
+  to keep plain-text extraction for new documents and `/v1/parse` requests.
+  Markdown review includes a formatted preview; corrections and redactions are
+  made in the exact source text. Other formats are shown as source text.
+  Sensitive-content scanning operates on that source, not the rendered view;
+  markup separating characters can prevent a pattern from being detected.
 - `parse_timeout`: Deadline in seconds for one `/v1/parse` request (default
   180); a result that arrives later is rejected. Document-library uploads
   are bounded by `documents.ingestion_timeout` instead. Response decoding runs in

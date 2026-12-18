@@ -2,6 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { tutorialsTranslations } from "./i18n.tutorials";
 import { documentLibraryTranslations } from "./i18n.documents";
+import { mcpToolsTranslations } from "./i18n.mcp-tools";
 
 i18n
     // pass the i18n instance to react-i18next.
@@ -175,7 +176,8 @@ i18n
                                 duplicated: "Dupliziert",
                                 state_updated: "Status aktualisiert"
                             }
-                        }
+                        },
+                        mcp_tools: mcpToolsTranslations.DE
                     },
                     empty_chat: {
                         recent_assistants: "Zuletzt genutzt",
@@ -1259,7 +1261,8 @@ i18n
                                 duplicated: "Duplicated",
                                 state_updated: "State updated"
                             }
-                        }
+                        },
+                        mcp_tools: mcpToolsTranslations.EN
                     },
                     empty_chat: {
                         recent_assistants: "Recently used",
@@ -2296,7 +2299,8 @@ i18n
                             featured: "Empfohlen",
                             remove_featured: "Empfohlen wegnehmen",
                             mark_featured: "Als empfohlen markieren"
-                        }
+                        },
+                        mcp_tools: mcpToolsTranslations.BA
                     },
                     empty_chat: {
                         recent_assistants: "Zletzt gnutzt",
@@ -3331,7 +3335,8 @@ i18n
                             featured: "À la une",
                             remove_featured: "Retirer de la une",
                             mark_featured: "Mettre à la une"
-                        }
+                        },
+                        mcp_tools: mcpToolsTranslations.FR
                     },
                     empty_chat: {
                         recent_assistants: "Utilisés récemment",
@@ -4373,7 +4378,8 @@ i18n
                             featured: "Рекомендовані",
                             remove_featured: "Зняти позначку «Рекомендовані»",
                             mark_featured: "Позначити як рекомендовані"
-                        }
+                        },
+                        mcp_tools: mcpToolsTranslations.UK
                     },
                     empty_chat: {
                         recent_assistants: "Нещодавно використані",

@@ -205,9 +205,9 @@ class McpLoader:
             return raw_by_source, failed_sources
 
         redis: Redis = await RedisCache.get_redis()
-        # Serialize source discovery for one user across the admin and ordinary
-        # metadata caches, while keeping their cached payloads isolated.
-        lock_name = f"{McpLoader._CACHE_PREFIX}:{uid}:lock"
+        # Serialize discovery per user and cache namespace. Admin and ordinary
+        # discovery have isolated caches and should not block each other.
+        lock_name = f"{cache_prefix}:{uid}:lock"
         lock = redis.lock(name=lock_name, timeout=60, blocking_timeout=10)
 
         try:

@@ -910,7 +910,7 @@ it("displays classification badges, contextual reclassify action, and overflow m
     );
 
     const readyRow = (await screen.findByText("Report.pdf")).closest("li")!;
-    const confidentialityBadge = within(readyRow).getByText("Intern");
+    const confidentialityBadge = within(readyRow).getByText("Intern").closest("[tabindex]");
     expect(within(readyRow).getByText("Intern")).toBeInTheDocument();
     // The level, description and source-to-final change are only in the tooltip, so the badge must be focusable.
     expect(confidentialityBadge).toHaveAttribute("tabindex", "0");
@@ -927,7 +927,7 @@ it("displays classification badges, contextual reclassify action, and overflow m
     await waitFor(() => expect(startDocumentReviewApi).toHaveBeenCalledWith("doc-ready"));
 });
 
-it("hides the sensitive content warning once findings are confirmed", async () => {
+it("does not show a sensitive content warning badge in the document library", async () => {
     const emailFinding = [{ category: "email" as const, kind: "pii" as const, confidence: "certain" as const, count: 1 }];
     vi.mocked(listDocumentsApi).mockResolvedValue([
         entry({
@@ -947,5 +947,5 @@ it("hides the sensitive content warning once findings are confirmed", async () =
     expect(within(confirmedRow).queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
 
     const unconfirmedRow = screen.getByText("Unconfirmed.docx").closest("li")!;
-    expect(within(unconfirmedRow).getByText("document_library.guardrails_badge")).toBeInTheDocument();
+    expect(within(unconfirmedRow).queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
 });

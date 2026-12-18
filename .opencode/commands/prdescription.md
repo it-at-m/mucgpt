@@ -159,6 +159,7 @@ Use the repository's current PR template.
 
 If it cannot be located, use the following MUCGPT template:
 
+--- Template start ---
 ## Summary
 What changed?
 
@@ -190,6 +191,7 @@ Is there anything reviewers or operators should pay attention to?
 ## References
 Related: #
 Closes: #
+--- Template end ---
 
 Replace instructional placeholders with actual information.
 

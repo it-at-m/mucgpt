@@ -306,6 +306,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const editorRef = useRef<ReviewTextEditorHandle>(null);
     const popoverRef = useRef<HTMLDivElement>(null);
     const searchHoverCloseTimerRef = useRef<number | null>(null);
+    const searchPopoverHoveredRef = useRef(false);
     const searchInputRef = useRef<HTMLInputElement>(null);
     const [searchFocusRequest, setSearchFocusRequest] = useState(0);
     const findingListRegion = useRef<HTMLDivElement>(null);
@@ -435,6 +436,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     useEffect(() => {
         if (!active) return;
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.isComposing) return;
             const key = event.key.toLowerCase();
             if ((event.ctrlKey || event.metaKey) && key === "f") {
                 const searchInput = searchInputRef.current;
@@ -581,6 +583,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     );
 
     const searchMatches = useMemo(() => findTextMatches(textDraft.replace(/\r\n?/g, "\n"), searchQuery), [textDraft, searchQuery]);
+    const effectiveSearchIndex = Math.min(activeSearchIndex, Math.max(0, searchMatches.length - 1));
 
     const reviewedCount = useMemo(
         () =>
@@ -733,7 +736,22 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         }
     }, []);
 
+    const scheduleSearchHoverClose = useCallback(() => {
+        clearSearchHoverCloseTimer();
+        searchHoverCloseTimerRef.current = window.setTimeout(() => {
+            searchHoverCloseTimerRef.current = null;
+            if (searchPopoverHoveredRef.current || popoverRef.current?.contains(document.activeElement)) return;
+            setPopover(current => (current?.kind === "searchMatch" ? null : current));
+        }, 180);
+    }, [clearSearchHoverCloseTimer]);
+
     useEffect(() => () => clearSearchHoverCloseTimer(), [clearSearchHoverCloseTimer]);
+
+    useEffect(() => {
+        if (popover?.kind === "searchMatch" && !busy) return;
+        searchPopoverHoveredRef.current = false;
+        clearSearchHoverCloseTimer();
+    }, [popover, busy, clearSearchHoverCloseTimer]);
 
     const handleRedactSearchAll = () => {
         if (busy) return;
@@ -767,11 +785,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const handleSearchMatchHover = (hover: ReviewEditorSearchMatchHover | null) => {
         if (busy) return;
         if (!hover) {
-            clearSearchHoverCloseTimer();
-            searchHoverCloseTimerRef.current = window.setTimeout(() => {
-                searchHoverCloseTimerRef.current = null;
-                setPopover(current => (current?.kind === "searchMatch" ? null : current));
-            }, 180);
+            scheduleSearchHoverClose();
             return;
         }
         clearSearchHoverCloseTimer();
@@ -783,7 +797,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
     const handleRedactActiveSearchMatch = () => {
         if (busy || searchMatches.length === 0) return;
-        const clampedIndex = Math.min(activeSearchIndex, searchMatches.length - 1);
+        const clampedIndex = effectiveSearchIndex;
         const target = searchMatches[clampedIndex];
         if (!target) return;
 
@@ -813,7 +827,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
     const stepSearchMatch = (direction: 1 | -1) => {
         if (searchMatches.length === 0) return;
-        const nextIndex = (activeSearchIndex + direction + searchMatches.length) % searchMatches.length;
+        const nextIndex = (effectiveSearchIndex + direction + searchMatches.length) % searchMatches.length;
         setActiveSearchIndex(nextIndex);
         editorRef.current?.focusSearchMatch(nextIndex);
         setFindingAnnouncement(
@@ -1409,10 +1423,22 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 aria-label={t("document_library.review_step_review")}
                 style={popoverPos ? { top: popoverPos.top, left: popoverPos.left } : { visibility: "hidden", top: 0, left: 0 }}
                 onMouseEnter={() => {
-                    if (popover.kind === "searchMatch") clearSearchHoverCloseTimer();
+                    if (popover.kind === "searchMatch") {
+                        searchPopoverHoveredRef.current = true;
+                        clearSearchHoverCloseTimer();
+                    }
                 }}
                 onMouseLeave={() => {
-                    if (popover.kind === "searchMatch") handleSearchMatchHover(null);
+                    if (popover.kind === "searchMatch") {
+                        searchPopoverHoveredRef.current = false;
+                        handleSearchMatchHover(null);
+                    }
+                }}
+                onBlur={event => {
+                    if (popover.kind !== "searchMatch") return;
+                    const nextTarget = event.relatedTarget;
+                    if (nextTarget instanceof Node && popoverRef.current?.contains(nextTarget)) return;
+                    handleSearchMatchHover(null);
                 }}
             >
                 {body}
@@ -1598,7 +1624,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                             <Caption1 className={styles.searchCount}>
                                                                 {searchMatches.length > 0
                                                                     ? t("document_library.review_search_position", {
-                                                                          current: Math.min(activeSearchIndex, searchMatches.length - 1) + 1,
+                                                                          current: effectiveSearchIndex + 1,
                                                                           count: searchMatches.length
                                                                       })
                                                                     : t("document_library.review_search_matches", { count: 0 })}
@@ -1709,7 +1735,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         decisions={decisions}
                                                         activeFindingIndices={activeIndicesForHighlight}
                                                         searchQuery={searchQuery}
-                                                        activeSearchIndex={activeSearchIndex}
+                                                        activeSearchIndex={effectiveSearchIndex}
                                                         formatRedactionLabel={formatRedactionLabel}
                                                         label={t("document_library.review_edit_text_label")}
                                                         disabled={busy || unsavedDeferConfirmOpen || blocker?.state === "blocked"}

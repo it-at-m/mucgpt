@@ -810,7 +810,10 @@ export function ReviewTextEditor({
                             .split(" ")
                             .map(Number)
                             .filter(index => !Number.isNaN(index));
-                        if (!findingEl.classList.contains(styles.occurrenceRedacted)) {
+                        const isRedacted =
+                            findingEl.closest('[data-decision="redact"]') !== null ||
+                            findingEl.querySelector('[data-decision="redact"]') !== null;
+                        if (!isRedacted) {
                             try {
                                 const from = editorView.posAtDOM(findingEl, 0);
                                 const to = Math.min(editorView.state.doc.content.size, from + (findingEl.textContent?.length ?? 0));

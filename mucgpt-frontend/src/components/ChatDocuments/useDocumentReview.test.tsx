@@ -147,6 +147,25 @@ it("synchronizes text highlights, floating popover, and grouped findings in both
     expect(screen.getByText("Finding 3: phone: phone")).toHaveAttribute("role", "status");
 });
 
+it("does not focus or select the editor when opening a redacted finding popover", async () => {
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+
+    const sidebar = await screen.findByRole("complementary");
+    const emailRow = sidebar.querySelector<HTMLElement>('[data-finding-index="0"]')!;
+    fireEvent.click(within(emailRow).getByRole("button", { name: "document_library.review_redact_short" }));
+
+    const redactedFinding = document.querySelector<HTMLElement>('[data-occurrence-indices="0 1"]')!;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    expect(redactedFinding.closest('[data-decision="redact"]') ?? redactedFinding.querySelector('[data-decision="redact"]')).not.toBeNull();
+
+    fireEvent.click(redactedFinding);
+
+    expect(document.activeElement).not.toBe(editor);
+    expect(window.getSelection()?.toString()).not.toBe("email");
+    expect(screen.getByRole("button", { name: "document_library.review_restore" })).toBeInTheDocument();
+});
+
 it("groups duplicate findings and lets one click decide all identical occurrences", async () => {
     const duplicateSnapshot: DocumentReviewSnapshot = {
         ...snapshot,
@@ -291,6 +310,38 @@ it("shows a hover popover on search matches to redact one or all occurrences", a
     expect(document.querySelector('[data-search-match="0"]')).toHaveAttribute("aria-current", "location");
 });
 
+it("keeps a focused search popover open until both focus and pointer leave", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+    fireEvent.mouseOver(document.querySelector<HTMLElement>('[data-search-match="1"]')!);
+
+    const popover = screen.getByRole("toolbar", { name: "document_library.review_step_review" });
+    const redactButton = within(popover).getByRole("button", { name: "document_library.review_redact_short" });
+    fireEvent.mouseEnter(popover);
+    redactButton.focus();
+    expect(document.activeElement).toBe(redactButton);
+    fireEvent.mouseLeave(popover);
+
+    await act(async () => {
+        await new Promise(resolve => window.setTimeout(resolve, 220));
+    });
+    expect(screen.getByRole("toolbar", { name: "document_library.review_step_review" })).toBeInTheDocument();
+
+    fireEvent.mouseEnter(popover);
+    searchInput.focus();
+    await act(async () => {
+        await new Promise(resolve => window.setTimeout(resolve, 220));
+    });
+    expect(screen.getByRole("toolbar", { name: "document_library.review_step_review" })).toBeInTheDocument();
+
+    fireEvent.mouseLeave(popover);
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "document_library.review_step_review" })).not.toBeInTheDocument());
+});
+
 it("selects a clicked search match so typing replaces it directly", async () => {
     vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
 
@@ -364,6 +415,30 @@ it("steps through search matches with ArrowDown, ArrowUp, and toolbar buttons", 
 
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_search_next" }));
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
+    expect(match(0)).toHaveAttribute("aria-current", "location");
+});
+
+it("clamps the active search match after a direct edit removes a match", async () => {
+    const threeMatches = { ...nameSearchSnapshot, text: "Max Max Max", original_text: "Max Max Max" };
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(threeMatches);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+    fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+    fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    editor.innerHTML = "<p>Max Max</p>";
+    fireEvent.input(editor, { inputType: "deleteContentBackward" });
+
+    await waitFor(() => expect(screen.getByText("2 / 2")).toBeInTheDocument());
+    const match = (index: number) => document.querySelector<HTMLElement>(`[data-search-match="${index}"]`)!;
+    expect(match(1)).toHaveAttribute("aria-current", "location");
+
+    fireEvent.keyDown(searchInput, { key: "ArrowDown" });
     expect(match(0)).toHaveAttribute("aria-current", "location");
 });
 
@@ -466,6 +541,27 @@ it("undoes and redoes search redactions with keyboard shortcuts from the search 
     fireEvent.keyDown(searchInput, { key: "z", ctrlKey: true, shiftKey: true });
     expect(editor).toHaveTextContent("Herr [REDACTED] Mustermann wohnt hier. Gruß [REDACTED] Mustermann.");
     expect(document.activeElement).toBe(searchInput);
+});
+
+it("ignores composing undo and redo shortcuts from the search field", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    const editor = screen.getByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.change(searchInput, { target: { value: "Max" } });
+    fireEvent.keyDown(searchInput, { key: "Enter", ctrlKey: true });
+    const redactedText = "Herr [REDACTED] Mustermann wohnt hier. Gruß [REDACTED] Mustermann.";
+    expect(editor).toHaveTextContent(redactedText);
+
+    fireEvent.keyDown(searchInput, { key: "z", ctrlKey: true, isComposing: true });
+    expect(editor).toHaveTextContent(redactedText);
+
+    fireEvent.keyDown(searchInput, { key: "z", ctrlKey: true });
+    expect(editor).toHaveTextContent(nameSearchSnapshot.text);
+    fireEvent.keyDown(searchInput, { key: "z", ctrlKey: true, shiftKey: true, isComposing: true });
+    expect(editor).toHaveTextContent(nameSearchSnapshot.text);
 });
 
 it("undoes only the last editor change when Ctrl+Z is pressed inside the editor", async () => {

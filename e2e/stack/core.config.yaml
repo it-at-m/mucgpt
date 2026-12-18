@@ -23,6 +23,11 @@ release_notes:
 
 ai_act_compliance_check_enabled: true
 
+# The link/image policy tests use a fictional allowlisted host; the browser
+# never contacts it (Playwright route interception fulfills those requests).
+allowed_link_domains:
+  - "*.freigegeben.de"
+
 db:
   host: "checkpoint-postgres"
   port: 5432

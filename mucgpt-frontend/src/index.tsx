@@ -21,7 +21,7 @@ import DeletedCommunityAssistant from "./pages/assistant/DeletedCommunityAssista
 import Unauthorized from "./pages/Unauthorized";
 import Discovery from "./pages/discovery/Discovery";
 import Documents from "./pages/documents/Documents";
-import Home from "./pages/home/Home";
+import StartPageRedirect from "./pages/StartPageRedirect";
 import { AssistantEditorPage } from "./components/AssistantDialogs/AssistantEditorPage/AssistantEditorPage";
 import LegalReview from "./pages/admin/LegalReview";
 import AdminAssistants from "./pages/admin/AdminAssistants";
@@ -58,7 +58,7 @@ const router = createHashRouter([
         children: [
             {
                 index: true,
-                element: <Home />,
+                element: <StartPageRedirect />,
                 errorElement: <div>Fehler</div>
             },
             {

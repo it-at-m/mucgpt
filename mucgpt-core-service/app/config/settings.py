@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from decimal import Decimal
@@ -20,6 +21,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -31,6 +33,11 @@ from guardrails.sensitive_content.models import SensitiveContentCategory
 
 MODEL_INFO_TIMEOUT_SECONDS = 8.0
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE = (
+    "documents.guardrails now contains guardrail IDs. Move each guardrail "
+    "definition to the top-level guardrails section and reference its ID "
+    "under documents.guardrails."
+)
 
 # Plain HTML tag name without attributes or brackets (canvas_allowed_html_tags).
 _HTML_TAG_NAME = re.compile(r"^[a-z][a-z0-9]*$")
@@ -611,14 +618,6 @@ class SensitiveContentGuardrailConfig(BaseModel):
     disabled_categories: list[SensitiveContentCategory] = Field(default_factory=list)
 
 
-class DocumentGuardrailsConfig(BaseModel):
-    """Guardrails applied while documents cross into MUCGPT storage."""
-
-    sensitive_content: SensitiveContentGuardrailConfig = Field(
-        default_factory=SensitiveContentGuardrailConfig
-    )
-
-
 class DocumentConfig(BaseModel):
     """Bounds for the extracted-text document library (not the legacy /parse API)."""
 
@@ -635,14 +634,30 @@ class DocumentConfig(BaseModel):
     recovery_interval_seconds: PositiveSeconds = 300.0
     recovery_stale_after_seconds: PositiveSeconds = 900.0
     recovery_batch_size: PositiveInt = 50
-    guardrails: DocumentGuardrailsConfig = Field(
-        default_factory=DocumentGuardrailsConfig
-    )
+    # IDs from the top-level guardrail registry that are enabled for documents.
+    guardrails: list[str] = Field(default_factory=lambda: ["sensitive_content"])
+
+    @field_validator("guardrails", mode="before")
+    @classmethod
+    def reject_document_local_guardrails(cls, value: Any) -> Any:
+        """Require guardrail definitions to live in the central registry."""
+        if isinstance(value, dict):
+            raise ValueError(_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE)
+        return value
+
+    @field_validator("guardrails")
+    @classmethod
+    def validate_document_guardrail_ids(cls, value: list[str]) -> list[str]:
+        """Reject duplicate IDs rather than silently applying one twice."""
+        if len(value) != len(set(value)):
+            raise ValueError("documents.guardrails must not contain duplicate IDs")
+        return value
 
 
 # Classification levels are referenced by `id`, while `value` is the comparable
 # rank. Ids and icon names share the same lowercase slug shape.
 _CLASSIFICATION_SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+_GUARDRAIL_ID = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 
 ClassificationColor = Literal[
     "neutral", "info", "success", "warning", "danger", "brand"
@@ -838,6 +853,72 @@ MCPSettings = MCPConfig
 RedisSettings = RedisConfig
 
 
+def _reject_legacy_document_guardrails(source_data: dict[str, Any]) -> None:
+    """Reject obsolete nested guardrail definitions in one settings source."""
+    documents = _get_case_insensitive(source_data, "documents")
+    guardrails = (
+        _get_case_insensitive(documents, "guardrails")
+        if isinstance(documents, dict)
+        else None
+    )
+    if isinstance(guardrails, dict):
+        raise ValueError(_LEGACY_DOCUMENT_GUARDRAIL_MESSAGE)
+
+
+def _get_case_insensitive(data: dict[str, Any], key: str) -> Any:
+    return next(
+        (
+            value
+            for candidate, value in data.items()
+            if isinstance(candidate, str) and candidate.casefold() == key
+        ),
+        None,
+    )
+
+
+def _reject_raw_environment_guardrails(source: PydanticBaseSettingsSource) -> None:
+    """Inspect a raw JSON documents env value before nested env vars merge in."""
+    env_vars = getattr(source, "env_vars", None)
+    if not isinstance(env_vars, dict):
+        return
+    documents_key = f"{source.config.get('env_prefix', '')}documents".lower()
+    raw_documents = next(
+        (value for key, value in env_vars.items() if key.lower() == documents_key),
+        None,
+    )
+    if isinstance(raw_documents, str):
+        try:
+            raw_documents = json.loads(raw_documents)
+        except json.JSONDecodeError:
+            # Leave malformed values to the settings source's normal parser error.
+            return
+    if isinstance(raw_documents, dict):
+        _reject_legacy_document_guardrails({"documents": raw_documents})
+
+
+class _GuardrailCheckingSettingsSource(PydanticBaseSettingsSource):
+    """Check an individual source before pydantic-settings merges source values."""
+
+    def __init__(self, source: PydanticBaseSettingsSource):
+        super().__init__(source.settings_cls)
+        self.source = source
+        # Preserve source names in pydantic-settings' source-state bookkeeping.
+        self.__name__ = type(source).__name__
+
+    def get_field_value(
+        self, field: FieldInfo, field_name: str
+    ) -> tuple[Any, str, bool]:
+        return self.source.get_field_value(field, field_name)
+
+    def __call__(self) -> dict[str, Any]:
+        self.source._set_current_state(self.current_state)
+        self.source._set_settings_sources_data(self.settings_sources_data)
+        _reject_raw_environment_guardrails(self.source)
+        source_data = self.source()
+        _reject_legacy_document_guardrails(source_data)
+        return source_data
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MUCGPT_CORE_",
@@ -883,6 +964,11 @@ class Settings(BaseSettings):
     fallback_reasoning_effort: ReasoningEffort | None = "low"
     memory_service_url: str = ""
     prompts: PromptPoolConfig = Field(default_factory=PromptPoolConfig)
+    # Central guardrail definitions, keyed by stable IDs referenced from
+    # attachment points such as documents.guardrails.
+    guardrails: dict[str, SensitiveContentGuardrailConfig] = Field(
+        default_factory=lambda: {"sensitive_content": SensitiveContentGuardrailConfig()}
+    )
 
     # Parsing
     parser_backend: ParserBackendType = ParserBackendType.NONE
@@ -1000,6 +1086,31 @@ class Settings(BaseSettings):
                 )
         return settings
 
+    @model_validator(mode="after")
+    @staticmethod
+    def validate_document_guardrails(settings: "Settings") -> "Settings":
+        """Ensure document attachment IDs resolve to centrally defined guardrails."""
+        for guardrail_id in settings.guardrails:
+            if not _GUARDRAIL_ID.fullmatch(guardrail_id):
+                raise ValueError(
+                    f"Invalid guardrail ID {guardrail_id!r}: use a lowercase "
+                    "snake_case ID such as 'sensitive_content'."
+                )
+        unresolved = sorted(
+            set(settings.documents.guardrails) - set(settings.guardrails)
+        )
+        if unresolved:
+            raise ValueError(
+                "documents.guardrails references undefined guardrail ID(s): "
+                f"{', '.join(unresolved)}. Define them in the top-level guardrails section."
+            )
+        if len(settings.documents.guardrails) > 1:
+            raise ValueError(
+                "Only one document guardrail is currently supported; configure one "
+                "ID under documents.guardrails."
+            )
+        return settings
+
     @field_validator("allowed_link_domains", mode="before")
     @classmethod
     def normalize_allowed_link_domains(cls, value):
@@ -1048,10 +1159,28 @@ class Settings(BaseSettings):
         sources: tuple[PydanticBaseSettingsSource, ...],
         init_kwargs: dict[str, Any],
     ) -> dict[str, Any]:
-        if "SSO" in init_kwargs or any(
-            isinstance(s, YamlConfigSettingsSource) and "SSO" in s.yaml_data
-            for s in sources
-        ):
+        for source in sources:
+            yaml_source = (
+                source.source
+                if isinstance(source, _GuardrailCheckingSettingsSource)
+                else source
+            )
+            if isinstance(yaml_source, YamlConfigSettingsSource):
+                _reject_legacy_document_guardrails(yaml_source.yaml_data)
+        has_legacy_yaml_sso = False
+        for source in sources:
+            yaml_source = (
+                source.source
+                if isinstance(source, _GuardrailCheckingSettingsSource)
+                else source
+            )
+            if (
+                isinstance(yaml_source, YamlConfigSettingsSource)
+                and "SSO" in yaml_source.yaml_data
+            ):
+                has_legacy_yaml_sso = True
+                break
+        if "SSO" in init_kwargs or has_legacy_yaml_sso:
             return {"SSO": {}}
         return super()._settings_build_values(sources, init_kwargs)
 
@@ -1065,12 +1194,21 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         """Prioritizes init values, then env vars, then the YAML file, then .env."""
-        return (
-            init_settings,
-            env_settings,
+        yaml_sources = (
             YamlConfigSettingsSource(settings_cls),
             YamlConfigSettingsSource(settings_cls, yaml_file="shared-config.yaml"),
+        )
+        sources = (
+            init_settings,
+            env_settings,
+            *yaml_sources,
             dotenv_settings,
+        )
+        return tuple(
+            source
+            if isinstance(source, YamlConfigSettingsSource)
+            else _GuardrailCheckingSettingsSource(source)
+            for source in sources
         )
 
     @field_validator("providers", mode="before")

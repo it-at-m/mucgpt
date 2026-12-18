@@ -1,8 +1,20 @@
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { APIResponse, test as base, expect, type Locator, type Page } from "@playwright/test";
 
 const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? "http://localhost:9000";
 
-const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument hoch";
+export const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument hoch";
+
+/** a completed chat turn can take longer than the fast-fail 10s either under parallel stack load */
+export const TURN_TIMEOUT = 30_000;
+
+/**
+ * Waits for the active run to end: the composer stays disabled while loading
+ * or streaming. Tests that navigate or reload right after a reply text must
+ * wait for this, otherwise the aborted stream deletes the conversation.
+ */
+export async function waitForTurnComplete(page: Page): Promise<void> {
+  await expect(page.getByPlaceholder(COMPOSER_PLACEHOLDER)).toBeEnabled({ timeout: TURN_TIMEOUT });
+}
 
 type SendTarget = Page | Locator;
 
@@ -13,13 +25,16 @@ function resolveComposer(target: SendTarget): Locator {
 }
 
 type MockStep = { text?: string; toolCall?: { name: string; args: object } };
-type MockAnswer = string | { reply?: string; toolCall?: { name: string; args: object } };
+type MockAnswer =
+  | string
+  | { reply?: string; toolCall?: { name: string; args: object }; toolCalls?: Array<{ name: string; args: object }> };
 
 type StructuredDecision = { decision: "new_title" | "keep_title"; title: string | null };
 
 function toSteps(answer: MockAnswer): MockStep[] {
   if (typeof answer === "string") return [{ text: answer }];
   const steps: MockStep[] = [];
+  for (const toolCall of answer.toolCalls ?? []) steps.push({ toolCall });
   if (answer.toolCall) steps.push({ toolCall: answer.toolCall });
   steps.push({ text: answer.reply ?? "" });
   return steps;
@@ -46,8 +61,9 @@ function buildTitle(shortId: string, title: string): StructuredDecision {
  * no registration; chat titles are keyed to the chat turn's token via
  * expectChatTurn or expectChatTitle.
  */
-class FakeLLM {
+export class FakeLLM {
   readonly #tokens = new Map<string, string>();
+  readonly #registeredTokens = new Set<string>();
 
   async #register(body: object): Promise<void> {
     const response = await fetch(`${FAKE_LLM_URL}/admin/scenarios`, {
@@ -56,6 +72,7 @@ class FakeLLM {
       body: JSON.stringify(body),
     });
     expect(response.ok, `fake-llm scenario registration failed: ${response.status}`).toBe(true);
+    if ("token" in body && typeof body.token === "string") this.#registeredTokens.add(body.token);
   }
 
   async expectReply(question: string, answer: MockAnswer): Promise<void> {
@@ -124,22 +141,183 @@ class FakeLLM {
     const token = this.#tokens.get(question);
     if (!token) throw new Error(`no answer registered for question: ${question}`);
     const composer = resolveComposer(target);
+    const page = "goto" in target ? target : target.page();
     // The token goes first: the title prompt truncates the question after
     // 2000 characters and would cut a trailing token off a long question.
-    await composer.fill(`(mock: ${token}) ${question}`);
-    await composer.press("Enter");
+    const text = `(mock: ${token}) ${question}`;
+    // The chat input component remounts while a settling page loads its
+    // settings; a fill racing that remount is silently lost and Enter would
+    // submit an empty composer. Retry the fill+Enter only while the submit has
+    // not been accepted: once a run streams, the chat input is disabled until
+    // first content arrives (tool-only starts have no user echo at all), so a
+    // late echo must be awaited - never resubmitted, the mock would replay its
+    // last step as a second turn. The echo matches on the embedded token
+    // instead of the full text: markdown messages (images, links) are
+    // serialized across rendered elements, so no single element carries the
+    // whole string.
+    const echo = page.getByText(`(mock: ${token})`).first();
+    // a streaming run disables the chat input; a lost fill never does
+    const disabledComposer = page.locator(`textarea[placeholder="${COMPOSER_PLACEHOLDER}"][disabled]`).first();
+
+    type Acceptance = "echo" | "racing" | "none";
+    const acceptanceAfterSend = async (): Promise<Acceptance> => {
+      // one combined race: the run accepted the submit either via the user
+      // echo or by disabling the composer while it streams
+      const [echoVisible, composerDisabled] = await Promise.all([
+        echo.waitFor({ state: "visible", timeout: 3_000 }).then(
+          () => true,
+          () => false
+        ),
+        disabledComposer.waitFor({ state: "visible", timeout: 3_000 }).then(
+          () => true,
+          () => false
+        )
+      ]);
+      if (echoVisible) return "echo";
+      return composerDisabled ? "racing" : "none";
+    };
+
+    let lastError: unknown = new Error(`no send attempt succeeded for: ${question}`);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let accepted = false;
+      try {
+        await composer.fill(text);
+        await expect(composer).toHaveValue(text, { timeout: 2_000 });
+        await composer.press("Enter");
+        const acceptance = await acceptanceAfterSend();
+        if (acceptance === "echo") return;
+        if (acceptance === "racing") {
+          // the composer-disabled result already accepted the turn: flag it
+          // before the risky late wait so no retry can resubmit afterwards
+          accepted = true;
+          await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
+          return;
+        }
+        // no acceptance signal at all: not submitted yet
+        lastError = new Error(`no echo or disabled composer for: ${question}`);
+      } catch (error) {
+        // once the run accepted the submit, a late timeout must fail the test,
+        // never retry: the mock would replay its last step as a second turn
+        if (accepted) throw new Error(`chat turn accepted, but its content never appeared: ${error instanceof Error ? error.message : error}`);
+        lastError = error;
+        // a lost submit leaves the composer enabled and empty
+        const value = await composer.inputValue().catch(() => null);
+        if (value === text) {
+          // the submit path is still settling (Enter raced the remount):
+          // keep waiting for acceptance with the long timeout, no resubmit
+          accepted = true;
+          await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
+          return;
+        }
+      }
+    }
+    throw new Error(`chat composer did not accept the message after 3 attempts: ${lastError}`);
   }
 
   async ask(target: SendTarget, question: string, answer: MockAnswer): Promise<void> {
     await this.expectReply(question, answer);
     await this.send(target, question);
   }
+
+  /** Removes this test's scenario registrations so long mock sessions stay lean. */
+  async discardScenarios(): Promise<void> {
+    await Promise.all(
+      [...this.#registeredTokens].map(token => {
+        const response = fetch(`${FAKE_LLM_URL}/admin/scenarios/${token}`, { method: "DELETE" })
+          .then(async response => {
+            if (!response.ok && response.status !== 404) {
+              console.warn(`[chat-cleanup] failed to delete fake-llm scenario ${token.slice(0, 8)}: ${response.status}`);
+            }
+          })
+          .catch(error => {
+            console.warn(`[chat-cleanup] failed to delete fake-llm scenario ${token.slice(0, 8)}: ${error instanceof Error ? error.message : error}`);
+          });
+        return response;
+      })
+    );
+  }
 }
 
-export const test = base.extend<{ llm: FakeLLM }>({
+const CONVERSATION_ID_URL = /\/v1\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$)/g;
+
+/**
+ * Deletes each conversation this test drove (its own page's requests all carry
+ * only its own chats) plus the fake-llm scenarios registered by its turns, so
+ * repeated runs start from a flat chat list. Cleanup failures are warnings:
+ * a leak dirties the disposable E2E database but must not turn a green test red.
+ */
+export const test = base.extend<{ llm: FakeLLM; chatCleanup: void }>({
   llm: async ({}, use) => {
     await use(new FakeLLM());
   },
+  chatCleanup: [
+    async ({ page, llm }, use) => {
+      const conversationIds = new Set<string>();
+      const captureUrl = (url: string) => {
+        for (const match of url.matchAll(CONVERSATION_ID_URL)) conversationIds.add(match[1]);
+      };
+      const captureBody = (request: { url(): string; postData(): string | null }) => {
+        const url = request.url();
+        // the AG-UI turn request carries the backend conversation id as
+        // threadId: the row is committed before streaming ends, so even a
+        // test that dies mid-first-turn leaves its id here for the cleanup
+        if (url.includes("/v1/chat/v2/completions")) {
+          try {
+            const threadId = (JSON.parse(request.postData() ?? "{}") as { threadId?: string }).threadId;
+            if (threadId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(threadId)) {
+              conversationIds.add(threadId);
+            }
+          } catch {
+            // a capture miss is covered by the URL listeners
+          }
+        }
+        if (url.includes("/generations/chat-title")) {
+          try {
+            const conversationId = (JSON.parse(request.postData() ?? "{}") as { conversation_id?: string }).conversation_id;
+            if (conversationId) conversationIds.add(conversationId);
+          } catch {
+            // a capture miss is covered by the URL listeners
+          }
+        }
+      };
+      const onRequest = (request: { url(): string; postData(): string | null }) => {
+        captureUrl(request.url());
+        captureBody(request);
+      };
+      page.on("request", onRequest);
+      page.on("requestfailed", onRequest);
+      await use();
+      page.off("request", onRequest);
+      page.off("requestfailed", onRequest);
+      // a scenario-cleanup failure must not skip the conversation cleanup
+      await llm.discardScenarios().catch(error => {
+        console.warn(`[chat-cleanup] scenario cleanup failed: ${error instanceof Error ? error.message : error}`);
+      });
+      // state-changing gateway requests need the CSRF token from the XSRF-TOKEN
+      // cookie (the frontend adds it in fetch-utils); page.request does not
+      const xsrfToken = (await page.context().cookies()).find(cookie => cookie.name === "XSRF-TOKEN")?.value;
+      for (const conversationId of conversationIds) {
+        let deleted = false;
+        for (let attempt = 0; attempt < 3 && !deleted; attempt++) {
+          let response: APIResponse;
+          try {
+            response = await page.request.delete(`/api/backend/v1/conversations/${conversationId}`, {
+              headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
+            });
+          } catch (error) {
+            console.warn(`[chat-cleanup] conversation ${conversationId}: delete error ${error instanceof Error ? error.message : error}`);
+            continue;
+          }
+          if (response.ok() || response.status() === 404) {
+            deleted = true;
+          } else {
+            console.warn(`[chat-cleanup] conversation ${conversationId}: delete ${response.status()}`);
+          }
+        }
+      }
+    },
+    { auto: true }
+  ],
 });
 
 export { expect };

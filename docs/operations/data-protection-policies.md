@@ -9,7 +9,7 @@ core service. The same levels are exposed to clients through `GET /config` and
 are the basis for handling documents, chats, MCP sources and assistants.
 
 This page documents the configuration. For the product model behind it, see
-[Privacy by design](/privacy-by-design).
+[Privacy by design](../product/privacy-by-design.md).
 
 ## Configuration
 

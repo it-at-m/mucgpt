@@ -161,6 +161,16 @@ db:
   # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
   statement_timeout: 60.0
 
+# Central guardrail definitions. Documents attach a configured guardrail by ID.
+# Sensitive-content findings store categories and counts only, never matched values.
+guardrails:
+  sensitive_content:
+    enabled: true
+    # Own organisation's addresses appear in nearly every letter; ignore them.
+    ignored_email_domains: []
+    # e.g. ["phone"] to stop flagging phone numbers in letterheads.
+    disabled_categories: []
+
 # Document-library ingestion bounds (MUCGPT_CORE_DOCUMENTS__MAX_UPLOAD_BYTES, etc.).
 # Accepted extracted text is retained verbatim; original binaries are not stored.
 documents:
@@ -183,16 +193,8 @@ documents:
   recovery_interval_seconds: 300.0
   recovery_stale_after_seconds: 900.0
   recovery_batch_size: 50
-  guardrails:
-    # Detect personal data and secrets in extracted text. Flagged documents show
-    # a warning and must be confirmed once before their text is stored. Findings
-    # store categories and counts only, never the matched values.
-    sensitive_content:
-      enabled: true
-      # Own organisation's addresses appear in nearly every letter; ignore them.
-      ignored_email_domains: []
-      # e.g. ["phone"] to stop flagging phone numbers in letterheads.
-      disabled_categories: []
+  # Activate central guardrails by ID; [] disables document scanning.
+  guardrails: [sensitive_content]
 
 # Compliance cache settings
 # If enabled, compliance check results are cached in Redis and can be verified by the assistant service.

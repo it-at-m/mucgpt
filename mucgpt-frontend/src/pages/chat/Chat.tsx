@@ -239,7 +239,6 @@ const Chat = () => {
                     dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
                     dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
                     dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-                    resetInputState();
                     setChatDocuments(selection);
                     lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
 
@@ -257,7 +256,7 @@ const Chat = () => {
                 return false;
             }
         },
-        [storageService, scrollToBottom, resetInputState, showWarning, t, cancelToolApproval]
+        [storageService, scrollToBottom, showWarning, t, cancelToolApproval]
     );
 
     // Clear chat state
@@ -712,8 +711,11 @@ const Chat = () => {
         const { chatIdFromUrl, newChatRequested, newChatToken, questionFromUrl } = getNavigationParams();
 
         if (chatIdFromUrl && chatIdFromUrl !== activeChatRef.current) {
+            // Switching chats discards the unsent question; a reload keeps it (see the initial load).
             void loadChat(chatIdFromUrl).then(async loaded => {
-                if (!loaded) {
+                if (loaded) {
+                    setQuestion("");
+                } else {
                     clearNavigationQueryParams();
                     resetInputState();
                     clearChat();

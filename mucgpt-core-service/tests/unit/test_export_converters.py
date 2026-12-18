@@ -596,6 +596,28 @@ def test_pdf_conversion_with_weasyprint() -> None:
 @pytest.mark.skipif(
     not _weasyprint_available(), reason="weasyprint system libs not available"
 )
+def test_pdf_page_is_a4_with_2cm_margins() -> None:
+    from weasyprint import CSS, HTML
+
+    from export.pdf_converter import _BASE_CSS
+
+    (page,) = HTML(string="<p>x</p>").render(stylesheets=[CSS(string=_BASE_CSS)]).pages
+    assert page.width == approx(210 / 25.4 * 96)
+    assert page.height == approx(297 / 25.4 * 96)
+    box = page._page_box
+    for margin in (
+        box.margin_left,
+        box.margin_right,
+        box.margin_top,
+        box.margin_bottom,
+    ):
+        assert margin == approx(2 / 2.54 * 96)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not _weasyprint_available(), reason="weasyprint system libs not available"
+)
 def test_pdf_images_fit_the_page_or_keep_their_size() -> None:
     """Oversized images scale down to the page content width with the aspect
     ratio kept (one page instead of overflowing), while smaller images render
@@ -754,6 +776,22 @@ def test_docx_clamps_oversized_picture_widths() -> None:
     usable = section.page_width - section.left_margin - section.right_margin
     for shape in document.inline_shapes:
         assert shape.width <= usable
+
+
+@pytest.mark.unit
+def test_docx_page_is_a4_with_2cm_margins() -> None:
+    document = _load_docx(convert_docx(HTML_DOC))
+    section = document.sections[0]
+    # python-docx stores page geometry in twips, so mm values round slightly
+    assert section.page_width.mm == approx(210, abs=0.05)
+    assert section.page_height.mm == approx(297, abs=0.05)
+    for margin in (
+        section.left_margin,
+        section.right_margin,
+        section.top_margin,
+        section.bottom_margin,
+    ):
+        assert margin.mm == approx(20, abs=0.05)
 
 
 @pytest.mark.unit

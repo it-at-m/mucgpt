@@ -151,16 +151,8 @@ Snapshot, der sie interpretiert, noch aktuell ist.
 
 Für jeden aktuellen Fund kann die besitzende Person entscheiden, ihn beizubehalten oder aus dem extrahierten Text zu schwärzen. Nach einer Schwärzung wird erneut gescannt und eine neue Bestätigung verlangt. Erst der geprüfte und bestätigte Text wird für Chats verfügbar. Beim Abbrechen eines neuen Uploads wird das ausstehende Dokument gelöscht; beim Abbrechen einer erneuten Prüfung wird die zuvor veröffentlichte Fassung wiederhergestellt. Bei einem Fehler des Scanners liefert der Service HTTP 503 zurück; die aktuelle Fassung kann nicht veröffentlicht werden. Führen Sie die Core-Datenbankmigrationen aus, bevor Sie Service und Frontend ausrollen.
 
-Konfigurieren Sie den dokumentlokalen Guardrail unter `documents.guardrails.sensitive_content`:
-
-```yaml
-documents:
-    guardrails:
-        sensitive_content:
-            enabled: true # scannt Uploads für die Prüfung
-            ignored_email_domains: ["muenchen.de"]
-            disabled_categories: [] # e.g. ["phone"]
-```
+Konfiguration des Scans und seiner Zuordnung zu Dokumenten finden Sie auf der
+eigenen Seite [Guardrails](./guardrails.md#konfiguration).
 
 Dokumente, die hochgeladen wurden, bevor der Scan existierte oder während er deaktiviert war, werden nicht markiert.
 

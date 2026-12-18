@@ -22,6 +22,7 @@ from langgraph.store.postgres import AsyncPostgresStore
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
+from api.exception import ChatDocumentUnavailableError
 from config.settings import Settings, get_settings
 from core.document_backend import DocumentBackend
 from core.logtools import getLogger
@@ -387,7 +388,7 @@ async def get_documents_for_agent(
     except InvalidDocumentSelectionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DocumentUnavailableError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise ChatDocumentUnavailableError(str(exc)) from exc
 
 
 def create_backend(

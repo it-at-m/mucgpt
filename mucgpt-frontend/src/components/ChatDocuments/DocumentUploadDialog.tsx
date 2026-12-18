@@ -251,7 +251,8 @@ export const DocumentUploadDialog = ({
     const isLevelBlocked = (dimension: ClassificationDimension, level: ClassificationLevel) =>
         disallowUnsupported ? !level.supported : isBlockedSourceLevel(config, dimension, level);
 
-    const isCompactPersonalData = dimensions.length === 2 && levelsFor("personal_data").length === 2;
+    const personalDataOptions = levelsFor("personal_data");
+    const isCompactPersonalData = dimensions.length === 2 && personalDataOptions.length === 2 && personalDataOptions.every(level => level.title.length <= 28);
     const helpLink = resolveHelpLink(config, dimensions);
     const isMulti = total > 1;
     const hasMore = step < total;

@@ -1,15 +1,39 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
-import type { DocumentReviewSnapshot } from "../api/models";
+
+import type { AdminMCPSourceListResponse, DocumentReviewSnapshot } from "../api/models";
 import {
     cancelMockDocumentReview,
     confirmMockDocumentReview,
+    getAdminMcpSourcesMock,
     saveMockDocumentReviewText,
     startMockDocumentReview,
     submitMockDocumentReview,
+    updateAdminMcpSourceToolsMock,
     handlers,
     uploadDocumentHandler
 } from "./handlers";
+import { resetMockMcpToolPolicies } from "./data/mcp-tool-policy-store";
+
+const mockStorage = new Map<string, string>();
+
+beforeEach(() => {
+    mockStorage.clear();
+    vi.stubGlobal("location", new URL(`${apiOrigin}/`));
+    vi.stubGlobal("window", {
+        localStorage: {
+            getItem: (key: string) => mockStorage.get(key) ?? null,
+            setItem: (key: string, value: string) => mockStorage.set(key, value),
+            removeItem: (key: string) => mockStorage.delete(key)
+        } as unknown as Storage
+    });
+});
+
+afterEach(() => {
+    server.resetHandlers();
+    resetMockMcpToolPolicies();
+    vi.unstubAllGlobals();
+});
 
 const server = setupServer(...handlers);
 const apiOrigin = "http://localhost";
@@ -22,20 +46,101 @@ const postJson = (path: string, body: Record<string, unknown>) =>
     });
 
 beforeAll(() => {
-    vi.stubGlobal("location", new URL(`${apiOrigin}/`));
     server.listen();
 });
-afterEach(() => server.resetHandlers());
-afterAll(() => {
-    server.close();
-    vi.unstubAllGlobals();
-});
+afterAll(() => server.close());
 
 function deferredJsonRequest<T>() {
     let resolve!: (value: T) => void;
     const json = new Promise<T>(done => (resolve = done));
     return { request: { json: () => json } as unknown as Request, resolve };
 }
+
+it("returns MCP inventory with absent policy, deployment restriction, empty and unavailable states", async () => {
+    const response = getAdminMcpSourcesMock();
+    const body = (await response.json()) as AdminMCPSourceListResponse;
+    const knowledge = body.sources.find(source => source.id === "knowledge")!;
+    const records = body.sources.find(source => source.id === "records")!;
+    const unavailable = body.sources.find(source => source.id === "unavailable")!;
+
+    expect(knowledge).toMatchObject({ admin_policy_configured: false, admin_allowed_tools: null });
+    expect(records).toMatchObject({
+        admin_policy_configured: true,
+        admin_allowed_tools: ["records_export", "records_read", "records_retired"],
+        missing_admin_allowed_tools: ["records_retired"]
+    });
+    expect(records.tools.find(tool => tool.name === "records_export")).toMatchObject({
+        deployment_permitted: false,
+        permitted: false
+    });
+    expect(unavailable).toMatchObject({ discovery_status: "unavailable", admin_policy_configured: true, admin_allowed_tools: [] });
+});
+
+it("persists whole MCP selections, including empty policy, across inventory reloads", async () => {
+    const put = await updateAdminMcpSourceToolsMock(
+        new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ allowed_tools: ["knowledge_read", "knowledge_search", "knowledge_read"] })
+        }),
+        "knowledge"
+    );
+    expect(put.status).toBe(204);
+
+    const afterPut = (await getAdminMcpSourcesMock().json()) as AdminMCPSourceListResponse;
+    expect(afterPut.sources.find(source => source.id === "knowledge")).toMatchObject({
+        admin_policy_configured: true,
+        admin_allowed_tools: ["knowledge_read", "knowledge_search"]
+    });
+    const savedTimestamp = afterPut.sources.find(source => source.id === "knowledge")?.policy_updated_at;
+
+    const repeatedPut = await updateAdminMcpSourceToolsMock(
+        new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ allowed_tools: ["knowledge_search", "knowledge_read", "knowledge_search"] })
+        }),
+        "knowledge"
+    );
+    expect(repeatedPut.status).toBe(204);
+    const unchanged = (await getAdminMcpSourcesMock().json()) as AdminMCPSourceListResponse;
+    expect(unchanged.sources.find(source => source.id === "knowledge")?.policy_updated_at).toBe(savedTimestamp);
+
+    const emptyPut = await updateAdminMcpSourceToolsMock(
+        new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ allowed_tools: [] })
+        }),
+        "knowledge"
+    );
+    expect(emptyPut.status).toBe(204);
+
+    const reloaded = (await getAdminMcpSourcesMock().json()) as AdminMCPSourceListResponse;
+    expect(reloaded.sources.find(source => source.id === "knowledge")).toMatchObject({ admin_policy_configured: true, admin_allowed_tools: [] });
+});
+
+it("rejects malformed policy values and unknown configured sources", async () => {
+    const invalid = await updateAdminMcpSourceToolsMock(
+        new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ allowed_tools: [" padded "] })
+        }),
+        "knowledge"
+    );
+    const missing = await updateAdminMcpSourceToolsMock(
+        new Request("http://mucgpt.test", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ allowed_tools: [] })
+        }),
+        "unknown"
+    );
+
+    expect(invalid.status).toBe(422);
+    expect(missing.status).toBe(404);
+});
 
 it("rejects uploads whose original level is missing or not allowed", async () => {
     const cases = [

@@ -1,6 +1,8 @@
 import { getConfig, getHeaders, handleApiRequest, handleRedirect, postConfig, postFormDataConfig, putConfig } from "./fetch-utils";
 import {
     ApplicationConfig,
+    AdminMCPSourceListResponse,
+    AdminMCPToolPolicyRequest,
     AssistantDraftRequest,
     AssistantDraftResponse,
     ChatTitleResponse,
@@ -107,6 +109,22 @@ export class MucgptAgUiAgent extends HttpAgent {
 export async function getTools(lang?: string): Promise<ToolListResponse> {
     const url = lang ? `${API_BASE}v1/tools?lang=${encodeURIComponent(lang)}` : `${API_BASE}v1/tools`;
     return handleApiRequest(() => fetch(url, getConfig()), "Failed to get tools");
+}
+
+/** Lists configured MCP sources and their administrator-visible tool inventory. */
+export function getAdminMcpSourcesApi(): Promise<AdminMCPSourceListResponse> {
+    return handleApiRequest(() => fetch(API_BASE + "v1/admin/mcp/sources", getConfig()), "Failed to get MCP tool inventory");
+}
+
+/** Replaces a source's complete administrative MCP tool allowlist. */
+export async function updateAdminMcpSourceToolsApi(sourceId: string, policy: AdminMCPToolPolicyRequest): Promise<void> {
+    const response = await fetch(API_BASE + `v1/admin/mcp/sources/${encodeURIComponent(sourceId)}/tools`, putConfig({ allowed_tools: policy.allowed_tools }));
+    handleRedirect(response);
+    if (response.status === 204) return;
+
+    // Keep this endpoint-specific: the generic JSON request handler requires a
+    // response body, while this endpoint's successful contract is HTTP 204.
+    await handleApiRequest<unknown>(() => Promise.resolve(response), "Failed to update MCP tool policy");
 }
 
 export async function configApi(): Promise<ApplicationConfig> {

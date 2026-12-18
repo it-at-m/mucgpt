@@ -8,7 +8,10 @@ from mcp.types import Tool as MCPTool
 
 from agent.tools import tool_metadata
 from agent.tools.mcp import CachedMCPTool, McpLoader
+from backend import api_app
 from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
+from core.auth import authenticate_user
+from core.auth_models import AuthenticationResult
 
 headers = {
     "Authorization": "Bearer dummy_access_token",
@@ -115,3 +118,163 @@ def test_tools_list_obeys_source_allowlist_on_cached_tools(
         tool["id"] for tool in response.json()["tools"] if tool["mcp_source"]
     }
     assert mcp_tool_ids == {"permitted"}
+
+
+@pytest.mark.integration
+def test_admin_mcp_inventory_requires_admin(test_client: TestClient) -> None:
+    response = test_client.get("/v1/admin/mcp/sources", headers=headers)
+
+    assert response.status_code == 403
+
+
+@pytest.mark.integration
+def test_admin_mcp_inventory_requires_authentication(test_client: TestClient) -> None:
+    api_app.dependency_overrides.pop(authenticate_user)
+
+    response = test_client.get("/v1/admin/mcp/sources")
+
+    assert response.status_code == 422
+
+
+@pytest.mark.integration
+def test_admin_mcp_inventory_includes_disallowed_tools(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token",
+        user_id="admin-user",
+        department="IT",
+        roles=["mucgpt-admin"],
+        is_admin=True,
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(
+        url="http://mcp.example/sse",
+        transport=MCPTransport.SSE,
+        allowed_tools=["permitted", "missing"],
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "_mcp_settings",
+        MCPConfig(sources={"documents": source}),
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "load_admin_raw_tools",
+        AsyncMock(
+            return_value={
+                "documents": [
+                    CachedMCPTool(
+                        tool=MCPTool(
+                            name="permitted",
+                            description="Allowed description",
+                            input_schema={"type": "object"},
+                        ),
+                        server_info={"name": "Documents MCP"},
+                    ),
+                    CachedMCPTool(
+                        tool=MCPTool(
+                            name="disabled",
+                            description="Excluded description",
+                            input_schema={"type": "object"},
+                        ),
+                        server_info={"name": "Documents MCP"},
+                    ),
+                ]
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "load_mcp_tools",
+        AsyncMock(
+            return_value=[
+                SimpleNamespace(
+                    name="permitted",
+                    description="Allowed description",
+                    metadata={"mcp_source": "documents"},
+                )
+            ]
+        ),
+    )
+
+    response = test_client.get("/v1/admin/mcp/sources", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "sources": [
+            {
+                "id": "documents",
+                "display_name": "Documents MCP",
+                "discovery_status": "available",
+                "allowlist_configured": True,
+                "tools": [
+                    {
+                        "name": "permitted",
+                        "description": "Allowed description",
+                        "permitted": True,
+                    },
+                    {
+                        "name": "disabled",
+                        "description": "Excluded description",
+                        "permitted": False,
+                    },
+                ],
+                "missing_allowed_tools": ["missing"],
+            }
+        ]
+    }
+
+    user_response = test_client.get("/v1/tools", headers=headers)
+    assert user_response.status_code == 200
+    assert "disabled" not in {tool["id"] for tool in user_response.json()["tools"]}
+
+
+@pytest.mark.integration
+def test_admin_mcp_inventory_distinguishes_empty_from_unavailable(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token",
+        user_id="admin-user",
+        department="IT",
+        is_admin=True,
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(
+        url="http://mcp.example/sse",
+        transport=MCPTransport.SSE,
+        allowed_tools=["not-discovered"],
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "_mcp_settings",
+        MCPConfig(sources={"empty": source, "unavailable": source}),
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "load_admin_raw_tools",
+        AsyncMock(return_value={"empty": []}),
+    )
+
+    response = test_client.get("/v1/admin/mcp/sources", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["sources"] == [
+        {
+            "id": "empty",
+            "display_name": None,
+            "discovery_status": "available",
+            "allowlist_configured": True,
+            "tools": [],
+            "missing_allowed_tools": ["not-discovered"],
+        },
+        {
+            "id": "unavailable",
+            "display_name": None,
+            "discovery_status": "unavailable",
+            "allowlist_configured": True,
+            "tools": [],
+            "missing_allowed_tools": None,
+        },
+    ]

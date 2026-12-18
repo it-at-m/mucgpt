@@ -3,14 +3,14 @@
         "input": "architecture.excalidraw",
         "output": "architecture.png",
         "dark": false,
-        "sourceSha256": "bac06ac0e2bef6737effed7f1dd1730be4403d6300ae6d484b7a8fff77ea966c",
+        "sourceSha256": "0f8ff17ee769f7d1de95c891c6595f9546a7f8105c97200bb754af26ca133edf",
         "imageSha256": "61f9346711a97b50379a57e318b31d40881326e57fff7abeb3c3ce8a30d2f1ae"
     },
     {
         "input": "architecture.excalidraw",
         "output": "architecture-dark.png",
         "dark": true,
-        "sourceSha256": "bac06ac0e2bef6737effed7f1dd1730be4403d6300ae6d484b7a8fff77ea966c",
+        "sourceSha256": "0f8ff17ee769f7d1de95c891c6595f9546a7f8105c97200bb754af26ca133edf",
         "imageSha256": "b132cf3fcff39ec9df049238bedb2dc39f033310392abe5dc227b5d9b143aed4"
     },
     {

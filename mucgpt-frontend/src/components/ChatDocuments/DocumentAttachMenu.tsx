@@ -38,9 +38,13 @@ const useStyles = makeStyles({
     documentContent: {
         minWidth: 0
     },
+    // Long configured level titles must not squeeze the filename away.
     secondaryContent: {
-        whiteSpace: "nowrap",
-        flexShrink: 0
+        maxWidth: "40%",
+        minWidth: 0,
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap"
     },
     // The plus glyph spans 15px of its 20px box while the neighbouring action icons span 16px, so it looks smaller next to them.
     triggerIcon: {
@@ -181,7 +185,9 @@ export const DocumentAttachMenu = ({ documents: attachedDocuments, onToggleDocum
                                                 disabled={(document.status !== "ready" || !attachable) && !attachedIds.includes(document.id)}
                                                 content={{ className: classes.documentContent }}
                                                 secondaryContent={
-                                                    confidentialityLabel ? { children: confidentialityLabel, className: classes.secondaryContent } : undefined
+                                                    confidentialityLabel
+                                                        ? { children: confidentialityLabel, className: classes.secondaryContent, title: confidentialityLabel }
+                                                        : undefined
                                                 }
                                                 subText={subText ? { children: subText, className: classes.subText, title: subText } : undefined}
                                             >

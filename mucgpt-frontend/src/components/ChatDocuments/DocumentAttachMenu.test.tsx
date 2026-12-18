@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { listDocumentsApi } from "../../api/documents-client";
@@ -167,4 +167,37 @@ it("shows only the confidentiality level as compact secondary content for ready 
     expect(item).toHaveTextContent("Beispielstufe 2");
     expect(item).not.toHaveTextContent("Keine personenbezogenen");
     expect(item).not.toHaveTextContent("→");
+});
+
+it("exposes a truncated confidentiality level in full as a tooltip", async () => {
+    const longTitle = "Beispielstufe mit einem sehr langen konfigurierten Titel";
+    const config = {
+        ...DEFAULT_APP_CONFIG,
+        classifications: {
+            confidentiality: { levels: [{ id: "internal", value: 1, title: longTitle, supported: true }] },
+            personal_data: { levels: [{ id: "none", value: 0, title: "Keine", supported: true }] }
+        }
+    };
+    vi.mocked(listDocumentsApi).mockResolvedValue([
+        entry({
+            id: "long",
+            filename: "Brief.docx",
+            source_confidentiality_level_id: "internal",
+            confidentiality_level_id: "internal",
+            source_personal_data_level_id: "none",
+            personal_data_level_id: "none",
+            attachable: true
+        })
+    ]);
+
+    render(
+        <ConfigContext.Provider value={config}>
+            <DocumentAttachMenu documents={[]} onToggleDocument={vi.fn()} onUploadFiles={vi.fn()} />
+        </ConfigContext.Provider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "document_library.menu_trigger" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "document_library.select_from_library" }));
+
+    const item = await screen.findByRole("menuitemcheckbox", { name: /Brief\.docx/ });
+    expect(within(item).getByText(longTitle)).toHaveAttribute("title", longTitle);
 });

@@ -8,7 +8,11 @@ from langchain_core.tools import StructuredTool
 from mcp.types import Tool as MCPTool
 
 from agent.tools import tool_metadata
-from agent.tools.mcp import CachedMCPTool, McpLoader
+from agent.tools.mcp import (
+    CachedMCPTool,
+    McpLoader,
+    McpToolsRefreshUnavailableError,
+)
 from backend import api_app
 from config.settings import (
     MCPConfig,
@@ -709,6 +713,30 @@ def test_admin_mcp_inventory_forwards_force_reload(
 
     assert response.status_code == 200
     loader.assert_awaited_once_with(admin, force_reload=expected)
+
+
+@pytest.mark.integration
+def test_admin_mcp_refresh_lock_timeout_returns_retryable_response(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    loader = AsyncMock(
+        side_effect=McpToolsRefreshUnavailableError("admin refresh lock timeout")
+    )
+    monkeypatch.setattr(McpLoader, "load_admin_raw_tools", loader)
+
+    response = test_client.get(
+        "/v1/admin/mcp/sources?force_reload=true", headers=headers
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "MCP tool inventory refresh is temporarily unavailable; retry the request."
+    )
+    loader.assert_awaited_once_with(admin, force_reload=True)
 
 
 @pytest.mark.integration

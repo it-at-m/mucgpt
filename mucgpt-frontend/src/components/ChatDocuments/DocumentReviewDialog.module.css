@@ -108,10 +108,19 @@
     flex-shrink: 0;
 }
 
+.searchCluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
 .searchInputWrap {
-    flex: 1 1 16rem;
-    min-width: min(16rem, 100%);
-    max-width: 28rem;
+    flex: 1 1 14rem;
+    min-width: min(14rem, 100%);
+    max-width: 24rem;
 }
 
 .searchInput {
@@ -120,13 +129,16 @@
 }
 
 .searchMeta {
-    display: flex;
-    flex-wrap: wrap;
+    display: inline-flex;
     align-items: center;
-    gap: var(--spacingHorizontalS);
-    order: 3;
-    flex: 0 0 100%;
-    min-width: 0;
+    gap: var(--spacingHorizontalXS);
+    flex-shrink: 0;
+}
+
+.searchNavGroup {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXXS);
 }
 
 .searchCount {
@@ -139,7 +151,6 @@
     display: flex;
     align-items: center;
     gap: var(--spacingHorizontalXS);
-    order: 2;
     margin-inline-start: auto;
     flex-shrink: 0;
 }
@@ -282,6 +293,7 @@
     background-color: var(--colorBrandBackground2);
     border-bottom: var(--strokeWidthThick) solid var(--colorBrandStroke1);
     border-radius: 2px;
+    cursor: pointer;
 }
 
 .searchMatchActive {

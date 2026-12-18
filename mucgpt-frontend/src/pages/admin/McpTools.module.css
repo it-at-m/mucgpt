@@ -1,7 +1,13 @@
 .page {
+    box-sizing: border-box;
     height: 100%;
-    padding: var(--spacingVerticalXXL) var(--spacingHorizontalXXXL) 80px;
+    padding: var(--spacingVerticalXXL) var(--spacingHorizontalXXXL);
     overflow-y: auto;
+}
+
+.contentWrapper {
+    max-width: var(--pageContentMaxWidth);
+    margin: 0 auto;
 }
 
 .header {
@@ -9,34 +15,156 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--spacingHorizontalL);
+    margin-bottom: var(--spacingVerticalXL);
+}
+
+.header > button {
+    flex-shrink: 0;
+}
+
+.headerCopy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXXS);
+    min-width: 0;
+}
+
+.headerCopy > h1 {
+    margin: 0;
+}
+
+.headerCopy > :last-child {
+    max-width: 66ch;
+    color: var(--colorNeutralForeground2);
+}
+
+.groupField {
+    max-width: 480px;
     margin-bottom: var(--spacingVerticalL);
 }
-.content {
-    display: grid;
-    gap: var(--spacingVerticalM);
+
+.status {
+    margin-bottom: var(--spacingVerticalL);
 }
-.toolList,
-.savedList {
-    display: grid;
-    gap: var(--spacingVerticalS);
+
+.tools {
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusLarge);
+    background: var(--colorNeutralBackground1);
+    overflow: hidden;
+}
+
+.toolsHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalM);
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalL) var(--spacingVerticalXS) var(--spacingHorizontalS);
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+    background: var(--colorNeutralBackground2);
+}
+
+.secondary,
+.lastChanged {
+    color: var(--colorNeutralForeground3);
+}
+
+.lastChanged {
+    margin-top: var(--spacingVerticalM);
+}
+
+.toolList {
     margin: 0;
     padding: 0;
     list-style: none;
 }
-.savedRow {
+
+.row {
+    /* Text start of a Fluent checkbox label: 16px indicator, its margins and the label padding. */
+    --rowTextInset: calc(16px + 2 * var(--spacingHorizontalS) + var(--spacingHorizontalXS));
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+}
+
+.row + .row {
+    border-top: 1px solid var(--colorNeutralStroke2);
+}
+
+.rowMain {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--spacingVerticalXXS);
-    padding: var(--spacingVerticalM);
-    border: 1px solid var(--colorNeutralStroke2);
-    border-radius: var(--borderRadiusMedium);
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    min-height: 32px;
 }
+
+.rowName,
+.rowNameStatic {
+    flex: 1 1 20ch;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.rowNameStatic {
+    padding-left: var(--rowTextInset);
+    color: var(--colorNeutralForeground2);
+}
+
+.rowDescription {
+    max-width: 75ch;
+    padding: 0 var(--spacingHorizontalS) var(--spacingVerticalS) var(--rowTextInset);
+    color: var(--colorNeutralForeground2);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.saveBar {
+    position: sticky;
+    /* Reaches through the page's bottom padding, where list rows would otherwise show below the bar. */
+    bottom: calc(-1 * var(--spacingVerticalXXL));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingVerticalS) var(--spacingHorizontalS);
+    margin-top: var(--spacingVerticalL);
+    padding: var(--spacingVerticalM) var(--spacingHorizontalL);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusLarge);
+    background: var(--colorNeutralBackground2);
+}
+
+.saveStatus {
+    flex: 1 1 20ch;
+    color: var(--colorNeutralForeground2);
+}
+
+.saveActions {
+    display: flex;
+    gap: var(--spacingHorizontalS);
+}
+
+.dialogContent {
+    display: grid;
+    gap: var(--spacingVerticalM);
+}
+
+.dialogList {
+    margin: var(--spacingVerticalXS) 0 0;
+    padding-left: var(--spacingHorizontalXL);
+    overflow-wrap: anywhere;
+}
+
 @media (max-width: 640px) {
     .page {
-        padding: var(--spacingVerticalL) var(--spacingHorizontalM) 80px;
+        padding: var(--spacingVerticalL) var(--spacingHorizontalM) var(--spacingVerticalXXL);
     }
+
     .header {
         flex-direction: column;
+    }
+
+    .rowName,
+    .rowNameStatic {
+        flex-basis: 8ch;
     }
 }

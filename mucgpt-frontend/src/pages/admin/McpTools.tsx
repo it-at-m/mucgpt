@@ -1,12 +1,31 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Body2, Button, Checkbox, Dropdown, Field, MessageBar, MessageBarBody, Option, Spinner, Title1 } from "@fluentui/react-components";
+import {
+    Body1,
+    Caption1,
+    Checkbox,
+    Field,
+    MessageBar,
+    MessageBarActions,
+    MessageBarBody,
+    Spinner,
+    Title1,
+    useRestoreFocusTarget
+} from "@fluentui/react-components";
+import { ArrowSyncRegular } from "@fluentui/react-icons";
 import { useTranslation } from "react-i18next";
 
 import { getAdminMcpSourcesApi, updateAdminMcpSourceToolsApi } from "../../api/core-client";
 import type { AdminMCPSourceInfo, AdminMCPSourceListResponse } from "../../api/models";
 import { ApiError } from "../../api/fetch-utils";
+import { Button } from "../../ui/Button";
+import { Dropdown } from "../../ui/Dropdown";
+import { Option } from "../../ui/Option";
+import { toIntlLocale } from "../../utils/locale";
 import { UserContext } from "../layout/UserContextProvider";
+import { buildMcpToolGroups } from "./mcpToolGroups";
+import { McpToolRow } from "./McpToolRow";
+import { McpToolsSaveDialog } from "./McpToolsSaveDialog";
 import styles from "./McpTools.module.css";
 
 type Reconciliation = {
@@ -19,6 +38,8 @@ type Reconciliation = {
 const sorted = (names: string[]) => [...new Set(names)].sort();
 const sameNames = (left: string[], right: string[]) => sorted(left).join("\0") === sorted(right).join("\0");
 
+const without = (names: string[], excluded: string[]) => names.filter(name => !excluded.includes(name));
+
 const selectionFor = (source: AdminMCPSourceInfo): string[] => {
     if (source.admin_policy_configured) return sorted(source.admin_allowed_tools ?? []);
     if (source.discovery_status !== "available") return [];
@@ -26,64 +47,58 @@ const selectionFor = (source: AdminMCPSourceInfo): string[] => {
 };
 
 const McpTools = () => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const restoreFocusTarget = useRestoreFocusTarget();
     const navigate = useNavigate();
     const { isAdmin, isLoading: isLoadingUser } = useContext(UserContext);
     const [sources, setSources] = useState<AdminMCPSourceInfo[]>([]);
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [baseline, setBaseline] = useState<string[]>([]);
     const [draft, setDraft] = useState<string[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [inventoryFresh, setInventoryFresh] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [notice, setNotice] = useState<string | null>(null);
+    const [isConfirming, setIsConfirming] = useState(false);
     const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
     const submitting = useRef(false);
     const initialLoadStarted = useRef(false);
 
     const applySource = useCallback((source: AdminMCPSourceInfo | undefined) => {
         const next = source ? selectionFor(source) : [];
-        setSelectedId(source?.id ?? null);
         setBaseline(next);
         setDraft(next);
     }, []);
 
     const reconcileInventory = useCallback(
         (inventory: AdminMCPSourceListResponse, pending: Reconciliation | null) => {
+            const nextGroups = buildMcpToolGroups(inventory.sources);
+            const sameGroup = nextGroups.find(item => item.key === selectedKey);
             setSources(inventory.sources);
             if (pending) {
                 const source = inventory.sources.find(item => item.id === pending.sourceId);
-                setSelectedId(source?.id ?? pending.sourceId);
-                if (!source) {
-                    setBaseline([]);
-                    setDraft([]);
-                    setReconciliation({ ...pending, phase: "choose" });
-                    setNotice("admin.mcp_tools.source_missing");
-                    return;
-                }
-
-                const authoritative = selectionFor(source);
-                setBaseline(authoritative);
-                setDraft(authoritative);
-                const matches = source.admin_policy_configured && sameNames(source.admin_allowed_tools ?? [], pending.submitted);
+                const group = sameGroup ?? nextGroups.find(item => item.sourceId === pending.sourceId);
+                setSelectedKey(group?.key ?? null);
+                applySource(source);
+                const matches = source?.admin_policy_configured && sameNames(source.admin_allowed_tools ?? [], pending.submitted);
                 setReconciliation(matches ? null : { ...pending, phase: "choose" });
-                setNotice(matches ? null : "admin.mcp_tools.reconciled");
                 return;
             }
 
-            applySource(inventory.sources.find(item => item.id === selectedId) ?? inventory.sources[0]);
+            const group = sameGroup ?? nextGroups[0];
+            setSelectedKey(group?.key ?? null);
+            applySource(inventory.sources.find(item => item.id === group?.sourceId));
             setReconciliation(null);
         },
-        [applySource, selectedId]
+        [applySource, selectedKey]
     );
 
     const loadInventory = useCallback(
-        async (pending: Reconciliation | null) => {
+        async (pending: Reconciliation | null, forceReload = false) => {
             setIsLoading(true);
             setError(null);
             try {
-                const inventory = await getAdminMcpSourcesApi();
+                const inventory = await getAdminMcpSourcesApi(forceReload);
                 setInventoryFresh(true);
                 reconcileInventory(inventory, pending);
             } catch (loadError) {
@@ -110,36 +125,34 @@ const McpTools = () => {
         }
     }, [isAdmin, isLoadingUser, loadInventory]);
 
-    const source = sources.find(item => item.id === selectedId);
+    const groups = useMemo(() => buildMcpToolGroups(sources), [sources]);
+    const selectedGroup = groups.find(item => item.key === selectedKey);
+    const source = sources.find(item => item.id === selectedGroup?.sourceId);
     const dirty = !sameNames(draft, baseline);
     const slashSource = Boolean(source?.id.includes("/"));
     const discoveryUnavailable = source?.discovery_status === "unavailable";
     const readOnly = !source || !inventoryFresh || discoveryUnavailable || slashSource || isSaving || isLoading || reconciliation !== null;
     const canSave = Boolean(source && !readOnly && (source.admin_policy_configured ? dirty : true));
-    const message = (text: string, intent: "info" | "warning" | "error" = "info") => (
-        <MessageBar intent={intent}>
-            <MessageBarBody>{text}</MessageBarBody>
-        </MessageBar>
-    );
 
-    const updateDraft = (name: string, checked: boolean) => {
-        setDraft(current => sorted(checked ? [...current, name] : current.filter(item => item !== name)));
+    const setAllowed = (names: string[], allowed: boolean) => setDraft(current => sorted(allowed ? [...current, ...names] : without(current, names)));
+    const chooseGroup = (key: string | undefined) => {
+        const next = groups.find(item => item.key === key);
+        if (!next || reconciliation || (dirty && next.sourceId !== source?.id)) return;
+        setSelectedKey(next.key);
+        if (next.sourceId !== source?.id) {
+            applySource(sources.find(item => item.id === next.sourceId));
+        }
+        setError(null);
     };
-
-    const removeSavedName = (name: string) => setDraft(current => current.filter(item => item !== name));
-    const cancelDraft = () => {
-        setDraft(baseline);
-        setNotice(null);
-    };
+    const discardDraft = () => setDraft(baseline);
     const useServerSelection = () => {
-        cancelDraft();
+        discardDraft();
         setReconciliation(null);
     };
     const reapplySubmitted = () => {
         if (!reconciliation) return;
         setDraft(reconciliation.submitted);
         setReconciliation(null);
-        setNotice(null);
     };
 
     const save = async () => {
@@ -147,8 +160,8 @@ const McpTools = () => {
         const submitted = sorted(draft);
         submitting.current = true;
         setIsSaving(true);
+        setIsConfirming(false);
         setError(null);
-        setNotice(null);
         try {
             await updateAdminMcpSourceToolsApi(source.id, { allowed_tools: submitted });
         } catch (saveError) {
@@ -182,158 +195,203 @@ const McpTools = () => {
         }
     };
 
-    if (isLoadingUser) return <Spinner label={t("common.loading")} />;
-    if (!isAdmin) return <div className={styles.page}>{message(t("common.errors.unauthorized_title"), "error")}</div>;
+    const statusBar = (text: string, intent: "info" | "warning" | "error" = "info", actions?: ReactNode) => (
+        <MessageBar className={styles.status} intent={intent} layout="multiline">
+            <MessageBarBody>{text}</MessageBarBody>
+            {actions && <MessageBarActions>{actions}</MessageBarActions>}
+        </MessageBar>
+    );
 
-    const discovered = new Set(source?.tools.map(tool => tool.name) ?? []);
-    const savedRestricted = draft.filter(name => {
-        const tool = source?.tools.find(item => item.name === name);
-        return source?.allowlist_configured
-            ? source.discovery_status === "available" && !source.missing_allowed_tools?.includes(name) && !tool?.deployment_permitted
-            : tool?.deployment_permitted === false;
-    });
-    const savedUnavailable = draft.filter(name => !discovered.has(name) && !savedRestricted.includes(name));
-    const unsavedNames = [...new Set([...savedRestricted, ...savedUnavailable])];
-    const availableTools = source?.tools.filter(tool => tool.deployment_permitted) ?? [];
-    const restrictedTools = source?.tools.filter(tool => !tool.deployment_permitted && !draft.includes(tool.name)) ?? [];
-    const disableEditing = readOnly;
+    /** Shows only the most important message, so that it does not get lost among others. */
+    const renderStatus = () => {
+        if (error) return statusBar(error.startsWith("admin.mcp_tools.") ? t(error) : error, "error");
+        if (reconciliation?.phase === "choose") {
+            if (!source) {
+                return statusBar(
+                    t("admin.mcp_tools.source_missing"),
+                    "warning",
+                    <Button onClick={() => setReconciliation(null)} disabled={isLoading}>
+                        {t("common.cancel")}
+                    </Button>
+                );
+            }
+            return statusBar(
+                t("admin.mcp_tools.reconciled"),
+                "warning",
+                <>
+                    <Button onClick={useServerSelection} disabled={isLoading}>
+                        {t("admin.mcp_tools.use_server")}
+                    </Button>
+                    <Button onClick={reapplySubmitted} disabled={isLoading}>
+                        {t("admin.mcp_tools.reapply")}
+                    </Button>
+                </>
+            );
+        }
+        if (isLoading && sources.length === 0) return null;
+        if (sources.length === 0) return statusBar(t("admin.mcp_tools.no_sources"));
+        if (discoveryUnavailable) return statusBar(t("admin.mcp_tools.unavailable"), "warning");
+        if (slashSource) return statusBar(t("admin.mcp_tools.slash_read_only"), "warning");
+        if (source && source.tools.length === 0) return statusBar(t("admin.mcp_tools.empty"));
+        return null;
+    };
+
+    if (isLoadingUser) return <Spinner label={t("common.loading")} />;
+    if (!isAdmin) return <div className={styles.page}>{statusBar(t("common.errors.unauthorized_title"), "error")}</div>;
+
+    const groupTools = source?.tools.filter(tool => tool.group === selectedGroup?.group) ?? [];
+    const editableNames = groupTools.filter(tool => tool.deployment_permitted).map(tool => tool.name);
+    const allowedCount = editableNames.filter(name => draft.includes(name)).length;
+
+    // Saved names without a discovered tool have no group of their own, so the server's first group lists them.
+    const isFirstGroupOfSource = groups.find(item => item.sourceId === source?.id)?.key === selectedGroup?.key;
+    const undiscoveredNames =
+        source && isFirstGroupOfSource
+            ? without(
+                  draft,
+                  source.tools.map(tool => tool.name)
+              )
+            : [];
+    const undiscoveredBadge = (name: string) => {
+        // While discovery is unavailable nothing is known about the name, and the status message already says so.
+        if (!source || discoveryUnavailable) return undefined;
+        const isRestricted = source.allowlist_configured && !source.missing_allowed_tools?.includes(name);
+        return t(isRestricted ? "admin.mcp_tools.deployment_restricted_saved" : "admin.mcp_tools.unavailable_saved");
+    };
+
+    const added = without(draft, baseline);
+    const removed = without(baseline, draft);
+    const saveStatus = dirty
+        ? t("admin.mcp_tools.changes", { allowed: added.length, blocked: removed.length })
+        : t(source?.admin_policy_configured ? "admin.mcp_tools.no_changes" : "admin.mcp_tools.no_fixed_list");
 
     return (
         <div className={styles.page}>
-            <header className={styles.header}>
-                <Title1>{t("admin.mcp_tools.title")}</Title1>
-                <Button
-                    appearance="secondary"
-                    onClick={() => void loadInventory(reconciliation)}
-                    disabled={isLoading || isSaving || (dirty && !reconciliation)}
-                >
-                    {t("admin.mcp_tools.reload")}
-                </Button>
-            </header>
+            <div className={styles.contentWrapper}>
+                <header className={styles.header}>
+                    <div className={styles.headerCopy}>
+                        <Title1 as="h1">{t("admin.mcp_tools.title")}</Title1>
+                        <Body1>{t("admin.mcp_tools.subtitle")}</Body1>
+                    </div>
+                    <Button
+                        appearance="subtle"
+                        icon={isLoading ? <Spinner size="tiny" /> : <ArrowSyncRegular />}
+                        // Recovering from an unclear save only needs the saved list, so it must not depend on reachable MCP servers.
+                        onClick={() => void loadInventory(reconciliation, reconciliation === null)}
+                        disabled={isLoading || isSaving || (dirty && !reconciliation)}
+                    >
+                        {t("admin.mcp_tools.reload")}
+                    </Button>
+                </header>
 
-            {error && message(error.startsWith("admin.mcp_tools.") ? t(error) : error, "error")}
-            {notice && message(t(notice))}
-            {isLoading && sources.length === 0 ? (
-                <Spinner label={t("common.loading")} />
-            ) : error && sources.length === 0 ? null : sources.length === 0 ? (
-                message(t("admin.mcp_tools.no_sources"))
-            ) : (
-                <>
-                    <Field label={t("admin.mcp_tools.source")}>
+                {groups.length > 0 && (
+                    <Field className={styles.groupField} label={t("admin.mcp_tools.source")}>
                         <Dropdown
-                            value={source ? `${source.display_name || source.id} (${source.id})` : ""}
-                            selectedOptions={source ? [source.id] : []}
-                            onOptionSelect={(_, data) => {
-                                const next = sources.find(item => item.id === data.optionValue);
-                                if (next && !dirty && !reconciliation) {
-                                    applySource(next);
-                                    setError(null);
-                                    setNotice(null);
-                                }
-                            }}
-                            disabled={dirty || isLoading || isSaving || reconciliation !== null}
+                            value={selectedGroup ? `${selectedGroup.label} — ${t("admin.mcp_tools.source_id", { id: selectedGroup.sourceId })}` : ""}
+                            selectedOptions={selectedGroup ? [selectedGroup.key] : []}
+                            onOptionSelect={(_, data) => chooseGroup(data.optionValue)}
+                            disabled={isLoading || isSaving || reconciliation !== null}
                         >
-                            {sources.map(item => (
-                                <Option key={item.id} value={item.id}>{`${item.display_name || item.id} (${item.id})`}</Option>
-                            ))}
+                            {groups.map(item => {
+                                const optionLabel = `${item.label} — ${t("admin.mcp_tools.source_id", { id: item.sourceId })}`;
+                                return (
+                                    <Option key={item.key} value={item.key} disabled={dirty && item.sourceId !== source?.id}>
+                                        {optionLabel}
+                                    </Option>
+                                );
+                            })}
                         </Dropdown>
                     </Field>
+                )}
 
-                    {source ? (
-                        <section className={styles.content} aria-label={t("admin.mcp_tools.nav")}>
-                            <Body2>{t("admin.mcp_tools.inventory_note")}</Body2>
-                            {!source.admin_policy_configured && message(t("admin.mcp_tools.no_policy"))}
-                            {message(t("admin.mcp_tools.effect"))}
-                            {discoveryUnavailable && message(t("admin.mcp_tools.unavailable"), "warning")}
-                            {source.discovery_status === "available" && source.tools.length === 0 && message(t("admin.mcp_tools.empty"))}
-                            {slashSource && message(t("admin.mcp_tools.slash_read_only"), "warning")}
+                {renderStatus()}
+                {isLoading && sources.length === 0 && <Spinner label={t("common.loading")} />}
 
-                            <h2>{t("admin.mcp_tools.nav")}</h2>
-                            <ul className={styles.toolList}>
-                                {availableTools.map(tool => (
-                                    <li key={tool.name}>
+                {source && selectedGroup && (
+                    <>
+                        {groupTools.length + undiscoveredNames.length > 0 && (
+                            <section className={styles.tools} aria-label={selectedGroup.label}>
+                                {editableNames.length > 0 && (
+                                    <div className={styles.toolsHeader}>
                                         <Checkbox
-                                            checked={draft.includes(tool.name)}
-                                            disabled={disableEditing}
-                                            label={tool.name}
-                                            onChange={(_, data) => updateDraft(tool.name, data.checked === true)}
-                                            aria-describedby={`mcp-tool-description-${tool.name}`}
+                                            checked={allowedCount === 0 ? false : allowedCount === editableNames.length ? true : "mixed"}
+                                            disabled={readOnly}
+                                            label={t("admin.mcp_tools.all_tools")}
+                                            onChange={() => setAllowed(editableNames, allowedCount < editableNames.length)}
                                         />
-                                        <Body2 id={`mcp-tool-description-${tool.name}`}>{tool.description}</Body2>
-                                    </li>
-                                ))}
-                            </ul>
-
-                            {restrictedTools.length > 0 && (
-                                <>
-                                    <h2>{t("admin.mcp_tools.deployment_restricted")}</h2>
-                                    <ul className={styles.toolList}>
-                                        {restrictedTools.map(tool => (
-                                            <li key={tool.name}>
-                                                <strong>{tool.name}</strong>
-                                                <Body2>{tool.description}</Body2>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </>
-                            )}
-
-                            {unsavedNames.length > 0 && (
-                                <ul className={styles.savedList}>
-                                    {unsavedNames.map(name => (
-                                        <li key={name} className={styles.savedRow}>
-                                            <span>
-                                                <strong>{name}</strong>
-                                                <Body2>
-                                                    {t(
-                                                        savedRestricted.includes(name)
-                                                            ? "admin.mcp_tools.deployment_restricted_saved"
-                                                            : "admin.mcp_tools.unavailable_saved"
-                                                    )}
-                                                </Body2>
-                                            </span>
-                                            <Button appearance="subtle" size="small" disabled={disableEditing} onClick={() => removeSavedName(name)}>
-                                                {t("admin.mcp_tools.remove", { name })}
-                                            </Button>
-                                        </li>
+                                        <Caption1 className={styles.secondary}>
+                                            {t("admin.mcp_tools.allowed_count", { allowed: allowedCount, total: groupTools.length })}
+                                        </Caption1>
+                                    </div>
+                                )}
+                                <ul className={styles.toolList}>
+                                    {groupTools.map(tool => {
+                                        const isSaved = draft.includes(tool.name);
+                                        const row = { name: tool.name, description: tool.description, checked: isSaved, disabled: readOnly };
+                                        const key = `${source.id}/${tool.name}`;
+                                        return tool.deployment_permitted ? (
+                                            <McpToolRow key={key} {...row} onChange={checked => setAllowed([tool.name], checked)} />
+                                        ) : (
+                                            <McpToolRow
+                                                key={key}
+                                                {...row}
+                                                badge={t(isSaved ? "admin.mcp_tools.deployment_restricted_saved" : "admin.mcp_tools.deployment_restricted")}
+                                                onRemove={isSaved ? () => setAllowed([tool.name], false) : undefined}
+                                            />
+                                        );
+                                    })}
+                                    {undiscoveredNames.map(name => (
+                                        <McpToolRow
+                                            key={`${source.id}/${name}`}
+                                            name={name}
+                                            checked
+                                            disabled={readOnly}
+                                            badge={undiscoveredBadge(name)}
+                                            onRemove={() => setAllowed([name], false)}
+                                        />
                                     ))}
                                 </ul>
-                            )}
+                            </section>
+                        )}
 
-                            {dirty && <Body2 role="status">{t("admin.mcp_tools.unsaved")}</Body2>}
+                        {source.policy_updated_at && (
+                            <div className={styles.lastChanged}>
+                                <Caption1>
+                                    {t("admin.mcp_tools.last_changed", {
+                                        date: new Intl.DateTimeFormat(toIntlLocale(i18n.resolvedLanguage || i18n.language), { dateStyle: "medium" }).format(
+                                            new Date(source.policy_updated_at)
+                                        )
+                                    })}
+                                </Caption1>
+                            </div>
+                        )}
 
-                            {reconciliation?.phase === "choose" && (
-                                <div>
-                                    <Button appearance="secondary" onClick={useServerSelection} disabled={isLoading}>
-                                        {t("admin.mcp_tools.use_server")}
-                                    </Button>
-                                    <Button appearance="secondary" onClick={reapplySubmitted} disabled={isLoading}>
-                                        {t("admin.mcp_tools.reapply")}
-                                    </Button>
-                                </div>
-                            )}
-
-                            <div>
-                                <Button appearance="primary" onClick={() => void save()} disabled={!canSave}>
+                        <div className={styles.saveBar}>
+                            <Body1 role="status" className={styles.saveStatus}>
+                                {saveStatus}
+                            </Body1>
+                            <div className={styles.saveActions}>
+                                <Button appearance="secondary" onClick={discardDraft} disabled={!dirty || isSaving || reconciliation !== null}>
+                                    {t("admin.mcp_tools.discard")}
+                                </Button>
+                                <Button {...restoreFocusTarget} appearance="primary" onClick={() => setIsConfirming(true)} disabled={!canSave}>
                                     {isSaving ? t("common.loading") : t("components.assistant_editor.save")}
                                 </Button>
-                                <Button appearance="secondary" onClick={cancelDraft} disabled={!dirty || isSaving || reconciliation !== null}>
-                                    {t("common.cancel")}
-                                </Button>
                             </div>
-                        </section>
-                    ) : reconciliation ? (
-                        <MessageBar intent="warning">
-                            <MessageBarBody>
-                                {t("admin.mcp_tools.source_missing")}{" "}
-                                <Button appearance="subtle" onClick={() => setReconciliation(null)} disabled={isLoading}>
-                                    {t("common.cancel")}
-                                </Button>
-                            </MessageBarBody>
-                        </MessageBar>
-                    ) : null}
-                </>
-            )}
+                        </div>
+
+                        <McpToolsSaveDialog
+                            open={isConfirming}
+                            added={added}
+                            removed={removed}
+                            sourceId={source.id}
+                            isFirstSave={!source.admin_policy_configured}
+                            onClose={() => setIsConfirming(false)}
+                            onConfirm={() => void save()}
+                        />
+                    </>
+                )}
+            </div>
         </div>
     );
 };

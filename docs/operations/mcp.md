@@ -94,6 +94,10 @@ mcp:
 
 Both values, and the UI `group`, can be overridden per discovered tool via `overrides`:
 
+Each tool name must appear at most once in a source's `overrides` list. Put all
+settings for a tool in the same entry; the same name can be used for a different
+MCP source.
+
 ```yaml
 overrides:
     - name: "read_document"

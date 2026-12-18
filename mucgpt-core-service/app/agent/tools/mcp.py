@@ -39,6 +39,10 @@ class CachedMCPTool:
     server_info: dict[str, Any] | None
 
 
+class McpToolsRefreshUnavailableError(RuntimeError):
+    """A forced admin refresh could not safely update the shared inventory cache."""
+
+
 class McpLoader:
     # "_raw" marks the cache schema: only secret-free raw MCPTool metadata (see
     # _wrap_raw_tools' docstring). Older deployments cached a different shape
@@ -121,6 +125,7 @@ class McpLoader:
     @staticmethod
     async def load_admin_raw_tools(
         user_info: AuthenticationResult,
+        force_reload: bool | None = None,
     ) -> dict[str, list[CachedMCPTool]]:
         """Discover metadata for an administrator without creating executable tools.
 
@@ -131,6 +136,7 @@ class McpLoader:
         return await McpLoader._load_raw_tools(
             user_info=user_info,
             cache_prefix=McpLoader._ADMIN_CACHE_PREFIX,
+            force_reload=force_reload,
             isolated_auth=True,
         )
 
@@ -274,7 +280,15 @@ class McpLoader:
                 )
                 return raw_by_source
 
-        except LockError:
+        except LockError as exc:
+            if effective_force and cache_prefix == McpLoader._ADMIN_CACHE_PREFIX:
+                McpLoader._logger.warning(
+                    "Could not acquire MCP tools lock; failing forced admin refresh"
+                )
+                raise McpToolsRefreshUnavailableError(
+                    "Could not acquire the MCP tools lock for the forced admin refresh"
+                ) from exc
+
             # Another worker is warming the cache. Wait for a bounded deadline
             # and retry cache reads instead of returning [] immediately.
             McpLoader._logger.warning(

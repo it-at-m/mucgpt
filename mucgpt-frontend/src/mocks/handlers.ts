@@ -237,17 +237,20 @@ const MOCK_ASSISTANT_SEED: AssistantCreateResponse[] = [];
 const MOCK_ADMIN_MCP_SOURCES = [
     {
         id: "knowledge",
+        group: "Wissensdatenbank" as string | null,
         display_name: "Knowledge server",
         discovery_status: "available" as const,
         allowlist_configured: false,
         deployment_allowed_tools: null as string[] | null,
         discovered_tools: [
             { name: "knowledge_search", description: "Search the knowledge base." },
-            { name: "knowledge_read", description: "Read a knowledge-base entry." }
+            { name: "knowledge_read", description: "Read a knowledge-base entry." },
+            { name: "knowledge_personal_search", description: "Search your personal notes.", group: "Persönliches Wissen" }
         ]
     },
     {
         id: "records",
+        group: null,
         display_name: "Records server",
         discovery_status: "available" as const,
         allowlist_configured: true,
@@ -259,6 +262,7 @@ const MOCK_ADMIN_MCP_SOURCES = [
     },
     {
         id: "unavailable",
+        group: null,
         display_name: null,
         discovery_status: "unavailable" as const,
         allowlist_configured: false,
@@ -286,12 +290,14 @@ export const getAdminMcpSourcesMock = (): Response => {
     const policies = loadMockMcpToolPolicies(MOCK_ADMIN_MCP_POLICY_SEED);
     const sources: AdminMCPSourceInfo[] = MOCK_ADMIN_MCP_SOURCES.map(source => {
         const policy = policies[source.id];
+        const group = source.group ?? source.id;
         const deploymentAllowed = source.deployment_allowed_tools === null ? null : new Set(source.deployment_allowed_tools);
         const discoveredNames = new Set(source.discovered_tools.map(tool => tool.name));
         const tools = source.discovered_tools.map(tool => {
             const deployment_permitted = deploymentAllowed === null || deploymentAllowed.has(tool.name);
             const admin_permitted = !policy || policy.allowed_tools.includes(tool.name);
             return {
+                group,
                 ...tool,
                 deployment_permitted,
                 admin_permitted,
@@ -301,6 +307,7 @@ export const getAdminMcpSourcesMock = (): Response => {
 
         return {
             id: source.id,
+            group,
             display_name: source.display_name,
             discovery_status: source.discovery_status,
             allowlist_configured: source.allowlist_configured,

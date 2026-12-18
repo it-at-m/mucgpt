@@ -76,6 +76,17 @@ it("returns MCP inventory with absent policy, deployment restriction, empty and 
     expect(unavailable).toMatchObject({ discovery_status: "unavailable", admin_policy_configured: true, admin_allowed_tools: [] });
 });
 
+it("returns configured MCP groups, per-tool overrides and the source id as fallback", async () => {
+    const body = (await getAdminMcpSourcesMock().json()) as AdminMCPSourceListResponse;
+    const knowledge = body.sources.find(source => source.id === "knowledge")!;
+    const records = body.sources.find(source => source.id === "records")!;
+
+    expect(knowledge.group).toBe("Wissensdatenbank");
+    expect(new Set(knowledge.tools.map(tool => tool.group))).toEqual(new Set(["Wissensdatenbank", "Persönliches Wissen"]));
+    expect(records.group).toBe("records");
+    expect(records.tools.every(tool => tool.group === "records")).toBe(true);
+});
+
 it("persists whole MCP selections, including empty policy, across inventory reloads", async () => {
     const put = await updateAdminMcpSourceToolsMock(
         new Request("http://mucgpt.test", {

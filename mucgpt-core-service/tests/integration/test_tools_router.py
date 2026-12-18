@@ -8,9 +8,18 @@ from langchain_core.tools import StructuredTool
 from mcp.types import Tool as MCPTool
 
 from agent.tools import tool_metadata
-from agent.tools.mcp import CachedMCPTool, McpLoader
+from agent.tools.mcp import (
+    CachedMCPTool,
+    McpLoader,
+    McpToolsRefreshUnavailableError,
+)
 from backend import api_app
-from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
+from config.settings import (
+    MCPConfig,
+    MCPSourceConfig,
+    MCPToolOverride,
+    MCPTransport,
+)
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
@@ -235,6 +244,7 @@ def test_admin_mcp_inventory_includes_disallowed_tools(
         "sources": [
             {
                 "id": "documents",
+                "group": "documents",
                 "display_name": "Documents MCP",
                 "discovery_status": "available",
                 "allowlist_configured": True,
@@ -245,6 +255,7 @@ def test_admin_mcp_inventory_includes_disallowed_tools(
                 "tools": [
                     {
                         "name": "permitted",
+                        "group": "documents",
                         "description": "Allowed description",
                         "permitted": True,
                         "deployment_permitted": True,
@@ -252,6 +263,7 @@ def test_admin_mcp_inventory_includes_disallowed_tools(
                     },
                     {
                         "name": "disabled",
+                        "group": "documents",
                         "description": "Excluded description",
                         "permitted": False,
                         "deployment_permitted": False,
@@ -306,6 +318,7 @@ def test_admin_mcp_inventory_distinguishes_empty_from_unavailable(
     assert response.json()["sources"] == [
         {
             "id": "empty",
+            "group": "empty",
             "display_name": None,
             "discovery_status": "available",
             "allowlist_configured": True,
@@ -319,6 +332,7 @@ def test_admin_mcp_inventory_distinguishes_empty_from_unavailable(
         },
         {
             "id": "unavailable",
+            "group": "unavailable",
             "display_name": None,
             "discovery_status": "unavailable",
             "allowlist_configured": True,
@@ -591,6 +605,7 @@ def test_admin_mcp_inventory_reports_persisted_and_effective_policy(
     assert source_info["tools"] == [
         {
             "name": "deployment-permitted",
+            "group": "documents",
             "description": "",
             "permitted": True,
             "deployment_permitted": True,
@@ -598,9 +613,142 @@ def test_admin_mcp_inventory_reports_persisted_and_effective_policy(
         },
         {
             "name": "deployment-blocked",
+            "group": "documents",
             "description": "",
             "permitted": False,
             "deployment_permitted": False,
             "admin_permitted": True,
         },
     ]
+
+
+@pytest.mark.integration
+def test_admin_mcp_inventory_reports_the_groups_users_see(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    grouped = MCPSourceConfig(
+        url="http://mcp.example/sse",
+        transport=MCPTransport.SSE,
+        group="Knowledge",
+        overrides=[MCPToolOverride(name="personal_search", group="Personal knowledge")],
+    )
+    ungrouped = MCPSourceConfig(
+        url="http://mcp.example/sse", transport=MCPTransport.SSE
+    )
+    monkeypatch.setattr(
+        McpLoader,
+        "_mcp_settings",
+        MCPConfig(
+            sources={"grouped": grouped, "offline": grouped, "ungrouped": ungrouped}
+        ),
+    )
+
+    def cached(name: str) -> CachedMCPTool:
+        return CachedMCPTool(tool=MCPTool(name=name, input_schema={}), server_info=None)
+
+    monkeypatch.setattr(
+        McpLoader,
+        "load_admin_raw_tools",
+        AsyncMock(
+            return_value={
+                "grouped": [cached("search"), cached("personal_search")],
+                "ungrouped": [cached("read")],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    monkeypatch.setattr(MCPPolicyRepository, "get_policies", AsyncMock(return_value={}))
+
+    response = test_client.get("/v1/admin/mcp/sources", headers=headers)
+
+    assert response.status_code == 200
+    groups = {
+        source["id"]: (
+            source["group"],
+            {tool["name"]: tool["group"] for tool in source["tools"]},
+        )
+        for source in response.json()["sources"]
+    }
+    assert groups == {
+        "grouped": (
+            "Knowledge",
+            {"search": "Knowledge", "personal_search": "Personal knowledge"},
+        ),
+        # The group stays known while discovery is unavailable.
+        "offline": ("Knowledge", {}),
+        "ungrouped": ("ungrouped", {"read": "ungrouped"}),
+    }
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [("", None), ("?force_reload=true", True), ("?force_reload=false", False)],
+)
+def test_admin_mcp_inventory_forwards_force_reload(
+    test_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    expected: bool | None,
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    monkeypatch.setattr(McpLoader, "_mcp_settings", MCPConfig(sources={}))
+    loader = AsyncMock(return_value={})
+    monkeypatch.setattr(McpLoader, "load_admin_raw_tools", loader)
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    monkeypatch.setattr(MCPPolicyRepository, "get_policies", AsyncMock(return_value={}))
+
+    response = test_client.get(f"/v1/admin/mcp/sources{query}", headers=headers)
+
+    assert response.status_code == 200
+    loader.assert_awaited_once_with(admin, force_reload=expected)
+
+
+@pytest.mark.integration
+def test_admin_mcp_refresh_lock_timeout_returns_retryable_response(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    loader = AsyncMock(
+        side_effect=McpToolsRefreshUnavailableError("admin refresh lock timeout")
+    )
+    monkeypatch.setattr(McpLoader, "load_admin_raw_tools", loader)
+
+    response = test_client.get(
+        "/v1/admin/mcp/sources?force_reload=true", headers=headers
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "MCP tool inventory refresh is temporarily unavailable; retry the request."
+    )
+    loader.assert_awaited_once_with(admin, force_reload=True)
+
+
+@pytest.mark.integration
+def test_admin_mcp_force_reload_is_refused_before_discovery(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loader = AsyncMock(return_value={})
+    monkeypatch.setattr(McpLoader, "load_admin_raw_tools", loader)
+
+    response = test_client.get(
+        "/v1/admin/mcp/sources?force_reload=true", headers=headers
+    )
+
+    assert response.status_code == 403
+    loader.assert_not_awaited()

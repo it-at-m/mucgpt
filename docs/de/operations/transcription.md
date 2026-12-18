@@ -4,7 +4,7 @@ title: Modelle im Browser
 
 # Modelle im Browser (Transkription)
 
-Einige Modelle laufen direkt im Browser der Nutzenden statt auf dem Server. Das gilt derzeit für Speech-to-Text-Diktat (Beta): Die Mikrofon-Audiodaten werden lokal verarbeitet und nicht an MUCGPT hochgeladen. Das Transkript wird in die Chat-Eingabe eingefügt; wenn Nutzende es absenden, wird der Text mit der normalen Chat-Anfrage an den Server übertragen.
+Einige Modelle laufen direkt im Browser statt auf dem Server. Das gilt derzeit für die Diktierfunktion (Beta): Die Mikrofon-Audiodaten werden lokal verarbeitet und nicht an MUCGPT übertragen. Der erkannte Text wird in die Chat-Eingabe eingefügt und erst dann an den Server gesendet, wenn Sie ihn als Chat-Nachricht abschicken.
 
 Diese Seite beschreibt alle browserseitigen Modelle; eine künftige On-Device-Funktion wird hier neben der Transkription konfiguriert und dokumentiert.
 
@@ -18,7 +18,7 @@ transcription_enabled: true # Default is false
 
 Oder über die Umgebungsvariable: `MUCGPT_CORE_TRANSCRIPTION_ENABLED=true`
 
-Legen Sie dann das eine Modell fest, das alle Nutzenden erhalten — es gibt **keinen Standardwert und kein Fallback** (Core und Frontend werden synchron veröffentlicht; eine nicht gesetzte ID lässt die Funktion deaktiviert):
+Legen Sie dann das Modell fest, das allen Nutzerinnen und Nutzern zur Verfügung steht — es gibt **keinen Standardwert und keinen Fallback** (Core und Frontend werden synchron veröffentlicht; ohne Modell-ID bleibt die Funktion deaktiviert):
 
 ```yaml
 transcription_model: "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx" # Default: unset — feature stays disabled
@@ -29,7 +29,7 @@ transcription_model: "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx" # Default: unset
 
 ## Verfügbare Modelle
 
-Bereitstellungen wählen genau ein Modell aus — das Angebot wächst mit der Zeit. Die Beispielkonfiguration verwendet `Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx` (NVIDIA Parakeet Ultra).
+Für jede Installation wird genau ein Modell ausgewählt — das Angebot wächst mit der Zeit. Die Beispielkonfiguration verwendet `Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx` (NVIDIA Parakeet Ultra).
 
 | Modell                          | Sprachen                                                                                | Anforderungen              |
 | ------------------------------- | --------------------------------------------------------------------------------------- | -------------------------- |
@@ -45,7 +45,7 @@ Bereitstellungen wählen genau ein Modell aus — das Angebot wächst mit der Ze
 ## Hinweise für Betreiber
 
 - Alle Transkriptionsmodelle (Whisper, NVIDIA Canary/Parakeet) laufen clientseitig auf WebGPU oder WASM; der Browser lädt sie direkt aus ihrer Modell-Registry (Hugging Face) herunter und speichert sie lokal zwischen — die Bereitstellung muss keine Modelle hosten.
-- Die Modellwahl gilt für die gesamte Bereitstellung: Nutzende wählen kein Modell aus. Die verfügbaren Modelle, ihre Sprachunterstützung und ihre Hardwareanforderungen werden in der Frontend-Registry verwaltet (`mucgpt-frontend/src/config/transcriptionModels.ts`).
+- Die Modellwahl gilt für die gesamte Installation: Nutzerinnen und Nutzer wählen selbst kein Modell aus. Die verfügbaren Modelle, ihre Sprachunterstützung und ihre Hardwareanforderungen werden in der Frontend-Registry verwaltet (`mucgpt-frontend/src/config/transcriptionModels.ts`).
 - Einige größere Modelle benötigen WebGPU; ein Modell, das nur mit WebGPU läuft, bleibt auf Hardware ohne WebGPU ausgegraut und erklärt dies in seinem Modellpanel.
 - Die Sprache folgt der Oberflächensprache: Eine deutsche Oberfläche transkribiert Deutsch, mit automatischer Spracherkennung, wo das Modell sie unterstützt.
 

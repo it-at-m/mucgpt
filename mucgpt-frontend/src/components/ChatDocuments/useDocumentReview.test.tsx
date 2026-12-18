@@ -310,6 +310,26 @@ it("shows a hover popover on search matches to redact one or all occurrences", a
     expect(document.querySelector('[data-search-match="0"]')).toHaveAttribute("aria-current", "location");
 });
 
+it("returns focus to the search field after redacting the final popover match", async () => {
+    vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
+
+    render(<ReviewHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const searchInput = (await screen.findByPlaceholderText("document_library.review_search_placeholder")) as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "wohnt" } });
+    fireEvent.mouseOver(document.querySelector<HTMLElement>('[data-search-match="0"]')!);
+
+    const popover = screen.getByRole("toolbar", { name: "document_library.review_step_review" });
+    const redactButton = within(popover).getByRole("button", { name: "document_library.review_redact_short" });
+    redactButton.focus();
+    fireEvent.click(redactButton);
+
+    expect(screen.getByText("0 matches")).toBeInTheDocument();
+    expect(document.activeElement).toBe(searchInput);
+    expect(searchInput.selectionStart).toBe(0);
+    expect(searchInput.selectionEnd).toBe("wohnt".length);
+});
+
 it("keeps a focused search popover open until both focus and pointer leave", async () => {
     vi.mocked(startDocumentReviewApi).mockResolvedValueOnce(nameSearchSnapshot);
 

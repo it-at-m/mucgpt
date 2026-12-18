@@ -780,6 +780,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopover(null);
         const remaining = Math.max(0, searchMatches.length - 1);
         setActiveSearchIndex(current => (remaining === 0 ? 0 : Math.min(current, remaining - 1)));
+        if (remaining === 0) setSearchFocusRequest(request => request + 1);
     };
 
     const handleSearchMatchHover = (hover: ReviewEditorSearchMatchHover | null) => {

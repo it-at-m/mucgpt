@@ -12,6 +12,8 @@ import logging
 from typing import Any, Final
 
 import openai
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # Stable error codes. Part of the API contract with the frontend —
@@ -25,6 +27,7 @@ CONTEXT_LENGTH_EXCEEDED: Final[str] = "context_length_exceeded"
 REQUEST_TIMEOUT: Final[str] = "request_timeout"
 CONNECTION_ERROR: Final[str] = "connection_error"
 SERVER_ERROR: Final[str] = "server_error"
+DOCUMENT_UNAVAILABLE: Final[str] = "document_unavailable"
 UNKNOWN: Final[str] = "unknown"
 
 # Provider error `code`s that mean a content-policy violation. Azure emits
@@ -47,6 +50,7 @@ PROVIDER_ERROR_CODES: Final[frozenset[str]] = frozenset(
         REQUEST_TIMEOUT,
         CONNECTION_ERROR,
         SERVER_ERROR,
+        DOCUMENT_UNAVAILABLE,
         UNKNOWN,
     )
 )
@@ -54,6 +58,24 @@ PROVIDER_ERROR_CODES: Final[frozenset[str]] = frozenset(
 
 class ContentFilterError(Exception):
     """Raised when a streamed model response is terminated by a content filter."""
+
+
+class ChatDocumentUnavailableError(Exception):
+    """Raised when a chat turn references documents that can no longer be attached."""
+
+
+async def chat_document_unavailable_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Render the attachment failure as a structured 404 body with a stable code."""
+    return JSONResponse(
+        status_code=404,
+        content={
+            "code": DOCUMENT_UNAVAILABLE,
+            "detail": str(exc),
+            "status_code": 404,
+        },
+    )
 
 
 class ProviderErrorPayload(BaseModel):
@@ -241,6 +263,7 @@ _ERROR_PHRASES: Final[dict[str, str]] = {
     REQUEST_TIMEOUT: "The AI provider did not respond in time.",
     CONNECTION_ERROR: "The AI provider could not be reached.",
     SERVER_ERROR: "The AI provider reported an internal error.",
+    DOCUMENT_UNAVAILABLE: "One or more selected documents are unavailable.",
     UNKNOWN: "An unexpected error occurred.",
 }
 

@@ -12,6 +12,7 @@ export const PROVIDER_ERROR_CODES = [
     "request_timeout",
     "connection_error",
     "server_error",
+    "document_unavailable",
     "unknown"
 ] as const;
 

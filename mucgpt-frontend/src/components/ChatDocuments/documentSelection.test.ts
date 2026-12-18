@@ -38,6 +38,19 @@ describe("restoreDocumentSelection", () => {
         expect(selected.every(document => "usedInChat" in document && document.usedInChat)).toBe(true);
     });
 
+    it("marks ready documents that are no longer attachable as unavailable", async () => {
+        const ready = readyEntry();
+        vi.mocked(listDocumentsApi).mockResolvedValue([
+            { ...ready, id: "retired", attachable: false },
+            { ...ready, id: "legacy", attachable: null }
+        ]);
+        const selected = await restoreDocumentSelection(["retired", "legacy"]);
+        expect(selected.map(document => [document.id, document.status])).toEqual([
+            ["retired", "unavailable"],
+            ["legacy", "ready"]
+        ]);
+    });
+
     it("surfaces a failed library lookup instead of silently restoring no selection", async () => {
         vi.mocked(listDocumentsApi).mockRejectedValue(new Error("offline"));
         await expect(restoreDocumentSelection(["saved"])).rejects.toThrow("offline");

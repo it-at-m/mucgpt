@@ -141,6 +141,15 @@ export type ReviewEditorRedactedChipClick = {
     rect: DOMRect;
 };
 
+export type ReviewEditorSearchMatchHover = {
+    index: number;
+    from: number;
+    to: number;
+    text: string;
+    matchCount: number;
+    rect: DOMRect;
+};
+
 type DecorationMeta = {
     decisions: Record<number, ReviewDecision>;
     occurrences: SensitiveContentOccurrence[];
@@ -270,10 +279,24 @@ function buildDecorations(doc: ProseMirrorNode, meta: DecorationMeta): Decoratio
         matches.forEach((match, index) => {
             const isCurrent = index === meta.activeSearchIndex;
             decorations.push(
-                Decoration.inline(match.from, match.to, {
-                    class: isCurrent ? `${styles.searchMatch} ${styles.searchMatchActive}` : styles.searchMatch,
-                    "data-search-match": String(index)
-                })
+                Decoration.inline(
+                    match.from,
+                    match.to,
+                    isCurrent
+                        ? {
+                              class: `${styles.searchMatch} ${styles.searchMatchActive}`,
+                              "data-search-match": String(index),
+                              "data-search-from": String(match.from),
+                              "data-search-to": String(match.to),
+                              "aria-current": "location"
+                          }
+                        : {
+                              class: styles.searchMatch,
+                              "data-search-match": String(index),
+                              "data-search-from": String(match.from),
+                              "data-search-to": String(match.to)
+                          }
+                )
             );
         });
     }
@@ -464,6 +487,8 @@ type Props = {
     onFindingClick: (payload: ReviewEditorFindingClick) => void;
     onSelectionChange?: (selection: ReviewEditorSelection | null) => void;
     onRedactedChipClick?: (payload: ReviewEditorRedactedChipClick) => void;
+    onSearchMatchHover?: (payload: ReviewEditorSearchMatchHover | null) => void;
+    onSearchMatchClick?: (index: number) => void;
     onRedactionsChange?: (redactions: ReviewEditorRedaction[]) => void;
     ref?: Ref<ReviewTextEditorHandle>;
 };
@@ -485,6 +510,8 @@ export function ReviewTextEditor({
     onFindingClick,
     onSelectionChange,
     onRedactedChipClick,
+    onSearchMatchHover,
+    onSearchMatchClick,
     onRedactionsChange,
     ref
 }: Props) {
@@ -500,6 +527,8 @@ export function ReviewTextEditor({
         onFindingClick,
         onSelectionChange,
         onRedactedChipClick,
+        onSearchMatchHover,
+        onSearchMatchClick,
         onRedactionsChange
     });
 
@@ -513,9 +542,23 @@ export function ReviewTextEditor({
             onFindingClick,
             onSelectionChange,
             onRedactedChipClick,
+            onSearchMatchHover,
+            onSearchMatchClick,
             onRedactionsChange
         };
-    }, [occurrences, onChange, onHistoryPush, onUndoRequest, onRedoRequest, onFindingClick, onSelectionChange, onRedactedChipClick, onRedactionsChange]);
+    }, [
+        occurrences,
+        onChange,
+        onHistoryPush,
+        onUndoRequest,
+        onRedoRequest,
+        onFindingClick,
+        onSelectionChange,
+        onRedactedChipClick,
+        onSearchMatchHover,
+        onSearchMatchClick,
+        onRedactionsChange
+    ]);
 
     const emitSelection = (editor: EditorView) => {
         const { from, to, empty } = editor.state.selection;
@@ -581,9 +624,7 @@ export function ReviewTextEditor({
                 if (!editor) return false;
                 replayingHistoryRef.current = true;
                 try {
-                    const applied = undo(editor.state, tr => editor.dispatch(tr));
-                    if (applied) editor.focus();
-                    return applied;
+                    return undo(editor.state, tr => editor.dispatch(tr));
                 } finally {
                     replayingHistoryRef.current = false;
                 }
@@ -593,9 +634,7 @@ export function ReviewTextEditor({
                 if (!editor) return false;
                 replayingHistoryRef.current = true;
                 try {
-                    const applied = redo(editor.state, tr => editor.dispatch(tr));
-                    if (applied) editor.focus();
-                    return applied;
+                    return redo(editor.state, tr => editor.dispatch(tr));
                 } finally {
                     replayingHistoryRef.current = false;
                 }
@@ -706,19 +745,48 @@ export function ReviewTextEditor({
                 return true;
             },
             handleDOMEvents: {
-                click(editorView, event) {
+                mouseover(editorView, event) {
                     const targetElement = event.target instanceof Element ? event.target : null;
                     if (!targetElement) return false;
 
-                    const findingEl = targetElement.closest<HTMLElement>("[data-occurrence-indices]");
-                    if (findingEl && window.getSelection()?.isCollapsed !== false) {
-                        const indices = (findingEl.dataset.occurrenceIndices ?? "")
-                            .split(" ")
-                            .map(Number)
-                            .filter(index => !Number.isNaN(index));
-                        callbacks.current.onFindingClick({ indices, rect: findingEl.getBoundingClientRect() });
-                        return false;
-                    }
+                    const matchEl = targetElement.closest<HTMLElement>("[data-search-match]");
+                    if (!matchEl || targetElement.closest("[data-redacted-chip]")) return false;
+
+                    const from = Number(matchEl.dataset.searchFrom);
+                    const to = Number(matchEl.dataset.searchTo);
+                    const index = Number(matchEl.dataset.searchMatch);
+                    if (Number.isNaN(from) || Number.isNaN(to) || Number.isNaN(index) || to <= from) return false;
+
+                    const safeFrom = Math.max(0, Math.min(from, editorView.state.doc.content.size));
+                    const safeTo = Math.max(safeFrom, Math.min(to, editorView.state.doc.content.size));
+                    if (safeTo <= safeFrom) return false;
+
+                    const text = editorView.state.doc.textBetween(safeFrom, safeTo);
+                    const matchCount = findTextMatches(editorView.state.doc.textContent, text).length;
+                    callbacks.current.onSearchMatchHover?.({
+                        index,
+                        from: safeFrom,
+                        to: safeTo,
+                        text,
+                        matchCount,
+                        rect: matchEl.getBoundingClientRect()
+                    });
+                    return false;
+                },
+                mouseout(_editorView, event) {
+                    const targetElement = event.target instanceof Element ? event.target : null;
+                    const matchEl = targetElement?.closest<HTMLElement>("[data-search-match]");
+                    if (!matchEl) return false;
+
+                    const related = event.relatedTarget instanceof Element ? event.relatedTarget : null;
+                    if (related?.closest<HTMLElement>("[data-search-match]") === matchEl) return false;
+
+                    callbacks.current.onSearchMatchHover?.(null);
+                    return false;
+                },
+                click(editorView, event) {
+                    const targetElement = event.target instanceof Element ? event.target : null;
+                    if (!targetElement) return false;
 
                     const chipEl = targetElement.closest<HTMLElement>("[data-redacted-chip]");
                     if (chipEl && window.getSelection()?.isCollapsed !== false) {
@@ -734,6 +802,47 @@ export function ReviewTextEditor({
                             });
                         }
                         return false;
+                    }
+
+                    const findingEl = targetElement.closest<HTMLElement>("[data-occurrence-indices]");
+                    if (findingEl && window.getSelection()?.isCollapsed !== false) {
+                        const indices = (findingEl.dataset.occurrenceIndices ?? "")
+                            .split(" ")
+                            .map(Number)
+                            .filter(index => !Number.isNaN(index));
+                        const isRedacted =
+                            findingEl.closest('[data-decision="redact"]') !== null || findingEl.querySelector('[data-decision="redact"]') !== null;
+                        if (!isRedacted) {
+                            try {
+                                const from = editorView.posAtDOM(findingEl, 0);
+                                const to = Math.min(editorView.state.doc.content.size, from + (findingEl.textContent?.length ?? 0));
+                                if (to > from) {
+                                    editorView.dispatch(editorView.state.tr.setSelection(TextSelection.create(editorView.state.doc, from, to)));
+                                    editorView.focus();
+                                }
+                            } catch {
+                                // Ignore DOM offset errors if the node is mid-update
+                            }
+                        }
+                        callbacks.current.onFindingClick({ indices, rect: findingEl.getBoundingClientRect() });
+                        return false;
+                    }
+
+                    const matchEl = targetElement.closest<HTMLElement>("[data-search-match]");
+                    if (matchEl && window.getSelection()?.isCollapsed !== false) {
+                        const from = Number(matchEl.dataset.searchFrom);
+                        const to = Number(matchEl.dataset.searchTo);
+                        const index = Number(matchEl.dataset.searchMatch);
+                        if (!Number.isNaN(from) && !Number.isNaN(to) && to > from) {
+                            const safeFrom = Math.max(0, Math.min(from, editorView.state.doc.content.size));
+                            const safeTo = Math.max(safeFrom, Math.min(to, editorView.state.doc.content.size));
+                            if (safeTo > safeFrom) {
+                                editorView.dispatch(editorView.state.tr.setSelection(TextSelection.create(editorView.state.doc, safeFrom, safeTo)));
+                                editorView.focus();
+                            }
+                            if (!Number.isNaN(index)) callbacks.current.onSearchMatchClick?.(index);
+                            return true;
+                        }
                     }
 
                     return false;

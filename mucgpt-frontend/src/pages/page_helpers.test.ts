@@ -30,6 +30,7 @@ vi.mock("../api/core-client", () => ({
 }));
 vi.mock("i18next", () => ({ default: { t: (key: string) => `t:${key}`, resolvedLanguage: "de" } }));
 vi.mock("../api/conversations-client", () => ({ deleteConversationApi: vi.fn() }));
+vi.mock("../service/conversationHistory", () => ({ resyncConversationHistory: vi.fn().mockResolvedValue(undefined) }));
 
 describe("AG-UI chat requests", () => {
     it("streams through the AG-UI client without a legacy chat API", async () => {
@@ -133,6 +134,7 @@ describe("chat title generation", () => {
     it("creates an unnamed placeholder chat on the first send and generates the initial title", async () => {
         vi.stubGlobal("requestAnimationFrame", vi.fn());
         const { createChatName } = await import("../api/core-client");
+        const { resyncConversationHistory } = await import("../service/conversationHistory");
         vi.mocked(createChatName).mockResolvedValue("Generated title");
         const dispatch = vi.fn();
         const fetchHistory = vi.fn();
@@ -166,6 +168,9 @@ describe("chat title generation", () => {
         // The generated title replaces the placeholder name.
         await vi.waitFor(() => expect(storage.renameChat).toHaveBeenCalledWith("chat-1", "Generated title"));
         await vi.waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(3));
+        // The history bump after the rename reads fresh server metadata, so a
+        // stale in-flight sync cannot overwrite the new title again.
+        expect(vi.mocked(resyncConversationHistory).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(fetchHistory).mock.invocationCallOrder.at(-1)!);
     });
 
     it("regenerates the title on the 2nd turn with the current title and previous turn", async () => {

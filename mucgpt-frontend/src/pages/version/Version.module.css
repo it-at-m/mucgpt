@@ -62,6 +62,10 @@
     background: var(--colorBrandBackground2, #e3e3f3);
 }
 
+.credit {
+    padding: var(--spacingVerticalXXXL) 0 var(--spacingVerticalL);
+}
+
 .versionRoot {
     flex: 1;
     display: flex;

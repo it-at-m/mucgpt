@@ -8,6 +8,7 @@ from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Cm, Mm
 from PIL import Image, ImageOps
 
 from config.settings import get_settings
@@ -419,10 +420,21 @@ def _clamp_inline_image_widths(doc: Any) -> None:
             shape.height = int(shape.height * ratio)
 
 
+def _apply_a4_page(doc: Any) -> None:
+    section = doc.sections[0]
+    section.page_width = Mm(210)
+    section.page_height = Mm(297)
+    section.left_margin = Cm(2)
+    section.right_margin = Cm(2)
+    section.top_margin = Cm(2)
+    section.bottom_margin = Cm(2)
+
+
 def convert_docx(html: str, image_failures: dict[str, int] | None = None) -> bytes:
     failures = image_failures if image_failures is not None else {}
     soup = BeautifulSoup(html, "html.parser")
     doc = Document()
+    _apply_a4_page(doc)
     for element in soup.children:
         if isinstance(element, Tag):
             _render_block(doc, element, failures)

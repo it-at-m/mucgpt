@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { Assistant } from "../../api";
+import { getUserSubscriptionsApi } from "../../api/assistant-client";
+import { ApiError } from "../../api/fetch-utils";
+import { AppSidebar } from "../../components/AppSidebar";
+import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalToastContext";
+import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
+import type { AssistantPickerData, PickerAssistant } from "../../hooks/useAssistantPickerData";
+import { AssistantStorageService } from "../../service/assistantstorage";
+import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
+import { loadConversation } from "../../service/conversationHistory";
+import { AssistantStrategy, CommunityAssistantStrategy } from "./AssistantStrategy";
+import UnifiedAssistantChat from "./UnifiedAssistantChat";
+
+vi.mock("react-i18next", () => {
+    const t = (key: string, fallback?: string) => (typeof fallback === "string" ? fallback : key);
+    return { useTranslation: () => ({ t, i18n: { language: "DE", resolvedLanguage: "DE" } }), Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey };
+});
+
+vi.mock("../../api/assistant-client", async importOriginal => ({
+    ...(await importOriginal<typeof import("../../api/assistant-client")>()),
+    getCommunityAssistantApi: vi.fn().mockRejectedValue(new Error("not needed")),
+    getOwnedCommunityAssistants: vi.fn().mockResolvedValue([]),
+    getUserSubscriptionsApi: vi.fn().mockResolvedValue([])
+}));
+
+const pickerData = vi.hoisted(() => ({ current: undefined as unknown as AssistantPickerData }));
+vi.mock("../../hooks/useAssistantPickerData", async importOriginal => ({
+    ...(await importOriginal<typeof import("../../hooks/useAssistantPickerData")>()),
+    useAssistantPickerData: () => pickerData.current
+}));
+
+vi.mock("../../service/conversationHistory", async importOriginal => ({
+    ...(await importOriginal<typeof import("../../service/conversationHistory")>()),
+    loadConversation: vi.fn()
+}));
+
+const ASSISTANT: Assistant = {
+    title: "Reiseantrag",
+    description: "Hilft bei Reiseanträgen",
+    publish: false,
+    system_message: "",
+    creativity: "medium",
+    quick_prompts: [],
+    examples: [],
+    version: "1",
+    is_visible: true,
+    state: "active"
+};
+
+const strategyLoading = (assistant: Assistant | undefined): AssistantStrategy => ({
+    isOwned: false,
+    canEdit: false,
+    loadAssistantConfig: async () => assistant,
+    deleteAssistant: async () => undefined
+});
+
+let visitedLocations: string[] = [];
+let navigateTo: (path: string) => void;
+
+// The chat page consumes the ?new token right away, so the test records every visited location.
+const LocationRecorder = () => {
+    const location = useLocation();
+    navigateTo = useNavigate();
+    useEffect(() => {
+        visitedLocations.push(`${location.pathname}${location.search}`);
+    }, [location]);
+    return null;
+};
+
+const renderAssistantChat = (strategy: AssistantStrategy, initialEntries = ["/assistant/a1"]) =>
+    render(
+        <MemoryRouter initialEntries={initialEntries}>
+            <GlobalToastProvider>
+                <UnifiedHistoryProvider>
+                    <AppSidebar collapsed={false} isMobile={false} logoSrc="" appTitle="MUCGPT" appTitleAriaLabel="MUCGPT" />
+                    <Routes>
+                        <Route path="/assistant/:id" element={<UnifiedAssistantChat strategy={strategy} />} />
+                        <Route path="*" element={null} />
+                    </Routes>
+                    <LocationRecorder />
+                </UnifiedHistoryProvider>
+            </GlobalToastProvider>
+        </MemoryRouter>
+    );
+
+const clickNewChat = () => userEvent.click(screen.getByRole("button", { name: "app_sidebar.start_new_chat" }));
+
+const pickerAssistant = (id: string, title: string): PickerAssistant =>
+    ({ id, title, source: "local", lastUsed: 0, linkTo: `/assistant/${id}`, description: "", rawData: {}, subscriberCount: 0 }) as PickerAssistant;
+
+const chatIdOf = (assistantId: string) => `${AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistantId)}c1`;
+const questionOf = (assistantId: string) => `Frage an ${assistantId}`;
+const existingChatEntry = (assistantId: string) => `/assistant/${assistantId}?chatId=${chatIdOf(assistantId)}`;
+
+const openHeaderSwitcher = async (name: string) => {
+    await userEvent.click(screen.getByRole("button", { name }));
+    return screen.findByRole("listbox");
+};
+
+beforeEach(() => {
+    visitedLocations = [];
+    localStorage.setItem("ASSISTANT_SWITCHER_HINT_SEEN", "true");
+    pickerData.current = { status: "ready", recent: [], own: [pickerAssistant("a1", ASSISTANT.title), pickerAssistant("a2", "Protokoll")], subscribed: [] };
+    vi.spyOn(AssistantStorageService.prototype, "getAllChatForAssistant").mockImplementation(async assistantId => [
+        { id: chatIdOf(assistantId), name: `Chat von ${assistantId}`, messages: [], config: ASSISTANT }
+    ]);
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => ({
+        chat: {
+            id,
+            messages: [{ user: questionOf(id.split("_").at(-2)!), response: { answer: "Antwort" } }],
+            config: ASSISTANT
+        } as Awaited<ReturnType<typeof loadConversation>>["chat"],
+        approvedImages: [],
+        rejectedImages: []
+    }));
+});
+
+it("starts a new free chat when the current assistant no longer exists", async () => {
+    renderAssistantChat(strategyLoading(undefined));
+    expect(await screen.findByText("components.assistant_chat.assistant_not_found")).toBeInTheDocument();
+
+    await clickNewChat();
+
+    await waitFor(() => expect(visitedLocations.at(-1)).toMatch(/^\/chat\?new=\d+$/));
+});
+
+it("starts a new chat with the current assistant while it can still be used", async () => {
+    renderAssistantChat(strategyLoading(ASSISTANT));
+    expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+
+    await clickNewChat();
+
+    await waitFor(() => expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a1\?new=\d+$/)));
+    expect(visitedLocations.every(location => location.startsWith("/assistant/a1"))).toBe(true);
+});
+
+it.each(["inactive", "pending_legal_review"] as const)(
+    "starts a chat with the new assistant while loading, then respects its resolved %s state",
+    async state => {
+        let resolveAssistant!: (assistant: Assistant) => void;
+        const nextAssistant = new Promise<Assistant>(resolve => {
+            resolveAssistant = resolve;
+        });
+        const strategy: AssistantStrategy = {
+            ...strategyLoading({ ...ASSISTANT, state }),
+            loadAssistantConfig: async id => (id === "a1" ? { ...ASSISTANT, state } : nextAssistant)
+        };
+
+        renderAssistantChat(strategy);
+        expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+        act(() => navigateTo("/assistant/a2"));
+
+        await clickNewChat();
+        await waitFor(() => expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a2\?new=\d+$/)));
+
+        await act(async () => resolveAssistant({ ...ASSISTANT, title: "Anderer Assistent", state }));
+        expect(await screen.findByRole("heading", { name: "Anderer Assistent" })).toBeInTheDocument();
+        await clickNewChat();
+        await waitFor(() => expect(visitedLocations.at(-1)).toMatch(/^\/chat\?new=\d+$/));
+    }
+);
+
+it("clears denied access when navigating to a different assistant", async () => {
+    vi.mocked(getUserSubscriptionsApi).mockResolvedValue([{ id: "a2" } as Awaited<ReturnType<typeof getUserSubscriptionsApi>>[number]]);
+    vi.spyOn(CommunityAssistantStorageService.prototype, "getAssistantConfig").mockResolvedValue(undefined);
+    vi.spyOn(CommunityAssistantStorageService.prototype, "createAssistantConfig").mockResolvedValue("a2");
+    const strategy = new CommunityAssistantStrategy();
+    vi.spyOn(strategy, "loadAssistantConfig").mockImplementation(async id => {
+        if (id === "a1") throw new ApiError("Forbidden", 403);
+        return ASSISTANT;
+    });
+
+    renderAssistantChat(strategy);
+    expect(await screen.findByText("components.not_subscribed_dialog.no_access_title")).toBeInTheDocument();
+
+    act(() => navigateTo("/assistant/a2"));
+    expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+
+    await clickNewChat();
+    await waitFor(() => expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a2\?new=\d+$/)));
+});
+
+describe("assistant switcher in a chat with messages", () => {
+    it("shows the switcher in front of the chat title", async () => {
+        renderAssistantChat(strategyLoading(ASSISTANT), [existingChatEntry("a1")]);
+
+        expect(await screen.findByRole("heading", { level: 1, name: "Chat von a1" })).toBeInTheDocument();
+        const switcher = screen.getByRole("button", { name: ASSISTANT.title });
+        expect(screen.getByRole("heading", { level: 1 })).not.toContainElement(switcher);
+    });
+
+    it("starts a new chat with the current assistant", async () => {
+        renderAssistantChat(strategyLoading(ASSISTANT), [existingChatEntry("a1")]);
+        expect(await screen.findByText(questionOf("a1"))).toBeInTheDocument();
+        const listbox = await openHeaderSwitcher(ASSISTANT.title);
+
+        await userEvent.click(within(listbox).getByRole("option", { name: `${ASSISTANT.title} chat_header.restart_selection` }));
+
+        await waitFor(() => expect(screen.queryByText(questionOf("a1"))).not.toBeInTheDocument());
+        expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a1\?new=\d+$/));
+        expect(await screen.findByRole("heading", { level: 1, name: ASSISTANT.title })).toBeInTheDocument();
+    });
+
+    it("offers the switcher in a read-only chat of a missing assistant", async () => {
+        renderAssistantChat(strategyLoading(undefined), [existingChatEntry("a1")]);
+        expect(await screen.findByText(questionOf("a1"))).toBeInTheDocument();
+        const listbox = await openHeaderSwitcher("components.assistant_chat.assistant_not_found");
+
+        await userEvent.click(within(listbox).getByRole("option", { name: "chat_header.free_chat" }));
+
+        await waitFor(() => expect(visitedLocations.at(-1)).toMatch(/^\/chat\?new=\d+$/));
+    });
+
+    it("does not offer a new chat with an assistant that cannot be used", async () => {
+        renderAssistantChat(strategyLoading({ ...ASSISTANT, state: "inactive" }), [existingChatEntry("a1")]);
+        expect(await screen.findByText(questionOf("a1"))).toBeInTheDocument();
+        const listbox = await openHeaderSwitcher(ASSISTANT.title);
+
+        const current = within(listbox).getByRole("option", { name: ASSISTANT.title });
+        await userEvent.click(current);
+
+        await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+        expect(visitedLocations.some(location => location.includes("new="))).toBe(false);
+        expect(screen.getByText(questionOf("a1"))).toBeInTheDocument();
+    });
+});

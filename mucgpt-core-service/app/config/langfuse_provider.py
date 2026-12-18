@@ -1,4 +1,5 @@
 import os
+from typing import Any
 
 from langfuse import Langfuse, get_client
 from langfuse.langchain import CallbackHandler
@@ -7,6 +8,21 @@ from truststore import inject_into_ssl
 from core.logtools import getLogger
 
 logger = getLogger()
+
+
+class MUCGPTLangfuseCallbackHandler(CallbackHandler):
+    """Keep reasoning effort in Langfuse generation model parameters."""
+
+    @staticmethod
+    def _parse_model_parameters(kwargs: dict[str, Any]) -> dict[str, Any]:
+        # Langfuse's allowlist captures parameters such as temperature, but
+        # currently omits reasoning_effort. Preserve its standard parsing and
+        # extend the generation parameters with the value sent to the model.
+        model_parameters = CallbackHandler._parse_model_parameters(kwargs)
+        reasoning_effort = kwargs.get("invocation_params", {}).get("reasoning_effort")
+        if reasoning_effort is not None:
+            model_parameters["reasoning_effort"] = reasoning_effort
+        return model_parameters
 
 
 class LangfuseProvider:
@@ -36,7 +52,7 @@ class LangfuseProvider:
             os.environ.setdefault("LANGFUSE_RELEASE", version)
             lf_client = get_client()
             lf_client.auth_check()
-            LangfuseProvider._langfuse_callback = CallbackHandler()
+            LangfuseProvider._langfuse_callback = MUCGPTLangfuseCallbackHandler()
             return lf_client
         except Exception as e:
             logger.error(f"Error initializing Langfuse: {e}")

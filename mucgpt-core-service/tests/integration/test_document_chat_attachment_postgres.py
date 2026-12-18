@@ -149,7 +149,9 @@ async def test_classified_document_uses_shared_policy_and_retirement_blocks_chat
         )
         assert blocked.status_code == 404
         assert blocked.json() == {
-            "detail": "One or more selected documents are unavailable"
+            "code": "document_unavailable",
+            "detail": "One or more selected documents are unavailable",
+            "status_code": 404,
         }
 
 
@@ -344,7 +346,9 @@ async def test_uploaded_attachment_is_read_immediately_and_remains_safe_through_
         )
         assert rejected_foreign.status_code == 404
         assert rejected_foreign.json() == {
-            "detail": "One or more selected documents are unavailable"
+            "code": "document_unavailable",
+            "detail": "One or more selected documents are unavailable",
+            "status_code": 404,
         }
         assert await _persistence_counts(harness, foreign_conversation_id) == {
             "chats": 0,
@@ -452,7 +456,9 @@ async def test_uploaded_attachment_is_read_immediately_and_remains_safe_through_
         )
         assert rejected_deleted.status_code == 404
         assert rejected_deleted.json() == {
-            "detail": "One or more selected documents are unavailable"
+            "code": "document_unavailable",
+            "detail": "One or more selected documents are unavailable",
+            "status_code": 404,
         }
         assert await _persistence_rows(harness, conversation_id) == (
             rows_before_reselection

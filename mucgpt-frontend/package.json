@@ -125,5 +125,5 @@
         "watch": "tsc && vite build --watch"
     },
     "type": "module",
-    "version": "1.30.3"
+    "version": "1.30.4"
 }

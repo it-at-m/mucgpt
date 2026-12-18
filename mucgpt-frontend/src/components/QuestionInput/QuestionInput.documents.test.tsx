@@ -229,17 +229,15 @@ describe("QuestionInput sensitive documents", () => {
         expect(screen.queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
     });
 
-    it("exposes badge details on focus when sensitive findings are unconfirmed", () => {
+    it("does not show a sensitive-content warning badge on chat document chips", () => {
         render(
             <Harness
                 conversationKey="second"
                 initialData={[{ ...attached(), status: "ready", confirmed: false, sensitiveFindings: flaggedUpload().guardrails.sensitive_content.findings! }]}
             />
         );
-        const badge = screen.getByText("document_library.guardrails_badge");
-        badge.focus();
-        expect(badge).toHaveFocus();
-        expect(badge).toHaveTextContent("document_library.guardrails_badge_hint");
+        expect(screen.queryByText("document_library.guardrails_badge")).not.toBeInTheDocument();
+        expect(screen.queryByText("document_library.guardrails_badge_hint")).not.toBeInTheDocument();
     });
 
     it("shows no warning for clean documents", () => {

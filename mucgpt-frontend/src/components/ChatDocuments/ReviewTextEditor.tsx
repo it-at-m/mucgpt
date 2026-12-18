@@ -811,8 +811,7 @@ export function ReviewTextEditor({
                             .map(Number)
                             .filter(index => !Number.isNaN(index));
                         const isRedacted =
-                            findingEl.closest('[data-decision="redact"]') !== null ||
-                            findingEl.querySelector('[data-decision="redact"]') !== null;
+                            findingEl.closest('[data-decision="redact"]') !== null || findingEl.querySelector('[data-decision="redact"]') !== null;
                         if (!isRedacted) {
                             try {
                                 const from = editorView.posAtDOM(findingEl, 0);

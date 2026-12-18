@@ -77,6 +77,7 @@ import {
     type ReviewEditorFindingClick,
     type ReviewEditorRedactedChipClick,
     type ReviewEditorRedaction,
+    type ReviewEditorSearchMatchHover,
     type ReviewEditorSelection,
     type ReviewTextEditorHandle
 } from "./ReviewTextEditor";
@@ -151,6 +152,7 @@ const decisionsEqual = (left: Record<number, ReviewDecision>, right: Record<numb
 type FloatingPopoverState =
     | { kind: "finding"; indices: number[]; rect: DOMRect }
     | { kind: "selection"; from: number; to: number; text: string; matchCount: number; rect: DOMRect }
+    | { kind: "searchMatch"; index: number; from: number; to: number; text: string; matchCount: number; rect: DOMRect }
     | { kind: "chip"; from: number; to: number; marker: string; originalText?: string; rect: DOMRect };
 
 // Griffel styles win cleanly over Fluent DialogSurface/DialogBody/DialogContent defaults without !important or .fui-* hacks.
@@ -303,6 +305,8 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const textRegion = useRef<HTMLDivElement>(null);
     const editorRef = useRef<ReviewTextEditorHandle>(null);
     const popoverRef = useRef<HTMLDivElement>(null);
+    const searchHoverCloseTimerRef = useRef<number | null>(null);
+    const searchPopoverHoveredRef = useRef(false);
     const searchInputRef = useRef<HTMLInputElement>(null);
     const [searchFocusRequest, setSearchFocusRequest] = useState(0);
     const findingListRegion = useRef<HTMLDivElement>(null);
@@ -427,10 +431,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopoverPos({ top: Math.round(top), left: Math.round(left) });
     }, [popover]);
 
-    // Ctrl+F focuses inline search; Ctrl+Z / Ctrl+Y trigger unified undo/redo; Escape closes floating popover.
+    // Ctrl+F focuses inline search; Ctrl+Z / Ctrl+Y trigger unified undo/redo from any focus
+    // (the ProseMirror editor handles its own Mod-z keys via keymap, hence the textbox skip); Escape closes floating popover.
     useEffect(() => {
         if (!active) return;
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.isComposing) return;
             const key = event.key.toLowerCase();
             if ((event.ctrlKey || event.metaKey) && key === "f") {
                 const searchInput = searchInputRef.current;
@@ -440,7 +446,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 setSearchFocusRequest(request => request + 1);
             } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
                 const target = event.target as HTMLElement | null;
-                if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
                 if (target?.closest('[role="textbox"]')) return;
                 event.preventDefault();
                 if (key === "y" || event.shiftKey) {
@@ -578,6 +583,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     );
 
     const searchMatches = useMemo(() => findTextMatches(textDraft.replace(/\r\n?/g, "\n"), searchQuery), [textDraft, searchQuery]);
+    const effectiveSearchIndex = Math.min(activeSearchIndex, Math.max(0, searchMatches.length - 1));
 
     const reviewedCount = useMemo(
         () =>
@@ -723,16 +729,122 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setPopover(null);
     };
 
+    const clearSearchHoverCloseTimer = useCallback(() => {
+        if (searchHoverCloseTimerRef.current !== null) {
+            window.clearTimeout(searchHoverCloseTimerRef.current);
+            searchHoverCloseTimerRef.current = null;
+        }
+    }, []);
+
+    const scheduleSearchHoverClose = useCallback(() => {
+        clearSearchHoverCloseTimer();
+        searchHoverCloseTimerRef.current = window.setTimeout(() => {
+            searchHoverCloseTimerRef.current = null;
+            if (searchPopoverHoveredRef.current || popoverRef.current?.contains(document.activeElement)) return;
+            setPopover(current => (current?.kind === "searchMatch" ? null : current));
+        }, 180);
+    }, [clearSearchHoverCloseTimer]);
+
+    useEffect(() => () => clearSearchHoverCloseTimer(), [clearSearchHoverCloseTimer]);
+
+    useEffect(() => {
+        if (popover?.kind === "searchMatch" && !busy) return;
+        searchPopoverHoveredRef.current = false;
+        clearSearchHoverCloseTimer();
+    }, [popover, busy, clearSearchHoverCloseTimer]);
+
     const handleRedactSearchAll = () => {
         if (busy) return;
         const needle = searchQuery.trim();
         if (!needle) return;
+        clearSearchHoverCloseTimer();
         editorRef.current?.closeHistoryGroup();
         const count = editorRef.current?.redactAllMatches(needle) ?? 0;
         if (count > 0) {
-            setSearchQuery("");
             setActiveSearchIndex(0);
             setPopover(null);
+            setSearchFocusRequest(request => request + 1);
+            setFindingAnnouncement(t("document_library.review_search_redacted_last"));
+        }
+    };
+
+    const handleRedactSearchMatch = (all: boolean) => {
+        if (busy || !popover || popover.kind !== "searchMatch") return;
+        clearSearchHoverCloseTimer();
+        if (all) {
+            handleRedactSearchAll();
+            return;
+        }
+        editorRef.current?.closeHistoryGroup();
+        editorRef.current?.redactRange(popover.from, popover.to);
+        setPopover(null);
+        const remaining = Math.max(0, searchMatches.length - 1);
+        setActiveSearchIndex(current => (remaining === 0 ? 0 : Math.min(current, remaining - 1)));
+        if (remaining === 0) setSearchFocusRequest(request => request + 1);
+    };
+
+    const handleSearchMatchHover = (hover: ReviewEditorSearchMatchHover | null) => {
+        if (busy) return;
+        if (!hover) {
+            scheduleSearchHoverClose();
+            return;
+        }
+        clearSearchHoverCloseTimer();
+        setPopover(current => {
+            if (current && current.kind !== "searchMatch") return current;
+            return { kind: "searchMatch", ...hover };
+        });
+    };
+
+    const handleRedactActiveSearchMatch = () => {
+        if (busy || searchMatches.length === 0) return;
+        const clampedIndex = effectiveSearchIndex;
+        const target = searchMatches[clampedIndex];
+        if (!target) return;
+
+        clearSearchHoverCloseTimer();
+        editorRef.current?.closeHistoryGroup();
+        editorRef.current?.redactRange(target.from, target.to);
+        setPopover(null);
+
+        const remaining = searchMatches.length - 1;
+        if (remaining === 0) {
+            setActiveSearchIndex(0);
+            setSearchFocusRequest(request => request + 1);
+            setFindingAnnouncement(t("document_library.review_search_redacted_last"));
+        } else {
+            const nextIndex = clampedIndex >= remaining ? 0 : clampedIndex;
+            setActiveSearchIndex(nextIndex);
+            searchInputRef.current?.focus();
+            setFindingAnnouncement(
+                t("document_library.review_search_redacted_remaining", {
+                    current: nextIndex + 1,
+                    count: remaining
+                })
+            );
+            window.requestAnimationFrame(() => editorRef.current?.focusSearchMatch(nextIndex));
+        }
+    };
+
+    const stepSearchMatch = (direction: 1 | -1) => {
+        if (searchMatches.length === 0) return;
+        const nextIndex = (effectiveSearchIndex + direction + searchMatches.length) % searchMatches.length;
+        setActiveSearchIndex(nextIndex);
+        editorRef.current?.focusSearchMatch(nextIndex);
+        setFindingAnnouncement(
+            t("document_library.review_search_step_announcement", {
+                current: nextIndex + 1,
+                count: searchMatches.length
+            })
+        );
+    };
+
+    const changeSearchQuery = (value: string) => {
+        setSearchQuery(value);
+        setActiveSearchIndex(0);
+        setPopover(null);
+        if (value.trim()) {
+            window.requestAnimationFrame(() => editorRef.current?.focusSearchMatch(0));
         }
     };
 
@@ -1263,6 +1375,19 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                     )}
                 </div>
             );
+        } else if (popover.kind === "searchMatch") {
+            body = (
+                <div className={styles.popoverActions}>
+                    <Button size="small" appearance="primary" disabled={busy} onClick={() => handleRedactSearchMatch(false)}>
+                        {t("document_library.review_redact_short")}
+                    </Button>
+                    {searchMatches.length > 1 && (
+                        <Button size="small" appearance="subtle" disabled={busy} onClick={() => handleRedactSearchMatch(true)}>
+                            {t("document_library.review_selection_redact_all", { count: searchMatches.length })}
+                        </Button>
+                    )}
+                </div>
+            );
         } else if (popover.kind === "chip") {
             body = (
                 <>
@@ -1298,6 +1423,24 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 role="toolbar"
                 aria-label={t("document_library.review_step_review")}
                 style={popoverPos ? { top: popoverPos.top, left: popoverPos.left } : { visibility: "hidden", top: 0, left: 0 }}
+                onMouseEnter={() => {
+                    if (popover.kind === "searchMatch") {
+                        searchPopoverHoveredRef.current = true;
+                        clearSearchHoverCloseTimer();
+                    }
+                }}
+                onMouseLeave={() => {
+                    if (popover.kind === "searchMatch") {
+                        searchPopoverHoveredRef.current = false;
+                        handleSearchMatchHover(null);
+                    }
+                }}
+                onBlur={event => {
+                    if (popover.kind !== "searchMatch") return;
+                    const nextTarget = event.relatedTarget;
+                    if (nextTarget instanceof Node && popoverRef.current?.contains(nextTarget)) return;
+                    handleSearchMatchHover(null);
+                }}
             >
                 {body}
             </div>
@@ -1451,17 +1594,28 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                             aria-label={t("document_library.review_search_placeholder")}
                                                             value={searchQuery}
                                                             disabled={busy}
-                                                            onChange={(_, data) => {
-                                                                setSearchQuery(data.value);
-                                                                setActiveSearchIndex(0);
-                                                                setPopover(null);
-                                                            }}
+                                                            onChange={(_, data) => changeSearchQuery(data.value)}
                                                             onKeyDown={event => {
-                                                                if (event.key === "Enter" && searchMatches.length > 0) {
+                                                                if (event.nativeEvent.isComposing) return;
+                                                                if (event.key === "Escape" && searchQuery !== "") {
                                                                     event.preventDefault();
-                                                                    const nextIndex = (activeSearchIndex + 1) % searchMatches.length;
-                                                                    setActiveSearchIndex(nextIndex);
-                                                                    editorRef.current?.focusSearchMatch(nextIndex);
+                                                                    event.stopPropagation();
+                                                                    changeSearchQuery("");
+                                                                    return;
+                                                                }
+                                                                if (searchMatches.length === 0) return;
+                                                                if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey) {
+                                                                    event.preventDefault();
+                                                                    handleRedactSearchAll();
+                                                                } else if (event.key === "Enter" && !event.altKey) {
+                                                                    event.preventDefault();
+                                                                    handleRedactActiveSearchMatch();
+                                                                } else if (event.key === "ArrowDown") {
+                                                                    event.preventDefault();
+                                                                    stepSearchMatch(1);
+                                                                } else if (event.key === "ArrowUp") {
+                                                                    event.preventDefault();
+                                                                    stepSearchMatch(-1);
                                                                 }
                                                             }}
                                                         />
@@ -1469,14 +1623,54 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                     {searchQuery.trim() && (
                                                         <div className={styles.searchMeta}>
                                                             <Caption1 className={styles.searchCount}>
-                                                                {t("document_library.review_search_matches", { count: searchMatches.length })}
+                                                                {searchMatches.length > 0
+                                                                    ? t("document_library.review_search_position", {
+                                                                          current: effectiveSearchIndex + 1,
+                                                                          count: searchMatches.length
+                                                                      })
+                                                                    : t("document_library.review_search_matches", { count: 0 })}
                                                             </Caption1>
+                                                            {searchMatches.length > 1 && (
+                                                                <div className={styles.searchNavGroup}>
+                                                                    <Tooltip content={t("document_library.review_search_previous")} relationship="label">
+                                                                        <Button
+                                                                            size="small"
+                                                                            appearance="subtle"
+                                                                            icon={<ArrowUp16Regular />}
+                                                                            disabled={busy}
+                                                                            onClick={() => stepSearchMatch(-1)}
+                                                                        />
+                                                                    </Tooltip>
+                                                                    <Tooltip content={t("document_library.review_search_next")} relationship="label">
+                                                                        <Button
+                                                                            size="small"
+                                                                            appearance="subtle"
+                                                                            icon={<ArrowDown16Regular />}
+                                                                            disabled={busy}
+                                                                            onClick={() => stepSearchMatch(1)}
+                                                                        />
+                                                                    </Tooltip>
+                                                                </div>
+                                                            )}
                                                             {searchMatches.length > 0 && (
-                                                                <Button size="small" appearance="primary" disabled={busy} onClick={handleRedactSearchAll}>
-                                                                    {searchMatches.length === 1
-                                                                        ? t("document_library.review_search_redact_one")
-                                                                        : t("document_library.review_search_redact_all", { count: searchMatches.length })}
-                                                                </Button>
+                                                                <Tooltip
+                                                                    content={t("document_library.review_search_redact_shortcut_hint")}
+                                                                    relationship="description"
+                                                                >
+                                                                    <Button
+                                                                        size="small"
+                                                                        appearance="primary"
+                                                                        disabled={busy}
+                                                                        aria-keyshortcuts="Control+Enter"
+                                                                        onClick={handleRedactSearchAll}
+                                                                    >
+                                                                        {searchMatches.length === 1
+                                                                            ? t("document_library.review_search_redact_one")
+                                                                            : t("document_library.review_search_redact_all", {
+                                                                                  count: searchMatches.length
+                                                                              })}
+                                                                    </Button>
+                                                                </Tooltip>
                                                             )}
                                                         </div>
                                                     )}
@@ -1524,7 +1718,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         !popoverRef.current?.contains(event.target) &&
                                                         !(
                                                             event.target instanceof Element &&
-                                                            event.target.closest("[data-occurrence-indices],[data-redacted-chip]")
+                                                            event.target.closest("[data-occurrence-indices],[data-redacted-chip],[data-search-match]")
                                                         )
                                                     ) {
                                                         const sel = window.getSelection();
@@ -1542,7 +1736,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         decisions={decisions}
                                                         activeFindingIndices={activeIndicesForHighlight}
                                                         searchQuery={searchQuery}
-                                                        activeSearchIndex={activeSearchIndex}
+                                                        activeSearchIndex={effectiveSearchIndex}
                                                         formatRedactionLabel={formatRedactionLabel}
                                                         label={t("document_library.review_edit_text_label")}
                                                         disabled={busy || unsavedDeferConfirmOpen || blocker?.state === "blocked"}
@@ -1552,6 +1746,8 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                         onFindingClick={handleFindingClick}
                                                         onSelectionChange={handleSelectionChange}
                                                         onRedactedChipClick={handleRedactedChipClick}
+                                                        onSearchMatchHover={handleSearchMatchHover}
+                                                        onSearchMatchClick={setActiveSearchIndex}
                                                         onRedactionsChange={setManualRedactions}
                                                         onChange={(changes, nextActiveIndices) => {
                                                             setTextDraft(current => applyReviewTextChanges(current, changes, active.snapshot.text));
@@ -1559,7 +1755,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                                             setSubmittedRevision(undefined);
                                                             setNewFindingsNotice(false);
                                                             setFindingAnnouncement("");
-                                                            setPopover(current => (current?.kind === "chip" ? null : current));
+                                                            setPopover(current =>
+                                                                current &&
+                                                                (current.kind === "chip" || current.kind === "searchMatch" || current.kind === "finding")
+                                                                    ? null
+                                                                    : current
+                                                            );
                                                         }}
                                                     />
                                                 </div>

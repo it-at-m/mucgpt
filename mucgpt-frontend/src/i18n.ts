@@ -33,6 +33,44 @@ i18n
                         go_to_tutorials_aria: "Zu Tutorials und Anleitungen navigieren",
                         go_to_tutorials: "Tutorials"
                     },
+                    keyboard_shortcuts: {
+                        title: "Tastenkürzel",
+                        new_chat: "Neuen Chat starten",
+                        toggle_sidebar: "Seitenleiste öffnen oder schließen",
+                        assistant_switcher: "Assistent wechseln (im leeren Chat)",
+                        focus_composer: "Zum Eingabefeld springen",
+                        show_overview: "Tastenkürzel anzeigen",
+                        keys: {
+                            ctrl: "Strg",
+                            shift: "Umschalt",
+                            space: "Leertaste",
+                            escape: "Esc"
+                        }
+                    },
+                    chat_header: {
+                        free_chat: "Freier Chat",
+                        switch_description: "Assistent wechseln",
+                        new_chat_description: "Neuen Chat starten, frei oder mit Assistent",
+                        picker_label: "Assistent auswählen",
+                        search_placeholder: "Assistenten suchen",
+                        recent: "Zuletzt genutzt",
+                        own: "Eigene Assistenten",
+                        subscribed: "Abonnierte Assistenten",
+                        no_results: "Keine passenden Assistenten gefunden",
+                        results_count_one: "1 Assistent gefunden",
+                        results_count_other: "{{count}} Assistenten gefunden",
+                        loading: "Assistenten werden geladen …",
+                        load_error: "Assistenten konnten nicht geladen werden.",
+                        discover_all: "Alle Assistenten entdecken",
+                        restart_selection: "Neuer Chat",
+                        hint: {
+                            title: "Neu: Assistent direkt hier wählen",
+                            text: "Hier wechselst du zwischen freiem Chat und deinen Assistenten. In einem laufenden Chat startest du damit einen neuen Chat.",
+                            got_it: "Verstanden",
+                            open_switcher: "Auswahl öffnen",
+                            close: "Hinweis schließen"
+                        }
+                    },
                     app_sidebar: {
                         home: "Startseite",
                         assistants: "Assistenten",
@@ -44,13 +82,6 @@ i18n
                         open_navigation: "Seitenleiste öffnen",
                         close_navigation: "Seitenleiste schließen",
                         resize_navigation: "Navigation an der Kante umschalten",
-                        new_chat_dialog_subtitle: "Wie möchtest du deinen neuen Chat starten?",
-                        new_chat_default_primary: "Freien Chat starten",
-                        new_chat_plain_title: "Ohne Assistenten starten",
-                        new_chat_discovery_title: "Anderen Assistenten auswählen",
-                        new_chat_discovery_card_title: "Assistent auswählen",
-                        new_chat_recent_assistant_title: "Mit {{assistantName}} starten",
-                        new_chat_recent_assistant_fallback: "Assistent",
                         legal_review: "Rechtliche Prüfung",
                         go_legal_review: "Rechtliche Prüfungen öffnen",
                         admin_assistants: "Alle Assistenten",
@@ -146,17 +177,14 @@ i18n
                             }
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Zuletzt genutzt",
+                        recommended_assistants: "Empfohlene Assistenten",
+                        all_assistants: "Alle Assistenten",
+                        recommended_badge: "Empfohlen"
+                    },
                     home: {
-                        assistants: "Assistenten",
-                        last_used: "Zuletzt verwendet",
-                        recommended: "Empfohlen",
-                        chat_header: "Hallo {{user}}, was hast du heute vor?",
-                        discover_all: "Alle Assistenten entdecken",
-                        explore_badge: "Entdecken",
-                        discover_all_description: "Entdecke und verwalte alle verfügbaren Assistenten.",
-                        discover_assistants: "Assistenten entdecken",
-                        no_assistants_available: "Keine Assistenten verfügbar.",
-                        load_error: "Die Startseite konnte nicht geladen werden. Bitte versuchen Sie es erneut."
+                        chat_header: "Hallo {{user}}, was hast du heute vor?"
                     },
                     chat: {
                         header: "Stelle eine Frage oder probiere ein Beispiel",
@@ -343,7 +371,6 @@ i18n
                         user_settings: "Benutzereinstellungen",
                         my_profile: "Mein Profil",
                         main_content: "Hauptinhalt",
-                        footer_info: "Fußzeileninformationen",
                         settings: "Einstellungen",
                         language: "Sprache",
                         close: "Schließen",
@@ -381,6 +408,8 @@ i18n
                                 details_copy_failed: "Kopieren fehlgeschlagen",
                                 close_details: "Schließen",
                                 unknown: "Im Chat ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.",
+                                document_unavailable:
+                                    "Mindestens ein angehängtes Dokument ist nicht mehr verfügbar. Prüfen Sie den Status Ihrer Dokumente unter „{{documents}}“.",
                                 content_filter: "Die Antwort wurde vom Inhaltsfilter blockiert. Der Chat kann an dieser Stelle nicht fortgesetzt werden.",
                                 rate_limited: "Der KI-Dienst ist derzeit stark ausgelastet. Bitte versuchen Sie es in Kürze erneut.",
                                 authentication: "Die Anmeldung beim KI-Dienst ist fehlgeschlagen. Bitte wenden Sie sich an den Support.",
@@ -1088,6 +1117,44 @@ i18n
                         go_to_tutorials_aria: "Go to tutorials and guides",
                         go_to_tutorials: "Tutorials"
                     },
+                    keyboard_shortcuts: {
+                        title: "Keyboard shortcuts",
+                        new_chat: "Start a new chat",
+                        toggle_sidebar: "Open or close the sidebar",
+                        assistant_switcher: "Switch assistant (in an empty chat)",
+                        focus_composer: "Jump to the message field",
+                        show_overview: "Show keyboard shortcuts",
+                        keys: {
+                            ctrl: "Ctrl",
+                            shift: "Shift",
+                            space: "Space",
+                            escape: "Esc"
+                        }
+                    },
+                    chat_header: {
+                        free_chat: "Free chat",
+                        switch_description: "Switch assistant",
+                        new_chat_description: "Start a new chat, free or with an assistant",
+                        picker_label: "Choose an assistant",
+                        search_placeholder: "Search assistants",
+                        recent: "Recently used",
+                        own: "My assistants",
+                        subscribed: "Subscribed assistants",
+                        no_results: "No matching assistants found",
+                        results_count_one: "1 assistant found",
+                        results_count_other: "{{count}} assistants found",
+                        loading: "Loading assistants …",
+                        load_error: "Assistants could not be loaded.",
+                        discover_all: "Discover all assistants",
+                        restart_selection: "New chat",
+                        hint: {
+                            title: "New: choose an assistant right here",
+                            text: "Switch here between free chat and your assistants. In an ongoing chat, this starts a new chat.",
+                            got_it: "Got it",
+                            open_switcher: "Open selection",
+                            close: "Close hint"
+                        }
+                    },
                     app_sidebar: {
                         home: "Home",
                         assistants: "Assistants",
@@ -1099,13 +1166,6 @@ i18n
                         open_navigation: "Open sidebar",
                         close_navigation: "Close sidebar",
                         resize_navigation: "Toggle navigation from the edge handle",
-                        new_chat_dialog_subtitle: "How would you like to start your new chat?",
-                        new_chat_default_primary: "Start open chat",
-                        new_chat_plain_title: "Start without assistant",
-                        new_chat_discovery_title: "Choose another assistant",
-                        new_chat_discovery_card_title: "Choose assistant",
-                        new_chat_recent_assistant_title: "Start with {{assistantName}}",
-                        new_chat_recent_assistant_fallback: "Assistant",
                         legal_review: "Legal Review",
                         go_legal_review: "Open Legal Reviews",
                         admin_assistants: "All assistants",
@@ -1201,17 +1261,14 @@ i18n
                             }
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Recently used",
+                        recommended_assistants: "Recommended assistants",
+                        all_assistants: "All assistants",
+                        recommended_badge: "Recommended"
+                    },
                     home: {
-                        assistants: "Assistants",
-                        last_used: "Last used",
-                        recommended: "Recommended",
-                        chat_header: "Hello {{user}}, what are you planning today?",
-                        discover_all: "Discover all assistants",
-                        explore_badge: "Discover",
-                        discover_all_description: "Discover and manage all available assistants.",
-                        discover_assistants: "Discover Assistants",
-                        no_assistants_available: "No assistants available.",
-                        load_error: "The home page could not be loaded. Please try again."
+                        chat_header: "Hello {{user}}, what are you planning today?"
                     },
                     chat: {
                         header: "Ask a question or try an example",
@@ -1395,7 +1452,6 @@ i18n
                         user_settings: "User settings",
                         my_profile: "My Profile",
                         main_content: "Main content",
-                        footer_info: "Footer information",
                         settings: "Settings",
                         language: "Language",
                         messages: "Messages",
@@ -1433,6 +1489,8 @@ i18n
                                 details_copy_failed: "Copy failed",
                                 close_details: "Close",
                                 unknown: "A chat error occurred. Please try again.",
+                                document_unavailable:
+                                    'At least one attached document is no longer available. Check the status of your documents under "{{documents}}".',
                                 content_filter: "The response was blocked by the content filter. The chat cannot continue here.",
                                 rate_limited: "The AI service is currently under heavy load. Please try again shortly.",
                                 authentication: "Sign-in to the AI service failed. Please contact support.",
@@ -2126,6 +2184,44 @@ i18n
                         go_to_tutorials_aria: "Zu de Tutorials und Anleitungen navigiern",
                         go_to_tutorials: "Tutorials"
                     },
+                    keyboard_shortcuts: {
+                        title: "Tastenkürzl",
+                        new_chat: "Neian Chat startn",
+                        toggle_sidebar: "Seitnleisten aufmacha oder zuamacha",
+                        assistant_switcher: "Assistent wechsln (im laarn Chat)",
+                        focus_composer: "Zum Eingabefeld springa",
+                        show_overview: "Tastenkürzl ozoagn",
+                        keys: {
+                            ctrl: "Strg",
+                            shift: "Umschalt",
+                            space: "Leertastn",
+                            escape: "Esc"
+                        }
+                    },
+                    chat_header: {
+                        free_chat: "Freier Chat",
+                        switch_description: "Assistent wechsln",
+                        new_chat_description: "Neian Chat startn, frei oder mit Assistent",
+                        picker_label: "Assistent aussuacha",
+                        search_placeholder: "Assistentn suacha",
+                        recent: "Zletzt gnutzt",
+                        own: "Eigene Assistentn",
+                        subscribed: "Abonnierte Assistentn",
+                        no_results: "Koane passendn Assistentn gfundn",
+                        results_count_one: "1 Assistent gfundn",
+                        results_count_other: "{{count}} Assistentn gfundn",
+                        loading: "Assistentn wern glodn …",
+                        load_error: "Assistentn ham ned glodn wern kenna.",
+                        discover_all: "Olle Assistentn entdeckn",
+                        restart_selection: "Neia Chat",
+                        hint: {
+                            title: "Nei: Assistent glei do aussuacha",
+                            text: "Do wechslst zwischn freiem Chat und deine Assistentn. In am laffadn Chat startst damit an neian Chat.",
+                            got_it: "Passt",
+                            open_switcher: "Auswahl aufmacha",
+                            close: "Hinweis zuamacha"
+                        }
+                    },
                     app_sidebar: {
                         home: "Home",
                         assistants: "Assistentn",
@@ -2137,13 +2233,6 @@ i18n
                         open_navigation: "Seitnleisten aufmacha",
                         close_navigation: "Seitnleisten zuamacha",
                         resize_navigation: "Navigation am Rand umschoitn",
-                        new_chat_dialog_subtitle: "Wia mechst du dein neian Chat startn?",
-                        new_chat_default_primary: "Freien Chat startn",
-                        new_chat_plain_title: "Ohne Assistentn startn",
-                        new_chat_discovery_title: "Andern Assistentn auswaehln",
-                        new_chat_discovery_card_title: "Assistentn auswaehln",
-                        new_chat_recent_assistant_title: "Mitm {{assistantName}} startn",
-                        new_chat_recent_assistant_fallback: "Assistent",
                         legal_review: "Rechtliche Obacht",
                         go_legal_review: "Rechtliche Obacht aufmacha",
                         admin_assistants: "Olle Assistenten",
@@ -2209,17 +2298,14 @@ i18n
                             mark_featured: "Als empfohlen markieren"
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Zletzt gnutzt",
+                        recommended_assistants: "Empfohlene Assistentn",
+                        all_assistants: "Olle Assistentn",
+                        recommended_badge: "Empfohlen"
+                    },
                     home: {
-                        assistants: "Assistentn",
-                        last_used: "Zuletzt verwendet",
-                        recommended: "Empfohlen",
-                        chat_header: "Griaß di {{user}}, wos host heid vor?",
-                        discover_all: "Alle Assistentn entdecka",
-                        explore_badge: "Entdecka",
-                        discover_all_description: "Entdeck und verwalt olle verfügbaren Assistentn.",
-                        discover_assistants: "Assistentn entdecka",
-                        no_assistants_available: "Koane Assistentn verfügbar.",
-                        load_error: "De Startseit hod ned glodn wern kenna. Bitte probier's no amoi."
+                        chat_header: "Griaß di {{user}}, wos host heid vor?"
                     },
                     chat: {
                         header: "Stelle a Froog oda probier a Beispui",
@@ -2301,7 +2387,6 @@ i18n
                         user_settings: "Nutzereinstellungen",
                         my_profile: "Mei Profil",
                         main_content: "Hauptinhalt",
-                        footer_info: "Fußzeilen-Info",
                         settings: "Konfiguration",
                         language: "Sproch",
                         messages: "Nochrichten",
@@ -2339,6 +2424,8 @@ i18n
                                 details_copy_failed: "Kopiern hod ned funkzioniart",
                                 close_details: "Zuamacha",
                                 unknown: "Im Chat is a Fejla aufgtret. Bitte versuach's amoi nei.",
+                                document_unavailable:
+                                    "Mindestns a oghängts Dokument is ned mehr verfügbar. Schau dn Status vo dei Dokumente unta „{{documents}}“ na.",
                                 content_filter: "De Antwort is vom Inhaltsfilter blokiert worn. Da Chat ko an der Stej ned weitermachn.",
                                 rate_limited: "Da KI-Diest is grad staak ausglastet. Bitte versuach's noch a Weile amoi.",
                                 authentication: "De Ammedung beim KI-Diest is fehlgschlogt. Bitte wend di on'n Support.",
@@ -3132,6 +3219,44 @@ i18n
                         go_to_tutorials_aria: "Aller aux tutoriels et guides",
                         go_to_tutorials: "Tutoriels"
                     },
+                    keyboard_shortcuts: {
+                        title: "Raccourcis clavier",
+                        new_chat: "Démarrer un nouveau chat",
+                        toggle_sidebar: "Ouvrir ou fermer la barre latérale",
+                        assistant_switcher: "Changer d’assistant (dans un chat vide)",
+                        focus_composer: "Aller au champ de saisie",
+                        show_overview: "Afficher les raccourcis clavier",
+                        keys: {
+                            ctrl: "Ctrl",
+                            shift: "Maj",
+                            space: "Espace",
+                            escape: "Échap"
+                        }
+                    },
+                    chat_header: {
+                        free_chat: "Chat libre",
+                        switch_description: "Changer d’assistant",
+                        new_chat_description: "Démarrer un nouveau chat, libre ou avec un assistant",
+                        picker_label: "Choisir un assistant",
+                        search_placeholder: "Rechercher des assistants",
+                        recent: "Utilisés récemment",
+                        own: "Mes assistants",
+                        subscribed: "Assistants abonnés",
+                        no_results: "Aucun assistant correspondant",
+                        results_count_one: "1 assistant trouvé",
+                        results_count_other: "{{count}} assistants trouvés",
+                        loading: "Chargement des assistants …",
+                        load_error: "Les assistants n’ont pas pu être chargés.",
+                        discover_all: "Découvrir tous les assistants",
+                        restart_selection: "Nouveau chat",
+                        hint: {
+                            title: "Nouveau : choisissez un assistant directement ici",
+                            text: "Basculez ici entre le chat libre et vos assistants. Dans un chat en cours, cela démarre un nouveau chat.",
+                            got_it: "Compris",
+                            open_switcher: "Ouvrir la sélection",
+                            close: "Fermer l'astuce"
+                        }
+                    },
                     app_sidebar: {
                         home: "Accueil",
                         assistants: "Assistants",
@@ -3143,13 +3268,6 @@ i18n
                         open_navigation: "Ouvrir la barre latérale",
                         close_navigation: "Fermer la barre latérale",
                         resize_navigation: "Basculer la navigation depuis le bord",
-                        new_chat_dialog_subtitle: "Comment souhaitez-vous démarrer votre nouveau chat ?",
-                        new_chat_default_primary: "Démarrer un chat libre",
-                        new_chat_plain_title: "Démarrer sans assistant",
-                        new_chat_discovery_title: "Choisir un autre assistant",
-                        new_chat_discovery_card_title: "Choisir un assistant",
-                        new_chat_recent_assistant_title: "Démarrer avec {{assistantName}}",
-                        new_chat_recent_assistant_fallback: "Assistant",
                         legal_review: "Revue juridique",
                         go_legal_review: "Ouvrir les revues juridiques",
                         admin_assistants: "Tous les assistants",
@@ -3215,17 +3333,14 @@ i18n
                             mark_featured: "Mettre à la une"
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Utilisés récemment",
+                        recommended_assistants: "Assistants recommandés",
+                        all_assistants: "Tous les assistants",
+                        recommended_badge: "Recommandé"
+                    },
                     home: {
-                        assistants: "Assistants",
-                        last_used: "Derniers utilisés",
-                        recommended: "Recommandés",
-                        chat_header: "Bonjour {{user}}, qu'est-ce que vous prévoyez aujourd'hui ?",
-                        discover_all: "Découvrir tous les assistants",
-                        explore_badge: "Découvrir",
-                        discover_all_description: "Découvrez et gérez tous les assistants disponibles.",
-                        discover_assistants: "Découvrir les assistants",
-                        no_assistants_available: "Aucun assistant disponible.",
-                        load_error: "La page d’accueil n’a pas pu être chargée. Veuillez réessayer."
+                        chat_header: "Bonjour {{user}}, qu'est-ce que vous prévoyez aujourd'hui ?"
                     },
                     chat: {
                         header: "Posez une question ou essayez un exemple",
@@ -3412,7 +3527,6 @@ i18n
                         my_profile: "Mon profil",
                         user_settings: "Paramètres utilisateur",
                         main_content: "Contenu principal",
-                        footer_info: "Informations du pied de page",
                         settings: "Paramètres",
                         language: "Langue",
                         messages: "Messages",
@@ -3450,6 +3564,8 @@ i18n
                                 details_copy_failed: "Échec de la copie",
                                 close_details: "Fermer",
                                 unknown: "Une erreur s'est produite dans le chat. Veuillez réessayer.",
+                                document_unavailable:
+                                    "Au moins un document joint n'est plus disponible. Vérifiez l'état de vos documents dans « {{documents}} ».",
                                 content_filter: "La réponse a été bloquée par le filtre de contenu. Le chat ne peut pas continuer ici.",
                                 rate_limited: "Le service d'IA est actuellement très sollicité. Veuillez réessayer dans un instant.",
                                 authentication: "La connexion au service d'IA a échoué. Veuillez contacter le support.",
@@ -4143,6 +4259,46 @@ i18n
                         create_assistant: "Створити асистента",
                         nutzungsbedingungen: "Умови використання"
                     },
+                    keyboard_shortcuts: {
+                        title: "Сполучення клавіш",
+                        new_chat: "Розпочати новий чат",
+                        toggle_sidebar: "Відкрити або закрити бічну панель",
+                        assistant_switcher: "Змінити асистента (у порожньому чаті)",
+                        focus_composer: "Перейти до поля введення",
+                        show_overview: "Показати сполучення клавіш",
+                        keys: {
+                            ctrl: "Ctrl",
+                            shift: "Shift",
+                            space: "Пробіл",
+                            escape: "Esc"
+                        }
+                    },
+                    chat_header: {
+                        free_chat: "Вільний чат",
+                        switch_description: "Змінити асистента",
+                        new_chat_description: "Розпочати новий чат, вільний або з асистентом",
+                        picker_label: "Вибрати асистента",
+                        search_placeholder: "Шукати асистентів",
+                        recent: "Нещодавно використані",
+                        own: "Мої асистенти",
+                        subscribed: "Підписані асистенти",
+                        no_results: "Відповідних асистентів не знайдено",
+                        results_count_one: "Знайдено {{count}} асистента",
+                        results_count_few: "Знайдено {{count}} асистенти",
+                        results_count_many: "Знайдено {{count}} асистентів",
+                        results_count_other: "Знайдено {{count}} асистента",
+                        loading: "Завантаження асистентів …",
+                        load_error: "Не вдалося завантажити асистентів.",
+                        discover_all: "Переглянути всіх асистентів",
+                        restart_selection: "Новий чат",
+                        hint: {
+                            title: "Нове: обирайте асистента прямо тут",
+                            text: "Тут можна перемикатися між вільним чатом і вашими асистентами. У поточному чаті це розпочне новий чат.",
+                            got_it: "Зрозуміло",
+                            open_switcher: "Відкрити вибір",
+                            close: "Закрити підказку"
+                        }
+                    },
                     app_sidebar: {
                         home: "Головна",
                         assistants: "Асистенти",
@@ -4154,13 +4310,6 @@ i18n
                         open_navigation: "Відкрити бічну панель",
                         close_navigation: "Закрити бічну панель",
                         resize_navigation: "Перемкнути навігацію з краю",
-                        new_chat_dialog_subtitle: "Як ви хочете розпочати новий чат?",
-                        new_chat_default_primary: "Розпочати вільний чат",
-                        new_chat_plain_title: "Почати без асистента",
-                        new_chat_discovery_title: "Обрати іншого асистента",
-                        new_chat_discovery_card_title: "Обрати асистента",
-                        new_chat_recent_assistant_title: "Почати з {{assistantName}}",
-                        new_chat_recent_assistant_fallback: "Асистент",
                         legal_review: "Юридична перевірка",
                         go_legal_review: "Відкрити юридичні перевірки",
                         admin_assistants: "Усі помічники",
@@ -4226,17 +4375,14 @@ i18n
                             mark_featured: "Позначити як рекомендовані"
                         }
                     },
+                    empty_chat: {
+                        recent_assistants: "Нещодавно використані",
+                        recommended_assistants: "Рекомендовані асистенти",
+                        all_assistants: "Усі асистенти",
+                        recommended_badge: "Рекомендовано"
+                    },
                     home: {
-                        assistants: "Асистенти",
-                        last_used: "Останні використані",
-                        recommended: "Рекомендовані",
-                        chat_header: "Привіт {{user}}, що ти плануєш сьогодні?",
-                        discover_all: "Переглянути всіх асистентів",
-                        explore_badge: "Відкрити",
-                        discover_all_description: "Переглядайте та керуйте всіма доступними асистентами.",
-                        discover_assistants: "Відкрити асистентів",
-                        no_assistants_available: "Асистенти недоступні.",
-                        load_error: "Не вдалося завантажити головну сторінку. Будь ласка, спробуйте ще раз."
+                        chat_header: "Привіт {{user}}, що ти плануєш сьогодні?"
                     },
                     chat: {
                         header: "Задайте питання або спробуйте приклад",
@@ -4429,7 +4575,6 @@ i18n
                         user_settings: "Налаштування користувача",
                         my_profile: "Мій профіль",
                         main_content: "Основний контент",
-                        footer_info: "Інформація у футері",
                         settings: "Налаштування",
                         language: "Мова",
                         messages: "Повідомлення",
@@ -4467,6 +4612,8 @@ i18n
                                 details_copy_failed: "Не вдалося скопіювати",
                                 close_details: "Закрити",
                                 unknown: "У чаті сталася помилка. Спробуйте ще раз.",
+                                document_unavailable:
+                                    "Принаймні один прикріплений документ більше недоступний. Перевірте стан своїх документів у розділі «{{documents}}».",
                                 content_filter: "Відповідь заблокував фільтр вмісту. Чат не можна продовжити в цьому місці.",
                                 rate_limited: "Служба ШІ зараз перевантажена. Спробуйте незабаром ще раз.",
                                 authentication: "Не вдалося увійти до служби ШІ. Зверніться до служби підтримки.",

@@ -39,14 +39,14 @@ export function validateScene(scene, input) {
 
 const hash = data => createHash("sha256").update(data).digest("hex");
 
-export async function createManifest(jobs, base) {
+export async function createManifest(jobs, base, sourceHashes = []) {
     return Promise.all(
-        jobs.map(async ([input, output, dark]) => ({
+        jobs.map(async ([input, output, dark], index) => ({
             input: path.relative(base, input).replaceAll("\\", "/"),
             output: path.relative(base, output).replaceAll("\\", "/"),
             dark,
             // Git may check text out with CRLF on Windows and LF in CI.
-            sourceSha256: hash((await readFile(input, "utf8")).replaceAll("\r\n", "\n")),
+            sourceSha256: sourceHashes[index] ?? hash((await readFile(input, "utf8")).replaceAll("\r\n", "\n")),
             imageSha256: hash(await readFile(output))
         }))
     );
@@ -70,9 +70,13 @@ async function main() {
     // Validate every input before writing any images.
     const scenes = await Promise.all(
         jobs.map(async ([input]) => {
-            const scene = JSON.parse(await readFile(input, "utf8"));
+            const source = await readFile(input, "utf8");
+            const scene = JSON.parse(source);
             validateScene(scene, input);
-            return scene;
+            return {
+                scene,
+                sourceSha256: hash(source.replaceAll("\r\n", "\n"))
+            };
         })
     );
     const server = await createServer({ root, configFile: false, logLevel: "error", server: { host: "127.0.0.1", port: 0, strictPort: false } });
@@ -88,11 +92,14 @@ async function main() {
         await page.goto(`${origin}/scripts/excalidraw-renderer.html`);
         await page.waitForFunction(() => typeof window.renderExcalidraw === "function");
         for (const [index, [, output, dark]] of jobs.entries()) {
-            const base64 = await page.evaluate(([scene, isDark]) => window.renderExcalidraw(scene, isDark), [scenes[index], dark]);
+            const base64 = await page.evaluate(([scene, isDark]) => window.renderExcalidraw(scene, isDark), [scenes[index].scene, dark]);
             await writeFile(output, Buffer.from(base64, "base64"));
             console.log(`Rendered ${output}`);
         }
-        if (args[0] === "--all") await writeFile(manifestPath, `${JSON.stringify(await createManifest(jobs, root), null, 4)}\n`);
+        if (args[0] === "--all") {
+            const sourceHashes = scenes.map(({ sourceSha256 }) => sourceSha256);
+            await writeFile(manifestPath, `${JSON.stringify(await createManifest(jobs, root, sourceHashes), null, 4)}\n`);
+        }
     } finally {
         await browser?.close();
         await server.close();

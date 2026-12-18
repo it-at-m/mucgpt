@@ -111,6 +111,10 @@ test("manifest detects changed sources and outputs without rendering", async () 
         await checkManifest(jobs, dir, manifest);
         await writeFile(input, "changed scene");
         await assert.rejects(checkManifest(jobs, dir, manifest), /changed/);
+        const sourceSnapshot = (await createManifest(jobs, dir))[0].sourceSha256;
+        await writeFile(input, "changed during rendering");
+        await writeFile(manifest, JSON.stringify(await createManifest(jobs, dir, [sourceSnapshot])));
+        await assert.rejects(checkManifest(jobs, dir, manifest), /changed/);
         await writeFile(input, "scene\nnext line\n");
         await writeFile(output, "changed image");
         await assert.rejects(checkManifest(jobs, dir, manifest), /changed/);

@@ -26,6 +26,10 @@ from pytest import MonkeyPatch
 from tests.fakes.scripted_chat_model import ScriptedChatModel, ScriptStep
 from tests.postgres import IsolatedPostgresDatabase, isolated_postgres_database
 
+from api.exception import (
+    ChatDocumentUnavailableError,
+    chat_document_unavailable_handler,
+)
 from api.routers import chat_router, document_router
 from config.model_provider import ModelRegistry, ModelsConfigurationException
 from core.auth import authenticate_user
@@ -271,6 +275,9 @@ async def postgres_http_harness(
         app = FastAPI(title="MUCGPT PostgreSQL HTTP harness")
         app.include_router(chat_router.router)
         app.include_router(document_router.router)
+        app.add_exception_handler(
+            ChatDocumentUnavailableError, chat_document_unavailable_handler
+        )
 
         owner = _test_user("harness-owner", "Harness Owner")
         foreign_user = _test_user("harness-foreign", "Harness Foreign User")

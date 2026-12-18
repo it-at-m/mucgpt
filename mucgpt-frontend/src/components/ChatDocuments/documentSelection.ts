@@ -81,7 +81,11 @@ export async function restoreDocumentSelection(ids: string[], savedNames: Record
     const documents = await listDocumentsApi();
     return ids.map(id => {
         const document = documents.find(entry => entry.id === id);
-        return document?.status === "ready"
+        // The backend's `attachable` flag is authoritative for retired
+        // classification levels; `null/undefined` (legacy fixtures) counts as
+        // attachable.
+        const usable = document?.status === "ready" && document.attachable !== false;
+        return usable
             ? toChatDocument(document, true)
             : {
                   status: "unavailable",

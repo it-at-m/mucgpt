@@ -7,7 +7,11 @@ import { MemoryRouter } from "react-router-dom";
 import type { UnifiedHistoryEntry } from "./unifiedHistoryStorage";
 import { UnifiedSidebarHistory } from "./UnifiedSidebarHistory";
 
-const storageState = vi.hoisted(() => ({ entries: [] as UnifiedHistoryEntry[] }));
+const storageState = vi.hoisted(() => ({
+    entries: [] as UnifiedHistoryEntry[],
+    holdDeletes: false,
+    releaseDelete: new Map<string, () => void>()
+}));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("./UnifiedHistoryContext", () => ({
@@ -20,6 +24,7 @@ vi.mock("./unifiedHistoryStorage", () => ({
     UnifiedHistoryStorage: class {
         getAllHistoryEntries = async () => [...storageState.entries];
         deleteEntry = async (entry: UnifiedHistoryEntry) => {
+            if (storageState.holdDeletes) await new Promise<void>(resolve => storageState.releaseDelete.set(entry.id, resolve));
             storageState.entries = storageState.entries.filter(item => item.id !== entry.id);
         };
     }
@@ -27,12 +32,17 @@ vi.mock("./unifiedHistoryStorage", () => ({
 
 const chat = (id: string): UnifiedHistoryEntry => ({ id, kind: "chat", name: id, lastEdited: 0 });
 
-const deleteChat = async (name: string) => {
+const confirmDelete = async (name: string) => {
     const user = userEvent.setup();
     const row = (await screen.findByRole("button", { name })).closest<HTMLElement>("[role=listitem]")!;
     await user.click(within(row).getByRole("button", { name: "components.history.options" }));
     await user.click(await screen.findByRole("menuitem", { name: "components.history.delete" }));
     await user.click(await screen.findByRole("button", { name: "components.history.delete" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+};
+
+const deleteChat = async (name: string) => {
+    await confirmDelete(name);
     await waitFor(() => expect(screen.queryByRole("button", { name })).not.toBeInTheDocument());
 };
 
@@ -50,6 +60,8 @@ const renderHistory = (...ids: string[]) => {
 describe("UnifiedSidebarHistory delete focus", () => {
     beforeEach(() => {
         storageState.entries = [];
+        storageState.holdDeletes = false;
+        storageState.releaseDelete.clear();
     });
 
     it("moves focus to the next chat after deleting one", async () => {
@@ -65,6 +77,19 @@ describe("UnifiedSidebarHistory delete focus", () => {
 
         await deleteChat("Second");
 
+        await waitFor(() => expect(screen.getByRole("button", { name: "First" })).toHaveFocus());
+    });
+
+    it("moves focus to a chat that survives overlapping deletions", async () => {
+        storageState.holdDeletes = true;
+        renderHistory("First", "Second", "Third");
+
+        await confirmDelete("Second");
+        await confirmDelete("Third");
+        storageState.releaseDelete.get("Second")?.();
+        storageState.releaseDelete.get("Third")?.();
+
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Third" })).not.toBeInTheDocument());
         await waitFor(() => expect(screen.getByRole("button", { name: "First" })).toHaveFocus());
     });
 

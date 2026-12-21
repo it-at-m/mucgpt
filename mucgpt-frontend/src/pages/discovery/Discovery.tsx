@@ -1,4 +1,5 @@
 import { type ReactElement, type TransitionEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Title2, Text, Button, Tab, TabList, makeStyles, mergeClasses } from "@fluentui/react-components";
 import type { SearchBoxChangeEvent, InputOnChangeData, SelectionEvents, OptionOnSelectData, SelectTabData, SelectTabEvent } from "@fluentui/react-components";
@@ -160,10 +161,12 @@ const Discovery = () => {
     };
 
     // The removed card cannot take focus back, so keep the user's place in the grid instead.
-    const prepareFocusAfterRemoval = (assistantId: string) => {
-        const index = displayedMyAssistants.findIndex(assistant => assistant.id === assistantId);
-        const neighbour = index < 0 ? undefined : (displayedMyAssistants[index + 1] ?? displayedMyAssistants[index - 1]);
-        focusAfterRemovalRef.current = (neighbour && cardActionsRef.current.get(neighbour.id)) ?? searchRef.current;
+    const removeAssistantCard = (assistantId: string, remove: (assistantId: string) => void) => {
+        const index = filteredMyAssistants.findIndex(assistant => assistant.id === assistantId);
+        const neighbourId = index < 0 ? undefined : (filteredMyAssistants[index + 1] ?? filteredMyAssistants[index - 1])?.id;
+        // Render synchronously so a card that moves into the preview can already receive focus.
+        flushSync(() => remove(assistantId));
+        focusAfterRemovalRef.current = (neighbourId && cardActionsRef.current.get(neighbourId)) || searchRef.current;
         return focusAfterRemovalRef.current;
     };
 
@@ -449,7 +452,6 @@ const Discovery = () => {
 
     const performDelete = async (keepChats: boolean) => {
         if (!selectedAssistant) return;
-        const focusTarget = prepareFocusAfterRemoval(selectedAssistant.id);
         try {
             if (selectedAssistant.isDeletedSnapshot) {
                 await assistantStorageService.deleteChatsForAssistant(selectedAssistant.id);
@@ -468,7 +470,7 @@ const Discovery = () => {
                     selectedAssistant.isDeletedSnapshot ? undefined : { title: selectedAssistant.title }
                 )
             );
-            removeAssistantFromLists(selectedAssistant.id);
+            const focusTarget = removeAssistantCard(selectedAssistant.id, removeAssistantFromLists);
             refreshUnifiedHistory();
             closeDrawerAfterConfirmation(focusTarget);
         } catch (err) {
@@ -481,7 +483,6 @@ const Discovery = () => {
 
     const performUnsubscribe = async () => {
         if (!selectedAssistant) return;
-        const focusTarget = prepareFocusAfterRemoval(selectedAssistant.id);
 
         try {
             await unsubscribeFromAssistantApi(selectedAssistant.id);
@@ -490,7 +491,7 @@ const Discovery = () => {
                 t("components.community_assistants.unsubscribe_success_title"),
                 t("components.community_assistants.unsubscribe_success_message", { title: selectedAssistant.title })
             );
-            removeSubscribedAssistant(selectedAssistant.id);
+            const focusTarget = removeAssistantCard(selectedAssistant.id, removeSubscribedAssistant);
             refreshUnifiedHistory();
             closeDrawerAfterConfirmation(focusTarget);
         } catch (err) {
@@ -878,6 +879,7 @@ const Discovery = () => {
                 onConfirm={() => performDelete(true)}
                 returnFocusRef={confirmationTriggerRef}
                 fallbackFocusRef={focusAfterRemovalRef}
+                tone="danger"
                 title={t(
                     selectedAssistant?.isDeletedSnapshot
                         ? "components.community_assistants.leftover_chats_cleanup_confirm_title"

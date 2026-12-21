@@ -75,6 +75,7 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
     const lastFocusedOptionsRef = useRef<HTMLButtonElement>(null);
     const chatButtonsRef = useRef(new Map<string, HTMLButtonElement>());
     const focusAfterDeleteRef = useRef<HTMLElement | null>(null);
+    const deletedKeysRef = useRef(new Set<string>());
     const [entryToDelete, setEntryToDelete] = useState<UnifiedHistoryEntry | null>(null);
     const [openMenuEntryKey, setOpenMenuEntryKey] = useState<string | null>(null);
     const [renameDialogOpen, setRenameDialogOpen] = useState(false);
@@ -152,12 +153,16 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
     const deleteEntry = async (entry: UnifiedHistoryEntry) => {
         const deletedTitle = getEntryTitle(entry);
         const isDeletingActiveChat = activeChatId === entry.id;
-        const deletedIndex = visibleEntries.findIndex(item => getEntryKey(item) === getEntryKey(entry));
-        const neighbour = visibleEntries[deletedIndex + 1] ?? visibleEntries[deletedIndex - 1];
-        // The deleted row takes its options button with it, so keep the user's place in the list instead.
-        focusAfterDeleteRef.current = (neighbour && chatButtonsRef.current.get(getEntryKey(neighbour))) ?? historyLabelRef.current;
+        const entryKey = getEntryKey(entry);
+        const deletedIndex = visibleEntries.findIndex(item => getEntryKey(item) === entryKey);
+        const neighbourKeys = [...visibleEntries.slice(deletedIndex + 1), ...visibleEntries.slice(0, deletedIndex).reverse()].map(getEntryKey);
+        deletedKeysRef.current.add(entryKey);
         try {
             await storage.deleteEntry(entry);
+            // The deleted row takes its options button with it, so keep the user's place in the list instead.
+            // Resolved only now, because other deletions may have removed the neighbour in the meantime.
+            const neighbourKey = neighbourKeys.find(key => !deletedKeysRef.current.has(key) && chatButtonsRef.current.has(key));
+            focusAfterDeleteRef.current = (neighbourKey && chatButtonsRef.current.get(neighbourKey)) || historyLabelRef.current;
             setEntries(current => current.filter(item => item.kind !== entry.kind || item.id !== entry.id));
             refreshHistory();
             setEntryToDelete(null);
@@ -169,6 +174,7 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                 requestClose?.();
             }
         } catch (error) {
+            deletedKeysRef.current.delete(entryKey);
             console.error("Failed to delete history entry", error);
             showError(t("components.history.delete_failed_title"), t("components.history.delete_failed_message", { name: deletedTitle }));
         }

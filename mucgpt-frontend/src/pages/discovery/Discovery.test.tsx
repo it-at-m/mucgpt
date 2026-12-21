@@ -34,6 +34,8 @@ vi.mock("../../components/AssistantDetailsSidebar/AssistantDetailsSidebar", () =
 vi.mock("./hooks/useDiscoveryAssistantLists", () => ({
     useDiscoveryAssistantLists: () => {
         const [assistants, setAssistants] = useState(listState.initial);
+        const [showAll, setShowAll] = useState(false);
+        const displayed = showAll ? assistants : assistants.slice(0, 6);
         const remove = (id: string) => setAssistants(current => current.filter(assistant => assistant.id !== id));
         return {
             isLoading: false,
@@ -45,13 +47,13 @@ vi.mock("./hooks/useDiscoveryAssistantLists", () => ({
             setMyAssistantsSortMethod: vi.fn(),
             myAssistantFilter: "all",
             setMyAssistantFilter: vi.fn(),
-            setShowAllMyAssistants: vi.fn(),
+            setShowAllMyAssistants: setShowAll,
             ownedAssistantIds: new Set(assistants.map(assistant => assistant.id)),
             hasLoadedSuccessfully: true,
             isSearching: false,
             filteredMyAssistants: assistants,
-            displayedMyAssistants: assistants,
-            hasHiddenMyAssistants: false,
+            displayedMyAssistants: displayed,
+            hasHiddenMyAssistants: displayed.length < assistants.length,
             communityAssistants: [],
             knownAssistantIds: new Set(assistants.map(assistant => assistant.id)),
             removeYoursAssistant: remove,
@@ -96,6 +98,15 @@ describe("Discovery delete focus", () => {
         await deleteAssistant("Beta");
 
         await waitFor(() => expect(screen.getByRole("button", { name: /^Gamma/ })).toHaveFocus());
+    });
+
+    it("moves focus to the assistant that moves into the preview after deleting the last visible one", async () => {
+        renderDiscovery("Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta");
+        expect(screen.queryByRole("button", { name: /^Eta/ })).not.toBeInTheDocument();
+
+        await deleteAssistant("Zeta");
+
+        await waitFor(() => expect(screen.getByRole("button", { name: /^Eta/ })).toHaveFocus());
     });
 
     it("moves focus to the previous assistant card after deleting the last one", async () => {

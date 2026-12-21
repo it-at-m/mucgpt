@@ -38,7 +38,7 @@ const confirmDelete = async (name: string) => {
     await user.click(within(row).getByRole("button", { name: "components.history.options" }));
     await user.click(await screen.findByRole("menuitem", { name: "components.history.delete" }));
     await user.click(await screen.findByRole("button", { name: "components.history.delete" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 };
 
 const deleteChat = async (name: string) => {
@@ -91,6 +91,23 @@ describe("UnifiedSidebarHistory delete focus", () => {
 
         await waitFor(() => expect(screen.queryByRole("button", { name: "Third" })).not.toBeInTheDocument());
         await waitFor(() => expect(screen.getByRole("button", { name: "First" })).toHaveFocus());
+    });
+
+    it("keeps a newer delete prompt open when an earlier deletion settles", async () => {
+        storageState.holdDeletes = true;
+        const user = userEvent.setup();
+        renderHistory("First", "Second");
+
+        await confirmDelete("Second");
+        const row = (await screen.findByRole("button", { name: "First" })).closest<HTMLElement>("[role=listitem]")!;
+        await user.click(within(row).getByRole("button", { name: "components.history.options" }));
+        await user.click(await screen.findByRole("menuitem", { name: "components.history.delete" }));
+        await screen.findByRole("alertdialog");
+
+        storageState.releaseDelete.get("Second")?.();
+
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Second" })).not.toBeInTheDocument());
+        expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     });
 
     it("moves focus to the history heading after deleting the only chat", async () => {

@@ -165,7 +165,6 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
             focusAfterDeleteRef.current = (neighbourKey && chatButtonsRef.current.get(neighbourKey)) || historyLabelRef.current;
             setEntries(current => current.filter(item => item.kind !== entry.kind || item.id !== entry.id));
             refreshHistory();
-            setEntryToDelete(null);
             showSuccess(t("components.history.delete_success_title"), t("components.history.delete_success_message", { name: deletedTitle }));
 
             if (isDeletingActiveChat) {

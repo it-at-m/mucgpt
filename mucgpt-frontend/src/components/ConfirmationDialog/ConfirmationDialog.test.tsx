@@ -92,6 +92,18 @@ describe("ConfirmationDialog", () => {
         await waitFor(() => expect(screen.getByRole("button", { name: "Delete chat" })).toHaveFocus());
     });
 
+    it("returns focus right away when a later prompt is cancelled while an earlier action runs", async () => {
+        const onConfirm = () => new Promise<void>(() => undefined);
+        const user = await openDialog({ onConfirm });
+        await user.click(await screen.findByRole("button", { name: "Delete" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+        await user.click(screen.getByRole("button", { name: "Delete chat" }));
+        await user.click(await screen.findByRole("button", { name: "common.cancel" }));
+
+        await waitFor(() => expect(screen.getByRole("button", { name: "Delete chat" })).toHaveFocus());
+    });
+
     it("does not confirm while the confirm action is disabled", async () => {
         const onConfirm = vi.fn();
         const user = await openDialog({ onConfirm, confirmDisabled: true });

@@ -62,6 +62,7 @@ import { loadConversation } from "../../service/conversationHistory";
 import { configureImageApprovals } from "../../components/MarkdownRenderer/imageApprovals";
 import { setCopyIntoCanvasHandler } from "../../utils/canvasStream";
 import { useCanvasLimits } from "../../components/Canvas/canvasLimits";
+import { useChatGreeting } from "../../hooks/useChatGreeting";
 
 const requestPersist = true;
 const conversationActions = getConversationActionCapabilities(requestPersist);
@@ -128,6 +129,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
+    const welcomeMessage = useChatGreeting();
 
     const [error, setError] = useState<unknown>();
     const [question, setQuestion] = useState<string>("");
@@ -1347,7 +1349,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                 <AssistantInfoLinkButton href={assistantConfig.info_link} assistantName={assistantConfig.title} />
                             ) : undefined
                         }
-                        welcomeMessage={canChat ? t("chat.header") : undefined}
+                        welcomeMessage={canChat ? welcomeMessage : undefined}
                         showDisclaimer={canChat || Boolean(lastQuestion)}
                         header_as_markdown={false}
                         messages_description={t("common.messages")}

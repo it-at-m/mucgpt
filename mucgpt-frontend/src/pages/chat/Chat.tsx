@@ -41,7 +41,7 @@ import { CanvasSplitView } from "../../components/Canvas/CanvasSplitView";
 import { CanvasToggleButton } from "../../components/Canvas/CanvasToggleButton";
 import { useUnifiedHistory, useUnifiedHistoryRegistration } from "../../components/UnifiedHistory";
 import { useLocation, useNavigate } from "react-router-dom";
-import { UserContext } from "../layout/UserContextProvider";
+import { useChatGreeting } from "../../hooks/useChatGreeting";
 import { AgUiEventDrawer, type AgUiEventLogEntry } from "../../components/AgUiEventDrawer/AgUiEventDrawer";
 import { scrollIntoNearestContainer } from "../../utils/scrollIntoNearestContainer";
 import { loadConversation } from "../../service/conversationHistory";
@@ -57,13 +57,6 @@ export interface ChatOptions {
     system: string;
     creativity: string;
     document_ids?: string[];
-}
-
-const WELCOME_MESSAGE_KEYS = ["home.chat_header"];
-const NAMELESS_WELCOME_MESSAGE_KEY = "chat.header";
-
-function pickWelcomeMessageKey(): string {
-    return WELCOME_MESSAGE_KEYS[Math.floor(Math.random() * WELCOME_MESSAGE_KEYS.length)];
 }
 
 // Custom hook for storage operations
@@ -91,7 +84,6 @@ const Chat = () => {
     const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
-    const { user } = useContext(UserContext);
     // The raw AG-UI event log is a debugging aid; users see the run activity instead.
     const showAgUiEventLog = import.meta.env.DEV;
 
@@ -139,11 +131,7 @@ const Chat = () => {
     const activeChatName = useMemo(() => allChats.find(chat => chat.id === active_chat)?.name, [active_chat, allChats]);
     const headerChatName = activeChatName || t("components.history.unnamed_chat");
 
-    // Picked once per mount so the greeting doesn't change while the empty state is visible.
-    const welcomeMessageKeyRef = useRef(pickWelcomeMessageKey());
-    const username = user?.given_name || user?.name || "";
-    const welcomeMessageKey = username ? welcomeMessageKeyRef.current : NAMELESS_WELCOME_MESSAGE_KEY;
-    const welcomeMessage = t(welcomeMessageKey, { user: username, defaultValue: "Hallo {{user}}, was hast du heute vor?" });
+    const welcomeMessage = useChatGreeting();
 
     // Refs
     const lastQuestionRef = useRef<string>("");

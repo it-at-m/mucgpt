@@ -332,10 +332,8 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                     }
                 }}
                 onConfirm={() => (entryToDelete ? deleteEntry(entryToDelete) : undefined)}
-                title={t("components.history.delete_confirm_title")}
-                message={t("components.history.delete_confirm_message", {
-                    name: getDialogTitle(entryToDelete)
-                })}
+                title={t("components.history.delete_confirm_title", { name: getDialogTitle(entryToDelete) })}
+                message={t("components.history.delete_confirm_message")}
                 confirmLabel={t("components.history.delete")}
                 tone="danger"
                 returnFocusRef={lastFocusedOptionsRef}

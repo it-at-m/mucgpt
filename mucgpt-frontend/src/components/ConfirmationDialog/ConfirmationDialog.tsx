@@ -28,6 +28,8 @@ interface ConfirmationDialogProps {
     secondaryAction?: {
         label: string;
         onClick: () => void | Promise<void>;
+        /** "danger" styles the action as destructive; alert semantics still follow `tone`. */
+        tone?: "default" | "danger";
     };
 }
 
@@ -136,6 +138,7 @@ export const ConfirmationDialog = ({
                         {secondaryAction && (
                             <Button
                                 appearance="secondary"
+                                tone={secondaryAction.tone === "danger" ? "danger" : undefined}
                                 onClick={() => {
                                     if (open) void closeAndRun(secondaryAction.onClick);
                                 }}

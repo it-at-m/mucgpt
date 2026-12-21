@@ -56,7 +56,7 @@ export const ConfirmationDialog = ({
     const { t } = useTranslation();
     const descriptionId = useId();
     const dialogFocus = useRef<DialogFocus | null>(null);
-    const hasPendingAction = useRef(false);
+    const surfacesWithPendingAction = useRef(new WeakSet<HTMLElement>());
     const isDanger = tone === "danger";
     const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -94,7 +94,7 @@ export const ConfirmationDialog = ({
                 };
             } else if (dialogFocus.current) {
                 // A running action decides where focus goes, so it restores focus once it settles.
-                if (!hasPendingAction.current) restoreFocus(dialogFocus.current);
+                if (!surfacesWithPendingAction.current.has(dialogFocus.current.surface)) restoreFocus(dialogFocus.current);
                 dialogFocus.current = null;
             }
         },
@@ -104,12 +104,12 @@ export const ConfirmationDialog = ({
     const closeAndRun = useCallback(
         async (action: () => void | Promise<void>) => {
             const focus = dialogFocus.current;
-            hasPendingAction.current = true;
+            if (focus) surfacesWithPendingAction.current.add(focus.surface);
             onOpenChange(false);
             try {
                 await action();
             } finally {
-                hasPendingAction.current = false;
+                if (focus) surfacesWithPendingAction.current.delete(focus.surface);
                 // Otherwise the surface is still animating out and restores focus when it detaches.
                 if (focus && !focus.surface.isConnected) restoreFocus(focus);
             }

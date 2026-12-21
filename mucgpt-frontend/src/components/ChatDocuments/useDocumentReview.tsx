@@ -53,7 +53,7 @@ import type {
 import { useConfigContext } from "../../context/ConfigContext";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { CloseConfirmationDialog } from "../AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../ConfirmationDialog/ConfirmationDialog";
 import { SearchBox } from "../../ui/SearchBox";
 import { classificationLevels, findClassificationLevel } from "../../utils/classification";
 import { EdelweissSpinner } from "../EdelweissSpinner";
@@ -2033,7 +2033,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                     </div>
                                 </footer>
 
-                                <CloseConfirmationDialog
+                                <ConfirmationDialog
                                     open={blocker?.state === "blocked"}
                                     onOpenChange={() => undefined}
                                     onCancel={() => {
@@ -2051,7 +2051,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                     confirmDisabled={busy}
                                     fallbackFocusRef={textRegion}
                                 />
-                                <CloseConfirmationDialog
+                                <ConfirmationDialog
                                     open={unsavedDeferConfirmOpen}
                                     onOpenChange={setUnsavedDeferConfirmOpen}
                                     onConfirm={deferReview}

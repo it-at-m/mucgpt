@@ -4,18 +4,18 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 
-import { CloseConfirmationDialog } from "./CloseConfirmationDialog";
+import { ConfirmationDialog } from "./ConfirmationDialog";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-type DialogProps = ComponentProps<typeof CloseConfirmationDialog>;
+type DialogProps = ComponentProps<typeof ConfirmationDialog>;
 
 const Harness = (props: Partial<Omit<DialogProps, "open" | "onOpenChange">>) => {
     const [open, setOpen] = useState(false);
     return (
         <main>
             <button onClick={() => setOpen(true)}>Delete chat</button>
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={open}
                 onOpenChange={setOpen}
                 onConfirm={() => undefined}
@@ -35,7 +35,7 @@ const openDialog = async (props: Partial<DialogProps> = {}) => {
     return user;
 };
 
-describe("CloseConfirmationDialog", () => {
+describe("ConfirmationDialog", () => {
     afterEach(cleanup);
 
     it("announces a destructive confirmation as alert dialog and focuses the confirm action", async () => {

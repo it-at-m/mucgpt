@@ -33,7 +33,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useUnifiedHistory } from "./UnifiedHistoryContext";
 import { UnifiedHistoryEntry, UnifiedHistoryStorage } from "./unifiedHistoryStorage";
-import { CloseConfirmationDialog } from "../AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../ConfirmationDialog/ConfirmationDialog";
 import { MenuItem } from "../../ui/MenuItem";
 import { useGlobalToastContext } from "../GlobalToastHandler/GlobalToastContext";
 import styles from "./UnifiedSidebarHistory.module.css";
@@ -324,7 +324,7 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                     })}
                 </div>
             )}
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={entryToDelete !== null}
                 onOpenChange={open => {
                     if (!open) {

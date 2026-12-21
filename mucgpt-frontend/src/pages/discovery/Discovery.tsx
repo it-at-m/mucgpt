@@ -15,7 +15,7 @@ import { useGlobalToastContext } from "../../components/GlobalToastHandler/Globa
 import { DiscoveryCard, DiscoveryCardSkeleton } from "../../components/DiscoveryCard";
 import { OwnerMetadataLink, getPrimaryOwnerDetails } from "../../components/OwnerMetadataLink/OwnerMetadataLink";
 import { AssistantDetailsSidebar, AssistantCardData } from "../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
-import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../../components/ConfirmationDialog/ConfirmationDialog";
 import { PendingCreateDraftConfirmDialog } from "../../components/AssistantDialogs/shared/PendingCreateDraftConfirmDialog";
 import { useUnifiedHistory } from "../../components/UnifiedHistory";
 import { useDiscoveryAssistantLists } from "./hooks/useDiscoveryAssistantLists";
@@ -862,7 +862,7 @@ const Discovery = () => {
                 </div>
             </div>
 
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showLocalMigrateConfirm}
                 onOpenChange={setShowLocalMigrateConfirm}
                 onConfirm={performLocalMigration}
@@ -872,7 +872,7 @@ const Discovery = () => {
                 message={t("components.community_assistants.local_migration_confirm_message")}
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showDeleteConfirm}
                 onOpenChange={setShowDeleteConfirm}
                 onConfirm={() => performDelete(true)}
@@ -899,7 +899,7 @@ const Discovery = () => {
                         : { label: t("components.community_assistants.delete_chats_action"), onClick: () => performDelete(false) }
                 }
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showUnsubscribeConfirm}
                 onOpenChange={setShowUnsubscribeConfirm}
                 onConfirm={performUnsubscribe}
@@ -921,7 +921,7 @@ const Discovery = () => {
                 onOpenExistingDraft={() => navigate("/assistant/create")}
             />
             {isMockMode && (
-                <CloseConfirmationDialog
+                <ConfirmationDialog
                     open={showResetMockConfirm}
                     onOpenChange={setShowResetMockConfirm}
                     onConfirm={resetMockData}

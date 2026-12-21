@@ -42,7 +42,7 @@ import {
     upsertCommunityAssistantSnapshot
 } from "../../utils/community-assistant-snapshots";
 import { useMigrateLocalAssistant } from "../../hooks/useMigrateLocalAssistant";
-import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../../components/ConfirmationDialog/ConfirmationDialog";
 import {
     getSelectedDocumentIds,
     isSendBlockedByDocuments,
@@ -1458,7 +1458,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 assistantTitle={assistantConfig.title}
                 onSubscribe={performSubscribe}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showLocalMigrateConfirm}
                 onOpenChange={setShowLocalMigrateConfirm}
                 onConfirm={() => performMigration(assistantConfig, assistant_id, assistantConfig.title)}
@@ -1467,7 +1467,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 message={t("components.community_assistants.local_migration_confirm_message")}
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showDeleteConfirm}
                 onOpenChange={setShowDeleteConfirm}
                 onConfirm={isAssistantMissing || isAccessRevoked ? performMissingAssistantCleanup : () => performDeleteAssistant(true)}
@@ -1494,7 +1494,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         : { label: t("components.community_assistants.delete_chats_action"), onClick: () => performDeleteAssistant(false) }
                 }
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showUnsubscribeConfirm}
                 onOpenChange={setShowUnsubscribeConfirm}
                 onConfirm={performUnsubscribeAssistant}

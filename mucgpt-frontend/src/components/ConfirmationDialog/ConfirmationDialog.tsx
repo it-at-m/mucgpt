@@ -2,10 +2,10 @@ import { Dialog, DialogSurface, DialogTitle, DialogBody, DialogContent, DialogAc
 import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useId, type RefObject } from "react";
 
-import { Button } from "../../../ui/Button";
-import styles from "./CloseConfirmationDialog.module.css";
+import { Button } from "../../ui/Button";
+import styles from "./ConfirmationDialog.module.css";
 
-interface CloseConfirmationDialogProps {
+interface ConfirmationDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onConfirm: () => void | Promise<void>;
@@ -36,7 +36,7 @@ interface DialogFocus {
     trigger: HTMLElement | null;
 }
 
-export const CloseConfirmationDialog = ({
+export const ConfirmationDialog = ({
     open,
     onOpenChange,
     onConfirm,
@@ -50,7 +50,7 @@ export const CloseConfirmationDialog = ({
     returnFocusRef,
     fallbackFocusRef,
     secondaryAction
-}: CloseConfirmationDialogProps) => {
+}: ConfirmationDialogProps) => {
     const { t } = useTranslation();
     const descriptionId = useId();
     const dialogFocus = useRef<DialogFocus | null>(null);

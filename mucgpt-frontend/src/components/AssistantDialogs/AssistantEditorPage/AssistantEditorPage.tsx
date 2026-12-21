@@ -44,15 +44,8 @@ import { FollowUpActionModel } from "../../FollowUpAction";
 import { useToolsContext } from "../../ToolsProvider";
 import { useAssistantState } from "../shared/hooks/useAssistantState";
 import { useCreateAssistantState } from "../shared/hooks/useCreateAssistantState";
-import {
-    ToolsSection,
-    ConversationOptionsSection,
-    AdvancedSettingsSection,
-    VisibilitySection,
-    ReviewSection,
-    ExpandableTextarea,
-    CloseConfirmationDialog
-} from "../shared";
+import { ToolsSection, ConversationOptionsSection, AdvancedSettingsSection, VisibilitySection, ReviewSection, ExpandableTextarea } from "../shared";
+import { ConfirmationDialog } from "../../ConfirmationDialog/ConfirmationDialog";
 import { AssistantStrategy } from "../../../pages/assistant/AssistantStrategy";
 import { CREATIVITY_LOW } from "../../../constants";
 import { isValidInfoLink, normalizeInfoLink } from "../../../utils/infoLink";
@@ -818,7 +811,7 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
                 formPane
             )}
 
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={discardOpen}
                 onOpenChange={setDiscardOpen}
                 onConfirm={handleDiscardConfirm}

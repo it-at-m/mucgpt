@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { RefObject } from "react";
 
-import { CloseConfirmationDialog } from "./CloseConfirmationDialog";
+import { ConfirmationDialog } from "../../ConfirmationDialog/ConfirmationDialog";
 
 interface PendingCreateDraftConfirmDialogProps {
     open: boolean;
@@ -29,7 +29,7 @@ export const PendingCreateDraftConfirmDialog = ({
     const { t } = useTranslation();
 
     return (
-        <CloseConfirmationDialog
+        <ConfirmationDialog
             open={open}
             onOpenChange={onOpenChange}
             onConfirm={onOverwrite}

@@ -1,6 +1,6 @@
 import { Overflow, OverflowItem, Tooltip, mergeClasses, useOverflowMenu } from "@fluentui/react-components";
 import { ArrowClockwise16Regular, Dismiss16Regular, ErrorCircle16Regular, Warning16Regular } from "@fluentui/react-icons";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -82,8 +82,8 @@ export const DocumentChips = ({ documents, onRemove, onRetry, onFocusLeave, disa
         if (!focusCandidatesRef.current && document.activeElement === document.body) onFocusLeave();
     }, [documents, onFocusLeave]);
 
-    // Removing or retrying a document unmounts the focused button, so focus moves to the nearest chip that still has one.
-    useEffect(() => {
+    // Restore focus in the same commit that replaces the button, before it falls back to the document body.
+    useLayoutEffect(() => {
         const candidates = focusCandidatesRef.current;
         if (!candidates) return;
         focusCandidatesRef.current = null;

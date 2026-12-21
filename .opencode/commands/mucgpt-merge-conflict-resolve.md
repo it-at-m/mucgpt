@@ -152,7 +152,12 @@ Inspect the resulting changes for:
 - Regression risks
 - Inconsistent configuration or migrations
 
-Run relevant tests, linting, type checks and builds in proportion to the affected scope.
+When the user requests analysis only or provides --plan, do not run builds or
+other checks that write files. Perform only relevant non-writing validation,
+and report any write-producing checks that should be run after implementation.
+
+When actually resolving conflicts, run relevant tests, linting, type checks and
+builds in proportion to the affected scope.
 
 Verify behavior introduced by both sides of the conflict where possible.
 

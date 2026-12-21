@@ -156,9 +156,9 @@ If no actionable findings remain, explicitly state that no implementation is rec
 
 ## 7. Recommend a starting point
 
-Recommend the single best implementation task to tackle first.
+If actionable implementation tasks remain, recommend the single best task to tackle first.
 
-Explain:
+For that task, explain:
 
 - Why it should be addressed first.
 - Which finding identifiers it addresses.
@@ -177,6 +177,10 @@ Examples:
 If multiple findings require a shared fix, include all relevant identifiers in the suggested invocation.
 
 If further investigation or user input is required before implementation, recommend that investigation or clarification instead of suggesting a premature fix.
+
+If no actionable implementation tasks remain, do not recommend a starting
+implementation task or provide a fix invocation. State that no implementation
+is recommended, as specified above.
 
 Do not execute the suggested command automatically.
 

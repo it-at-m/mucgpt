@@ -92,6 +92,8 @@ const Discovery = () => {
     const importButtonRef = useRef<HTMLButtonElement>(null);
     const resetButtonRef = useRef<HTMLButtonElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
+    const cardActionsRef = useRef(new Map<string, HTMLButtonElement>());
+    const focusAfterRemovalRef = useRef<HTMLElement | null>(null);
     const detailsSlotRef = useRef<HTMLDivElement>(null);
     const assistantToOpenId = searchParams.get("openAssistant");
     const {
@@ -150,11 +152,19 @@ const Discovery = () => {
         setIsDrawerOpen(false);
     }, []);
 
-    const closeDrawerAfterConfirmation = () => {
+    const closeDrawerAfterConfirmation = (focusTarget: HTMLElement | null = searchRef.current) => {
         if (detailsSlotRef.current?.contains(document.activeElement)) {
-            searchRef.current?.focus();
+            focusTarget?.focus();
         }
         closeDrawer();
+    };
+
+    // The removed card cannot take focus back, so keep the user's place in the grid instead.
+    const prepareFocusAfterRemoval = (assistantId: string) => {
+        const index = displayedMyAssistants.findIndex(assistant => assistant.id === assistantId);
+        const neighbour = index < 0 ? undefined : (displayedMyAssistants[index + 1] ?? displayedMyAssistants[index - 1]);
+        focusAfterRemovalRef.current = (neighbour && cardActionsRef.current.get(neighbour.id)) ?? searchRef.current;
+        return focusAfterRemovalRef.current;
     };
 
     // The selection is kept until the slot has finished collapsing so the drawer
@@ -439,6 +449,7 @@ const Discovery = () => {
 
     const performDelete = async (keepChats: boolean) => {
         if (!selectedAssistant) return;
+        const focusTarget = prepareFocusAfterRemoval(selectedAssistant.id);
         try {
             if (selectedAssistant.isDeletedSnapshot) {
                 await assistantStorageService.deleteChatsForAssistant(selectedAssistant.id);
@@ -459,7 +470,7 @@ const Discovery = () => {
             );
             removeAssistantFromLists(selectedAssistant.id);
             refreshUnifiedHistory();
-            closeDrawerAfterConfirmation();
+            closeDrawerAfterConfirmation(focusTarget);
         } catch (err) {
             showError(
                 t("components.assistant_chat.delete_assistant_failed"),
@@ -470,6 +481,7 @@ const Discovery = () => {
 
     const performUnsubscribe = async () => {
         if (!selectedAssistant) return;
+        const focusTarget = prepareFocusAfterRemoval(selectedAssistant.id);
 
         try {
             await unsubscribeFromAssistantApi(selectedAssistant.id);
@@ -480,7 +492,7 @@ const Discovery = () => {
             );
             removeSubscribedAssistant(selectedAssistant.id);
             refreshUnifiedHistory();
-            closeDrawerAfterConfirmation();
+            closeDrawerAfterConfirmation(focusTarget);
         } catch (err) {
             console.error("Failed to unsubscribe from assistant:", err);
             showError(t("components.community_assistants.unsubscribe_failed_title"), t("components.community_assistants.unsubscribe_failed_message"));
@@ -500,6 +512,13 @@ const Discovery = () => {
             isPrivate={isAssistantPrivate(assistant)}
             privateLabel={t("components.community_assistants.private_label", "Privat")}
             onActivate={() => handleAssistantClick(assistant)}
+            actionRef={element => {
+                if (!element) return;
+                cardActionsRef.current.set(assistant.id, element);
+                return () => {
+                    cardActionsRef.current.delete(assistant.id);
+                };
+            }}
             isSelected={selectedAssistant?.id === assistant.id}
             ariaControls="assistant-details-drawer"
             activateHintLabel={t("components.community_assistants.show_details", "Details anzeigen")}
@@ -858,7 +877,7 @@ const Discovery = () => {
                 onOpenChange={setShowDeleteConfirm}
                 onConfirm={() => performDelete(true)}
                 returnFocusRef={confirmationTriggerRef}
-                fallbackFocusRef={searchRef}
+                fallbackFocusRef={focusAfterRemovalRef}
                 title={t(
                     selectedAssistant?.isDeletedSnapshot
                         ? "components.community_assistants.leftover_chats_cleanup_confirm_title"
@@ -885,7 +904,7 @@ const Discovery = () => {
                 onOpenChange={setShowUnsubscribeConfirm}
                 onConfirm={performUnsubscribe}
                 returnFocusRef={confirmationTriggerRef}
-                fallbackFocusRef={searchRef}
+                fallbackFocusRef={focusAfterRemovalRef}
                 title={t("components.community_assistants.unsubscribe_confirm_title")}
                 message={t("components.community_assistants.unsubscribe_confirm_message", { title: selectedAssistant?.title ?? "" })}
                 confirmLabel={t("components.community_assistants.unsubscribe")}

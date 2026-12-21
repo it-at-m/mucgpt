@@ -46,6 +46,8 @@ type HistoryTab = "all" | "assistant";
 
 const storage = new UnifiedHistoryStorage();
 
+const getEntryKey = (entry: UnifiedHistoryEntry) => `${entry.kind}-${entry.id}`;
+
 interface UnifiedSidebarHistoryProps {
     requestClose?: () => void;
 }
@@ -71,6 +73,8 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
     const hasLoadedRef = useRef(false);
     const historyLabelRef = useRef<HTMLElement>(null);
     const lastFocusedOptionsRef = useRef<HTMLButtonElement>(null);
+    const chatButtonsRef = useRef(new Map<string, HTMLButtonElement>());
+    const focusAfterDeleteRef = useRef<HTMLElement | null>(null);
     const [entryToDelete, setEntryToDelete] = useState<UnifiedHistoryEntry | null>(null);
     const [openMenuEntryKey, setOpenMenuEntryKey] = useState<string | null>(null);
     const [renameDialogOpen, setRenameDialogOpen] = useState(false);
@@ -148,6 +152,10 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
     const deleteEntry = async (entry: UnifiedHistoryEntry) => {
         const deletedTitle = getEntryTitle(entry);
         const isDeletingActiveChat = activeChatId === entry.id;
+        const deletedIndex = visibleEntries.findIndex(item => getEntryKey(item) === getEntryKey(entry));
+        const neighbour = visibleEntries[deletedIndex + 1] ?? visibleEntries[deletedIndex - 1];
+        // The deleted row takes its options button with it, so keep the user's place in the list instead.
+        focusAfterDeleteRef.current = (neighbour && chatButtonsRef.current.get(getEntryKey(neighbour))) ?? historyLabelRef.current;
         try {
             await storage.deleteEntry(entry);
             setEntries(current => current.filter(item => item.kind !== entry.kind || item.id !== entry.id));
@@ -250,13 +258,20 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                     {visibleEntries.map(entry => {
                         const isActive = activeChatId === entry.id;
                         const title = entry.name || t("components.history.unnamed_chat");
-                        const entryKey = `${entry.kind}-${entry.id}`;
+                        const entryKey = getEntryKey(entry);
                         const isMenuOpen = openMenuEntryKey === entryKey;
 
                         return (
                             <div key={entryKey} className={`${styles.row} ${isMenuOpen ? styles.rowMenuOpen : ""}`} role="listitem">
                                 <Tooltip content={title} relationship="description" positioning={{ position: "after", offset: 40 }} showDelay={400}>
                                     <Button
+                                        ref={element => {
+                                            if (!element) return;
+                                            chatButtonsRef.current.set(entryKey, element);
+                                            return () => {
+                                                chatButtonsRef.current.delete(entryKey);
+                                            };
+                                        }}
                                         appearance="subtle"
                                         className={styles.chatButton}
                                         onClick={() => void navigateToEntry(entry)}
@@ -324,7 +339,7 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                 confirmLabel={t("components.history.delete")}
                 tone="danger"
                 returnFocusRef={lastFocusedOptionsRef}
-                fallbackFocusRef={historyLabelRef}
+                fallbackFocusRef={focusAfterDeleteRef}
             />
             <Dialog open={renameDialogOpen} onOpenChange={(_event, data) => (data.open ? setRenameDialogOpen(true) : closeRenameDialog())} inertTrapFocus>
                 <DialogSurface aria-label={t("components.history.rename")}>

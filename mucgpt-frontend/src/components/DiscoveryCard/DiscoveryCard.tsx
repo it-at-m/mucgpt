@@ -1,4 +1,4 @@
-import React, { forwardRef, ReactNode } from "react";
+import React, { forwardRef, ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
 import { Card, CardFooter, makeStyles, mergeClasses, CardProps, BadgeProps, Text, tokens } from "@fluentui/react-components";
 import { LockClosed16Regular, People16Regular, Person16Regular } from "@fluentui/react-icons";
@@ -35,9 +35,9 @@ interface DiscoveryCardBaseProps extends Omit<CardProps, "onClick" | "appearance
 // `linkTo` navigates, `onActivate` triggers in-page behavior (e.g. opening a drawer) - a card
 // can't sensibly be both a navigation link and a disclosure button at once.
 export type DiscoveryCardProps =
-    | (DiscoveryCardBaseProps & { linkTo: string; onActivate?: never })
-    | (DiscoveryCardBaseProps & { linkTo?: never; onActivate: () => void })
-    | (DiscoveryCardBaseProps & { linkTo?: never; onActivate?: never });
+    | (DiscoveryCardBaseProps & { linkTo: string; onActivate?: never; actionRef?: never })
+    | (DiscoveryCardBaseProps & { linkTo?: never; onActivate: () => void; actionRef?: Ref<HTMLButtonElement> })
+    | (DiscoveryCardBaseProps & { linkTo?: never; onActivate?: never; actionRef?: never });
 
 // Colored tones map straight onto Fluent's tint badge colors, which the theme aliases
 // onto the app's brand and --colorStatus* ramps. "neutral" uses the shared neutral badge tone.
@@ -63,6 +63,7 @@ export const DiscoveryCard = forwardRef<HTMLDivElement, DiscoveryCardProps>((pro
         infoLinkHref,
         linkTo,
         onActivate,
+        actionRef,
         ariaControls,
         activateHintLabel,
 
@@ -90,7 +91,7 @@ export const DiscoveryCard = forwardRef<HTMLDivElement, DiscoveryCardProps>((pro
                 {title}
             </Link>
         ) : onActivate ? (
-            <button type="button" className={actionClass} onClick={onActivate} aria-expanded={isSelected} aria-controls={ariaControls}>
+            <button ref={actionRef} type="button" className={actionClass} onClick={onActivate} aria-expanded={isSelected} aria-controls={ariaControls}>
                 {title}
                 {activateHintLabel && <span className={styles.visuallyHidden}> {activateHintLabel}</span>}
             </button>

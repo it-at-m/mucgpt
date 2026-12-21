@@ -11,6 +11,9 @@ interface StoredGreetingState extends GreetingSelection {
 
 export const GREETING_STORAGE_KEY = "mucgpt_chat_greeting_v1";
 
+const JANUARY = 0;
+const DECEMBER = 11;
+
 export function getTimeOfDayBucket(date: Date): TimeOfDayCategory | null {
     const hour = date.getHours();
     if (hour >= 6 && hour < 10) return "morning";
@@ -29,23 +32,23 @@ export function getWeekdayCategory(date: Date): WeekdayCategory | null {
 }
 
 export function getSeasonalEvent(date: Date): SeasonalEventCategory | null {
-    const month = date.getMonth(); // 0-indexed: 0 = Jan, 11 = Dec
+    const month = date.getMonth();
     const day = date.getDate();
 
-    if (month === 11 && day >= 15 && day <= 26) {
+    if (month === DECEMBER && day >= 15 && day <= 26) {
         return "event_christmas";
     }
-    if (month === 11 && day >= 27 && day <= 31) {
+    if (month === DECEMBER && day >= 27) {
         return "event_new_years_eve";
     }
-    if (month === 0 && day >= 1 && day <= 7) {
+    if (month === JANUARY && day <= 7) {
         return "event_new_year";
     }
 
     return null;
 }
 
-export interface WeightedCategory {
+interface WeightedCategory {
     category: GreetingCategory;
     weight: number;
 }
@@ -81,12 +84,13 @@ function getCategoryCount(category: GreetingCategory): number {
     return greetingTranslations.DE[category].named.length;
 }
 
-function isValidSelection(category: unknown, index: unknown): category is GreetingCategory {
-    if (typeof category !== "string" || typeof index !== "number" || !Number.isInteger(index)) {
+function isStoredGreetingState(value: Partial<StoredGreetingState>): value is StoredGreetingState {
+    const { category, index, contextKey } = value;
+    if (typeof contextKey !== "string" || typeof category !== "string" || typeof index !== "number" || !Number.isInteger(index)) {
         return false;
     }
-    const entry = greetingTranslations.DE[category as GreetingCategory];
-    return Boolean(entry && index >= 0 && index < entry.named.length);
+    const entry = greetingTranslations.DE[category];
+    return Boolean(entry) && index >= 0 && index < entry.named.length;
 }
 
 function buildContextKey(date: Date): string {
@@ -98,13 +102,12 @@ function buildContextKey(date: Date): string {
     return `${y}-${m}-${d}|${bucket}|${event}`;
 }
 
-export function pickGreetingSelection(date: Date, random: () => number = Math.random): GreetingSelection {
+function pickGreetingSelection(date: Date, random: () => number): GreetingSelection {
     const weightedCategories = getWeightedCategories(date);
     const entries: Array<GreetingSelection & { weight: number }> = [];
 
     for (const { category, weight } of weightedCategories) {
         const count = getCategoryCount(category);
-        if (count <= 0) continue;
         const perItemWeight = weight / count;
         for (let index = 0; index < count; index++) {
             entries.push({ category, index, weight: perItemWeight });
@@ -120,43 +123,33 @@ export function pickGreetingSelection(date: Date, random: () => number = Math.ra
         }
     }
 
+    // Floating-point rounding can leave a tiny remainder after the last entry.
     const last = entries[entries.length - 1];
     return { category: last.category, index: last.index };
 }
 
 function getDefaultStorage(): Storage | null {
     try {
-        return typeof window !== "undefined" ? window.sessionStorage : null;
+        return sessionStorage;
     } catch {
         return null;
     }
 }
 
 function readStoredGreeting(storage: Storage | null): StoredGreetingState | null {
-    if (!storage) return null;
     try {
-        const raw = storage.getItem(GREETING_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw) as Partial<StoredGreetingState>;
-        if (typeof parsed.contextKey === "string" && isValidSelection(parsed.category, parsed.index)) {
-            return {
-                category: parsed.category,
-                index: parsed.index as number,
-                contextKey: parsed.contextKey
-            };
-        }
+        const parsed = JSON.parse(storage?.getItem(GREETING_STORAGE_KEY) ?? "null") as Partial<StoredGreetingState> | null;
+        return parsed && isStoredGreetingState(parsed) ? parsed : null;
     } catch {
-        // Ignore malformed or inaccessible storage entries.
+        return null;
     }
-    return null;
 }
 
 function writeStoredGreeting(storage: Storage | null, state: StoredGreetingState): void {
-    if (!storage) return;
     try {
-        storage.setItem(GREETING_STORAGE_KEY, JSON.stringify(state));
+        storage?.setItem(GREETING_STORAGE_KEY, JSON.stringify(state));
     } catch {
-        // Ignore quota or privacy-mode storage failures.
+        // Without storage (privacy mode, quota, disabled) the greeting is simply picked again per mount.
     }
 }
 

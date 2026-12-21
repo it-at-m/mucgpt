@@ -39,6 +39,10 @@ class CachedMCPTool:
     server_info: dict[str, Any] | None
 
 
+class McpToolsRefreshUnavailableError(RuntimeError):
+    """A forced admin refresh could not safely update the shared inventory cache."""
+
+
 class McpLoader:
     # "_raw" marks the cache schema: only secret-free raw MCPTool metadata (see
     # _wrap_raw_tools' docstring). Older deployments cached a different shape
@@ -121,6 +125,7 @@ class McpLoader:
     @staticmethod
     async def load_admin_raw_tools(
         user_info: AuthenticationResult,
+        force_reload: bool | None = None,
     ) -> dict[str, list[CachedMCPTool]]:
         """Discover metadata for an administrator without creating executable tools.
 
@@ -131,6 +136,7 @@ class McpLoader:
         return await McpLoader._load_raw_tools(
             user_info=user_info,
             cache_prefix=McpLoader._ADMIN_CACHE_PREFIX,
+            force_reload=force_reload,
             isolated_auth=True,
         )
 
@@ -230,11 +236,35 @@ class McpLoader:
         # Serialize discovery per user and cache namespace. Admin and ordinary
         # discovery have isolated caches and should not block each other.
         lock_name = f"{cache_prefix}:{uid}:lock"
-        lock = redis.lock(name=lock_name, timeout=60, blocking_timeout=10)
+        forced_admin_refresh = (
+            effective_force and cache_prefix == McpLoader._ADMIN_CACHE_PREFIX
+        )
+        if forced_admin_refresh:
+            lock = redis.lock(
+                name=lock_name,
+                timeout=60,
+                blocking_timeout=10,
+                raise_on_release_error=False,
+            )
+        else:
+            lock = redis.lock(name=lock_name, timeout=60, blocking_timeout=10)
 
         try:
             async with lock:
                 McpLoader._logger.debug("Acquired MCP tools lock")
+
+                cached_before_refresh: dict[str, list[CachedMCPTool]] | None = None
+                cache_read_succeeded = False
+                if forced_admin_refresh:
+                    try:
+                        cached_before_refresh = await cached_or_none()
+                        cache_read_succeeded = True
+                    except Exception:
+                        # A forced refresh must still run if the old cache cannot be read.
+                        McpLoader._logger.warning(
+                            "Could not inspect MCP tools cache before forced refresh",
+                            exc_info=True,
+                        )
 
                 # Re-check cache after acquiring the lock unless forced reload
                 if not effective_force:
@@ -249,16 +279,32 @@ class McpLoader:
                     # Do not cache partial/empty results for the full TTL.
                     if total_tools > 0:
                         short_ttl = 60  # Short TTL for partial success
-                        McpLoader._logger.warning(
-                            "Partial MCP tool load: failed sources=%s, caching partial set for %ss",
-                            sorted(list(failed_sources)),
-                            short_ttl,
+                        preserve_existing_inventory = forced_admin_refresh and (
+                            not cache_read_succeeded
+                            or (
+                                cached_before_refresh is not None
+                                and all(
+                                    source_id in cached_before_refresh
+                                    for source_id in sources
+                                )
+                            )
                         )
-                        await RedisCache.set_object(
-                            key=cache_key,
-                            obj=raw_by_source,
-                            ttl=short_ttl,
-                        )
+                        if preserve_existing_inventory:
+                            McpLoader._logger.warning(
+                                "Partial forced MCP tool load: preserving the existing admin inventory; failed sources=%s",
+                                sorted(list(failed_sources)),
+                            )
+                        else:
+                            McpLoader._logger.warning(
+                                "Partial MCP tool load: failed sources=%s, caching partial set for %ss",
+                                sorted(list(failed_sources)),
+                                short_ttl,
+                            )
+                            await RedisCache.set_object(
+                                key=cache_key,
+                                obj=raw_by_source,
+                                ttl=short_ttl,
+                            )
                     else:
                         McpLoader._logger.warning(
                             "All MCP sources failed (%s); returning empty set without caching",
@@ -274,7 +320,15 @@ class McpLoader:
                 )
                 return raw_by_source
 
-        except LockError:
+        except LockError as exc:
+            if forced_admin_refresh:
+                McpLoader._logger.warning(
+                    "Could not acquire MCP tools lock; failing forced admin refresh"
+                )
+                raise McpToolsRefreshUnavailableError(
+                    "Could not acquire the MCP tools lock for the forced admin refresh"
+                ) from exc
+
             # Another worker is warming the cache. Wait for a bounded deadline
             # and retry cache reads instead of returning [] immediately.
             McpLoader._logger.warning(

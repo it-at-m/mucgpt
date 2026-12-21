@@ -111,9 +111,10 @@ export async function getTools(lang?: string): Promise<ToolListResponse> {
     return handleApiRequest(() => fetch(url, getConfig()), "Failed to get tools");
 }
 
-/** Lists configured MCP sources and their administrator-visible tool inventory. */
-export function getAdminMcpSourcesApi(): Promise<AdminMCPSourceListResponse> {
-    return handleApiRequest(() => fetch(API_BASE + "v1/admin/mcp/sources", getConfig()), "Failed to get MCP tool inventory");
+/** Lists configured MCP sources and their administrator-visible tool inventory; forceReload contacts the MCP servers instead of reading the cache. */
+export function getAdminMcpSourcesApi(forceReload = false): Promise<AdminMCPSourceListResponse> {
+    const url = `${API_BASE}v1/admin/mcp/sources${forceReload ? "?force_reload=true" : ""}`;
+    return handleApiRequest(() => fetch(url, getConfig()), "Failed to get MCP tool inventory");
 }
 
 /** Replaces a source's complete administrative MCP tool allowlist. */

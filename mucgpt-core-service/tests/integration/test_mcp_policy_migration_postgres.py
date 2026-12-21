@@ -37,7 +37,9 @@ class MCPPolicyMigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
                 cursor = await connection.execute(
                     "SELECT to_regclass('mcp_tool_policies')"
                 )
-                self.assertEqual("mcp_tool_policies", (await cursor.fetchone())[0])
+                row = await cursor.fetchone()
+                assert row is not None, "expected the migration table to exist"
+                self.assertEqual("mcp_tool_policies", row[0])
 
     async def _assert_revision(
         self, database: IsolatedPostgresDatabase, expected_revision: str

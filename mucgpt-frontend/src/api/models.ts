@@ -524,6 +524,8 @@ export interface ToolListResponse {
 
 export interface AdminMCPToolInfo {
     name: string;
+    /** Tool group as shown to users. */
+    group: string;
     description: string;
     permitted: boolean;
     deployment_permitted: boolean;
@@ -532,6 +534,8 @@ export interface AdminMCPToolInfo {
 
 export interface AdminMCPSourceInfo {
     id: string;
+    /** Default group of this source's tools; the source id if none is configured. */
+    group: string;
     display_name: string | null;
     discovery_status: "available" | "unavailable";
     allowlist_configured: boolean;

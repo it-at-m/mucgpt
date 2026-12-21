@@ -11,11 +11,13 @@ import pytest
 from langchain_core.tools import StructuredTool
 from mcp.types import Tool as MCPTool
 from pydantic import ValidationError
+from redis.exceptions import LockError, LockNotOwnedError
 
 from agent.tools.mcp import (
     CachedMCPTool,
     McpBearerAuthProvider,
     McpLoader,
+    McpToolsRefreshUnavailableError,
     _decline_elicitation,
 )
 from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
@@ -104,8 +106,15 @@ class FakeAdapter:
 
 
 class FakeLock:
-    def __init__(self, raise_on_enter: Exception | None = None) -> None:
+    def __init__(
+        self,
+        raise_on_enter: Exception | None = None,
+        raise_on_exit: Exception | None = None,
+        raise_on_release_error: bool = True,
+    ) -> None:
         self._raise_on_enter = raise_on_enter
+        self._raise_on_exit = raise_on_exit
+        self._raise_on_release_error = raise_on_release_error
 
     async def __aenter__(self) -> "FakeLock":
         if self._raise_on_enter:
@@ -113,15 +122,34 @@ class FakeLock:
         return self
 
     async def __aexit__(self, *_args: Any) -> bool:
+        if self._raise_on_exit and self._raise_on_release_error:
+            raise self._raise_on_exit
         return False
 
 
 class FakeRedis:
-    def __init__(self, raise_on_enter: Exception | None = None) -> None:
+    def __init__(
+        self,
+        raise_on_enter: Exception | None = None,
+        raise_on_exit: Exception | None = None,
+    ) -> None:
         self._raise_on_enter = raise_on_enter
+        self._raise_on_exit = raise_on_exit
+        self.raise_on_release_error: bool | None = None
 
-    def lock(self, name: str, timeout: int, blocking_timeout: int) -> FakeLock:
-        return FakeLock(self._raise_on_enter)
+    def lock(
+        self,
+        name: str,
+        timeout: int,
+        blocking_timeout: int,
+        raise_on_release_error: bool = True,
+    ) -> FakeLock:
+        self.raise_on_release_error = raise_on_release_error
+        return FakeLock(
+            self._raise_on_enter,
+            self._raise_on_exit,
+            raise_on_release_error,
+        )
 
 
 @asynccontextmanager
@@ -643,6 +671,146 @@ class TestLoadMcpTools:
             McpLoader._ADMIN_CACHE_PREFIX
         )
         assert McpBearerAuthProvider._tokens.get(user.user_id) is None
+
+    @pytest.mark.asyncio
+    async def test_forced_admin_discovery_replaces_only_the_admin_cache(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        user = make_user(uid="admin-cache-user")
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_object",
+            AsyncMock(return_value={"src": [make_cached_tool("stale")]}),
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+        )
+        monkeypatch.setattr(
+            McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("fresh")]),
+        )
+
+        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
+            cached = await McpLoader.load_admin_raw_tools(user)
+            set_object.assert_not_awaited()
+            forced = await McpLoader.load_admin_raw_tools(user, force_reload=True)
+
+        assert [tool.tool.name for tool in cached["src"]] == ["stale"]
+        assert [tool.tool.name for tool in forced["src"]] == ["fresh"]
+        set_object.assert_awaited_once()
+        assert set_object.call_args.kwargs["key"] == (
+            f"{McpLoader._ADMIN_CACHE_PREFIX}:{user.user_id}"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cache_read_fails", [False, True])
+    async def test_partial_forced_admin_discovery_does_not_replace_cached_inventory(
+        self, cache_read_fails: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sources = {
+            "first": make_source("http://first.example/sse"),
+            "second": make_source("http://second.example/sse"),
+        }
+        monkeypatch.setattr(
+            McpLoader, "_mcp_settings", MCPConfig(sources=sources, cache_ttl=100)
+        )
+        user = make_user(uid="admin-cache-user")
+        warm_cache = {
+            "first": [make_cached_tool("old-first")],
+            "second": [make_cached_tool("old-second")],
+        }
+        cache_reader = AsyncMock(return_value=warm_cache)
+        if cache_read_fails:
+            cache_reader.side_effect = RuntimeError("cache unavailable")
+        monkeypatch.setattr("agent.tools.mcp.RedisCache.get_object", cache_reader)
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+        )
+
+        def build_connection(
+            source_id: str, *_args: Any, **_kwargs: Any
+        ) -> FakeClient | None:
+            return None if source_id == "second" else FakeClient()
+
+        monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
+        monkeypatch.setattr(
+            "agent.tools.mcp.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("fresh-first")]),
+        )
+
+        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
+            refreshed = await McpLoader.load_admin_raw_tools(user, force_reload=True)
+
+        assert [tool.tool.name for tool in refreshed["first"]] == ["fresh-first"]
+        assert "second" not in refreshed
+        set_object.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_forced_admin_discovery_returns_result_when_lock_expires_on_release(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        redis = FakeRedis(raise_on_exit=LockNotOwnedError("expired"))
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": make_source("http://mcp.example/sse")}),
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis",
+            AsyncMock(return_value=redis),
+        )
+        monkeypatch.setattr(
+            McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("fresh")]),
+        )
+
+        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
+            refreshed = await McpLoader.load_admin_raw_tools(
+                make_user(uid="admin-cache-user"), force_reload=True
+            )
+
+        assert [tool.tool.name for tool in refreshed["src"]] == ["fresh"]
+        set_object.assert_awaited_once()
+        assert redis.raise_on_release_error is False
+
+    @pytest.mark.asyncio
+    async def test_forced_admin_discovery_fails_when_lock_timeout_prevents_cache_update(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis(LockError("lock timeout"))),
+        )
+        sleep = AsyncMock()
+        monkeypatch.setattr("agent.tools.mcp.asyncio.sleep", sleep)
+        adapter_factory = MagicMock(return_value=fake_adapter([make_tool("fresh")]))
+        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter_factory)
+        user = make_user(uid="admin-cache-user")
+
+        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
+            with pytest.raises(McpToolsRefreshUnavailableError):
+                await McpLoader.load_admin_raw_tools(user, force_reload=True)
+
+        adapter_factory.assert_not_called()
+        set_object.assert_not_awaited()
+        sleep.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_fresh_discovery_caches_complete_inventory_but_returns_allowed_tools(

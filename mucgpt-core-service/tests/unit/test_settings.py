@@ -11,6 +11,9 @@ from pydantic import ValidationError
 from config.settings import (
     DBConfig,
     DocumentConfig,
+    MCPConfig,
+    MCPSourceConfig,
+    MCPToolOverride,
     MCPTransport,
     ModelsConfig,
     ParserBackendType,
@@ -49,6 +52,59 @@ def test_temperature_capability_configuration(capability_config, expected) -> No
 
     assert config.model_info.supports_temperature is expected
     assert config.supports_temperature is expected
+
+
+def test_mcp_source_config_rejects_duplicate_tool_overrides() -> None:
+    with pytest.raises(
+        ValidationError, match="duplicate MCP tool override name 'search'"
+    ):
+        MCPSourceConfig(
+            url="https://example.test/mcp",
+            transport=MCPTransport.STREAMABLE_HTTP,
+            overrides=[
+                MCPToolOverride(name="search", group="First"),
+                MCPToolOverride(name="search", group="Second"),
+            ],
+        )
+
+
+def test_mcp_source_config_allows_unique_override_names() -> None:
+    source = MCPSourceConfig(
+        url="https://example.test/mcp",
+        transport=MCPTransport.STREAMABLE_HTTP,
+        overrides=[
+            MCPToolOverride(name="search", group="Search"),
+            MCPToolOverride(name="read", group="Documents"),
+        ],
+    )
+
+    assert [override.name for override in source.overrides or []] == ["search", "read"]
+
+
+def test_mcp_source_config_allows_empty_overrides() -> None:
+    source = MCPSourceConfig(
+        url="https://example.test/mcp",
+        transport=MCPTransport.STREAMABLE_HTTP,
+        overrides=[],
+    )
+
+    assert source.overrides == []
+
+
+def test_mcp_config_allows_same_override_name_on_different_sources() -> None:
+    config = MCPConfig(
+        sources={
+            source_id: MCPSourceConfig(
+                url="https://example.test/mcp",
+                transport=MCPTransport.STREAMABLE_HTTP,
+                overrides=[MCPToolOverride(name="search", group=source_id)],
+            )
+            for source_id in ("first", "second")
+        }
+    )
+
+    assert config.sources is not None
+    assert len(config.sources) == 2
 
 
 class TestSettings:

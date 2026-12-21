@@ -82,6 +82,10 @@ mcp:
 
 Beide Werte und die UI-Gruppe lassen sich pro erkanntem Werkzeug über `overrides` überschreiben:
 
+Jeder Werkzeugname darf in der `overrides`-Liste einer Quelle höchstens einmal
+vorkommen. Fassen Sie alle Einstellungen für ein Werkzeug in einem Eintrag
+zusammen; derselbe Name kann für eine andere MCP-Quelle verwendet werden.
+
 ```yaml
 overrides:
     - name: "read_document"

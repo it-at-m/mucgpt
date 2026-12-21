@@ -543,8 +543,14 @@ class MCPSourceConfig(BaseModel):
 
     @model_validator(mode="after")
     @staticmethod
-    def validate_forward_auth_config(source: "MCPSourceConfig") -> "MCPSourceConfig":
-        """Rejects auth overrides that would silently do nothing (forward_token off)."""
+    def validate_source_config(source: "MCPSourceConfig") -> "MCPSourceConfig":
+        """Reject ambiguous per-tool overrides and no-op auth configuration."""
+        override_names: set[str] = set()
+        for override in source.overrides or []:
+            if override.name in override_names:
+                raise ValueError(f"duplicate MCP tool override name {override.name!r}")
+            override_names.add(override.name)
+
         if source.forward_auth_override is not None and not source.forward_token:
             raise ValueError(
                 "forward_auth_override requires forward_token=true to avoid no-op auth configuration"

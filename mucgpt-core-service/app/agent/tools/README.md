@@ -6,8 +6,10 @@ uses to let a user pick which tools are enabled. There are two kinds of tools:
 - **Local tools** - defined in this repo (`brainstorm.py`, `simplify.py`).
   Adding one is a code change.
 - **MCP tools** - loaded at runtime from configured MCP servers (`mcp.py`).
-  Adding one is a config change (`config.yaml` / `MUCGPT_CORE_MCP__...`), not
-  a code change. Internet search is provided through an MCP server.
+  Adding a server is a config change (`config.yaml` / `MUCGPT_CORE_MCP__...`),
+  not a code change. Administrators can further restrict each configured source
+  with a persisted tool allowlist. Internet search is provided through an MCP
+  server.
 
 ## The pieces
 
@@ -55,11 +57,12 @@ that faked being a `RunnableSerializable` purely so `make_brainstorm_tool`
 etc. could be called just to read the resulting object's `.name`.
 
 **`mcp.py` - `McpLoader`**
-Unchanged by this cleanup. Connects to configured MCP servers per source,
-tags each returned tool with `mcp_source`/`mcp_group` metadata, and caches
-results in Redis with distributed-lock handling for concurrent requests. This
-is genuinely load-bearing complexity (avoiding hammering MCP servers on every
-chat request), not accidental complexity - don't try to simplify this away.
+Connects to configured MCP servers per source, caches raw discovery results in
+Redis with distributed-lock handling, and applies both deployment and persisted
+administrative allowlists before wrapping tools. Administrative policy is read
+on every tool load, so a policy update applies to cached discovery without a
+rediscovery. Discovery caching and distributed locking avoid hammering MCP
+servers on every chat request; don't simplify this load-bearing behavior away.
 
 **State schema (`select_agent_state_schema`, `state_models/registry.py`)**
 The agent picks a LangGraph state schema based on which `mcp_group` the

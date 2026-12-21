@@ -745,22 +745,47 @@ class ToolListResponse(BaseModel):
 
 
 class AdminMCPToolInfo(BaseModel):
-    """Discovered MCP tool metadata and its deployment allowlist state."""
+    """Discovered tool metadata and its effective policy state."""
 
     name: str
     description: str
     permitted: bool
+    deployment_permitted: bool
+    admin_permitted: bool
+
+
+class AdminMCPToolPolicyRequest(BaseModel):
+    """Complete administrative selection for one configured MCP source."""
+
+    allowed_tools: list[str]
+
+    @field_validator("allowed_tools")
+    @staticmethod
+    def validate_allowed_tools(value: list[str]) -> list[str]:
+        """Canonicalize exact MCP names while rejecting malformed strings."""
+        if any(
+            not name or name != name.strip() or not name.isprintable() for name in value
+        ):
+            raise ValueError(
+                "Tool names must be non-empty and contain no surrounding or control whitespace"
+            )
+        return sorted(set(value))
 
 
 class AdminMCPSourceInfo(BaseModel):
-    """Read-only inventory for one configured MCP source."""
+    """Inventory and policy state for one configured MCP source."""
 
     id: str
     display_name: str | None
     discovery_status: Literal["available", "unavailable"]
     allowlist_configured: bool
+    admin_policy_configured: bool
+    admin_allowed_tools: list[str] | None
+    policy_updated_at: datetime | None
+    policy_updated_by: str | None
     tools: list[AdminMCPToolInfo]
     missing_allowed_tools: list[str] | None
+    missing_admin_allowed_tools: list[str] | None
 
 
 class AdminMCPSourceListResponse(BaseModel):

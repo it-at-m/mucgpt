@@ -20,6 +20,10 @@ from agent.tools.mcp import (
 )
 from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
 from core.auth_models import AuthenticationResult
+from core.persistance_helpers import PersistanceHelpers
+from database.mcp_policy_repo import MCPPolicyRepository
+
+_load_admin_policy_names = McpLoader._load_admin_policy_names
 
 SECRET_HEADER_VALUE = "supersecretheadervalue123"
 SECRET_OVERRIDE_VALUE = "supersecretoverridevalue456"
@@ -385,6 +389,33 @@ class TestWrapRawTools:
         assert tools[0].metadata is not None
         assert tools[0].metadata["mcp_source"] == "allowed-source"
 
+    @pytest.mark.asyncio
+    async def test_administrative_policy_intersects_with_deployment_policy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sources = {
+            "restricted": make_source(
+                "http://restricted/sse", allowed_tools=["permitted"]
+            ),
+            "deny-all": make_source("http://deny-all/sse"),
+        }
+        raw = {
+            source_id: [make_cached_tool("permitted"), make_cached_tool("other")]
+            for source_id in sources
+        }
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+
+        tools = await McpLoader._wrap_raw_tools(
+            raw,
+            make_user(),
+            sources,
+            {"restricted": {"permitted", "other"}, "deny-all": set()},
+        )
+
+        assert [tool.name for tool in tools] == ["permitted"]
+        assert tools[0].metadata is not None
+        assert tools[0].metadata["mcp_source"] == "restricted"
+
     def test_cached_tool_serializes_server_identity(self) -> None:
         server_info = MagicMock()
         server_info.model_dump.return_value = {
@@ -487,6 +518,12 @@ class TestWrapRawTools:
 
 
 class TestLoadMcpTools:
+    @pytest.fixture(autouse=True)
+    def mock_persisted_policies(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
+        )
+
     @pytest.mark.asyncio
     async def test_admin_discovery_does_not_block_ordinary_cache_miss(
         self, monkeypatch: pytest.MonkeyPatch
@@ -657,6 +694,91 @@ class TestLoadMcpTools:
 
         assert [tool.name for tool in tools] == ["newly-allowed"]
         adapter.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_saved_policy_changes_apply_on_cache_hit_without_rediscovery(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            McpLoader, "_mcp_settings", MCPConfig(sources={"src": source})
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_object",
+            AsyncMock(
+                return_value={
+                    "src": [make_cached_tool("search"), make_cached_tool("read")]
+                }
+            ),
+        )
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        adapter = MagicMock(side_effect=AssertionError("cache hit rediscovered tools"))
+        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter)
+        saved_policy = AsyncMock(side_effect=[{"src": {"search"}}, {"src": set()}])
+        monkeypatch.setattr(McpLoader, "_load_admin_policy_names", saved_policy)
+
+        first = await McpLoader.load_mcp_tools(make_user())
+        second = await McpLoader.load_mcp_tools(make_user())
+
+        assert [tool.name for tool in first] == ["search"]
+        assert second == []
+        assert saved_policy.await_count == 2
+        adapter.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_policy_database_failure_propagates_instead_of_failing_open(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class SessionContext:
+            async def __aenter__(self) -> object:
+                return object()
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        monkeypatch.setattr(
+            PersistanceHelpers,
+            "_get_session_factory",
+            lambda: lambda: SessionContext(),
+        )
+        monkeypatch.setattr(
+            MCPPolicyRepository,
+            "get_policies",
+            AsyncMock(side_effect=RuntimeError("database unavailable")),
+        )
+
+        with pytest.raises(RuntimeError, match="database unavailable"):
+            await _load_admin_policy_names(
+                {"src": make_source("http://mcp.example/sse")}
+            )
+
+    @pytest.mark.asyncio
+    async def test_loads_persisted_policy_names_for_configured_sources(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class SessionContext:
+            async def __aenter__(self) -> object:
+                return object()
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        monkeypatch.setattr(
+            PersistanceHelpers,
+            "_get_session_factory",
+            lambda: lambda: SessionContext(),
+        )
+        get_policies = AsyncMock(
+            return_value={"src": MagicMock(allowed_tools=["search", "read"])}
+        )
+        monkeypatch.setattr(MCPPolicyRepository, "get_policies", get_policies)
+
+        policies = await _load_admin_policy_names(
+            {"src": make_source("http://mcp.example/sse")}
+        )
+
+        assert policies == {"src": {"search", "read"}}
+        get_policies.assert_awaited_once_with(["src"])
 
     @pytest.mark.asyncio
     async def test_no_secret_material_is_cached(

@@ -251,6 +251,9 @@ async def test_mcp_loader_reuses_cached_metadata_from_real_valkey(
         "_mcp_settings",
         MCPConfig(sources={"documents": source}, cache_ttl=60),
     )
+    monkeypatch.setattr(
+        McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
+    )
     build_calls: list[_FakeMcpClient] = []
 
     def build_connection(*_args: Any) -> _FakeMcpClient:
@@ -302,6 +305,9 @@ async def test_mcp_loader_force_reload_replaces_real_valkey_cache(
         "_mcp_settings",
         MCPConfig(sources={"documents": source}, cache_ttl=60),
     )
+    monkeypatch.setattr(
+        McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
+    )
     monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: _FakeMcpClient())
 
     async def wrap_tool(raw_tool, _client: _FakeMcpClient) -> StructuredTool:
@@ -342,6 +348,9 @@ async def test_mcp_loader_cache_hit_uses_current_forwarded_token(
         McpLoader,
         "_mcp_settings",
         MCPConfig(sources={"documents": source}, cache_ttl=60),
+    )
+    monkeypatch.setattr(
+        McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
     )
     monkeypatch.setattr(McpBearerAuthProvider, "_tokens", {})
     discovery_calls = 0

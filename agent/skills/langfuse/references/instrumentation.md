@@ -17,7 +17,7 @@ Check the project:
 - What LLM frameworks are used? (OpenAI SDK, LangChain, LlamaIndex, Vercel AI SDK, etc.)
 - Is there existing instrumentation?
 
-**No integration yet:** Set up Langfuse using a framework integration if available. Integrations capture more context automatically and require less code than manual instrumentation. For coding agents, if an integration exists via the [Langfuse AI Gateway](https://langfuse.com/docs/gateway/get-started/first-request), prefer that route.
+**No integration yet:** Set up Langfuse using a framework integration if available. Integrations capture more context automatically and require less code than manual instrumentation. For coding agents, and for applications whose code cannot be changed, prefer the [Langfuse AI Gateway](https://langfuse.com/docs/gateway/get-started/first-request) if it serves the API the client uses: it traces model calls by swapping the base URL and API key.
 
 **Integration exists:** Audit against baseline requirements below.
 
@@ -60,7 +60,7 @@ Instrumentation isn't done when the code compiles. This is a loop you own as the
 
 **a.** Execute the instrumented path end-to-end so a trace is actually sent.
 
-**b.** Fetch the trace(s) you just created from Langfuse. Any method works (the Langfuse CLI, REST API, SDK, MCP); the CLI is usually simplest — see [references/cli.md](references/cli.md).
+**b.** Fetch the trace(s) you just created from Langfuse. Any method works (MCP, the Langfuse CLI, REST API, SDK); if the MCP can't be connected, use the CLI — see [references/cli.md](references/cli.md).
 
 **c.** Audit the trace against the best-practices page. **Always fetch it fresh — never audit from memory, this cannot be skipped** (the guidance changes over time):
 

@@ -1,22 +1,22 @@
 {
   "skills": {
     "fastapi": {
-      "commit": "37949d8ed5ff3be17e3ef776e8dd41f991707001",
-      "computedHash": "c22b192682fb559a76c5b74d5eb491754d8d381707b7f6964111b910ffc0ea1b",
+      "commit": "a667b69cae38ac7bfb8cf63c6d1ab4fa06967afe",
+      "computedHash": "c7352a891661cb363b34efb64ff6d5156dec150f3959f52d6582f054e1502cec",
       "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
       "source": "fastapi/fastapi",
       "sourceType": "github"
     },
     "find-skills": {
-      "commit": "50894c1d98bc45ca1ab127213e59d6525065b5e7",
-      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f",
+      "commit": "fbf1a44bbc4ba991ba6efdba08580f82dbbb8c75",
+      "computedHash": "086d3f24dca49df6242c5f2d432acebbea2bb20e0a3078df6f03edd02347698d",
       "skillPath": "skills/find-skills/SKILL.md",
       "source": "vercel-labs/skills",
       "sourceType": "github"
     },
     "hf-cli": {
-      "commit": "b6c2970abe68217cdca8236c92c1cb82cbb1b0c7",
-      "computedHash": "9eb8fccdad07261678273569cb0c8d45b50b94caadfee1b9728417712c62aaa4",
+      "commit": "a36995947892afcd42e27f168c9d9962f54ff273",
+      "computedHash": "c5d7533b123b730031ed9cec124d0ab8d556e7d9565b38894e77524f3815632a",
       "skillPath": "skills/hf-cli/SKILL.md",
       "source": "huggingface/skills",
       "sourceType": "github"
@@ -34,8 +34,8 @@
       "sourceType": "github"
     },
     "langfuse": {
-      "commit": "e0f01282bbb70308492bbd524fd3b69a9ec90cfd",
-      "computedHash": "f1ed639de9e27a844e64c892b01f23db3c1704efb53fa7ca24151232bf33f756",
+      "commit": "e2b82c9d6b83520c1cba5476c98b3f9973f0d42d",
+      "computedHash": "013a646762880c93c3335fd25b82536662a39685fe95d756a2c4a875c487b9c2",
       "skillPath": "skills/langfuse/SKILL.md",
       "source": "langfuse/skills",
       "sourceType": "github"

@@ -44,8 +44,10 @@ export const ToolsSelectorContent: React.FC<ToolsSelectorContentProps> = ({
 
             // Notify parent of change
             if (tools) {
-                const updatedTools = tools.tools.filter(t => next.has(t.id));
-                onSelectionChange(updatedTools);
+                const availableIds = new Set(tools.tools.map(tool => tool.id));
+                const unavailableSelections = selectedTools?.filter(tool => !availableIds.has(tool.id)) ?? [];
+                const updatedAvailableTools = tools.tools.filter(tool => next.has(tool.id));
+                onSelectionChange([...updatedAvailableTools, ...unavailableSelections]);
             }
 
             return next;
@@ -56,7 +58,9 @@ export const ToolsSelectorContent: React.FC<ToolsSelectorContentProps> = ({
         if (tools) {
             const allIds = new Set(tools.tools.map(t => t.id));
             setSelected(allIds);
-            onSelectionChange(tools.tools);
+            const availableIds = new Set(tools.tools.map(tool => tool.id));
+            const unavailableSelections = selectedTools?.filter(tool => !availableIds.has(tool.id)) ?? [];
+            onSelectionChange([...tools.tools, ...unavailableSelections]);
         }
     };
 

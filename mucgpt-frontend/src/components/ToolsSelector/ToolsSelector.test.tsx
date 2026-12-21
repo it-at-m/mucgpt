@@ -46,4 +46,41 @@ describe("ToolsSelectorContent", () => {
 
         expect(screen.getByTestId("selected-tools")).toHaveTextContent("brainstorm");
     });
+
+    it("preserves selected tools that are currently unavailable when toggling a visible group", async () => {
+        const user = userEvent.setup();
+        const unavailableTool: ToolInfo = { id: "retired", name: "retired", description: "" };
+        render(<HarnessWithInventory initialSelection={[tools.tools[0], unavailableTool]} />);
+
+        await user.click(screen.getByRole("checkbox", { name: "Knowledge base" }));
+
+        expect(screen.getByTestId("selected-tools")).toHaveTextContent("retired");
+        expect(screen.getByTestId("selected-tools")).not.toHaveTextContent("lookup");
+    });
+
+    it("preserves unavailable selections when selecting all available tools", async () => {
+        const user = userEvent.setup();
+        const unavailableTool: ToolInfo = { id: "retired", name: "retired", description: "" };
+        render(<HarnessWithInventory initialSelection={[unavailableTool]} showActions />);
+
+        await user.click(screen.getByRole("button", { name: "components.toolsselector.select_all" }));
+
+        expect(screen.getByTestId("selected-tools")).toHaveTextContent("lookup,export,retired");
+    });
 });
+
+const HarnessWithInventory = ({ initialSelection, showActions = false }: { initialSelection: ToolInfo[]; showActions?: boolean }) => {
+    const [selectedTools, setSelectedTools] = useState(initialSelection);
+
+    return (
+        <>
+            <ToolsSelectorContent
+                tools={{ tools: [tools.tools[0], tools.tools[1]] }}
+                selectedTools={selectedTools}
+                onSelectionChange={setSelectedTools}
+                showActions={showActions}
+            />
+            <output data-testid="selected-tools">{selectedTools.map(tool => tool.id).join(",")}</output>
+        </>
+    );
+};

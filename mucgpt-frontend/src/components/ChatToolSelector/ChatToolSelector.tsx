@@ -12,13 +12,14 @@ import {
     type MenuProps
 } from "@fluentui/react-components";
 import { Wrench20Regular } from "@fluentui/react-icons";
-import { useMemo, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ToolListResponse } from "../../api/models";
 import { Button } from "../../ui/Button";
 import { MenuItemCheckbox } from "../../ui/MenuItem";
 import { buildToolEntries, ToolEntry } from "../../utils/toolGroups";
+import { useToolsContext } from "../ToolsProvider";
 
 const TOOLS_GROUP = "tools";
 
@@ -60,7 +61,13 @@ interface ChatToolSelectorProps {
 
 export const ChatToolSelector = ({ tools, selectedTools, setSelectedTools, allowToolSelection = true, lockedToolIds = [] }: ChatToolSelectorProps) => {
     const { t } = useTranslation();
+    const { isLoading, refreshTools } = useToolsContext();
     const classes = useStyles();
+    const [open, setOpen] = useState(false);
+
+    useEffect(() => {
+        if (isLoading) setOpen(false);
+    }, [isLoading]);
 
     const { lockedEntries, selectableEntries } = useMemo(() => {
         const entries = buildToolEntries(tools.tools);
@@ -105,6 +112,16 @@ export const ChatToolSelector = ({ tools, selectedTools, setSelectedTools, allow
 
     return (
         <Menu
+            open={open}
+            onOpenChange={(_, data) => {
+                if (!data.open) {
+                    setOpen(false);
+                    return;
+                }
+                // Do not expose stale groups while the current user inventory is
+                // being refreshed for this selector opening.
+                void refreshTools().finally(() => setOpen(true));
+            }}
             checkedValues={{ [TOOLS_GROUP]: activeEntries.map(entry => entry.id) }}
             onCheckedValueChange={handleCheckedValueChange}
             positioning={{ position: "above", align: "start", offset: 8, autoSize: true }}

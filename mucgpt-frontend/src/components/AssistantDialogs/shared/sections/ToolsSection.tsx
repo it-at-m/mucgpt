@@ -1,22 +1,29 @@
+import { useEffect } from "react";
 import { DialogContent, Field } from "@fluentui/react-components";
 import { ToolBase, ToolInfo, ToolListResponse } from "../../../../api";
 import { ToolsSelectorContent } from "../../../ToolsSelector/ToolsSelector";
+import { useToolsContext } from "../../../ToolsProvider";
 
 import sharedStyles from "../AssistantDialog.module.css";
 
 interface ToolsSectionProps {
     selectedTools: ToolInfo[];
+    selectedToolAssociations: ToolBase[];
     availableTools?: ToolListResponse;
     onToolsChange: (tools: ToolBase[]) => void;
     onHasChanged?: (hasChanged: boolean) => void;
 }
 
-export const ToolsSection = ({ selectedTools, availableTools, onToolsChange, onHasChanged }: ToolsSectionProps) => {
+export const ToolsSection = ({ selectedTools, selectedToolAssociations, availableTools, onToolsChange, onHasChanged }: ToolsSectionProps) => {
+    const { isLoading, refreshTools } = useToolsContext();
+
+    useEffect(() => {
+        void refreshTools();
+    }, [refreshTools]);
+
     const handleSelectionChange = (newSelectedTools: ToolInfo[]) => {
-        const newTools: ToolBase[] = newSelectedTools.map(tool => ({
-            id: tool.id,
-            config: {}
-        }));
+        const existingTools = new Map(selectedToolAssociations.map(tool => [tool.id, tool]));
+        const newTools: ToolBase[] = newSelectedTools.map(tool => existingTools.get(tool.id) ?? { id: tool.id, config: {} });
         onToolsChange(newTools);
         onHasChanged?.(true);
     };
@@ -27,7 +34,7 @@ export const ToolsSection = ({ selectedTools, availableTools, onToolsChange, onH
                 <div className={sharedStyles.dynamicFieldContainer}>
                     <div className={sharedStyles.toolSelectorContainer}>
                         <ToolsSelectorContent
-                            tools={availableTools}
+                            tools={isLoading ? undefined : availableTools}
                             selectedTools={selectedTools}
                             onSelectionChange={handleSelectionChange}
                             showActions={false}

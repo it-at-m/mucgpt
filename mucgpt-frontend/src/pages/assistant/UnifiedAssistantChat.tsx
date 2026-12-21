@@ -127,7 +127,11 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const { t } = useTranslation();
     const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
-    const { tools } = useToolsContext();
+    const { tools, refreshTools } = useToolsContext();
+
+    useEffect(() => {
+        void refreshTools();
+    }, [location.key, refreshTools]);
 
     const [error, setError] = useState<unknown>();
     const [question, setQuestion] = useState<string>("");

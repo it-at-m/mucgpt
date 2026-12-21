@@ -244,6 +244,7 @@ const MOCK_ADMIN_MCP_SOURCES = [
         deployment_allowed_tools: null as string[] | null,
         discovered_tools: [
             { name: "knowledge_search", description: "Search the knowledge base." },
+            { name: "knowledge_create_article", description: "Create a knowledge-base entry." },
             { name: "knowledge_read", description: "Read a knowledge-base entry." },
             { name: "knowledge_personal_search", description: "Search your personal notes.", group: "Persönliches Wissen" }
         ]
@@ -1828,7 +1829,17 @@ export const handlers = [
                 }
             ]
         };
-        const tools = toolsByLanguage[lang] || toolsByLanguage.deutsch;
+        const policies = loadMockMcpToolPolicies(MOCK_ADMIN_MCP_POLICY_SEED);
+        const toolPermission = new Map<string, boolean>();
+        for (const source of MOCK_ADMIN_MCP_SOURCES) {
+            const policy = policies[source.id];
+            const deploymentAllowed = source.deployment_allowed_tools === null ? null : new Set(source.deployment_allowed_tools);
+            for (const tool of source.discovered_tools) {
+                const permitted = (deploymentAllowed === null || deploymentAllowed.has(tool.name)) && (!policy || policy.allowed_tools.includes(tool.name));
+                toolPermission.set(tool.name, (toolPermission.get(tool.name) ?? false) || permitted);
+            }
+        }
+        const tools = (toolsByLanguage[lang] || toolsByLanguage.deutsch).filter(tool => toolPermission.get(tool.id) !== false);
         // Canvas tools mirror the real LOCAL_TOOLS: one
         // "Canvas" group of three; canvas_read is internal (hidden from activity).
         const canvasTools = [

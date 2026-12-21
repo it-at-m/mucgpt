@@ -138,6 +138,7 @@ interface SettingsFormProps {
     onCreativityChange: (value: string) => void;
     onDefaultModelChange: (value: string | undefined) => void;
     selectedTools: ToolInfo[];
+    selectedToolAssociations: ToolBase[];
     onToolsChange: (tools: ToolBase[]) => void;
     followUpActions: FollowUpActionModel[];
     onFollowUpActionsChange: (value: FollowUpActionModel[]) => void;
@@ -282,6 +283,7 @@ function SettingsForm(props: SettingsFormProps) {
                 <SectionCard title={t("components.assistant_editor.section_tools")} icon={<Wrench24Regular />} className={styles.sectionTools}>
                     <ToolsSection
                         selectedTools={props.selectedTools}
+                        selectedToolAssociations={props.selectedToolAssociations}
                         availableTools={availableTools}
                         onToolsChange={props.onToolsChange}
                         onHasChanged={props.onHasChanged}
@@ -401,9 +403,8 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
     ]);
 
     const selectedTools = useMemo(() => {
-        if (!availableTools) return [] as ToolInfo[];
-        const toolMap = new Map(availableTools.tools.map(tool => [tool.id, tool]));
-        return (state.tools ?? []).map(tool => toolMap.get(tool.id)).filter(Boolean) as ToolInfo[];
+        const toolMap = new Map((availableTools?.tools ?? []).map(tool => [tool.id, tool]));
+        return (state.tools ?? []).map(tool => toolMap.get(tool.id) ?? { id: tool.id, name: tool.id, description: "" });
     }, [availableTools, state.tools]);
 
     const handleCancel = useCallback(() => {
@@ -717,6 +718,7 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
                         onCreativityChange={settingsState.updateCreativity}
                         onDefaultModelChange={settingsState.updateDefaultModel}
                         selectedTools={selectedTools}
+                        selectedToolAssociations={settingsState.tools ?? []}
                         onToolsChange={settingsState.updateTools}
                         followUpActions={settingsState.followUpActions ?? []}
                         onFollowUpActionsChange={settingsState.setFollowUpActions}

@@ -7,7 +7,10 @@ import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalT
 import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
 import { loadConversation } from "../../service/conversationHistory";
 import { StorageService } from "../../service/storage";
+import { STORAGE_KEYS } from "../layout/LayoutHelper";
 import Chat from "./Chat";
+
+const { refreshTools } = vi.hoisted(() => ({ refreshTools: vi.fn(() => Promise.resolve()) }));
 
 vi.mock("react-i18next", () => {
     const t = (key: string, fallback?: string) => (typeof fallback === "string" ? fallback : key);
@@ -17,6 +20,14 @@ vi.mock("react-i18next", () => {
 vi.mock("../../service/conversationHistory", async importOriginal => ({
     ...(await importOriginal<typeof import("../../service/conversationHistory")>()),
     loadConversation: vi.fn()
+}));
+
+vi.mock("../../components/ToolsProvider", () => ({
+    useToolsContext: () => ({
+        tools: { tools: [{ id: "available", name: "Available", description: "" }] },
+        isLoading: false,
+        refreshTools
+    })
 }));
 
 const DRAFT_KEY = "question-input-draft:chat-main";
@@ -80,4 +91,13 @@ it("discards the unsent question when switching to another chat", async () => {
     expect(await screen.findByText(answerOf("c2"))).toBeInTheDocument();
     expect(questionInput()).toHaveValue("");
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+});
+
+it("preserves unavailable selected tool ids in browser storage", async () => {
+    localStorage.setItem(STORAGE_KEYS.SELECTED_TOOLS, JSON.stringify(["retired-tool"]));
+
+    renderChat("/chat");
+
+    await screen.findByRole("textbox");
+    expect(localStorage.getItem(STORAGE_KEYS.SELECTED_TOOLS)).toBe(JSON.stringify(["retired-tool"]));
 });

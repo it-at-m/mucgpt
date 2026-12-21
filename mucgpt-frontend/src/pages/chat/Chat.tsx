@@ -90,7 +90,7 @@ const Chat = () => {
     const navigate = useNavigate();
     const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
-    const { tools } = useToolsContext();
+    const { tools, refreshTools } = useToolsContext();
     const { user } = useContext(UserContext);
     // The raw AG-UI event log is a debugging aid; users see the run activity instead.
     const showAgUiEventLog = import.meta.env.DEV;
@@ -118,6 +118,10 @@ const Chat = () => {
     const [agUiEvents, setAgUiEvents] = useState<AgUiEventLogEntry[]>([]);
 
     useToolStatusToasts(toolStatuses);
+    useEffect(() => {
+        void refreshTools();
+    }, [location.key, refreshTools]);
+
     const toolApproval = useToolApproval();
     const { requestApproval: requestToolApproval, cancel: cancelToolApproval } = toolApproval;
     const { showWarning } = useGlobalToastContext();
@@ -598,13 +602,6 @@ const Chat = () => {
             // ignore storage errors
         }
     }, [selectedTools]);
-
-    useEffect(() => {
-        if (!tools?.tools) return;
-
-        const availableToolIds = new Set(tools.tools.map(tool => tool.id));
-        setSelectedTools(prev => prev.filter(toolId => availableToolIds.has(toolId)));
-    }, [tools]);
 
     // Initialisierung beim ersten Laden
     useEffect(() => {

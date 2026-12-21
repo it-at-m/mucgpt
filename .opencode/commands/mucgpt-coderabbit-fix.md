@@ -25,7 +25,7 @@ Do not automatically implement all available findings.
 
 ## 2. Retrieve and validate context
 
-Reuse previous /coderabbitreview analysis when available.
+Reuse previous /mucgpt-coderabbit-review analysis when available.
 
 Otherwise, retrieve the relevant CodeRabbit comments and surrounding discussion using the GitHub CLI.
 

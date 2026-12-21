@@ -148,7 +148,7 @@ Group findings that share an underlying root cause into a single implementation 
 
 Keep tasks small enough to implement and verify independently where possible.
 
-Ensure the implementation plan can be consumed by the /coderabbitfix command using the assigned finding identifiers.
+Ensure the implementation plan can be consumed by the /mucgpt-coderabbit-fix command using the assigned finding identifiers.
 
 Do not include already fixed or dismissed findings in the implementation plan.
 
@@ -167,12 +167,12 @@ Explain:
 - Whether it unblocks other tasks.
 - How to verify that it is completed successfully.
 
-Provide the corresponding /coderabbitfix invocation for the recommended starting point, using the designated finding identifiers.
+Provide the corresponding /mucgpt-coderabbit-fix invocation for the recommended starting point, using the designated finding identifiers.
 
 Examples:
 
-- /coderabbitfix F1
-- /coderabbitfix F1 F3
+- /mucgpt-coderabbit-fix F1
+- /mucgpt-coderabbit-fix F1 F3
 
 If multiple findings require a shared fix, include all relevant identifiers in the suggested invocation.
 

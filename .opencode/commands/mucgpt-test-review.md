@@ -23,6 +23,13 @@ When reviewing a branch or PR:
 - Identify added, modified and removed functionality.
 - Understand the intended behavioral changes.
 
+When reviewing an explicit PR:
+- Resolve its actual base and head commit SHAs, and review their common-ancestor diff.
+- Read production code, tests, fixtures and other relevant context at the PR head commit, including files outside the diff. Read pre-change versions at the common ancestor when needed.
+- Use commit-specific Git or GitHub reads rather than relying on the working tree, even when the current branch has the same name; local commits and uncommitted changes may differ from the PR.
+- Do not include local uncommitted changes in the PR review. Do not switch branches or overwrite the working tree.
+- If the necessary PR revisions or files cannot be accessed, report the limitation and do not claim their behavior or coverage was verified.
+
 If the scope is ambiguous, ask the user.
 
 ## 2. Understand the implementation

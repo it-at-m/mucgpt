@@ -24,6 +24,13 @@ When reviewing branch or PR changes:
 - Identify added, modified and removed migrations.
 - Identify related schema, model, repository and configuration changes.
 
+When reviewing an explicit PR:
+- Resolve its actual base and head commit SHAs, and review their common-ancestor diff.
+- Read migrations, models, repositories, configuration and tests at the PR head commit, including relevant files outside the diff. Inspect the common ancestor and target base commit as needed to assess the preceding schema and deployment compatibility.
+- Use commit-specific Git or GitHub reads rather than relying on the working tree, even when the current branch has the same name; local commits and uncommitted changes may differ from the PR.
+- Do not include local uncommitted changes in the PR review. Do not switch branches or overwrite the working tree.
+- If the necessary PR revisions or files cannot be accessed, report the limitation and do not claim migration correctness or compatibility was verified.
+
 If no migration is present, determine whether the application changes require one.
 
 If the scope is ambiguous, ask the user.

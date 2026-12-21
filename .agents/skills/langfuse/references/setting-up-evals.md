@@ -17,7 +17,7 @@ If the user supplied metrics, review them against the application, available dat
 
 If the user did not supply metrics:
 
-- **Online:** The user likely doesn't know what they want. Execute the complete [User Feedback](user-feedback.md) workflow, backfill derivable signals where possible. Explain to the user why this is the right step to take. People often say they want evals without knowing what they actually need. This is one such case. You are completing their request by executing the user-feedback workflow.
+- **Online:** The user likely doesn't know what they want. Execute the complete [User Feedback](user-feedback.md) workflow, backfill derivable signals where possible. Explain to the user why this is the right step to take. People often say they want evals without knowing what they actually need. This is one such case. You are completing their request by executing the user-feedback workflow. If Topics is enabled, also check its Issues and negative-Sentiment topics ([Topics](topics.md)) for recurring failure modes worth turning into metrics.
 - **Offline:** inspect existing datasets and experiment results, then ask questions to determine:
   1. is the user happy with their datasets, or do they want to evaluate something they don't have a dataset for?
   2. if they want to use an existing dataset, do they already manually review experiment outputs on that dataset, and if yes, what do they look for?
@@ -37,7 +37,8 @@ Do not default to an LLM-as-a-judge. When methods have significant trade-offs an
 
 For evaluator functionality, use the unstable API endpoints.
 
-- Before creating an evaluator, fetch the observations matched by its target filter and confirm that they are correct and will not be scored twice.
+- Choose the [evaluation scope](https://langfuse.com/docs/evaluation/core-concepts#evaluation-targets) per metric: a trace when the judgement needs the whole agent run, an observation when it concerns a single step.
+- Before creating an evaluator, fetch the observations or traces matched by its target filter and confirm that they are correct and will not be scored twice.
 - Name the score after what is measured (`refusal`), not the evaluator (`refusal judge`).
 - If the project has a clear existing naming convention, follow it when creating a new evaluator and score. Consider naming best practices, but prioritize the existing project convention.
 - If an LLM-as-a-judge is the best fit, calibrate it on real examples before treating it as ready.

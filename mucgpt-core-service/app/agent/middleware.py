@@ -29,6 +29,7 @@ from langgraph.config import get_config as get_runtime_config
 from langgraph.types import Command
 
 from agent.state_models.default_state import DefaultAgentState
+from agent.tools.approval_provenance import record_tool_provenance
 from agent.tools.policies import get_policy_for_state
 from api.api_models import CanvasState, ConversationUsage
 from api.exception import ContentFilterError
@@ -628,9 +629,9 @@ class ContextMiddleware(AgentMiddleware):
         )
         runtime_context = _get_request_context(request)
         if runtime_context is None or runtime_context.langfuse_prompt is None:
-            return handler(request)
+            return record_tool_provenance(request, handler(request))
         with propagate_attributes(prompt=runtime_context.langfuse_prompt):
-            return handler(request)
+            return record_tool_provenance(request, handler(request))
 
     async def awrap_model_call(
         self,
@@ -680,9 +681,9 @@ class ContextMiddleware(AgentMiddleware):
         )
         runtime_context = _get_request_context(request)
         if runtime_context is None or runtime_context.langfuse_prompt is None:
-            return await handler(request)
+            return record_tool_provenance(request, await handler(request))
         with propagate_attributes(prompt=runtime_context.langfuse_prompt):
-            return await handler(request)
+            return record_tool_provenance(request, await handler(request))
 
     def wrap_tool_call(
         self,

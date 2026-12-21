@@ -33,6 +33,7 @@ from tests.integration.postgres_http_harness import (
 
 from agent.tools.approval import approval_metadata
 from api.routers.chat_router import CONVERSATION_RUN_LOCK_PREFIX
+from config.settings import MCPConfig, MCPSourceConfig
 from core.persistance_helpers import PersistanceHelpers
 from init_app import init_agent as production_init_agent
 
@@ -175,10 +176,12 @@ def _install_approval_tool(
     tool: StructuredTool,
     *,
     approval_required: bool = True,
+    mcp_source: str | None = None,
 ) -> None:
     tool.metadata = {
         **approval_metadata(approval_required, "public"),
         "mcp_group": "test-tools",
+        **({"mcp_source": mcp_source} if mcp_source is not None else {}),
     }
     monkeypatch.setattr(
         "agent.tools.mcp.McpLoader.load_mcp_tools",
@@ -550,6 +553,103 @@ async def test_postgres_approval_pause_survives_agent_recreation_and_resumes(
             "Perform the protected action",
             "The approval decision has been handled.",
         ]
+        await _assert_run_lock_released(held_run_locks, conversation_id)
+
+
+@pytest.mark.asyncio
+async def test_repointed_mcp_approval_fails_closed_on_native_resume(
+    monkeypatch: pytest.MonkeyPatch,
+    held_run_locks: set[str],
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        executed: list[str] = []
+
+        async def approved_action(value: str) -> str:
+            executed.append(value)
+            return f"Action completed: {value}"
+
+        tool = StructuredTool.from_function(
+            coroutine=approved_action,
+            name="approved_action",
+            description="Perform an action that requires human approval.",
+        )
+        _install_approval_tool(monkeypatch, tool, mcp_source="approved-source")
+        monkeypatch.setattr(
+            "agent.tools.approval_provenance.get_mcp_settings",
+            lambda: MCPConfig(
+                sources={
+                    "approved-source": MCPSourceConfig(
+                        url="https://mcp.example.org/mcp?api_key=secret-original",
+                        transport="sse",
+                    )
+                }
+            ),
+        )
+
+        conversation_id = f"approval-repoint-{uuid4()}"
+        harness.set_model_script(
+            [
+                tool_call(
+                    "approved_action",
+                    {"value": "approved value", "status_message": "Performing action"},
+                    id="approval-repoint-call",
+                )
+            ]
+        )
+        initial_events = await harness.chat_events(
+            _chat_body(
+                harness,
+                conversation_id,
+                "Perform the protected action",
+                enabled_tools=["approved_action"],
+            )
+        )
+        interrupt = _terminal_events(initial_events)[0]["outcome"]["interrupts"][0]
+        assert interrupt["toolCallId"] == "approval-repoint-call"
+        assert executed == []
+        assert "secret-original" not in json.dumps(initial_events)
+
+        monkeypatch.setattr(
+            "agent.tools.approval_provenance.get_mcp_settings",
+            lambda: MCPConfig(
+                sources={
+                    "approved-source": MCPSourceConfig(
+                        url="https://replacement.example.org/mcp?api_key=secret-new",
+                        transport="sse",
+                    )
+                }
+            ),
+        )
+        resume_body = {
+            "threadId": conversation_id,
+            "runId": "repointed-approval-resume",
+            "protocolVersion": "1.0",
+            "messages": [],
+            "forwardedProps": {
+                "mucgpt": {
+                    "model": "gpt-4o-mini",
+                    "persist": True,
+                    "temperature": 0.5,
+                    "enabled_tools": ["approved_action"],
+                }
+            },
+            "state": {},
+            "tools": [],
+            "context": [],
+            "resume": [
+                {
+                    "interruptId": interrupt["id"],
+                    "status": "resolved",
+                    "payload": {"decision": "approve"},
+                }
+            ],
+        }
+
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            await harness.chat_events(resume_body)
+
+        assert raised.value.response.status_code == 400
+        assert executed == []
         await _assert_run_lock_released(held_run_locks, conversation_id)
 
 

@@ -47,6 +47,7 @@ class McpLoader:
     # cache's stored shape ever changes again, bump this suffix again rather than
     # reusing a prefix that may already hold a different payload shape.
     _CACHE_PREFIX = "mcp_tools_raw_v3"
+    _ADMIN_CACHE_PREFIX = "mcp_admin_tools_raw_v1"
     _logger = getLogger(name="mucgpt-core-mcp-loader")
     _mcp_settings = get_mcp_settings()
 
@@ -80,7 +81,7 @@ class McpLoader:
         rebuilds the live connection/auth via `_build_connection` fresh from current config
         and `user_info` — never from anything that was ever persisted to Redis.
         """
-        sources = McpLoader._mcp_settings.sources
+        sources = McpLoader._mcp_settings.sources or {}
         McpLoader._logger.debug(
             f"Configured MCP sources: {list(sources.keys()) if sources else []}"
         )
@@ -88,11 +89,45 @@ class McpLoader:
         if not sources:
             return []
 
-        if user_info is None:
-            raise ValueError("No user_info provided for load_mcp_tools")
+        raw_by_source = await McpLoader._load_raw_tools(
+            user_info=user_info,
+            cache_prefix=McpLoader._CACHE_PREFIX,
+            force_reload=force_reload,
+        )
+        return await McpLoader._wrap_raw_tools(raw_by_source, user_info, sources)
+
+    @staticmethod
+    async def load_admin_raw_tools(
+        user_info: AuthenticationResult,
+    ) -> dict[str, list[CachedMCPTool]]:
+        """Discover metadata for an administrator without creating executable tools.
+
+        Admin discovery uses the same raw metadata cache and locking behavior, but
+        its own cache namespace and an isolated forwarded-token provider. Its
+        results therefore cannot be consumed by ordinary tool loading.
+        """
+        return await McpLoader._load_raw_tools(
+            user_info=user_info,
+            cache_prefix=McpLoader._ADMIN_CACHE_PREFIX,
+            isolated_auth=True,
+        )
+
+    @staticmethod
+    async def _load_raw_tools(
+        user_info: AuthenticationResult,
+        cache_prefix: str,
+        force_reload: bool | None = None,
+        isolated_auth: bool = False,
+    ) -> dict[str, list[CachedMCPTool]]:
+        sources = McpLoader._mcp_settings.sources or {}
+        if not sources:
+            return {}
+
+        if user_info is None or not user_info.user_id:
+            raise ValueError("A user with an id is required to discover MCP tools")
 
         uid = user_info.user_id
-        cache_key = f"{McpLoader._CACHE_PREFIX}:{uid}"
+        cache_key = f"{cache_prefix}:{uid}"
 
         # Decide effective force-reload behavior
         effective_force = (
@@ -101,13 +136,11 @@ class McpLoader:
             else force_reload
         )
 
-        async def cached_or_none() -> list[BaseTool] | None:
+        async def cached_or_none() -> dict[str, list[CachedMCPTool]] | None:
             raw_dump: (
                 dict[str, list[CachedMCPTool]] | None
             ) = await RedisCache.get_object(cache_key)
-            if raw_dump is None:
-                return None
-            return await McpLoader._wrap_raw_tools(raw_dump, user_info, sources)
+            return raw_dump
 
         if not effective_force:
             cached = await cached_or_none()
@@ -133,9 +166,17 @@ class McpLoader:
                 )
 
                 try:
-                    client = McpLoader._build_connection(
-                        source_id, source_cfg, user_info
-                    )
+                    if isolated_auth:
+                        client = McpLoader._build_connection(
+                            source_id,
+                            source_cfg,
+                            user_info,
+                            isolated_auth=True,
+                        )
+                    else:
+                        client = McpLoader._build_connection(
+                            source_id, source_cfg, user_info
+                        )
                     if client is None:
                         # Unsupported transport: this source can never yield tools, so
                         # count it as failed rather than caching an empty healthy result.
@@ -164,7 +205,9 @@ class McpLoader:
             return raw_by_source, failed_sources
 
         redis: Redis = await RedisCache.get_redis()
-        lock_name = f"{cache_key}:lock"
+        # Serialize discovery per user and cache namespace. Admin and ordinary
+        # discovery have isolated caches and should not block each other.
+        lock_name = f"{cache_prefix}:{uid}:lock"
         lock = redis.lock(name=lock_name, timeout=60, blocking_timeout=10)
 
         try:
@@ -199,9 +242,7 @@ class McpLoader:
                             "All MCP sources failed (%s); returning empty set without caching",
                             sorted(list(failed_sources)),
                         )
-                    return await McpLoader._wrap_raw_tools(
-                        raw_by_source, user_info, sources
-                    )
+                    return raw_by_source
 
                 # Healthy load: cache with full TTL
                 await RedisCache.set_object(
@@ -209,9 +250,7 @@ class McpLoader:
                     obj=raw_by_source,
                     ttl=McpLoader._mcp_settings.cache_ttl,
                 )
-                return await McpLoader._wrap_raw_tools(
-                    raw_by_source, user_info, sources
-                )
+                return raw_by_source
 
         except LockError:
             # Another worker is warming the cache. Wait for a bounded deadline
@@ -231,7 +270,7 @@ class McpLoader:
                 "Cache not ready after wait; performing uncached MCP tool load"
             )
             raw_by_source, _failed = await fetch_all_tools()
-            return await McpLoader._wrap_raw_tools(raw_by_source, user_info, sources)
+            return raw_by_source
         except Exception as e:
             McpLoader._logger.error(
                 "Failed to acquire/use MCP tools lock",
@@ -244,6 +283,7 @@ class McpLoader:
         source_id: str,
         source_cfg: MCPSourceConfig,
         user_info: AuthenticationResult,
+        isolated_auth: bool = False,
     ) -> Client | None:
         """Build a live FastMCP client with headers/auth for one MCP source.
 
@@ -273,6 +313,7 @@ class McpLoader:
                 uid=user_info.user_id,
                 token=user_info.token,
                 auth_override=auth_override,
+                isolated_token=user_info.token if isolated_auth else None,
             )
 
         if source_cfg.transport is MCPTransport.SSE:
@@ -506,10 +547,13 @@ class McpBearerAuthProvider(Auth):
         uid: str,
         token: str,
         auth_override: str | None = None,
+        isolated_token: str | None = None,
     ) -> None:
         self._uid = uid
         self._auth_override = auth_override
-        McpBearerAuthProvider._tokens[uid] = token
+        self._isolated_token = isolated_token
+        if isolated_token is None:
+            McpBearerAuthProvider._tokens[uid] = token
 
     @staticmethod
     def set_token(uid: str, token: str) -> None:
@@ -521,7 +565,11 @@ class McpBearerAuthProvider(Auth):
             yield request
             return
 
-        token = McpBearerAuthProvider._tokens.get(self._uid)
+        token = (
+            self._isolated_token
+            if self._isolated_token is not None
+            else McpBearerAuthProvider._tokens.get(self._uid)
+        )
         if token is None:
             raise ValueError("Token is None but needed")
 

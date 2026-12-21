@@ -66,6 +66,10 @@ api_app = FastAPI(
             "description": "Operations for managing tools that can be used by assistants",
         },
         {
+            "name": "Admin",
+            "description": "Read-only administrative inventory operations",
+        },
+        {
             "name": "Parsing",
             "description": "Operations for parsing uploaded files into text",
         },

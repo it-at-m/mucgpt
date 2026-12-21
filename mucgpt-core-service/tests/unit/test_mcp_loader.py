@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -72,8 +73,9 @@ def make_cached_tool(name: str = "search_docs") -> CachedMCPTool:
 
 
 class FakeClient:
-    def __init__(self) -> None:
+    def __init__(self, discovery_type: str = "ordinary") -> None:
         self.enter_calls = 0
+        self.discovery_type = discovery_type
 
     async def __aenter__(self) -> "FakeClient":
         self.enter_calls += 1
@@ -154,6 +156,26 @@ class TestBuildConnection:
         assert client.transport.headers == {"X-Api-Key": SECRET_HEADER_VALUE}
         assert isinstance(client.transport.auth, McpBearerAuthProvider)
         assert client._elicitation_callback is not None
+
+    def test_isolated_forwarded_token_does_not_update_shared_token_store(self) -> None:
+        user = make_user(uid="same-user", token="admin-token")
+
+        client = McpLoader._build_connection(
+            "src",
+            make_source("http://mcp.example/sse", forward_token=True),
+            user,
+            isolated_auth=True,
+        )
+
+        assert client is not None
+        auth = client.transport.auth
+        assert isinstance(auth, McpBearerAuthProvider)
+        assert "same-user" not in McpBearerAuthProvider._tokens
+        McpBearerAuthProvider.set_token("same-user", "ordinary-token")
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(auth.auth_flow(request))
+        assert request.headers["Authorization"] == "Bearer admin-token"
+        assert McpBearerAuthProvider._tokens["same-user"] == "ordinary-token"
 
     @pytest.mark.asyncio
     async def test_forwarded_auth_is_accepted_when_transport_opens(self) -> None:
@@ -465,6 +487,126 @@ class TestWrapRawTools:
 
 
 class TestLoadMcpTools:
+    @pytest.mark.asyncio
+    async def test_admin_discovery_does_not_block_ordinary_cache_miss(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        user = make_user(uid="concurrent-cache-user")
+        admin_started = asyncio.Event()
+        ordinary_started = asyncio.Event()
+        release_admin = asyncio.Event()
+        locks: dict[str, asyncio.Lock] = {}
+
+        class ConcurrentRedis:
+            def lock(self, name: str, timeout: int, blocking_timeout: int) -> Any:
+                redis_lock = locks.setdefault(name, asyncio.Lock())
+
+                @asynccontextmanager
+                async def acquire() -> AsyncGenerator[None]:
+                    async with redis_lock:
+                        yield
+
+                return acquire()
+
+        class DiscoveryAdapter:
+            def __init__(self, discovery_type: str) -> None:
+                self.discovery_type = discovery_type
+
+            async def __aenter__(self) -> "DiscoveryAdapter":
+                return self
+
+            async def __aexit__(self, *_args: Any) -> None:
+                return None
+
+            async def list_tools(self) -> list[StructuredTool]:
+                if self.discovery_type == "admin":
+                    admin_started.set()
+                    await release_admin.wait()
+                else:
+                    ordinary_started.set()
+                return [make_tool("search")]
+
+        def build_connection(
+            *_args: Any, isolated_auth: bool = False, **_kwargs: Any
+        ) -> FakeClient:
+            return FakeClient("admin" if isolated_auth else "ordinary")
+
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_object", AsyncMock(return_value=None)
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis",
+            AsyncMock(return_value=ConcurrentRedis()),
+        )
+        monkeypatch.setattr("agent.tools.mcp.RedisCache.set_object", AsyncMock())
+        monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
+        monkeypatch.setattr(
+            "agent.tools.mcp.MCPAdapter",
+            lambda client: DiscoveryAdapter(client.discovery_type),
+        )
+
+        admin_task = asyncio.create_task(McpLoader.load_admin_raw_tools(user))
+        await asyncio.wait_for(admin_started.wait(), timeout=1)
+        ordinary_task = asyncio.create_task(
+            McpLoader._load_raw_tools(
+                user_info=user,
+                cache_prefix=McpLoader._CACHE_PREFIX,
+            )
+        )
+
+        try:
+            await asyncio.wait_for(ordinary_started.wait(), timeout=1)
+        finally:
+            release_admin.set()
+            admin_tools, ordinary_tools = await asyncio.gather(
+                admin_task, ordinary_task
+            )
+
+        assert [tool.tool.name for tool in admin_tools["src"]] == ["search"]
+        assert [tool.tool.name for tool in ordinary_tools["src"]] == ["search"]
+
+    @pytest.mark.asyncio
+    async def test_admin_discovery_uses_separate_cache_and_isolated_auth(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse", forward_token=True)
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        user = make_user(uid="admin-cache-user")
+        redis_get = AsyncMock(return_value=None)
+        monkeypatch.setattr("agent.tools.mcp.RedisCache.get_object", redis_get)
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+        )
+        monkeypatch.setattr(
+            McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("search")]),
+        )
+        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
+            discovered = await McpLoader.load_admin_raw_tools(user)
+
+        assert [tool.tool.name for tool in discovered["src"]] == ["search"]
+        assert redis_get.await_args is not None
+        assert redis_get.await_args.args[0] == (
+            f"{McpLoader._ADMIN_CACHE_PREFIX}:{user.user_id}"
+        )
+        assert set_object.call_args.kwargs["key"].startswith(
+            McpLoader._ADMIN_CACHE_PREFIX
+        )
+        assert McpBearerAuthProvider._tokens.get(user.user_id) is None
+
     @pytest.mark.asyncio
     async def test_fresh_discovery_caches_complete_inventory_but_returns_allowed_tools(
         self, monkeypatch: pytest.MonkeyPatch

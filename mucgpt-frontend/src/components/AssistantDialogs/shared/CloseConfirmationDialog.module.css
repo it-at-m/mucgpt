@@ -1,21 +1,14 @@
-/* --colorPaletteRedBackground3Hover/-Pressed are not Fluent tokens; the themed
-   --colorStatusDanger* family is, and it carries real hover and pressed steps. */
-.dangerConfirmButton {
-    background-color: var(--colorStatusDangerBackground3) !important;
-    color: var(--colorNeutralForegroundOnBrand) !important;
+.title {
+    overflow-wrap: anywhere;
 }
 
-.dangerConfirmButton:hover {
-    background-color: var(--colorStatusDangerBackground3Hover) !important;
-    color: var(--colorNeutralForegroundOnBrand) !important;
+/* Softens the page behind the dialog so the decision is the only focal point. */
+.backdrop {
+    backdrop-filter: blur(2px);
 }
 
-.dangerConfirmButton:active {
-    background-color: var(--colorStatusDangerBackground3Pressed) !important;
-    color: var(--colorNeutralForegroundOnBrand) !important;
-}
-
-.dangerConfirmButton:disabled {
-    background-color: var(--colorNeutralBackgroundDisabled) !important;
-    color: var(--colorNeutralForegroundDisabled) !important;
+@media (prefers-reduced-transparency: reduce) {
+    .backdrop {
+        backdrop-filter: none;
+    }
 }

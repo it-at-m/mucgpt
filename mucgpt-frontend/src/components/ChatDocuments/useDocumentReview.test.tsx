@@ -752,6 +752,7 @@ it("does not offer upload cancellation after parsing and defers clean reviews or
     expect(await screen.findByText("document_library.review_discard_message")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_keep_reviewing" }));
     await waitFor(() => expect(screen.queryByText("document_library.review_discard_title")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later" })).toHaveFocus());
     expect(editor).toHaveTextContent("draft email phone");
 
     fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));

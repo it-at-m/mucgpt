@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-    Caption1Strong,
     Dialog,
     DialogActions,
     DialogBody,
@@ -17,6 +16,7 @@ import {
     SkeletonItem,
     Tab,
     TabList,
+    Text,
     Tooltip
 } from "@fluentui/react-components";
 import {
@@ -69,6 +69,8 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
     const [isLoading, setIsLoading] = useState(true);
     const [hasLoaded, setHasLoaded] = useState(false);
     const hasLoadedRef = useRef(false);
+    const historyLabelRef = useRef<HTMLElement>(null);
+    const lastFocusedOptionsRef = useRef<HTMLButtonElement>(null);
     const [entryToDelete, setEntryToDelete] = useState<UnifiedHistoryEntry | null>(null);
     const [openMenuEntryKey, setOpenMenuEntryKey] = useState<string | null>(null);
     const [renameDialogOpen, setRenameDialogOpen] = useState(false);
@@ -148,13 +150,14 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
         const isDeletingActiveChat = activeChatId === entry.id;
         try {
             await storage.deleteEntry(entry);
+            setEntries(current => current.filter(item => item.kind !== entry.kind || item.id !== entry.id));
             refreshHistory();
             setEntryToDelete(null);
             showSuccess(t("components.history.delete_success_title"), t("components.history.delete_success_message", { name: deletedTitle }));
 
             if (isDeletingActiveChat) {
                 pageContext?.resetActiveChat?.(entry.id);
-                navigate("/");
+                await navigate("/");
                 requestClose?.();
             }
         } catch (error) {
@@ -211,9 +214,9 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
 
     return (
         <div className={styles.root} aria-busy={isInitialLoading}>
-            <Caption1Strong as="span" className={styles.historyLabel}>
+            <Text as="span" size={200} weight="semibold" ref={historyLabelRef} tabIndex={-1} className={styles.historyLabel}>
                 {t("components.history.recents_label")}
-            </Caption1Strong>
+            </Text>
             {isAssistantContext && (
                 <TabList selectedValue={tab} onTabSelect={handleTabChange} className={styles.tabs} size="small">
                     <Tab value="all" icon={<Globe20Regular />}>
@@ -275,6 +278,12 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                                                 appearance="subtle"
                                                 size="small"
                                                 aria-label={t("components.history.options")}
+                                                onFocus={event => {
+                                                    lastFocusedOptionsRef.current = event.currentTarget;
+                                                }}
+                                                onClick={event => {
+                                                    lastFocusedOptionsRef.current = event.currentTarget;
+                                                }}
                                             />
                                         </MenuTrigger>
                                         <MenuPopover className={styles.menuPopover}>
@@ -307,17 +316,15 @@ export const UnifiedSidebarHistory = ({ requestClose }: UnifiedSidebarHistoryPro
                         setEntryToDelete(null);
                     }
                 }}
-                onConfirmClose={() => {
-                    if (entryToDelete) {
-                        void deleteEntry(entryToDelete);
-                    }
-                }}
+                onConfirm={() => (entryToDelete ? deleteEntry(entryToDelete) : undefined)}
                 title={t("components.history.delete_confirm_title")}
                 message={t("components.history.delete_confirm_message", {
                     name: getDialogTitle(entryToDelete)
                 })}
                 confirmLabel={t("components.history.delete")}
-                confirmIntent="danger"
+                tone="danger"
+                returnFocusRef={lastFocusedOptionsRef}
+                fallbackFocusRef={historyLabelRef}
             />
             <Dialog open={renameDialogOpen} onOpenChange={(_event, data) => (data.open ? setRenameDialogOpen(true) : closeRenameDialog())} inertTrapFocus>
                 <DialogSurface aria-label={t("components.history.rename")}>

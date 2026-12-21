@@ -24,7 +24,7 @@ export const useMigrateLocalAssistant = (assistantStorageService: AssistantStora
                     t("components.community_assistants.local_migration_success_message", { title })
                 );
                 onSuccess?.();
-                navigate(`/owned/communityassistant/${migrated.id}`);
+                await navigate(`/owned/communityassistant/${migrated.id}`);
             } catch (error) {
                 if (error instanceof LocalAssistantMigrationError && error.kind === "cleanup_failed") {
                     showError(
@@ -34,7 +34,7 @@ export const useMigrateLocalAssistant = (assistantStorageService: AssistantStora
                         })
                     );
                     if (error.createdAssistantId) {
-                        navigate(`/owned/communityassistant/${error.createdAssistantId}`);
+                        await navigate(`/owned/communityassistant/${error.createdAssistantId}`);
                     }
                     return;
                 }

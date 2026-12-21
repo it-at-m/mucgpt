@@ -1,113 +1,159 @@
-import { Dialog, DialogSurface, DialogTitle, DialogBody, DialogContent, DialogActions, Button } from "@fluentui/react-components";
+import { Dialog, DialogSurface, DialogTitle, DialogBody, DialogContent, DialogActions } from "@fluentui/react-components";
 import { useTranslation } from "react-i18next";
-import { useCallback, useRef, useEffect } from "react";
+import { useCallback, useEffect, useRef, useId, type RefObject } from "react";
+
+import { Button } from "../../../ui/Button";
 import styles from "./CloseConfirmationDialog.module.css";
 
 interface CloseConfirmationDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    onConfirmClose: () => void;
-    /** Called when the dialog is dismissed without confirming (cancel button, Escape or backdrop). */
+    onConfirm: () => void | Promise<void>;
+    /** Called when the dialog is dismissed without confirming (cancel button or Escape). */
     onCancel?: () => void;
-    /** Override the dialog title. Defaults to the "close dialog" i18n string. */
-    title?: string;
-    /** Override the dialog body text. Defaults to the "close dialog" i18n string. */
-    message?: string;
-    /** Override the confirm button label. Defaults to `common.close`. */
-    confirmLabel?: string;
-    /** Override the cancel button label. Defaults to `common.cancel`. */
+    title: string;
+    message: string;
+    confirmLabel: string;
+    /** Defaults to `common.cancel`. */
     cancelLabel?: string;
-    /** Button focused when the dialog opens. Use "cancel" when confirming discards work. */
-    initialFocus?: "confirm" | "cancel";
+    /** "danger" marks an irreversible action: destructive styling and alert semantics. */
+    tone?: "default" | "danger";
     /** Disable the confirm button (e.g. while an action is in flight). */
     confirmDisabled?: boolean;
-    /** Render the confirm action with destructive styling. */
-    confirmIntent?: "default" | "danger";
+    /** Supply the trigger when it can lose focus before the dialog mounts. */
+    returnFocusRef?: RefObject<HTMLElement | null>;
+    /** Focus this element if the trigger is gone. Defaults to the main content. */
+    fallbackFocusRef?: RefObject<HTMLElement | null>;
     /** Optional third action rendered between cancel and confirm. */
     secondaryAction?: {
         label: string;
-        onClick: () => void;
+        onClick: () => void | Promise<void>;
     };
+}
+
+interface DialogFocus {
+    surface: HTMLElement;
+    trigger: HTMLElement | null;
 }
 
 export const CloseConfirmationDialog = ({
     open,
     onOpenChange,
-    onConfirmClose,
+    onConfirm,
     onCancel,
     title,
     message,
     confirmLabel,
     cancelLabel,
-    initialFocus = "confirm",
+    tone = "default",
     confirmDisabled,
-    confirmIntent = "default",
+    returnFocusRef,
+    fallbackFocusRef,
     secondaryAction
 }: CloseConfirmationDialogProps) => {
     const { t } = useTranslation();
+    const descriptionId = useId();
+    const dialogFocus = useRef<DialogFocus | null>(null);
+    const isDanger = tone === "danger";
+    const confirmButtonRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        // Fluent focuses the first focusable element in its own effect; ours runs after it as the parent.
+        if (open) confirmButtonRef.current?.focus();
+    }, [open]);
+
+    const restoreFocus = useCallback(
+        ({ surface, trigger }: DialogFocus) => {
+            const doc = surface.ownerDocument;
+            // The portal and Fluent's focus trap must be gone before focusing the page again.
+            doc.defaultView?.requestAnimationFrame(() => {
+                if (surface.isConnected || doc.activeElement !== doc.body) return;
+
+                const targets = [trigger, fallbackFocusRef?.current, doc.querySelector<HTMLElement>("main")];
+                for (const target of targets) {
+                    if (!target?.isConnected || target.closest("[inert], [hidden]")) continue;
+                    target.focus({ preventScroll: target === trigger });
+                    if (doc.activeElement === target) break;
+                }
+            });
+        },
+        [fallbackFocusRef]
+    );
+
+    const setSurface = useCallback(
+        (surface: HTMLDivElement | null) => {
+            if (surface) {
+                const doc = surface.ownerDocument;
+                const active = doc.activeElement;
+                dialogFocus.current = {
+                    surface,
+                    trigger: returnFocusRef?.current ?? (active instanceof HTMLElement && active !== doc.body && !surface.contains(active) ? active : null)
+                };
+            } else if (dialogFocus.current) {
+                restoreFocus(dialogFocus.current);
+                dialogFocus.current = null;
+            }
+        },
+        [restoreFocus, returnFocusRef]
+    );
+
+    const closeAndRun = useCallback(
+        async (action: () => void | Promise<void>) => {
+            const focus = dialogFocus.current;
+            onOpenChange(false);
+            try {
+                await action();
+            } finally {
+                // An asynchronous action can remove the trigger after the dialog is already gone.
+                if (focus) restoreFocus(focus);
+            }
+        },
+        [onOpenChange, restoreFocus]
+    );
 
     const handleCancel = useCallback(() => {
         onCancel?.();
         onOpenChange(false);
     }, [onCancel, onOpenChange]);
 
-    const handleSecondaryAction = useCallback(() => {
-        onOpenChange(false);
-        secondaryAction?.onClick();
-    }, [onOpenChange, secondaryAction]);
-
-    const handleConfirm = useCallback(() => {
-        if (confirmDisabled) {
-            return;
-        }
-
-        onOpenChange(false);
-        onConfirmClose();
-    }, [confirmDisabled, onOpenChange, onConfirmClose]);
-
-    const confirmButtonRef = useRef<HTMLButtonElement>(null);
-    const cancelButtonRef = useRef<HTMLButtonElement>(null);
-
-    useEffect(() => {
-        if (open) {
-            // Kleines Timeout stellt sicher, dass das Dialog-Rendering abgeschlossen ist
-            const timer = setTimeout(() => {
-                (initialFocus === "cancel" ? cancelButtonRef : confirmButtonRef).current?.focus();
-            }, 50);
-            return () => clearTimeout(timer);
-        }
-    }, [open, initialFocus]);
-
     return (
         <Dialog
             open={open}
+            modalType={isDanger ? "alert" : "modal"}
             onOpenChange={(_event, data) => {
                 if (!data.open) onCancel?.();
                 onOpenChange(data.open);
             }}
-            inertTrapFocus
         >
-            <DialogSurface>
+            <DialogSurface ref={setSurface} aria-describedby={descriptionId} backdrop={{ className: styles.backdrop }}>
                 <DialogBody>
-                    <DialogTitle>{title ?? t("components.assistant_editor.discard_title")}</DialogTitle>
-                    <DialogContent>{message ?? t("components.assistant_editor.discard_message")}</DialogContent>
-                    <DialogActions>
-                        <Button ref={cancelButtonRef} appearance="secondary" onClick={handleCancel}>
+                    <DialogTitle className={styles.title}>{title}</DialogTitle>
+                    <DialogContent id={descriptionId}>{message}</DialogContent>
+                    <DialogActions fluid>
+                        <Button appearance="secondary" onClick={handleCancel}>
                             {cancelLabel ?? t("common.cancel")}
                         </Button>
                         {secondaryAction && (
-                            <Button appearance="secondary" onClick={handleSecondaryAction}>
+                            <Button
+                                appearance="secondary"
+                                onClick={() => {
+                                    if (open) void closeAndRun(secondaryAction.onClick);
+                                }}
+                            >
                                 {secondaryAction.label}
                             </Button>
                         )}
                         <Button
                             ref={confirmButtonRef}
                             appearance="primary"
-                            onClick={handleConfirm}
+                            tone={isDanger ? "danger" : undefined}
                             disabled={confirmDisabled}
-                            className={confirmIntent === "danger" ? styles.dangerConfirmButton : undefined}
+                            onClick={() => {
+                                // The surface stays interactive during its exit animation; a dismissed dialog must not confirm.
+                                if (open && !confirmDisabled) void closeAndRun(onConfirm);
+                            }}
                         >
-                            {confirmLabel ?? t("common.close")}
+                            {confirmLabel}
                         </Button>
                     </DialogActions>
                 </DialogBody>

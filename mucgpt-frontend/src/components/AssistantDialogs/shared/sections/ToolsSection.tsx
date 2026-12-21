@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { DialogContent, Field } from "@fluentui/react-components";
+import { DialogContent, Field, Spinner } from "@fluentui/react-components";
+import { useTranslation } from "react-i18next";
 import { ToolBase, ToolInfo, ToolListResponse } from "../../../../api";
 import { ToolsSelectorContent } from "../../../ToolsSelector/ToolsSelector";
 import { useToolsContext } from "../../../ToolsProvider";
@@ -16,6 +17,7 @@ interface ToolsSectionProps {
 
 export const ToolsSection = ({ selectedTools, selectedToolAssociations, availableTools, onToolsChange, onHasChanged }: ToolsSectionProps) => {
     const { isLoading, refreshTools } = useToolsContext();
+    const { t } = useTranslation();
 
     useEffect(() => {
         void refreshTools();
@@ -33,12 +35,16 @@ export const ToolsSection = ({ selectedTools, selectedToolAssociations, availabl
             <Field size="large" className={sharedStyles.formField}>
                 <div className={sharedStyles.dynamicFieldContainer}>
                     <div className={sharedStyles.toolSelectorContainer}>
-                        <ToolsSelectorContent
-                            tools={isLoading ? undefined : availableTools}
-                            selectedTools={selectedTools}
-                            onSelectionChange={handleSelectionChange}
-                            showActions={false}
-                        />
+                        {isLoading ? (
+                            <Spinner size="tiny" label={t("common.loading")} />
+                        ) : (
+                            <ToolsSelectorContent
+                                tools={availableTools}
+                                selectedTools={selectedTools}
+                                onSelectionChange={handleSelectionChange}
+                                showActions={false}
+                            />
+                        )}
                     </div>
                 </div>
             </Field>

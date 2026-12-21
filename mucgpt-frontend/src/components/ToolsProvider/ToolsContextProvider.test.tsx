@@ -55,3 +55,12 @@ it("retains the last known inventory when a refresh fails", async () => {
     await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
     expect(screen.getByTestId("inventory")).toHaveTextContent("first");
 });
+
+it("settles the initial inventory as empty when its first request fails", async () => {
+    vi.mocked(getTools).mockRejectedValueOnce(new Error("offline"));
+    renderProvider();
+
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
+
+    expect(screen.getByTestId("inventory")).toHaveTextContent(/^$/);
+});

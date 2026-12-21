@@ -30,6 +30,7 @@ export const ToolsProvider = ({ children }: ToolsProviderProps) => {
     const [tools, setTools] = useState<ToolListResponse | undefined>(undefined);
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const requestId = useRef(0);
+    const hasLoadedInventory = useRef(false);
     const inFlightRequest = useRef<{ language: string; promise: Promise<void> } | null>(null);
 
     const refreshTools = useCallback(() => {
@@ -40,6 +41,7 @@ export const ToolsProvider = ({ children }: ToolsProviderProps) => {
         const promise = getTools(mapContextToBackendLang(language))
             .then(result => {
                 if (currentRequestId !== requestId.current) return;
+                hasLoadedInventory.current = true;
                 setTools({
                     ...result,
                     tools: result.tools.filter(tool => !(CANVAS_TOOL_IDS as readonly string[]).includes(tool.id))
@@ -49,6 +51,10 @@ export const ToolsProvider = ({ children }: ToolsProviderProps) => {
                 // Keep the last known inventory: a transient refresh failure is not
                 // evidence that every tool has become unavailable.
                 console.error("Failed to fetch tools:", error);
+                if (currentRequestId !== requestId.current) return;
+                // Let consumers proceed after a failed first load, while preserving
+                // the last successful inventory for failures on later refreshes.
+                if (!hasLoadedInventory.current) setTools({ tools: [] });
             })
             .finally(() => {
                 if (currentRequestId !== requestId.current) return;

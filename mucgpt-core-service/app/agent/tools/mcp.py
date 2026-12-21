@@ -236,11 +236,32 @@ class McpLoader:
         # Serialize source discovery for one user across the admin and ordinary
         # metadata caches, while keeping their cached payloads isolated.
         lock_name = f"{McpLoader._CACHE_PREFIX}:{uid}:lock"
-        lock = redis.lock(name=lock_name, timeout=60, blocking_timeout=10)
+        forced_admin_refresh = (
+            effective_force and cache_prefix == McpLoader._ADMIN_CACHE_PREFIX
+        )
+        lock = redis.lock(
+            name=lock_name,
+            timeout=60,
+            blocking_timeout=10,
+            raise_on_release_error=not forced_admin_refresh,
+        )
 
         try:
             async with lock:
                 McpLoader._logger.debug("Acquired MCP tools lock")
+
+                cached_before_refresh: dict[str, list[CachedMCPTool]] | None = None
+                cache_read_succeeded = False
+                if forced_admin_refresh:
+                    try:
+                        cached_before_refresh = await cached_or_none()
+                        cache_read_succeeded = True
+                    except Exception:
+                        # A forced refresh must still run if the old cache cannot be read.
+                        McpLoader._logger.warning(
+                            "Could not inspect MCP tools cache before forced refresh",
+                            exc_info=True,
+                        )
 
                 # Re-check cache after acquiring the lock unless forced reload
                 if not effective_force:
@@ -255,16 +276,32 @@ class McpLoader:
                     # Do not cache partial/empty results for the full TTL.
                     if total_tools > 0:
                         short_ttl = 60  # Short TTL for partial success
-                        McpLoader._logger.warning(
-                            "Partial MCP tool load: failed sources=%s, caching partial set for %ss",
-                            sorted(list(failed_sources)),
-                            short_ttl,
+                        preserve_existing_inventory = forced_admin_refresh and (
+                            not cache_read_succeeded
+                            or (
+                                cached_before_refresh is not None
+                                and all(
+                                    source_id in cached_before_refresh
+                                    for source_id in sources
+                                )
+                            )
                         )
-                        await RedisCache.set_object(
-                            key=cache_key,
-                            obj=raw_by_source,
-                            ttl=short_ttl,
-                        )
+                        if preserve_existing_inventory:
+                            McpLoader._logger.warning(
+                                "Partial forced MCP tool load: preserving the existing admin inventory; failed sources=%s",
+                                sorted(list(failed_sources)),
+                            )
+                        else:
+                            McpLoader._logger.warning(
+                                "Partial MCP tool load: failed sources=%s, caching partial set for %ss",
+                                sorted(list(failed_sources)),
+                                short_ttl,
+                            )
+                            await RedisCache.set_object(
+                                key=cache_key,
+                                obj=raw_by_source,
+                                ttl=short_ttl,
+                            )
                     else:
                         McpLoader._logger.warning(
                             "All MCP sources failed (%s); returning empty set without caching",
@@ -281,7 +318,7 @@ class McpLoader:
                 return raw_by_source
 
         except LockError as exc:
-            if effective_force and cache_prefix == McpLoader._ADMIN_CACHE_PREFIX:
+            if forced_admin_refresh:
                 McpLoader._logger.warning(
                     "Could not acquire MCP tools lock; failing forced admin refresh"
                 )

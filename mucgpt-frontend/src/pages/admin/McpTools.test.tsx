@@ -310,6 +310,29 @@ it("blocks writes after a successful save whose inventory reload fails, until re
     expect(getAdminMcpSourcesApi).toHaveBeenCalledTimes(3);
 });
 
+it("restores focus to the save status after a successful confirmed save", async () => {
+    vi.mocked(getAdminMcpSourcesApi)
+        .mockResolvedValueOnce(response(source()))
+        .mockResolvedValueOnce(response(source({ admin_policy_configured: true, admin_allowed_tools: ["read"] })));
+    renderPage();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "search" }));
+
+    await saveAndConfirm();
+
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
+});
+
+it("restores focus to the enabled save button after a confirmed save is rejected", async () => {
+    vi.mocked(updateAdminMcpSourceToolsApi).mockRejectedValueOnce(new ApiError("Invalid tool name", 422));
+    renderPage();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "search" }));
+
+    await saveAndConfirm();
+
+    await screen.findByText("admin.mcp_tools.validation_failed");
+    await waitFor(() => expect(saveButton()).toHaveFocus());
+});
+
 const tool = (name: string, group: string, overrides: Partial<AdminMCPSourceInfo["tools"][number]> = {}) => ({
     name,
     group,

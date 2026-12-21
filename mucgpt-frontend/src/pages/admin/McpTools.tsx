@@ -61,6 +61,9 @@ const McpTools = () => {
     const [error, setError] = useState<string | null>(null);
     const [isConfirming, setIsConfirming] = useState(false);
     const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
+    const saveButtonRef = useRef<HTMLButtonElement | null>(null);
+    const saveStatusRef = useRef<HTMLDivElement | null>(null);
+    const focusSaveStatusAfterSave = useRef(false);
     const submitting = useRef(false);
     const initialLoadStarted = useRef(false);
 
@@ -125,6 +128,16 @@ const McpTools = () => {
         }
     }, [isAdmin, isLoadingUser, loadInventory]);
 
+    useEffect(() => {
+        if (isConfirming || isSaving || !focusSaveStatusAfterSave.current) return;
+        focusSaveStatusAfterSave.current = false;
+        if (saveButtonRef.current && !saveButtonRef.current.disabled) {
+            saveButtonRef.current.focus();
+        } else {
+            saveStatusRef.current?.focus();
+        }
+    }, [isConfirming, isSaving]);
+
     const groups = useMemo(() => buildMcpToolGroups(sources), [sources]);
     const selectedGroup = groups.find(item => item.key === selectedKey);
     const source = sources.find(item => item.id === selectedGroup?.sourceId);
@@ -159,6 +172,7 @@ const McpTools = () => {
         if (!source || !canSave || submitting.current) return;
         const submitted = sorted(draft);
         submitting.current = true;
+        focusSaveStatusAfterSave.current = true;
         setIsSaving(true);
         setIsConfirming(false);
         setError(null);
@@ -367,14 +381,20 @@ const McpTools = () => {
                         )}
 
                         <div className={styles.saveBar}>
-                            <Body1 role="status" className={styles.saveStatus}>
-                                {saveStatus}
-                            </Body1>
+                            <div ref={saveStatusRef} role="status" tabIndex={-1} className={styles.saveStatus}>
+                                <Body1>{saveStatus}</Body1>
+                            </div>
                             <div className={styles.saveActions}>
                                 <Button appearance="secondary" onClick={discardDraft} disabled={!dirty || isSaving || reconciliation !== null}>
                                     {t("admin.mcp_tools.discard")}
                                 </Button>
-                                <Button {...restoreFocusTarget} appearance="primary" onClick={() => setIsConfirming(true)} disabled={!canSave}>
+                                <Button
+                                    {...restoreFocusTarget}
+                                    ref={saveButtonRef}
+                                    appearance="primary"
+                                    onClick={() => setIsConfirming(true)}
+                                    disabled={!canSave}
+                                >
                                     {isSaving ? t("common.loading") : t("components.assistant_editor.save")}
                                 </Button>
                             </div>

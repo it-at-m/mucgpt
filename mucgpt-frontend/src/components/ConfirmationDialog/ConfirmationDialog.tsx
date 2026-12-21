@@ -56,6 +56,7 @@ export const ConfirmationDialog = ({
     const { t } = useTranslation();
     const descriptionId = useId();
     const dialogFocus = useRef<DialogFocus | null>(null);
+    const hasPendingAction = useRef(false);
     const isDanger = tone === "danger";
     const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -92,7 +93,8 @@ export const ConfirmationDialog = ({
                     trigger: returnFocusRef?.current ?? (active instanceof HTMLElement && active !== doc.body && !surface.contains(active) ? active : null)
                 };
             } else if (dialogFocus.current) {
-                restoreFocus(dialogFocus.current);
+                // A running action decides where focus goes, so it restores focus once it settles.
+                if (!hasPendingAction.current) restoreFocus(dialogFocus.current);
                 dialogFocus.current = null;
             }
         },
@@ -102,12 +104,14 @@ export const ConfirmationDialog = ({
     const closeAndRun = useCallback(
         async (action: () => void | Promise<void>) => {
             const focus = dialogFocus.current;
+            hasPendingAction.current = true;
             onOpenChange(false);
             try {
                 await action();
             } finally {
-                // An asynchronous action can remove the trigger after the dialog is already gone.
-                if (focus) restoreFocus(focus);
+                hasPendingAction.current = false;
+                // Otherwise the surface is still animating out and restores focus when it detaches.
+                if (focus && !focus.surface.isConnected) restoreFocus(focus);
             }
         },
         [onOpenChange, restoreFocus]

@@ -77,6 +77,21 @@ describe("ConfirmationDialog", () => {
         await waitFor(() => expect(screen.getByRole("button", { name: "Delete chat" })).toHaveFocus());
     });
 
+    it("returns focus only once the confirmed action has settled", async () => {
+        let finishAction = () => undefined as void;
+        const onConfirm = () => new Promise<void>(resolve => (finishAction = resolve));
+        const user = await openDialog({ onConfirm });
+        await screen.findByRole("dialog");
+
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        expect(screen.getByRole("button", { name: "Delete chat" })).not.toHaveFocus();
+
+        finishAction();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Delete chat" })).toHaveFocus());
+    });
+
     it("does not confirm while the confirm action is disabled", async () => {
         const onConfirm = vi.fn();
         const user = await openDialog({ onConfirm, confirmDisabled: true });

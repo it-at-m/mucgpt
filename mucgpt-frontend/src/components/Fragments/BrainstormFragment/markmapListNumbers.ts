@@ -11,7 +11,7 @@ const numberLists = (parent: MarkdownNode): void => {
         if (list.type !== "list") continue;
         list.children?.forEach((item, index) => {
             const label = item.children?.[0];
-            if (list.ordered && label?.type === "paragraph") {
+            if (list.ordered && (label?.type === "paragraph" || label?.type === "heading")) {
                 label.children?.unshift({ type: "text", value: `${(list.start ?? 1) + index}. ` });
             }
             numberLists(item);

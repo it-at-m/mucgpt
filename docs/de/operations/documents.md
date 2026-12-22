@@ -64,13 +64,13 @@ PostgreSQL-Ressourcen. Sie werden alle unter `db` konfiguriert. Jeder Pool und
 jede Engine hat einen eigenen Größenabschnitt, sodass Lastspitzen pro
 Komponente begrenzt werden können:
 
-| Ressource                                | Verbindungen                                                                                     | `application_name`      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------- |
-| Pool für Gesprächsspeicherung            | `db.conversation_pool.min_size` … `max_size` (Fallback `pool_min_size`/`pool_max_size`, 4 … 20)  | `mucgpt-conversations`  |
-| Dokumentenspeicher-Pool                  | `db.document_pool.min_size` … `max_size` (Fallback `pool_min_size`/`pool_max_size`, 4 … 20)      | `mucgpt-document-store` |
-| Chats-/Canvas-Engine (SQLAlchemy)        | `db.chats_engine.pool_size` + `max_overflow` (5 + 5)                                             | `mucgpt-chats`          |
-| Dokumentkatalog-Engine (SQLAlchemy)      | `db.catalog_engine.pool_size` + `max_overflow` (2 + 2)                                           | `mucgpt-catalog`        |
-| Verbindungen für Dokument-Advisory-Locks | eine pro laufendem Dokumentvorgang                                                               | `mucgpt-document-lock`  |
+| Ressource                                | Verbindungen                                                                                    | `application_name`      |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------- |
+| Pool für Gesprächsspeicherung            | `db.conversation_pool.min_size` … `max_size` (Fallback `pool_min_size`/`pool_max_size`, 4 … 20) | `mucgpt-conversations`  |
+| Dokumentenspeicher-Pool                  | `db.document_pool.min_size` … `max_size` (Fallback `pool_min_size`/`pool_max_size`, 4 … 20)     | `mucgpt-document-store` |
+| Chats-/Canvas-Engine (SQLAlchemy)        | `db.chats_engine.pool_size` + `max_overflow` (5 + 5)                                            | `mucgpt-chats`          |
+| Dokumentkatalog-Engine (SQLAlchemy)      | `db.catalog_engine.pool_size` + `max_overflow` (2 + 2)                                          | `mucgpt-catalog`        |
+| Verbindungen für Dokument-Advisory-Locks | eine pro laufendem Dokumentvorgang                                                              | `mucgpt-document-lock`  |
 
 Jeder psycopg-Pool kann `min_size`, `max_size`, `max_idle` (Sekunden, nach
 denen eine ungenutzte Verbindung jenseits von `min_size` geschlossen wird) und

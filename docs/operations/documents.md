@@ -129,13 +129,13 @@ The core service runs one process per container and keeps these PostgreSQL
 resources, all configured under `db`. Every pool and engine has its own size
 section, so bursts can be capped per component:
 
-| Resource                             | Sessions                                                                 | `application_name`      |
-| ------------------------------------ | ------------------------------------------------------------------------ | ----------------------- |
+| Resource                             | Sessions                                                                                        | `application_name`      |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------- |
 | Conversation persistence pool        | `db.conversation_pool.min_size` … `max_size` (fallback `pool_min_size`/`pool_max_size`, 4 … 20) | `mucgpt-conversations`  |
-| Document store pool                  | `db.document_pool.min_size` … `max_size` (fallback `pool_min_size`/`pool_max_size`, 4 … 20)    | `mucgpt-document-store` |
-| Chats/canvas engine (SQLAlchemy)     | `db.chats_engine.pool_size` + `max_overflow` (5 + 5)                      | `mucgpt-chats`          |
-| Document catalog engine (SQLAlchemy) | `db.catalog_engine.pool_size` + `max_overflow` (2 + 2)                    | `mucgpt-catalog`        |
-| Document advisory-lock sessions      | one per running document operation                                        | `mucgpt-document-lock`  |
+| Document store pool                  | `db.document_pool.min_size` … `max_size` (fallback `pool_min_size`/`pool_max_size`, 4 … 20)     | `mucgpt-document-store` |
+| Chats/canvas engine (SQLAlchemy)     | `db.chats_engine.pool_size` + `max_overflow` (5 + 5)                                            | `mucgpt-chats`          |
+| Document catalog engine (SQLAlchemy) | `db.catalog_engine.pool_size` + `max_overflow` (2 + 2)                                          | `mucgpt-catalog`        |
+| Document advisory-lock sessions      | one per running document operation                                                              | `mucgpt-document-lock`  |
 
 Each psycopg pool can override `min_size`, `max_size`, `max_idle` (seconds after
 which an unused connection beyond `min_size` is closed) and `max_waiting` (how

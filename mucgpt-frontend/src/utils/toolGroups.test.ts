@@ -34,3 +34,14 @@ it("creates separate entries per group", () => {
         { id: "group:G2", name: "G2", toolIds: ["b"] }
     ]);
 });
+
+it("keeps one shared group entry when only one source still contributes a permitted tool", () => {
+    const tools: ToolInfo[] = [
+        { id: "source-a__search", name: "Search A", description: "", mcp_source: "source-a", mcp_group: "Shared" },
+        { id: "source-b__search", name: "Search B", description: "", mcp_source: "source-b", mcp_group: "Shared" }
+    ];
+
+    expect(buildToolEntries(tools.filter(tool => tool.mcp_source === "source-b"))).toEqual([
+        { id: "group:Shared", name: "Shared", toolIds: ["source-b__search"] }
+    ]);
+});

@@ -108,7 +108,7 @@ export class MucgptAgUiAgent extends HttpAgent {
 
 export async function getTools(lang?: string): Promise<ToolListResponse> {
     const url = lang ? `${API_BASE}v1/tools?lang=${encodeURIComponent(lang)}` : `${API_BASE}v1/tools`;
-    return handleApiRequest(() => fetch(url, getConfig()), "Failed to get tools");
+    return handleApiRequest(() => fetch(url, { ...getConfig(), cache: "no-store" }), "Failed to get tools");
 }
 
 /** Lists configured MCP sources and their administrator-visible tool inventory; forceReload contacts the MCP servers instead of reading the cache. */

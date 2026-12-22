@@ -131,6 +131,33 @@ it("persists whole MCP selections, including empty policy, across inventory relo
     expect(reloaded.sources.find(source => source.id === "knowledge")).toMatchObject({ admin_policy_configured: true, admin_allowed_tools: [] });
 });
 
+it("reflects administrative MCP policy changes in the user-facing tool inventory", async () => {
+    const putPolicy = (allowed_tools: string[]) =>
+        updateAdminMcpSourceToolsMock(
+            new Request("http://mucgpt.test", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ allowed_tools })
+            }),
+            "knowledge"
+        );
+
+    await putPolicy([]);
+    const adminInventory = (await getAdminMcpSourcesMock().json()) as AdminMCPSourceListResponse;
+    const adminKnowledge = adminInventory.sources.find(source => source.id === "knowledge")!;
+    expect(adminKnowledge.tools.map(tool => tool.name)).toContain("knowledge_search");
+    expect(adminKnowledge.tools.find(tool => tool.name === "knowledge_search")?.permitted).toBe(false);
+
+    const allDisabledResponse = await fetch(new URL("/api/backend/v1/tools?lang=deutsch", apiOrigin));
+    const allDisabled = (await allDisabledResponse.json()) as { tools: Array<{ id: string; mcp_group: string | null }> };
+    expect(allDisabled.tools.some(tool => tool.mcp_group === "Wissensdatenbank")).toBe(false);
+
+    await putPolicy(["knowledge_create_article"]);
+    const partiallyPermittedResponse = await fetch(new URL("/api/backend/v1/tools?lang=deutsch", apiOrigin));
+    const partiallyPermitted = (await partiallyPermittedResponse.json()) as { tools: Array<{ id: string; mcp_group: string | null }> };
+    expect(partiallyPermitted.tools.filter(tool => tool.mcp_group === "Wissensdatenbank").map(tool => tool.id)).toEqual(["knowledge_create_article"]);
+});
+
 it("rejects malformed policy values and unknown configured sources", async () => {
     const invalid = await updateAdminMcpSourceToolsMock(
         new Request("http://mucgpt.test", {

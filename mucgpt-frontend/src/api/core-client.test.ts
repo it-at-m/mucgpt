@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAdminMcpSourcesApi, mucgptForwardedProps, MucgptAgUiAgent, putCanvasContentApi, updateAdminMcpSourceToolsApi } from "./core-client";
+import { getAdminMcpSourcesApi, getTools, mucgptForwardedProps, MucgptAgUiAgent, putCanvasContentApi, updateAdminMcpSourceToolsApi } from "./core-client";
 import type { ChatRequest } from "./models";
 
 function chatRequest(overrides: Partial<ChatRequest> = {}): ChatRequest {
@@ -228,5 +228,21 @@ describe("MCP administration API", () => {
             status: 422,
             message: "Invalid tool name"
         });
+    });
+});
+
+describe("Tool inventory API", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("avoids browser caching so policy refreshes return the current inventory", async () => {
+        const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ tools: [] }));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await getTools("english");
+
+        expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/v1/tools?lang=english");
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ cache: "no-store" });
     });
 });

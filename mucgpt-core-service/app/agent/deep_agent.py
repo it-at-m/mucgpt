@@ -29,12 +29,12 @@ from agent.tools.approval_provenance import (
     get_tool_identity_for_call,
     tool_identity_for_name,
 )
-from agent.tools.mcp import McpBearerAuthProvider
 from config.classification import DataClassification
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import PromptPool
 from core.logtools import getLogger
 from core.stream_cleanup import close_stream
+from mcp_service.auth import refresh_user_token
 
 if TYPE_CHECKING:
     from core.document_service import SelectedDocument
@@ -147,7 +147,7 @@ class _ConfiguredLangChainDeepAgentGraph:
         token_usage = configurable.get("token_usage")
 
         # Keep MCP auth token map up-to-date for forwarded auth providers.
-        McpBearerAuthProvider.set_token(user_info.user_id, user_info.token)
+        refresh_user_token(user_info.user_id, user_info.token)
 
         messages = (
             input_data.get("messages", []) if isinstance(input_data, dict) else []

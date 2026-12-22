@@ -151,7 +151,9 @@ class TestSettings:
             assert settings.sso.role is None
             assert settings.sso.admin_role is None
 
-    def test_db_pool_settings_default_to_a_small_pool(self):
+    def test_db_pool_settings_default_to_a_small_pool(self, tmp_path, monkeypatch):
+        # Isolate from a developer's local config.yaml/.env, like the YAML tests.
+        monkeypatch.chdir(tmp_path)
         with patch.dict(
             os.environ,
             {

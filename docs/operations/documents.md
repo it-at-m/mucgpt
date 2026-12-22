@@ -126,20 +126,23 @@ works when `parser_backend: "none"`.
 ## PostgreSQL pool sizing and diagnostics
 
 The core service runs one process per container and keeps these PostgreSQL
-resources, all configured under `db`:
+resources, all configured under `db`. Every pool and engine has its own size
+section, so bursts can be capped per component:
 
-| Resource                             | Sessions                                   | `application_name`      |
-| ------------------------------------ | ------------------------------------------ | ----------------------- |
-| Document store pool                  | `pool_min_size` … `pool_max_size` (4 … 20) | `mucgpt-document-store` |
-| Conversation persistence pool        | `pool_min_size` … `pool_max_size`          | `mucgpt-conversations`  |
-| Chats/canvas engine (SQLAlchemy)     | 5 pooled + 10 overflow                     | `mucgpt-chats`          |
-| Document catalog engine (SQLAlchemy) | 5 pooled + 10 overflow                     | `mucgpt-catalog`        |
-| Document advisory-lock sessions      | one per running document operation         | `mucgpt-document-lock`  |
+| Resource                             | Sessions                                                                 | `application_name`      |
+| ------------------------------------ | ------------------------------------------------------------------------ | ----------------------- |
+| Conversation persistence pool        | `db.conversation_pool.min_size` … `max_size` (fallback `pool_min_size`/`pool_max_size`, 4 … 20) | `mucgpt-conversations`  |
+| Document store pool                  | `db.document_pool.min_size` … `max_size` (fallback `pool_min_size`/`pool_max_size`, 4 … 20)    | `mucgpt-document-store` |
+| Chats/canvas engine (SQLAlchemy)     | `db.chats_engine.pool_size` + `max_overflow` (5 + 5)                      | `mucgpt-chats`          |
+| Document catalog engine (SQLAlchemy) | `db.catalog_engine.pool_size` + `max_overflow` (2 + 2)                    | `mucgpt-catalog`        |
+| Document advisory-lock sessions      | one per running document operation                                        | `mucgpt-document-lock`  |
 
-Only the two psycopg pools follow `pool_min_size` and `pool_max_size`. Each
-SQLAlchemy engine keeps its own pool at SQLAlchemy's defaults (5 pooled plus 10
-overflow connections), so a reduced `pool_max_size` does not lower the catalog
-or chats/canvas connection count.
+Each psycopg pool can override `min_size`, `max_size`, `max_idle` (seconds after
+which an unused connection beyond `min_size` is closed) and `max_waiting` (how
+many requests may queue for a connection); unset keys fall back to the shared
+`db.pool_*` settings. The two SQLAlchemy engines take `pool_size` (always-open
+connections after use) and `max_overflow` (extra on-demand connections, closed
+after use).
 
 Two settings bound how long a document operation waits for its PostgreSQL
 connection:
@@ -156,10 +159,11 @@ connection:
   task even after the request is cancelled. A server that stalls while
   finalizing therefore delays the response past its deadline; only keepalives
   help when the peer itself has gone away.
-- `pool_max_size` (default 20) and `pool_min_size` (default 4) size both psycopg
-  pools; a `pool_min_size` above `pool_max_size` is rejected at settings load.
-  Total capacity is per replica, so keep the sum across replicas, including
-  unpooled lock sessions, below the server's `max_connections`.
+- `pool_max_size` (default 20) and `pool_min_size` (default 4) are the shared
+  fallbacks for both psycopg pools; a `min_size` above the matching `max_size`
+  is rejected at settings load. Total capacity is per replica, so keep the sum
+  of all pools, engines and unpooled lock sessions across replicas below the
+  server's `max_connections`.
 
 The document store and conversation pools enable TCP keepalives
 (`keepalives_idle` 60 s, `keepalives_interval` 10 s, `keepalives_count` 6), so a
@@ -167,13 +171,13 @@ connection whose peer vanished fails after about two minutes instead of holding
 a pooled connection and its transaction indefinitely. A server-side statement
 timeout cannot fire when the connection itself is gone.
 
-When an operation cannot obtain a connection from the document store pool within
-`pool_timeout`, the core service logs an error with the operation name and the
-live pool counters (`pool_size`, `pool_available`, `requests_waiting`,
-`requests_errors`, …). That distinguishes a saturated pool from an unreachable
-database without inspecting document contents. The counters appear only on the
-failure path; use `pg_stat_activity` for a live view, filtered by the
-`application_name` values above.
+When a pool or engine cannot hand out a connection within its timeout, the core
+service answers with `503` and a `Retry-After` header instead of a hanging
+error, and logs the pool counters (`pool_size`, `pool_available`,
+`requests_waiting`, `requests_errors`, …). That distinguishes a saturated pool
+from an unreachable database without inspecting document contents. The counters
+appear only on the failure path; use `pg_stat_activity` for a live view,
+filtered by the `application_name` values above.
 
 ## Document review and sensitive-content guardrails
 

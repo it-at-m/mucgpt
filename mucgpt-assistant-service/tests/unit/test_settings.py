@@ -151,6 +151,42 @@ class TestSettings:
             assert settings.sso.role is None
             assert settings.sso.admin_role is None
 
+    def test_db_pool_settings_default_to_a_small_pool(self):
+        with patch.dict(
+            os.environ,
+            {
+                "MUCGPT_ASSISTANT_DB__HOST": "localhost",
+                "MUCGPT_ASSISTANT_DB__NAME": "test",
+                "MUCGPT_ASSISTANT_DB__USER": "test",
+                "MUCGPT_ASSISTANT_DB__PASSWORD": "test",
+            },
+            clear=True,
+        ):
+            get_settings.cache_clear()
+            settings = get_settings()
+            assert (settings.db.pool_size, settings.db.max_overflow) == (5, 5)
+            assert settings.db.pool_timeout == 30.0
+
+    def test_db_pool_settings_are_env_overridable(self):
+        with patch.dict(
+            os.environ,
+            {
+                "MUCGPT_ASSISTANT_DB__HOST": "localhost",
+                "MUCGPT_ASSISTANT_DB__NAME": "test",
+                "MUCGPT_ASSISTANT_DB__USER": "test",
+                "MUCGPT_ASSISTANT_DB__PASSWORD": "test",
+                "MUCGPT_ASSISTANT_DB__POOL_SIZE": "10",
+                "MUCGPT_ASSISTANT_DB__MAX_OVERFLOW": "20",
+                "MUCGPT_ASSISTANT_DB__POOL_TIMEOUT": "7.5",
+            },
+            clear=True,
+        ):
+            get_settings.cache_clear()
+            settings = get_settings()
+            assert settings.db.pool_size == 10
+            assert settings.db.max_overflow == 20
+            assert settings.db.pool_timeout == 7.5
+
     def teardown_method(self):
         get_settings.cache_clear()
         get_redis_settings.cache_clear()

@@ -34,6 +34,14 @@ class DBConfig(BaseModel):
     name: str
     user: str
     password: SecretStr
+    # Single pool for all assistant-service requests. pool_size connections
+    # stay open after use; max_overflow extra connections are opened on
+    # demand and closed after use. Keep the sum across replicas below the
+    # server's max_connections.
+    pool_size: int = 5
+    max_overflow: int = 5
+    # Seconds to wait for a pooled connection; exhausted waits return 429.
+    pool_timeout: float = 30.0
     schema: str | None = None  # ty: ignore[invalid-attribute-override]
 
 

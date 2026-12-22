@@ -921,6 +921,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
      */
     const submitAndConfirm = async () => {
         if (!active || !canConfirm) return;
+        if (conflictedDraft !== undefined && dirty) {
+            setRevisionConflict(false);
+            setError(true);
+            setErrorMessageKey("document_library.review_stash_unresolved_error");
+            return;
+        }
         const task = active;
         setPopover(null);
         setError(false);
@@ -1105,6 +1111,13 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
     const saveDraftAndDefer = async () => {
         if (!active) return;
+        if (conflictedDraft !== undefined && dirty) {
+            setUnsavedDeferConfirmOpen(false);
+            setRevisionConflict(false);
+            setError(true);
+            setErrorMessageKey("document_library.review_stash_unresolved_error");
+            return;
+        }
         const task = active;
         setPopover(null);
         setError(false);
@@ -1256,7 +1269,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                 icon={<ArrowSync20Regular />}
                                 disabled={busy}
                                 onClick={() => {
-                                    setConflictedDraft(composedDraftText());
+                                    setConflictedDraft(conflictedDraft ?? composedDraftText());
                                     void reload();
                                 }}
                             >

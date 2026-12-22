@@ -915,6 +915,99 @@ it("shows the draft save error alongside the stashed conflict draft notice", asy
     expect(onResult).not.toHaveBeenCalled();
 });
 
+it("keeps the stashed conflict draft across a second conflict reload", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi)
+        .mockRejectedValueOnce(new ApiError("The document changed", 409))
+        .mockRejectedValueOnce(new ApiError("The document changed", 409))
+        .mockResolvedValueOnce({ ...snapshot, revision: "revision-3" });
+    vi.mocked(getDocumentReviewApi).mockResolvedValue({ ...snapshot, revision: "revision-2" });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later", hidden: true })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later", hidden: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft", hidden: true }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later", hidden: true })).toBeEnabled());
+
+    // the second reload must not replace the stash with the server text
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later", hidden: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft", hidden: true }));
+
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith({ id: "review-1", filename: "document.txt", status: "pending_review" }));
+    expect(saveDocumentReviewTextApi).toHaveBeenLastCalledWith("review-1", "revision-2", "unsaved email phone");
+});
+
+it("requires resolving the conflict stash before saving after new edits", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi).mockResolvedValue({ ...snapshot, revision: "revision-2" });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later", hidden: true })).toBeEnabled());
+
+    // type a new edit instead of reapplying the stash
+    fireEvent.paste(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" }), {
+        clipboardData: { getData: () => "more " }
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later", hidden: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft", hidden: true }));
+
+    expect(await screen.findByText("document_library.review_stash_unresolved_error")).toBeInTheDocument();
+    expect(saveDocumentReviewTextApi).toHaveBeenCalledTimes(1);
+    expect(onResult).not.toHaveBeenCalled();
+});
+
+it("requires resolving the conflict stash before confirming after new edits", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi)
+        .mockRejectedValueOnce(new ApiError("The document changed", 409))
+        .mockResolvedValue({ ...snapshot, occurrences: [], revision: "revision-2" });
+    vi.mocked(getDocumentReviewApi).mockResolvedValue({ ...snapshot, occurrences: [], revision: "revision-2" });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later", hidden: true })).toBeEnabled());
+
+    // type a new edit instead of reapplying the stash
+    fireEvent.paste(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" }), {
+        clipboardData: { getData: () => "more " }
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+
+    expect(await screen.findByText("document_library.review_stash_unresolved_error")).toBeInTheDocument();
+    expect(saveDocumentReviewTextApi).toHaveBeenCalledTimes(1);
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+    expect(onResult).not.toHaveBeenCalled();
+});
+
 it("always opens the defer dialog when finding decisions have not been submitted", async () => {
     const onResult = vi.fn();
     render(<ReviewHarness onResult={onResult} />);

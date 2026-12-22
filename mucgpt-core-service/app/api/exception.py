@@ -14,7 +14,12 @@ from typing import Any, Final
 import openai
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout, TooManyRequests
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
+
+from core.document_errors import DocumentOperationTimeoutError
 
 # Stable error codes. Part of the API contract with the frontend —
 # do not rename a code; extend the i18n mapping instead.
@@ -75,6 +80,61 @@ async def chat_document_unavailable_handler(
             "detail": str(exc),
             "status_code": 404,
         },
+    )
+
+
+# --- Database contention -------------------------------------------------
+#
+# RefArch-family gateways rewrite every backend 5xx response to a generic
+# 400/500, so busy signals must be reported as 4xx to reach clients.
+
+_STATEMENT_TIMEOUT_SQLSTATE: Final[str] = "57014"  # query_canceled
+
+
+def is_statement_timeout(exc: BaseException | None) -> bool:
+    """True when the DBAPI error chain originates from SQLSTATE 57014.
+
+    asyncpg reports a statement canceled by the server-side statement_timeout
+    as QueryCanceledError; SQLAlchemy wraps it into a DBAPIError, so the
+    sqlstate lives further down the exception chain.
+    """
+    seen = 0
+    while exc is not None and seen < 5:
+        if getattr(exc, "sqlstate", None) == _STATEMENT_TIMEOUT_SQLSTATE:
+            return True
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return False
+
+
+def reraise_if_database_busy(exc: BaseException) -> None:
+    """Re-raise database-contention errors out of a router's generic handler.
+
+    Routers translate unexpected exceptions into clean 500 responses; busy
+    signals must pass through instead so the app-level handlers can answer
+    429 with Retry-After (a 5xx would be rewritten by RefArch-family
+    gateways and lose the busy semantics).
+    """
+    if isinstance(
+        exc,
+        PoolTimeout
+        | TooManyRequests
+        | SQLAlchemyPoolTimeoutError
+        | DocumentOperationTimeoutError,
+    ):
+        raise exc
+    if isinstance(exc, DBAPIError) and is_statement_timeout(exc):
+        raise exc
+
+
+async def document_operation_timeout_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Report a timed-out document operation as retryable 429."""
+    return JSONResponse(
+        status_code=429,
+        headers={"Retry-After": "5"},
+        content={"detail": str(exc)},
     )
 
 

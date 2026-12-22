@@ -1,10 +1,14 @@
+import json
+
 import pytest
 from psycopg_pool import PoolTimeout, TooManyRequests
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 from starlette.requests import Request
 
+from api.exception import document_operation_timeout_handler
 from backend import api_app, database_busy_exception_handler
+from core.document_service import DocumentOperationTimeoutError
 
 
 def _request() -> Request:
@@ -70,3 +74,22 @@ async def test_all_database_busy_errors_are_registered():
         is database_busy_exception_handler
     )
     assert api_app.exception_handlers[DBAPIError] is database_busy_exception_handler
+
+
+@pytest.mark.asyncio
+async def test_document_operation_timeout_is_reported_as_429_with_retry_after():
+    response = await document_operation_timeout_handler(
+        _request(), DocumentOperationTimeoutError("Document ingestion timed out.")
+    )
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+    assert json.loads(bytes(response.body)) == {
+        "detail": "Document ingestion timed out."
+    }
+
+
+def test_document_operation_timeout_handler_is_registered():
+    assert (
+        api_app.exception_handlers[DocumentOperationTimeoutError]
+        is document_operation_timeout_handler
+    )

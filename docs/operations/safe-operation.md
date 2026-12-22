@@ -105,7 +105,8 @@ before running migrations.
   PostgreSQL's `max_connections`. When a service cannot obtain a connection in
   time it answers with `429` and a `Retry-After` header instead of hanging
   (RefArch-family gateways rewrite backend 5xx responses, so the busy signal
-  must be a 4xx status); the frontend retries read-only requests
+  must be a 4xx status); document operations that outlive their configured
+  deadline are reported the same way. The frontend retries read-only requests
   transparently and shows a "try again shortly" message otherwise. See
   [Documents](./documents.md#postgresql-pool-sizing-and-diagnostics)
   and [Services & storage](./services.md).

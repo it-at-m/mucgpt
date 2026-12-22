@@ -34,6 +34,7 @@ from core.classification_policy import (
     get_policy_version_config,
     get_policy_version_configs,
 )
+from core.document_errors import DocumentOperationTimeoutError
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
     delete_document_key,
@@ -114,10 +115,6 @@ class DocumentStorageError(RuntimeError):
     """The body write or catalog finalization did not succeed."""
 
 
-class DocumentOperationTimeoutError(RuntimeError):
-    """A bounded document operation did not complete in time."""
-
-
 # PostgreSQL cancels a statement that exceeds statement_timeout with SQLSTATE
 # 57014 (query_canceled); both asyncpg and psycopg expose it as ``sqlstate``.
 _DB_STATEMENT_TIMEOUT_SQLSTATE = "57014"
@@ -134,7 +131,7 @@ async def document_deadline(timeout: float, operation: str) -> AsyncGenerator[No
 
     Database timeouts are normalized too: the catalog engine's statement limit
     and a pool that cannot supply a connection are expiry, not an internal
-    error, so the routers return their documented 503/504 responses.
+    error, so the app reports them as a retryable 429.
     """
     started = monotonic()
     try:

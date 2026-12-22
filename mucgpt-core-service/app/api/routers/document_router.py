@@ -15,13 +15,13 @@ from api.api_models import (
 from api.api_models import (
     DocumentReviewSnapshot as DocumentReviewSnapshotModel,
 )
+from api.exception import reraise_if_database_busy
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
 from core.document_service import (
     DocumentClassificationError,
     DocumentIngestionService,
     DocumentLibraryService,
-    DocumentOperationTimeoutError,
     DocumentProcessingDisabledError,
     DocumentProcessingError,
     DocumentReviewConflictError,
@@ -64,6 +64,7 @@ async def list_documents(
     try:
         return await DocumentLibraryService().list_documents(user_info)
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document library listing failed")
         raise HTTPException(
             status_code=500, detail="Document library could not be loaded."
@@ -96,11 +97,8 @@ async def delete_document(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except DocumentProcessingError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except DocumentOperationTimeoutError as exc:
-        raise HTTPException(
-            status_code=503, detail="Document deletion timed out. Retry deletion."
-        ) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document library deletion failed")
         raise HTTPException(
             status_code=500, detail="Document could not be deleted. Retry deletion."
@@ -187,10 +185,6 @@ async def upload_document(
         raise HTTPException(
             status_code=503, detail="Document processing is not enabled."
         ) from exc
-    except DocumentOperationTimeoutError as exc:
-        raise HTTPException(
-            status_code=504, detail="Document processing timed out."
-        ) from exc
     except ParserResponseError as exc:
         # The message may name upstream details; the response stays generic.
         logger.error(
@@ -228,6 +222,7 @@ async def upload_document(
             status_code=502, detail="Parser service returned an error."
         ) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         # Compensation belongs to ingestion. Do not expose internal exceptions,
         # parser payloads, stored text, namespaces, or credentials to the caller.
         logger.exception("Document ingestion failed")
@@ -266,6 +261,7 @@ async def start_document_review(
     except DocumentScanError as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document review could not be started")
         raise HTTPException(
             500, detail="Document review could not be started."
@@ -293,6 +289,7 @@ async def get_document_review(
     except DocumentReviewUnavailableError as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document review could not be loaded")
         raise HTTPException(500, detail="Document review could not be loaded.") from exc
 
@@ -330,6 +327,7 @@ async def submit_document_review_decisions(
     except DocumentScanError as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document review decisions could not be applied")
         raise HTTPException(500, detail="Document review could not be saved.") from exc
 
@@ -371,6 +369,7 @@ async def save_document_review_text(
     except DocumentScanError as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document review text could not be saved")
         raise HTTPException(500, detail="Document review could not be saved.") from exc
 
@@ -407,6 +406,7 @@ async def confirm_document_review(
     except DocumentReviewUnavailableError as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document review could not be confirmed")
         raise HTTPException(500, detail="Document could not be published.") from exc
 
@@ -429,6 +429,7 @@ async def cancel_document_review(
     except DocumentReviewUnavailableError as exc:
         raise HTTPException(409, detail=str(exc)) from exc
     except Exception as exc:
+        reraise_if_database_busy(exc)
         logger.exception("Document review could not be cancelled")
         raise HTTPException(
             500, detail="Document review could not be cancelled."

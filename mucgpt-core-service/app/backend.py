@@ -11,6 +11,8 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 from api.exception import (
     ChatDocumentUnavailableError,
     chat_document_unavailable_handler,
+    document_operation_timeout_handler,
+    is_statement_timeout,
 )
 from api.routers import (
     chat_router,
@@ -27,6 +29,7 @@ from config.settings import (
     get_settings,
 )
 from core.auth_models import AuthError, AuthErrorResponse
+from core.document_errors import DocumentOperationTimeoutError
 from core.logtools import getLogger
 from init_app import destroy_app, warmup_app
 
@@ -109,25 +112,9 @@ api_app.include_router(chat_migration_router.router, tags=["Chat migration"])
 api_app.add_exception_handler(
     ChatDocumentUnavailableError, chat_document_unavailable_handler
 )
-
-
-_STATEMENT_TIMEOUT_SQLSTATE = "57014"  # query_canceled, e.g. our statement_timeout
-
-
-def _is_statement_timeout(exc: BaseException | None) -> bool:
-    """True when the DBAPI error chain originates from SQLSTATE 57014.
-
-    asyncpg reports a statement canceled by the server-side statement_timeout
-    as QueryCanceledError; SQLAlchemy wraps it into a DBAPIError, so the
-    sqlstate lives further down the exception chain.
-    """
-    seen = 0
-    while exc is not None and seen < 5:
-        if getattr(exc, "sqlstate", None) == _STATEMENT_TIMEOUT_SQLSTATE:
-            return True
-        exc = exc.__cause__ or exc.__context__
-        seen += 1
-    return False
+api_app.add_exception_handler(
+    DocumentOperationTimeoutError, document_operation_timeout_handler
+)
 
 
 @api_app.exception_handler(PoolTimeout)
@@ -144,7 +131,7 @@ async def database_busy_exception_handler(request: Request, exc: Exception):
     400/500, which would hide the busy signal and its Retry-After from
     clients.
     """
-    if isinstance(exc, DBAPIError) and not _is_statement_timeout(exc):
+    if isinstance(exc, DBAPIError) and not is_statement_timeout(exc):
         raise exc
     logger.warning("Database busy at %s: %s", request.url.path, exc)
     return JSONResponse(

@@ -35,9 +35,8 @@ export const ToolsSection = ({ selectedTools, selectedToolAssociations, availabl
             <Field size="large" className={sharedStyles.formField}>
                 <div className={sharedStyles.dynamicFieldContainer}>
                     <div className={sharedStyles.toolSelectorContainer}>
-                        {isLoading ? (
-                            <Spinner size="tiny" label={t("common.loading")} />
-                        ) : (
+                        {isLoading && <Spinner size="tiny" label={t("common.loading")} />}
+                        {(!isLoading || availableTools) && (
                             <ToolsSelectorContent
                                 tools={availableTools}
                                 selectedTools={selectedTools}

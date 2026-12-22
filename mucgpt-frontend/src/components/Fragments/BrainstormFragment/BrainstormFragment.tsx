@@ -1,36 +1,34 @@
-import { Transformer } from "markmap-lib";
-import { Markmap } from "markmap-view";
+import { MarkmapNode, walkTree } from "@markmap/core";
+import { parse } from "@markmap/parse";
+import { Markmap } from "@markmap/view";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useEffect } from "react";
 import styles from "./BrainstormFragment.module.css";
 import { useTranslation } from "react-i18next";
-import { Button, Tooltip, MessageBar } from "@fluentui/react-components";
-import { ArrowDownload24Regular, ContentView24Regular, ScaleFill24Regular, ArrowExpand24Regular } from "@fluentui/react-icons";
-import { IPureNode } from "markmap-common";
+import { Button, Dialog, DialogSurface, Tooltip, MessageBar, makeStyles, useRestoreFocusTarget } from "@fluentui/react-components";
+import { ArrowDownload20Regular, ContentView20Regular, ScaleFill20Regular, ArrowExpand20Regular, Dismiss24Regular } from "@fluentui/react-icons";
 import { AppThemeContext } from "../../../ui/theme/AppThemeContext";
 import { stripMarkdownLinks } from "../../MarkdownRenderer/markdownLinkPolicy";
-import { neutralizeImageAndLinkTokens } from "./markmapNeutralizer";
-import { BaseFragment } from "../BaseFragment/BaseFragment";
+import { toFreeplaneXml } from "./freeplaneExport";
+import { keepListNumbers } from "./markmapListNumbers";
+import { neutralizeImagesAndLinks } from "./markmapNeutralizer";
 import { BaseFragmentProps } from "../types";
-import { EdelweissSpinner } from "../../EdelweissSpinner";
 
 // Constants
 const DEBOUNCE_DELAY = 500; // Increased for better performance
 const MARKMAP_FIT_PADDING = 20; // Increased for better spacing
-const RESCALE_DELAY = 100; // Slightly increased for smoother transitions
-const FREEPLANE_VERSION = "freeplane 1.11.1";
 const DOWNLOAD_FILENAME = "Idee.mm";
 const MIME_TYPE_FREEMIND = "application/x-freemind;charset=utf-8";
-const NODE_ELEMENT = "node";
-const MAP_ELEMENT = "map";
-const TEXT_ATTRIBUTE = "TEXT";
-const FOLDED_ATTRIBUTE = "FOLDED";
-const VERSION_ATTRIBUTE = "version";
 const MIN_CONTENT_LENGTH = 10;
-const htmlToText = (html: string): string => {
-    const el = document.createElement("div");
-    el.innerHTML = html;
-    return el.textContent ?? "";
-};
+
+const useDialogStyles = makeStyles({
+    surface: {
+        width: "100vw",
+        maxWidth: "100vw",
+        height: "100dvh",
+        maxHeight: "100dvh",
+        borderRadius: 0
+    }
+});
 
 interface Props extends BaseFragmentProps {
     markdown?: string;
@@ -41,22 +39,13 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
     // Use markdown prop if provided, otherwise use content
     const markdownContent = markdown || content;
     const { t } = useTranslation();
-    const transformer = useMemo(() => {
-        const transformer = new Transformer();
-        // Mindmap nodes must not contain raw HTML: markmap renders label HTML,
-        // so anchors and images in the source would become live elements.
-        transformer.md.set({ html: false });
-        // Link/image markdown turns into live elements regardless of html: false;
-        // rewrite those tokens to plain text (see markmapNeutralizer.ts).
-        neutralizeImageAndLinkTokens(transformer.md);
-        return transformer;
-    }, []);
-    const svgEl = useRef<SVGSVGElement>(null);
+    const dialogStyles = useDialogStyles();
+    const restoreFocusTarget = useRestoreFocusTarget();
+    const [svgElement, setSvgElement] = useState<SVGSVGElement | null>(null);
     const markmapInstance = useRef<Markmap | null>(null);
+    const lastFolds = useRef<{ root: MarkmapNode; ids: ReadonlySet<string> } | null>(null);
     const [isSourceView, setIsSourceView] = useState(false);
-    const [freeplaneXML, setFreeplaneXML] = useState("");
     const [debouncedMarkdown, setDebouncedMarkdown] = useState(markdownContent);
-    const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const { isLight } = useContext(AppThemeContext);
@@ -70,38 +59,8 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
         return () => clearTimeout(timer);
     }, [markdownContent]);
 
-    // parse Nodes
-    const parseNodes = useCallback((to_be_parsed: IPureNode, parent: Element, doc: Document): void => {
-        const result = doc.createElement(NODE_ELEMENT);
-        result.setAttribute(TEXT_ATTRIBUTE, htmlToText(to_be_parsed.content));
-
-        for (const child of to_be_parsed.children || []) {
-            parseNodes(child, result, doc);
-        }
-        parent.appendChild(result);
-    }, []);
-
-    // parse XML
-    const parseXML = useCallback(
-        (parsed: IPureNode) => {
-            const doc = document.implementation.createDocument(null, null, null);
-            const mapElem = doc.createElement(MAP_ELEMENT);
-            mapElem.setAttribute(VERSION_ATTRIBUTE, FREEPLANE_VERSION);
-
-            const question = doc.createElement(NODE_ELEMENT);
-            question.setAttribute(TEXT_ATTRIBUTE, htmlToText(parsed.content));
-            question.setAttribute(FOLDED_ATTRIBUTE, "false");
-
-            for (const child of parsed.children || []) {
-                parseNodes(child, question, doc);
-            }
-            mapElem.appendChild(question);
-            doc.appendChild(mapElem);
-            setFreeplaneXML(new XMLSerializer().serializeToString(mapElem));
-        },
-        [parseNodes]
-    ); // Transform markdown data - memoized for performance
-    const transformedData = useMemo(() => {
+    // Transform markdown data - memoized for performance
+    const mindmapRoot = useMemo(() => {
         if (!debouncedMarkdown || debouncedMarkdown.length < MIN_CONTENT_LENGTH) {
             setError(t("components.mindmap.errors.insufficientContent"));
             return null;
@@ -111,100 +70,68 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
             setError(null);
             // Mindmap nodes must not contain clickable links (issue #228):
             // strip link/image markdown so the SVG holds plain text only.
-            return transformer.transform(stripMarkdownLinks(debouncedMarkdown));
+            const { root } = parse(stripMarkdownLinks(debouncedMarkdown), { plugins: [neutralizeImagesAndLinks, keepListNumbers] });
+            // markmap attaches everything but headings and list items as notes behind a
+            // mouse-only marker; the source view shows that content instead.
+            walkTree(root, node => {
+                node.notes = [];
+            });
+            return root;
         } catch (err) {
             setError(t("components.mindmap.errors.transformationError"));
             console.error("Mindmap transformation error:", err);
             return null;
         }
-    }, [transformer, debouncedMarkdown, t]);
+    }, [debouncedMarkdown, t]);
 
-    // create mindmap with improved error handling
-    const createMM = useCallback(async () => {
-        if (!svgEl.current || !transformedData) return;
+    useLayoutEffect(() => {
+        if (!svgElement || !mindmapRoot) return;
+
+        const resizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => markmapInstance.current?.fit());
 
         try {
-            setIsLoading(true);
-            setError(null);
-
-            // Clear the existing SVG content
-            svgEl.current.innerHTML = "";
-
-            const mm = Markmap.create(svgEl.current as SVGSVGElement, {
-                autoFit: true,
-                pan: true,
-                zoom: true,
-                maxWidth: 300,
-                initialExpandLevel: 4,
-                spacingVertical: 10,
-                spacingHorizontal: 80
+            const markmap = Markmap.create(svgElement, mindmapRoot, {
+                wrapWidth: 300,
+                foldLevel: 3,
+                siblingGap: 10,
+                levelGap: 80,
+                fitPadding: MARKMAP_FIT_PADDING,
+                colorScheme: isLight ? "light" : "dark"
             });
-
-            if (mm) {
-                markmapInstance.current = mm;
-                const { root } = transformedData;
-                parseXML(root);
-
-                mm.setData(root);
-
-                // Use requestAnimationFrame for smoother rendering
-                requestAnimationFrame(() => {
-                    mm.fit(MARKMAP_FIT_PADDING);
-                });
-            }
-            svgEl.current?.setAttribute("title", t("components.mindmap.mindmap"));
+            markmap.on("fold", () => markmap.fit());
+            // Entering fullscreen mounts a new SVG: keep what the user folded.
+            if (lastFolds.current?.root === mindmapRoot) markmap.setFoldedIds(lastFolds.current.ids, { animate: false });
+            markmapInstance.current = markmap;
+            resizeObserver?.observe(svgElement);
         } catch (err) {
             setError(t("components.mindmap.errors.transformationError"));
             console.error("Mindmap creation error:", err);
-        } finally {
-            setIsLoading(false);
         }
-    }, [transformedData, parseXML, t]);
 
-    useLayoutEffect(() => {
-        createMM();
-    }, [createMM]);
+        return () => {
+            resizeObserver?.disconnect();
+            const markmap = markmapInstance.current;
+            if (!markmap) return;
+            lastFolds.current = { root: mindmapRoot, ids: markmap.foldedIds };
+            markmap.destroy();
+            markmapInstance.current = null;
+        };
+    }, [svgElement, mindmapRoot, isLight, t]);
 
     // toggle source view
     const toggleSourceView = useCallback(() => {
         setIsSourceView(!isSourceView);
-        setTimeout(() => {
-            if (isSourceView) {
-                createMM();
-            }
-        }, RESCALE_DELAY);
-    }, [isSourceView, createMM]);
+    }, [isSourceView]);
 
-    // rescale mindmap with improved performance
     const rescale = useCallback(() => {
-        if (!isSourceView && svgEl.current && transformedData && markmapInstance.current) {
-            try {
-                markmapInstance.current.fit(MARKMAP_FIT_PADDING);
-            } catch (err) {
-                console.error("Mindmap rescale error:", err);
-                // Fallback to recreation if fit fails
-                setTimeout(() => {
-                    svgEl.current!.innerHTML = "";
-                    createMM();
-                }, RESCALE_DELAY);
-            }
-        }
-    }, [isSourceView, createMM, transformedData]);
-
-    // Toggle fullscreen mode
-    const toggleFullscreen = useCallback(() => {
-        setIsFullscreen(!isFullscreen);
-        // Rescale after fullscreen change
-        setTimeout(() => {
-            rescale();
-        }, RESCALE_DELAY);
-    }, [isFullscreen, rescale]);
+        markmapInstance.current?.fit();
+    }, []);
 
     // download mindmap
     const download = useCallback(() => {
-        if (svgEl && svgEl.current) {
+        if (mindmapRoot) {
             // Create Freeplane XML blob
-            const svgBlob = new Blob([freeplaneXML], {
+            const svgBlob = new Blob([toFreeplaneXml(mindmapRoot)], {
                 type: MIME_TYPE_FREEMIND
             });
 
@@ -220,7 +147,7 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
             // Clean up URL
             URL.revokeObjectURL(url);
         }
-    }, [freeplaneXML]);
+    }, [mindmapRoot]);
 
     // Create fragment action buttons with enhanced functionality
     const fragmentActions = (
@@ -228,40 +155,26 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
             <Tooltip content={isSourceView ? t("components.mindmap.mindmap") : t("components.mindmap.source")} relationship="description" positioning="above">
                 <Button
                     appearance="subtle"
-                    aria-label={isSourceView ? t("components.mindmap.source") : t("components.mindmap.mindmap")}
-                    icon={<ContentView24Regular />}
+                    aria-label={isSourceView ? t("components.mindmap.mindmap") : t("components.mindmap.source")}
+                    icon={<ContentView20Regular />}
                     onClick={() => toggleSourceView()}
-                    size="large"
-                    disabled={isLoading}
                 />
             </Tooltip>
 
             {!isSourceView && (
                 <Tooltip content={t("components.mindmap.reset")} relationship="description" positioning="above">
-                    <Button
-                        appearance="subtle"
-                        aria-label={t("components.mindmap.reset")}
-                        icon={<ScaleFill24Regular />}
-                        onClick={() => rescale()}
-                        size="large"
-                        disabled={isLoading}
-                    />
+                    <Button appearance="subtle" aria-label={t("components.mindmap.reset")} icon={<ScaleFill20Regular />} onClick={() => rescale()} />
                 </Tooltip>
             )}
 
             {!isSourceView && (
-                <Tooltip
-                    content={isFullscreen ? t("components.mindmap.exitFullscreen") : t("components.mindmap.fullscreen")}
-                    relationship="description"
-                    positioning="above"
-                >
+                <Tooltip content={t("components.mindmap.fullscreen")} relationship="description" positioning="above">
                     <Button
                         appearance="subtle"
-                        aria-label={isFullscreen ? t("components.mindmap.exitFullscreen") : t("components.mindmap.fullscreen")}
-                        icon={<ArrowExpand24Regular />}
-                        onClick={() => toggleFullscreen()}
-                        size="large"
-                        disabled={isLoading}
+                        aria-label={t("components.mindmap.fullscreen")}
+                        icon={<ArrowExpand20Regular />}
+                        onClick={() => setIsFullscreen(true)}
+                        {...restoreFocusTarget}
                     />
                 </Tooltip>
             )}
@@ -271,15 +184,16 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
                     <Button
                         appearance="subtle"
                         aria-label={t("components.mindmap.download")}
-                        icon={<ArrowDownload24Regular />}
+                        icon={<ArrowDownload20Regular />}
                         onClick={() => download()}
-                        size="large"
-                        disabled={isLoading || !freeplaneXML}
+                        disabled={!mindmapRoot}
                     />
                 </Tooltip>
             )}
         </>
     );
+
+    const mindmap = <svg id="markmap" className={styles.svgMark} ref={setSvgElement} role="img" aria-label={t("components.mindmap.mindmap")} />;
 
     // Fragment content based on view mode with loading and error states
     const fragmentContent = (
@@ -290,33 +204,8 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
                 </MessageBar>
             )}
 
-            {isLoading && (
-                <div className={styles.loadingContainer}>
-                    <EdelweissSpinner label={t("components.mindmap.loading")} />
-                </div>
-            )}
-
             {!isSourceView ? (
-                <div className={`${styles.svgContainer} ${isFullscreen ? styles.fullscreen : ""}`}>
-                    <svg
-                        id="markmap"
-                        className={`${styles.svgMark} ${isLight ? "" : styles.darkmindmap}`}
-                        ref={svgEl}
-                        role="img"
-                        aria-label={t("components.mindmap.mindmap")}
-                        style={{ opacity: isLoading ? 0.5 : 1 }}
-                    />
-                    {isFullscreen && (
-                        <Button
-                            appearance="subtle"
-                            className={styles.fullscreenExit}
-                            onClick={toggleFullscreen}
-                            aria-label={t("components.mindmap.exitFullscreen")}
-                        >
-                            ×
-                        </Button>
-                    )}
-                </div>
+                <div className={styles.svgContainer}>{isFullscreen ? <div className={styles.svgMark} /> : mindmap}</div>
             ) : (
                 <div className={`${styles.answerText} ${showLineNumbers ? styles.withLineNumbers : ""}`}>
                     {showLineNumbers ? (
@@ -337,13 +226,24 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
     );
 
     return (
-        <BaseFragment
-            title="Brainstorming"
-            content={debouncedMarkdown}
-            actions={fragmentActions}
-            className={isFullscreen ? styles.fullscreenFragment : undefined}
-        >
+        <div className={styles.container}>
+            <div className={styles.actions}>{fragmentActions}</div>
             {fragmentContent}
-        </BaseFragment>
+            <Dialog open={isFullscreen} onOpenChange={(_event, data) => setIsFullscreen(data.open)} surfaceMotion={null}>
+                <DialogSurface className={dialogStyles.surface} aria-label={t("components.mindmap.mindmap")}>
+                    <div className={styles.fullscreen}>
+                        <Button
+                            appearance="subtle"
+                            className={styles.fullscreenExit}
+                            icon={<Dismiss24Regular />}
+                            aria-label={t("components.mindmap.exitFullscreen")}
+                            onClick={() => setIsFullscreen(false)}
+                            size="large"
+                        />
+                        {mindmap}
+                    </div>
+                </DialogSurface>
+            </Dialog>
+        </div>
     );
 };

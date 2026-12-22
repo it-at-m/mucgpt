@@ -86,7 +86,7 @@ export default defineConfig(({ mode }) => {
                     codeSplitting: {
                         groups: [
                             { name: "fluentui", test: /node_modules[\\/]@fluentui[\\/]/, priority: 30 },
-                            { name: "visualizations", test: /node_modules[\\/](markmap-view|markmap-lib|mermaid)[\\/]/, priority: 30 },
+                            { name: "visualizations", test: /node_modules[\\/](@markmap|mermaid)[\\/]/, priority: 30 },
                             { name: "transformers", test: /node_modules[\\/]@huggingface[\\/]transformers[\\/]/, priority: 30 },
                             { name: "markdown", test: /node_modules[\\/](react-markdown|remark-gfm)[\\/]/, priority: 20 },
                             { name: "react", test: /node_modules[\\/](react|react-dom|react-router-dom)[\\/]/, priority: 10 }

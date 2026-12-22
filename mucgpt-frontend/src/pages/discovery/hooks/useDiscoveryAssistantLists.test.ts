@@ -66,8 +66,10 @@ const subscription = (id: string, title: string, infoLink?: string | null): Comm
         updated_at: "2026-02-01T00:00:00Z"
     }) as CommunityAssistant;
 
-function setup() {
-    return renderHook(() => useDiscoveryAssistantLists({ assistantStorageService, communityAssistantStorageService }));
+function setup(params?: { reloadNonce?: number }) {
+    return renderHook(props => useDiscoveryAssistantLists({ assistantStorageService, communityAssistantStorageService, ...props }), {
+        initialProps: params
+    });
 }
 
 beforeEach(() => {
@@ -221,6 +223,20 @@ describe("useDiscoveryAssistantLists initial load", () => {
         expect(result.current.communityAssistants).toEqual([]);
         expect(result.current.filteredMyAssistants).toEqual([]);
         expect(errorSpy).toHaveBeenCalled();
+        errorSpy.mockRestore();
+    });
+
+    it("exposes the load error and clears it on a successful retry", async () => {
+        vi.mocked(getAllCommunityAssistantsApi).mockRejectedValue(new Error("boom"));
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result, rerender } = setup();
+        await waitFor(() => expect(result.current.loadError).toBeInstanceOf(Error));
+
+        vi.mocked(getAllCommunityAssistantsApi).mockResolvedValue([]);
+        rerender({ reloadNonce: 1 });
+        await waitFor(() => expect(result.current.loadError).toBeNull());
+        expect(errorSpy).toHaveBeenCalledTimes(1);
         errorSpy.mockRestore();
     });
 });

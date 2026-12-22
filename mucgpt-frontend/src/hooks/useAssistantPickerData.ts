@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { getAllCommunityAssistantsApi, getOwnedCommunityAssistants, getUserSubscriptionsApi } from "../api/assistant-client";
+import { ApiError } from "../api/fetch-utils";
 import { Assistant, AssistantResponse, CommunityAssistant, CommunityAssistantSnapshot, OwnerDetailsResponse } from "../api/models";
 import { getPrimaryOwnerDetails } from "../components/OwnerMetadataLink/OwnerMetadataLink";
 import { ASSISTANT_STORE, COMMUNITY_ASSISTANT_STORE } from "../constants";
@@ -40,6 +41,8 @@ export interface PickerAssistant {
 
 export interface AssistantPickerData {
     status: "loading" | "ready" | "error";
+    /** True when loading failed because the backend is busy (429/503). */
+    busy?: boolean;
     /** Every assistant used in a chat, most recently used first. */
     recent: PickerAssistant[];
     /** Local and owned community assistants, sorted by title. */
@@ -274,7 +277,10 @@ export const useAssistantPickerData = ({ includeOrphans = false }: Options = {})
             } catch (error) {
                 console.error("Failed to load assistants", error);
                 if (mounted) {
-                    setData({ ...EMPTY_DATA, status: "error" });
+                    // Bursts of logins can exhaust the assistant service's DB pool (429/503);
+                    // the UI then explains that instead of a generic failure.
+                    const busy = error instanceof ApiError && (error.status === 429 || error.status === 503);
+                    setData({ ...EMPTY_DATA, status: "error", busy });
                 }
             }
         })();

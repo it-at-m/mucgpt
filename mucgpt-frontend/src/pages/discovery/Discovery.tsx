@@ -29,6 +29,8 @@ import { getAssistantBadges, getAssistantInfoLink, isAssistantPrivate } from "..
 import { ApiError } from "../../api/fetch-utils";
 import { AssistantImportError, hasValidAssistantImportFilename, parseAssistantImport } from "../../utils/assistant-import";
 import { ConfigContext } from "../../context/ConfigContext";
+import { Callout } from "../../ui/Callout";
+import { ErrorDetails } from "../../ui/ErrorDetails";
 import { Dropdown } from "../../ui/Dropdown";
 import { Option } from "../../ui/Option";
 import { SearchBox } from "../../ui/SearchBox";
@@ -89,8 +91,10 @@ const Discovery = () => {
     const [pendingImportDraft, setPendingImportDraft] = useState<CreateAssistantDraftValues | null>(null);
     const [showResetMockConfirm, setShowResetMockConfirm] = useState(false);
     const assistantToOpenId = searchParams.get("openAssistant");
+    const [reloadNonce, setReloadNonce] = useState(0);
     const {
         isLoading,
+        loadError,
         searchText,
         setSearchText,
         communitySortMethod,
@@ -111,7 +115,7 @@ const Discovery = () => {
         removeYoursAssistant,
         removeSubscribedAssistant,
         removeAssistantFromLists
-    } = useDiscoveryAssistantLists({ assistantStorageService, communityAssistantStorageService });
+    } = useDiscoveryAssistantLists({ assistantStorageService, communityAssistantStorageService, reloadNonce });
     const orphans = useOrphanedAssistantChats({
         assistantStorageService,
         excludeIds: knownAssistantIds,
@@ -624,7 +628,19 @@ const Discovery = () => {
                             aria-label={t("components.community_assistants.search", "Search assistants by title or description.")}
                         />
 
-                        {isLoading ? (
+                        {loadError ? (
+                            <Callout
+                                intent="error"
+                                title={t("common.errors.assistants_busy")}
+                                primaryAction={
+                                    <Button appearance="secondary" onClick={() => setReloadNonce(n => n + 1)}>
+                                        {t("components.answererror.retry")}
+                                    </Button>
+                                }
+                            >
+                                <ErrorDetails details={loadError instanceof Error ? loadError.message : String(loadError)} />
+                            </Callout>
+                        ) : isLoading ? (
                             <div className={styles.librarySections} aria-busy="true">
                                 <section className={styles.assistantSection}>
                                     <h2 className={styles.sectionTitle}>{t("components.community_assistants.my_assistants", "Meine Assistenten")}</h2>

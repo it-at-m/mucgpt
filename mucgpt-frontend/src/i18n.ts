@@ -401,6 +401,8 @@ i18n
                             configuration_error: "Konfigurationsfehler",
                             unauthorized_title: "Zugriff verweigert",
                             unauthorized_message: "Hallo {{name}}, Sie haben keine Berechtigung, auf diese Anwendung zuzugreifen.",
+                            assistants_busy:
+                                "Assistenten sind derzeit aufgrund hoher Anfragezahlen nicht verfügbar. Bitte versuchen Sie es in einigen Minuten erneut.",
                             unauthorized_link_text: "Zugriff beantragen ",
                             provider: {
                                 details: "Details anzeigen",
@@ -1483,6 +1485,7 @@ i18n
                             configuration_error: "Configuration error",
                             unauthorized_title: "Access Denied",
                             unauthorized_message: "Hello {{name}}, you do not have permission to access this application.",
+                            assistants_busy: "Assistants are currently not available due to high amount of requests, please try again in a few minutes.",
                             unauthorized_link_text: "Get permission",
                             provider: {
                                 details: "Show details",
@@ -2419,6 +2422,7 @@ i18n
                             configuration_error: "Konfigurationsfehler",
                             unauthorized_title: "Zugriff verweigert",
                             unauthorized_message: "Servus {{name}}, du host koa Berechtigung, dass du auf desah Applikation zugreifen kannst.",
+                            assistants_busy: "Assistenten san derzeit wenga hoicha Ofrong ned verfingbar. Bitte versuachs in a boar Minutn wieda.",
                             unauthorized_link_text: "Berechtigung holn",
                             provider: {
                                 details: "Details zoagn",
@@ -3560,6 +3564,8 @@ i18n
                             configuration_error: "Erreur de configuration",
                             unauthorized_title: "Accès refusé",
                             unauthorized_message: "Bonjour {{name}}, vous n'avez pas la permission d'accéder à cette application.",
+                            assistants_busy:
+                                "Les assistants ne sont actuellement pas disponibles en raison d'un nombre élevé de requêtes. Veuillez réessayer dans quelques minutes.",
                             unauthorized_link_text: "Obtenir la permission",
                             provider: {
                                 details: "Afficher les détails",
@@ -4609,6 +4615,7 @@ i18n
                             configuration_error: "Помилка конфігурації",
                             unauthorized_title: "Доступ заборонено",
                             unauthorized_message: "Привіт, {{name}}, у вас немає дозволу на доступ до цього додатку.",
+                            assistants_busy: "Асистенти наразі недоступні через велику кількість запитів. Будь ласка, спробуйте за кілька хвилин.",
                             unauthorized_link_text: "Отримати дозвіл",
                             provider: {
                                 details: "Показати деталі",

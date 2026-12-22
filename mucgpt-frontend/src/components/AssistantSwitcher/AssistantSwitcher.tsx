@@ -260,7 +260,7 @@ interface PanelProps {
 const SwitcherPanel = ({ selectedKey, restartsSelection, onPick, variant }: PanelProps) => {
     const { t } = useTranslation();
     const { announce } = useAnnounce();
-    const { status, recent, own, subscribed } = useAssistantPickerData();
+    const { status, busy, recent, own, subscribed } = useAssistantPickerData();
     const [query, setQuery] = useState("");
     const [activeKey, setActiveKey] = useState<string | null>(null);
     const [isKeyboardActive, setIsKeyboardActive] = useState(false);
@@ -426,7 +426,7 @@ const SwitcherPanel = ({ selectedKey, restartsSelection, onPick, variant }: Pane
                     )}
                     {status === "error" && (
                         <div role="option" aria-disabled aria-selected={false} className={styles.note}>
-                            {t("chat_header.load_error")}
+                            {busy ? t("common.errors.assistants_busy") : t("chat_header.load_error")}
                         </div>
                     )}
                     {Boolean(normalizedQuery) && status === "ready" && resultCount === 0 && (

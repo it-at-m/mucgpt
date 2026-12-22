@@ -16,10 +16,14 @@ export type MyAssistantFilter = "all" | "owned" | "subscribed";
 interface UseDiscoveryAssistantListsParams {
     assistantStorageService: AssistantStorageService;
     communityAssistantStorageService: CommunityAssistantStorageService;
+    /** Bumping this re-runs the fetch, e.g. from an error notice's retry button. */
+    reloadNonce?: number;
 }
 
 interface UseDiscoveryAssistantListsResult {
     isLoading: boolean;
+    /** Set when loading the lists failed (e.g. the backend is busy); null on success. */
+    loadError: unknown;
     searchText: string;
     setSearchText: Dispatch<SetStateAction<string>>;
     communitySortMethod: CommunitySortKey;
@@ -96,7 +100,8 @@ const getSortOrder = (sortBy: SortKey | CommunitySortKey): "asc" | "desc" => {
 
 export const useDiscoveryAssistantLists = ({
     assistantStorageService,
-    communityAssistantStorageService
+    communityAssistantStorageService,
+    reloadNonce = 0
 }: UseDiscoveryAssistantListsParams): UseDiscoveryAssistantListsResult => {
     const hasLoadedOnceRef = useRef(false);
     const [hasLoadedSuccessfully, setHasLoadedSuccessfully] = useState<boolean>(false);
@@ -104,6 +109,7 @@ export const useDiscoveryAssistantLists = ({
     const [yoursAssistants, setYoursAssistants] = useState<AssistantCardData[]>([]);
     const [subscribedAssistants, setSubscribedAssistants] = useState<AssistantCardData[]>([]);
     const [isLoading, setIsLoading] = useState<boolean>(true);
+    const [loadError, setLoadError] = useState<unknown>(null);
     const [searchText, setSearchText] = useState<string>("");
     const [communitySortMethod, setCommunitySortMethod] = useState<CommunitySortKey>(
         () => (localStorage.getItem("discovery_communitySortMethod") as CommunitySortKey) || "subscriptions"
@@ -318,6 +324,7 @@ export const useDiscoveryAssistantLists = ({
                 ];
                 setSubscribedAssistants(subscribedData);
                 hasLoadedOnceRef.current = true;
+                setLoadError(null);
                 // Only an unfiltered fetch yields a complete knownAssistantIds picture;
                 // filtered runs keep the last correct orphan result in place.
                 setHasLoadedSuccessfully(!debouncedNormalizedSearchText && myAssistantFilter === "all");
@@ -326,6 +333,7 @@ export const useDiscoveryAssistantLists = ({
                     return;
                 }
                 console.error("Failed to fetch assistants:", error);
+                setLoadError(error);
             } finally {
                 if (!abortController.signal.aborted) {
                     setIsLoading(false);
@@ -344,7 +352,8 @@ export const useDiscoveryAssistantLists = ({
         communitySortMethod,
         myAssistantFilter,
         myAssistantsSortMethod,
-        debouncedNormalizedSearchText
+        debouncedNormalizedSearchText,
+        reloadNonce
     ]);
 
     const isSearching = normalizedSearchText.length > 0;
@@ -426,6 +435,7 @@ export const useDiscoveryAssistantLists = ({
 
     return {
         isLoading,
+        loadError,
         searchText,
         setSearchText,
         communitySortMethod,

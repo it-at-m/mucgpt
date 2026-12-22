@@ -12,7 +12,7 @@ from api.exception import (
     ChatDocumentUnavailableError,
     chat_document_unavailable_handler,
     document_operation_timeout_handler,
-    is_statement_timeout,
+    is_database_busy,
 )
 from api.routers import (
     chat_router,
@@ -131,14 +131,16 @@ async def database_busy_exception_handler(request: Request, exc: Exception):
     400/500, which would hide the busy signal and its Retry-After from
     clients.
     """
-    if isinstance(exc, DBAPIError) and not is_statement_timeout(exc):
-        raise exc
-    logger.warning("Database busy at %s: %s", request.url.path, exc)
-    return JSONResponse(
-        status_code=429,
-        headers={"Retry-After": "5"},
-        content={"detail": "The database is currently busy. Please try again shortly."},
-    )
+    if is_database_busy(exc):
+        logger.warning("Database busy at %s: %s", request.url.path, exc)
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "5"},
+            content={
+                "detail": "The database is currently busy. Please try again shortly."
+            },
+        )
+    raise exc
 
 
 @api_app.exception_handler(AuthError)

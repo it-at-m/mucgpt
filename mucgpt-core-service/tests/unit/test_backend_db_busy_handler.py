@@ -63,6 +63,17 @@ async def test_other_dbapi_errors_are_not_reported_as_busy():
         await database_busy_exception_handler(_request(), error)
 
 
+def test_is_database_busy_covers_only_contention_signals():
+    from api.exception import is_database_busy
+
+    assert is_database_busy(PoolTimeout())
+    assert is_database_busy(_statement_timeout_dbapi_error())
+    assert not is_database_busy(
+        DBAPIError("INSERT INTO t VALUES (1)", {}, Exception("unique violation"))
+    )
+    assert not is_database_busy(Exception("unrelated failure"))
+
+
 @pytest.mark.asyncio
 async def test_all_database_busy_errors_are_registered():
     assert api_app.exception_handlers[PoolTimeout] is database_busy_exception_handler

@@ -107,13 +107,11 @@ def is_statement_timeout(exc: BaseException | None) -> bool:
     return False
 
 
-def reraise_if_database_busy(exc: BaseException) -> None:
-    """Re-raise database-contention errors out of a router's generic handler.
+def is_database_busy(exc: BaseException) -> bool:
+    """True for database-contention signals the app reports as 429.
 
-    Routers translate unexpected exceptions into clean 500 responses; busy
-    signals must pass through instead so the app-level handlers can answer
-    429 with Retry-After (a 5xx would be rewritten by RefArch-family
-    gateways and lose the busy semantics).
+    Keep the classification in one place: the exception handler returns the
+    retry response only for these, everything else re-raises to a plain 500.
     """
     if isinstance(
         exc,
@@ -122,8 +120,19 @@ def reraise_if_database_busy(exc: BaseException) -> None:
         | SQLAlchemyPoolTimeoutError
         | DocumentOperationTimeoutError,
     ):
-        raise exc
-    if isinstance(exc, DBAPIError) and is_statement_timeout(exc):
+        return True
+    return isinstance(exc, DBAPIError) and is_statement_timeout(exc)
+
+
+def reraise_if_database_busy(exc: BaseException) -> None:
+    """Re-raise database-contention errors out of a router's generic handler.
+
+    Routers translate unexpected exceptions into clean 500 responses; busy
+    signals must pass through instead so the app-level handlers can answer
+    429 with Retry-After (a 5xx would be rewritten by RefArch-family
+    gateways and lose the busy semantics).
+    """
+    if is_database_busy(exc):
         raise exc
 
 

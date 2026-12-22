@@ -15,14 +15,14 @@ from redis.exceptions import LockError, LockNotOwnedError
 
 from agent.tools.mcp import (
     CachedMCPTool,
-    McpBearerAuthProvider,
     McpLoader,
     McpToolsRefreshUnavailableError,
-    _decline_elicitation,
 )
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
+from mcp_service.auth import McpBearerAuthProvider
 from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
+from mcp_service.connections import decline_elicitation
 from mcp_service.policy_repository import MCPPolicyRepository
 
 _load_admin_policy_names = McpLoader._load_admin_policy_names
@@ -190,24 +190,79 @@ class TestBuildConnection:
         assert client._elicitation_callback is not None
 
     def test_isolated_forwarded_token_does_not_update_shared_token_store(self) -> None:
-        user = make_user(uid="same-user", token="admin-token")
+        ordinary_user = make_user(uid="same-user", token="ordinary-token")
+        ordinary_client = McpLoader._build_connection(
+            "src",
+            make_source("http://mcp.example/sse", forward_token=True),
+            ordinary_user,
+        )
+        assert ordinary_client is not None
+        ordinary_auth = ordinary_client.transport.auth
+        assert isinstance(ordinary_auth, McpBearerAuthProvider)
 
+        admin_user = ordinary_user.model_copy(update={"token": "admin-token"})
         client = McpLoader._build_connection(
             "src",
             make_source("http://mcp.example/sse", forward_token=True),
-            user,
+            admin_user,
             isolated_auth=True,
         )
 
         assert client is not None
         auth = client.transport.auth
         assert isinstance(auth, McpBearerAuthProvider)
-        assert "same-user" not in McpBearerAuthProvider._tokens
-        McpBearerAuthProvider.set_token("same-user", "ordinary-token")
+        assert McpBearerAuthProvider._tokens["same-user"] == "ordinary-token"
         request = httpx2.Request("GET", "https://mcp.example/tools")
         next(auth.auth_flow(request))
         assert request.headers["Authorization"] == "Bearer admin-token"
         assert McpBearerAuthProvider._tokens["same-user"] == "ordinary-token"
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(ordinary_auth.auth_flow(request))
+        assert request.headers["Authorization"] == "Bearer ordinary-token"
+
+    @pytest.mark.parametrize(
+        ("token", "expected"),
+        [
+            ("plain-token", "Bearer plain-token"),
+            ("  bEaReR existing-token  ", "bEaReR existing-token"),
+            ("Basic encoded-credentials", "Basic encoded-credentials"),
+        ],
+    )
+    def test_forwarded_token_normalization(self, token: str, expected: str) -> None:
+        auth = McpBearerAuthProvider("user", token)
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+
+        next(auth.auth_flow(request))
+
+        assert request.headers["Authorization"] == expected
+
+    def test_auth_override_takes_precedence_over_forwarded_token(self) -> None:
+        client = McpLoader._build_connection(
+            "src",
+            make_source(
+                "http://mcp.example/sse",
+                forward_token=True,
+                forward_auth_override="Basic configured-credentials",
+                headers={"Authorization": "ignored", "X-Api-Key": "header-value"},
+            ),
+            make_user(),
+        )
+
+        assert client is not None
+        assert client.transport.headers == {"X-Api-Key": "header-value"}
+        auth = client.transport.auth
+        assert isinstance(auth, McpBearerAuthProvider)
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(auth.auth_flow(request))
+
+        assert request.headers["Authorization"] == "Basic configured-credentials"
+
+    def test_missing_refreshed_token_fails_closed(self) -> None:
+        auth = McpBearerAuthProvider("missing", "initial-token")
+        McpBearerAuthProvider._tokens.pop("missing")
+
+        with pytest.raises(ValueError, match="Token is None but needed"):
+            next(auth.auth_flow(httpx2.Request("GET", "https://mcp.example/tools")))
 
     @pytest.mark.asyncio
     async def test_forwarded_auth_is_accepted_when_transport_opens(self) -> None:
@@ -239,7 +294,7 @@ class TestBuildConnection:
 
     @pytest.mark.asyncio
     async def test_elicitation_is_declined_until_chat_ui_supports_it(self) -> None:
-        result = await _decline_elicitation()
+        result = await decline_elicitation()
         assert result.action == "decline"
 
     def test_authorization_header_key_is_dropped(self) -> None:

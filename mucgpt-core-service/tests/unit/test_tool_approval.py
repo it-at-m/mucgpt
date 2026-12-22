@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
+import httpx2
 import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -25,6 +26,7 @@ from agent.tools.spec import LocalTool
 from api.api_models import CanvasState, ToolApprovalResumeEntry
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import ResolvedPrompt
+from mcp_service.auth import McpBearerAuthProvider
 from mcp_service.config import MCPConfig, MCPSourceConfig, MCPToolOverride
 
 
@@ -453,6 +455,36 @@ class TestPausedRun:
 
         assert searched == ["Kita"]
         assert await graph.get_pending_approvals(config) == []
+
+    @pytest.mark.asyncio
+    async def test_forwarded_token_refreshes_on_turn_and_approval_resume(
+        self, graph, config
+    ):
+        user_info = config["configurable"]["user_info"]
+        auth = McpBearerAuthProvider(user_info.user_id, "construction-token")
+
+        config["configurable"]["user_info"] = user_info.model_copy(
+            update={"token": "new-turn-token"}
+        )
+        await self.run(
+            graph, config, {"messages": [("user", "Wie teuer ist die Kita?")]}
+        )
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(auth.auth_flow(request))
+        assert request.headers["Authorization"] == "Bearer new-turn-token"
+
+        config["configurable"]["user_info"] = user_info.model_copy(
+            update={"token": "resume-token"}
+        )
+        await self.run(
+            graph,
+            config,
+            {"messages": []},
+            resume_decisions=[{"type": "approve"}],
+        )
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(auth.auth_flow(request))
+        assert request.headers["Authorization"] == "Bearer resume-token"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("stored_prompt", [None, "role v1"])

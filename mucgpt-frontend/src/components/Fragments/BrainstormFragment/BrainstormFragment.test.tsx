@@ -3,7 +3,7 @@ import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { Markmap } from "@markmap/view";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { BrainstormFragment } from "./BrainstormFragment";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate }) }));
@@ -28,6 +28,7 @@ describe("BrainstormFragment", () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it("renders inert labels and folds everything below the third level", () => {
@@ -57,6 +58,32 @@ describe("BrainstormFragment", () => {
         markmap.toggle(markmap.tree!.id);
 
         expect(fit).toHaveBeenCalledOnce();
+    });
+
+    it("fits the view again when its size changes", () => {
+        const observers: { resize: () => void; observe: Mock; disconnect: Mock }[] = [];
+        vi.stubGlobal(
+            "ResizeObserver",
+            class {
+                observe = vi.fn();
+                disconnect = vi.fn();
+                constructor(public resize: () => void) {
+                    observers.push(this);
+                }
+            }
+        );
+        const create = vi.spyOn(Markmap, "create");
+        const { unmount } = renderFragment("# Wurzel\n## Ast\n- Blatt");
+        const markmap: Markmap = create.mock.results.at(-1)?.value;
+        const fit = vi.spyOn(markmap, "fit");
+        const svg = document.querySelector("#markmap");
+        const active = observers.filter(observer => observer.observe.mock.calls.some(([target]) => target === svg));
+
+        active.forEach(observer => observer.resize());
+        expect(fit).toHaveBeenCalledOnce();
+
+        unmount();
+        active.forEach(observer => expect(observer.disconnect).toHaveBeenCalled());
     });
 
     it("removes the mindmap in the source view and restores it afterwards", async () => {

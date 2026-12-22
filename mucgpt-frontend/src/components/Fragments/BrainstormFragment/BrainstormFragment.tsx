@@ -87,6 +87,8 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
     useLayoutEffect(() => {
         if (!svgElement || !mindmapRoot) return;
 
+        const resizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => markmapInstance.current?.fit());
+
         try {
             const markmap = Markmap.create(svgElement, mindmapRoot, {
                 wrapWidth: 300,
@@ -100,12 +102,14 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
             // Entering fullscreen mounts a new SVG: keep what the user folded.
             if (lastFolds.current?.root === mindmapRoot) markmap.setFoldedIds(lastFolds.current.ids, { animate: false });
             markmapInstance.current = markmap;
+            resizeObserver?.observe(svgElement);
         } catch (err) {
             setError(t("components.mindmap.errors.transformationError"));
             console.error("Mindmap creation error:", err);
         }
 
         return () => {
+            resizeObserver?.disconnect();
             const markmap = markmapInstance.current;
             if (!markmap) return;
             lastFolds.current = { root: mindmapRoot, ids: markmap.foldedIds };

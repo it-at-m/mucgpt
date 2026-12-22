@@ -212,9 +212,11 @@ class McpLoader:
                         f"Retrieved MCP tools from '{source_id}': {len(raw_tools)}"
                     )
                 except Exception as e:
+                    # Third-party exception text can contain the full request URL
+                    # or authorization headers, so log only its type.
                     McpLoader._logger.error(
-                        f"Exception while fetching MCP tools from '{source_id}'",
-                        exc_info=e,
+                        f"Exception while fetching MCP tools from '{source_id}' "
+                        f"(error type: {type(e).__name__})"
                     )
                     failed_sources.add(source_id)
 
@@ -478,9 +480,10 @@ class McpLoader:
                 if client is None:
                     continue
             except Exception as e:
+                # Client/transport errors can embed configured URLs or credentials.
                 McpLoader._logger.error(
-                    f"Failed to configure MCP connection for '{source_id}' while wrapping cached tools",
-                    exc_info=e,
+                    f"Failed to configure MCP connection for '{source_id}' while "
+                    f"wrapping cached tools (error type: {type(e).__name__})"
                 )
                 continue
 
@@ -497,8 +500,7 @@ class McpLoader:
                 except Exception as e:
                     McpLoader._logger.error(
                         f"Failed to wrap cached MCP tool '{cached_tool.tool.name}' from "
-                        f"'{source_id}'",
-                        exc_info=e,
+                        f"'{source_id}' (error type: {type(e).__name__})"
                     )
 
         return tools

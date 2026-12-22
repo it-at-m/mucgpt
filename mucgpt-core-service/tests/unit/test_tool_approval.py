@@ -458,8 +458,12 @@ class TestPausedRun:
 
     @pytest.mark.asyncio
     async def test_forwarded_token_refreshes_on_turn_and_approval_resume(
-        self, graph, config
+        self,
+        graph,
+        config,
+        monkeypatch: pytest.MonkeyPatch,
     ):
+        monkeypatch.setattr(McpBearerAuthProvider, "_tokens", {})
         user_info = config["configurable"]["user_info"]
         auth = McpBearerAuthProvider(user_info.user_id, "construction-token")
 

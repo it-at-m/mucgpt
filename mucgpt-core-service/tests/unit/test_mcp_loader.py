@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -20,7 +21,7 @@ from agent.tools.mcp import (
 )
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
-from mcp_service.auth import McpBearerAuthProvider
+from mcp_service.auth import McpBearerAuthProvider, refresh_user_token
 from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
 from mcp_service.connections import decline_elicitation
 from mcp_service.policy_repository import MCPPolicyRepository
@@ -187,7 +188,6 @@ class TestBuildConnection:
         assert client is not None
         assert client.transport.headers == {"X-Api-Key": SECRET_HEADER_VALUE}
         assert isinstance(client.transport.auth, McpBearerAuthProvider)
-        assert client._elicitation_callback is not None
 
     def test_isolated_forwarded_token_does_not_update_shared_token_store(self) -> None:
         ordinary_user = make_user(uid="same-user", token="ordinary-token")
@@ -257,6 +257,19 @@ class TestBuildConnection:
 
         assert request.headers["Authorization"] == "Basic configured-credentials"
 
+    def test_refreshing_one_user_does_not_change_another_users_token(self) -> None:
+        first_auth = McpBearerAuthProvider("user-a", "first-token")
+        second_auth = McpBearerAuthProvider("user-b", "second-token")
+        refresh_user_token("user-a", "rotated-first-token")
+
+        first_request = httpx2.Request("GET", "https://mcp.example/tools")
+        second_request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(first_auth.auth_flow(first_request))
+        next(second_auth.auth_flow(second_request))
+
+        assert first_request.headers["Authorization"] == "Bearer rotated-first-token"
+        assert second_request.headers["Authorization"] == "Bearer second-token"
+
     def test_missing_refreshed_token_fails_closed(self) -> None:
         auth = McpBearerAuthProvider("missing", "initial-token")
         McpBearerAuthProvider._tokens.pop("missing")
@@ -293,9 +306,69 @@ class TestBuildConnection:
         assert isinstance(captured["auth"], httpx2.Auth)
 
     @pytest.mark.asyncio
-    async def test_elicitation_is_declined_until_chat_ui_supports_it(self) -> None:
-        result = await decline_elicitation()
+    async def test_client_is_configured_to_decline_elicitation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured: dict[str, Any] = {}
+
+        def fake_client(_transport: Any, **kwargs: Any) -> object:
+            captured.update(kwargs)
+            return object()
+
+        monkeypatch.setattr("mcp_service.connections.Client", fake_client)
+        client = McpLoader._build_connection(
+            "src", make_source("http://mcp.example/sse"), make_user()
+        )
+
+        assert client is not None
+        handler = captured["elicitation_handler"]
+        assert handler is decline_elicitation
+        result = await handler()
         assert result.action == "decline"
+
+    @pytest.mark.parametrize(
+        ("transport", "constructor_name"),
+        [
+            (MCPTransport.SSE, "SSETransport"),
+            (MCPTransport.STREAMABLE_HTTP, "StreamableHttpTransport"),
+        ],
+    )
+    def test_transport_receives_configured_url(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        transport: MCPTransport,
+        constructor_name: str,
+    ) -> None:
+        source_url = "https://mcp.example/custom-endpoint"
+        transport_instance = object()
+        transport_constructor = MagicMock(return_value=transport_instance)
+        other_constructor = MagicMock()
+        client_constructor = MagicMock(return_value=object())
+        if constructor_name == "SSETransport":
+            monkeypatch.setattr(
+                "mcp_service.connections.SSETransport", transport_constructor
+            )
+            monkeypatch.setattr(
+                "mcp_service.connections.StreamableHttpTransport", other_constructor
+            )
+        else:
+            monkeypatch.setattr(
+                "mcp_service.connections.StreamableHttpTransport",
+                transport_constructor,
+            )
+            monkeypatch.setattr(
+                "mcp_service.connections.SSETransport", other_constructor
+            )
+        monkeypatch.setattr("mcp_service.connections.Client", client_constructor)
+
+        client = McpLoader._build_connection(
+            "src", make_source(source_url, transport=transport), make_user()
+        )
+
+        assert client is client_constructor.return_value
+        transport_constructor.assert_called_once_with(source_url, headers={})
+        other_constructor.assert_not_called()
+        assert client_constructor.call_args.args[0] is transport_instance
 
     def test_authorization_header_key_is_dropped(self) -> None:
         client = McpLoader._build_connection(
@@ -701,31 +774,48 @@ class TestLoadMcpTools:
             "_mcp_settings",
             MCPConfig(sources={"src": source}, cache_ttl=100),
         )
-        user = make_user(uid="admin-cache-user")
+        ordinary_user = make_user(uid="admin-cache-user", token="ordinary-token")
+        admin_user = ordinary_user.model_copy(update={"token": "admin-token"})
+        ordinary_client = McpLoader._build_connection("src", source, ordinary_user)
+        assert ordinary_client is not None
+        ordinary_auth = ordinary_client.transport.auth
+        assert isinstance(ordinary_auth, McpBearerAuthProvider)
         redis_get = AsyncMock(return_value=None)
         monkeypatch.setattr("agent.tools.mcp.RedisCache.get_object", redis_get)
         monkeypatch.setattr(
             "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
         )
-        monkeypatch.setattr(
-            McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
-        )
+        discovered_auth: list[McpBearerAuthProvider] = []
+
+        @asynccontextmanager
+        async def adapter_for_admin(client: Any) -> AsyncGenerator[FakeAdapter]:
+            auth = client.transport.auth
+            assert isinstance(auth, McpBearerAuthProvider)
+            discovered_auth.append(auth)
+            yield FakeAdapter(FakeClient(), [make_tool("search")])
+
         monkeypatch.setattr(
             "agent.tools.mcp.MCPAdapter",
-            lambda _client: fake_adapter([make_tool("search")]),
+            lambda client: adapter_for_admin(client),
         )
         with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            discovered = await McpLoader.load_admin_raw_tools(user)
+            discovered = await McpLoader.load_admin_raw_tools(admin_user)
 
         assert [tool.tool.name for tool in discovered["src"]] == ["search"]
         assert redis_get.await_args is not None
         assert redis_get.await_args.args[0] == (
-            f"{McpLoader._ADMIN_CACHE_PREFIX}:{user.user_id}"
+            f"{McpLoader._ADMIN_CACHE_PREFIX}:{admin_user.user_id}"
         )
         assert set_object.call_args.kwargs["key"].startswith(
             McpLoader._ADMIN_CACHE_PREFIX
         )
-        assert McpBearerAuthProvider._tokens.get(user.user_id) is None
+        assert len(discovered_auth) == 1
+        admin_request = httpx2.Request("GET", "https://mcp.example/tools")
+        ordinary_request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(discovered_auth[0].auth_flow(admin_request))
+        next(ordinary_auth.auth_flow(ordinary_request))
+        assert admin_request.headers["Authorization"] == "Bearer admin-token"
+        assert ordinary_request.headers["Authorization"] == "Bearer ordinary-token"
 
     @pytest.mark.asyncio
     async def test_forced_admin_discovery_replaces_only_the_admin_cache(
@@ -1035,6 +1125,84 @@ class TestLoadMcpTools:
         assert SECRET_HEADER_VALUE.encode() not in dumped
         assert SECRET_OVERRIDE_VALUE.encode() not in dumped
         assert FORWARDED_TOKEN_VALUE.encode() not in dumped
+
+    @pytest.mark.asyncio
+    async def test_discovery_failure_logs_do_not_expose_mcp_secrets(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        url_secret = "supersecreturlquery987"
+        source_url = f"https://mcp.example/sse?api_key={url_secret}"
+        source = make_source(
+            source_url,
+            forward_token=True,
+            forward_auth_override=SECRET_OVERRIDE_VALUE,
+            headers={"X-Api-Key": SECRET_HEADER_VALUE},
+        )
+        monkeypatch.setattr(
+            McpLoader,
+            "_mcp_settings",
+            MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+        )
+        monkeypatch.setattr("agent.tools.mcp.RedisCache.set_object", AsyncMock())
+        sensitive_error = (
+            f"Request failed for {source_url}: {SECRET_HEADER_VALUE}, "
+            f"{SECRET_OVERRIDE_VALUE}, {FORWARDED_TOKEN_VALUE}"
+        )
+
+        @asynccontextmanager
+        async def failing_adapter(_client: Any) -> AsyncGenerator[Any]:
+            class Adapter:
+                async def __aenter__(self) -> "Adapter":
+                    return self
+
+                async def __aexit__(self, *_args: Any) -> None:
+                    return None
+
+                async def list_tools(self) -> list[StructuredTool]:
+                    raise RuntimeError(sensitive_error)
+
+            yield Adapter()
+
+        monkeypatch.setattr(
+            "agent.tools.mcp.MCPAdapter", lambda _client: failing_adapter(_client)
+        )
+
+        user = make_user(token=FORWARDED_TOKEN_VALUE)
+        with caplog.at_level(logging.DEBUG):
+            await McpLoader.load_mcp_tools(user, force_reload=True)
+
+            def fail_connection(*_args: Any, **_kwargs: Any) -> None:
+                raise RuntimeError(sensitive_error)
+
+            monkeypatch.setattr(McpLoader, "_build_connection", fail_connection)
+            await McpLoader._wrap_raw_tools(
+                {"src": [make_cached_tool()]}, user, {"src": source}
+            )
+
+            async def fail_tool_wrap(*_args: Any, **_kwargs: Any) -> None:
+                raise RuntimeError(sensitive_error)
+
+            monkeypatch.setattr(
+                McpLoader, "_build_connection", lambda *_args: FakeClient()
+            )
+            monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", fail_tool_wrap)
+            await McpLoader._wrap_raw_tools(
+                {"src": [make_cached_tool()]}, user, {"src": source}
+            )
+
+        for secret in (
+            source_url,
+            url_secret,
+            SECRET_HEADER_VALUE,
+            SECRET_OVERRIDE_VALUE,
+            FORWARDED_TOKEN_VALUE,
+        ):
+            assert secret not in caplog.text
 
     @pytest.mark.asyncio
     async def test_partial_failure_uses_short_ttl(

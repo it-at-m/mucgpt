@@ -921,7 +921,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
      */
     const submitAndConfirm = async () => {
         if (!active || !canConfirm) return;
-        if (conflictedDraft !== undefined && dirty) {
+        if (conflictedDraft !== undefined && (dirty || hasUnsubmittedDecisions)) {
             setRevisionConflict(false);
             setError(true);
             setErrorMessageKey("document_library.review_stash_unresolved_error");
@@ -1085,6 +1085,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setEditorVersion(value => value + 1);
         setTextDraft(conflictedDraft);
         setActiveOccurrenceIndices(new Set());
+        // Decisions made against the refreshed snapshot do not map onto the stashed text;
+        // the stash already carries pre-reload redactions as baked markers.
+        setDecisions({});
         setConflictedDraft(undefined);
         setError(false);
         setErrorMessageKey(undefined);
@@ -1111,7 +1114,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
 
     const saveDraftAndDefer = async () => {
         if (!active) return;
-        if (conflictedDraft !== undefined && dirty) {
+        if (conflictedDraft !== undefined && (dirty || hasUnsubmittedDecisions)) {
             setUnsavedDeferConfirmOpen(false);
             setRevisionConflict(false);
             setError(true);

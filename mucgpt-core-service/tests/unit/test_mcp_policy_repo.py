@@ -5,7 +5,12 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from database.database_models import MCPToolPolicy
-from database.mcp_policy_repo import MCPPolicyRepository
+from database.mcp_policy_repo import MCPPolicyRepository as LegacyMCPPolicyRepository
+from mcp_service.policy_repository import MCPPolicyRepository
+
+
+def test_policy_repository_remains_available_from_legacy_module() -> None:
+    assert LegacyMCPPolicyRepository is MCPPolicyRepository
 
 
 @pytest.mark.unit

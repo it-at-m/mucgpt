@@ -20,10 +20,10 @@ from agent.tools.mcp import (
     McpToolsRefreshUnavailableError,
     _decline_elicitation,
 )
-from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
-from database.mcp_policy_repo import MCPPolicyRepository
+from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
+from mcp_service.policy_repository import MCPPolicyRepository
 
 _load_admin_policy_names = McpLoader._load_admin_policy_names
 

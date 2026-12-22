@@ -6,7 +6,7 @@ from langchain_core.runnables.base import RunnableSerializable
 from langchain_core.tools.base import BaseTool
 
 from agent.tools.approval import approval_metadata
-from config.settings import DEFAULT_DATA_CLASSIFICATION, DataClassification
+from config.classification import DEFAULT_DATA_CLASSIFICATION, DataClassification
 
 ToolMetadata = dict[
     str, dict[str, str]

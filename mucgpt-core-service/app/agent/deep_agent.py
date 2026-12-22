@@ -30,7 +30,7 @@ from agent.tools.approval_provenance import (
     tool_identity_for_name,
 )
 from agent.tools.mcp import McpBearerAuthProvider
-from config.settings import DataClassification
+from config.classification import DataClassification
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import PromptPool
 from core.logtools import getLogger

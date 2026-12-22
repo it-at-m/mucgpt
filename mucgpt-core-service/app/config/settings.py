@@ -613,6 +613,19 @@ class EnginePoolConfig(BaseModel):
     max_overflow: NonNegativeInt = 10
 
 
+class ChatsEnginePoolConfig(EnginePoolConfig):
+    """Chats/canvas engine defaults; a partial section keeps these."""
+
+    max_overflow: NonNegativeInt = 5
+
+
+class CatalogEnginePoolConfig(EnginePoolConfig):
+    """Document catalog engine defaults; a partial section keeps these."""
+
+    pool_size: PositiveInt = 2
+    max_overflow: NonNegativeInt = 2
+
+
 class DBConfig(BaseModel):
     """PostgreSQL configuration (nested under db key in YAML)."""
 
@@ -645,11 +658,9 @@ class DBConfig(BaseModel):
     # The two SQLAlchemy engines are configured separately: chats/canvas serves
     # every history, title, favorite and canvas request; the catalog serves
     # only the document library.
-    chats_engine: EnginePoolConfig = Field(
-        default_factory=lambda: EnginePoolConfig(pool_size=5, max_overflow=5)
-    )
-    catalog_engine: EnginePoolConfig = Field(
-        default_factory=lambda: EnginePoolConfig(pool_size=2, max_overflow=2)
+    chats_engine: ChatsEnginePoolConfig = Field(default_factory=ChatsEnginePoolConfig)
+    catalog_engine: CatalogEnginePoolConfig = Field(
+        default_factory=CatalogEnginePoolConfig
     )
 
     @field_validator("statement_timeout")

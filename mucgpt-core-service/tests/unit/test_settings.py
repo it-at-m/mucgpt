@@ -431,6 +431,14 @@ documents:
         assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (10, 15)
         assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (3, 4)
 
+    def test_partial_engine_sections_keep_their_component_defaults(self):
+        db = DBConfig(
+            chats_engine={"pool_size": 1},
+            catalog_engine={"max_overflow": 0},
+        )
+        assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (1, 5)
+        assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (2, 0)
+
     def test_db_pool_sections_fall_back_to_shared_keys(self):
         db = DBConfig(
             conversation_pool={"min_size": 4, "max_size": 8},

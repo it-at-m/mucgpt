@@ -83,7 +83,6 @@ async def list_documents(
     responses={
         404: {"description": "Document unavailable"},
         409: {"description": "Document busy or still processing"},
-        503: {"description": "Document deletion timed out; retry deletion"},
         500: {"description": "Document cleanup failed; deletion can be retried"},
     },
 )

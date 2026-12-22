@@ -23,6 +23,8 @@ interface UseDiscoveryAssistantListsParams {
 
 interface UseDiscoveryAssistantListsResult {
     isLoading: boolean;
+    /** True while any fetch (first load or refetch, e.g. from the error notice's retry button) is in flight. */
+    isRefreshing: boolean;
     /** Set when loading the lists failed (e.g. the backend is busy); null on success. */
     loadError: unknown;
     /** True when loadError came from a busy backend (429/503) rather than a generic failure. */
@@ -112,6 +114,7 @@ export const useDiscoveryAssistantLists = ({
     const [yoursAssistants, setYoursAssistants] = useState<AssistantCardData[]>([]);
     const [subscribedAssistants, setSubscribedAssistants] = useState<AssistantCardData[]>([]);
     const [isLoading, setIsLoading] = useState<boolean>(true);
+    const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
     const [loadError, setLoadError] = useState<unknown>(null);
     const [loadBusy, setLoadBusy] = useState<boolean>(false);
     const [searchText, setSearchText] = useState<string>("");
@@ -146,6 +149,7 @@ export const useDiscoveryAssistantLists = ({
         const abortController = new AbortController();
 
         const fetchAssistants = async () => {
+            setIsRefreshing(true);
             if (!hasLoadedOnceRef.current) {
                 setIsLoading(true);
             }
@@ -343,6 +347,7 @@ export const useDiscoveryAssistantLists = ({
             } finally {
                 if (!abortController.signal.aborted) {
                     setIsLoading(false);
+                    setIsRefreshing(false);
                 }
             }
         };
@@ -441,6 +446,7 @@ export const useDiscoveryAssistantLists = ({
 
     return {
         isLoading,
+        isRefreshing,
         loadError,
         loadBusy,
         searchText,

@@ -227,7 +227,7 @@ describe("useDiscoveryAssistantLists initial load", () => {
         errorSpy.mockRestore();
     });
 
-    it("exposes the load error and clears it on a successful retry", async () => {
+    it("exposes the load error, shows retry progress and clears on a successful retry", async () => {
         vi.mocked(getAllCommunityAssistantsApi).mockRejectedValue(new Error("boom"));
         const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -236,9 +236,19 @@ describe("useDiscoveryAssistantLists initial load", () => {
 
         expect(result.current.loadBusy).toBe(false);
 
-        vi.mocked(getAllCommunityAssistantsApi).mockResolvedValue([]);
+        let settle: (value: AssistantResponse[]) => void;
+        vi.mocked(getAllCommunityAssistantsApi).mockImplementation(
+            () =>
+                new Promise(resolve => {
+                    settle = resolve;
+                })
+        );
         rerender({ reloadNonce: 1 });
+        await waitFor(() => expect(result.current.isRefreshing).toBe(true));
+
+        settle!([]);
         await waitFor(() => expect(result.current.loadError).toBeNull());
+        expect(result.current.isRefreshing).toBe(false);
         expect(errorSpy).toHaveBeenCalledTimes(1);
         errorSpy.mockRestore();
     });

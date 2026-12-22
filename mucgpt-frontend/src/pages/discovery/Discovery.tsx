@@ -1,6 +1,6 @@
 import { type ReactElement, type TransitionEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Title2, Text, Button, Tab, TabList, makeStyles, mergeClasses } from "@fluentui/react-components";
+import { Title2, Text, Button, Spinner, Tab, TabList, makeStyles, mergeClasses } from "@fluentui/react-components";
 import type { SearchBoxChangeEvent, InputOnChangeData, SelectionEvents, OptionOnSelectData, SelectTabData, SelectTabEvent } from "@fluentui/react-components";
 import { Add24Regular, ArrowResetRegular, DocumentArrowUpRegular, LibraryRegular, PeopleCommunityRegular, SearchRegular } from "@fluentui/react-icons";
 import { useTranslation } from "react-i18next";
@@ -94,6 +94,7 @@ const Discovery = () => {
     const [reloadNonce, setReloadNonce] = useState(0);
     const {
         isLoading,
+        isRefreshing,
         loadError,
         loadBusy,
         searchText,
@@ -634,7 +635,12 @@ const Discovery = () => {
                                 intent="error"
                                 title={loadBusy ? t("common.errors.assistants_busy") : t("chat_header.load_error")}
                                 primaryAction={
-                                    <Button appearance="secondary" onClick={() => setReloadNonce(n => n + 1)}>
+                                    <Button
+                                        appearance="secondary"
+                                        disabled={isRefreshing}
+                                        icon={isRefreshing ? <Spinner size="tiny" /> : undefined}
+                                        onClick={() => setReloadNonce(n => n + 1)}
+                                    >
                                         {t("components.answererror.retry")}
                                     </Button>
                                 }

@@ -131,7 +131,7 @@ const Chat = () => {
     const activeChatName = useMemo(() => allChats.find(chat => chat.id === active_chat)?.name, [active_chat, allChats]);
     const headerChatName = activeChatName || t("components.history.unnamed_chat");
 
-    const welcomeMessage = useChatGreeting();
+    const { greeting: welcomeMessage, refreshGreeting } = useChatGreeting();
 
     // Refs
     const lastQuestionRef = useRef<string>("");
@@ -257,7 +257,8 @@ const Chat = () => {
         configureImageApprovals(null, []);
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
-    }, [lastQuestionRef.current, cancelToolApproval]);
+        refreshGreeting();
+    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting]);
 
     useUnifiedHistoryRegistration(
         useMemo(
@@ -720,6 +721,7 @@ const Chat = () => {
         lastHandledNewChatTokenRef.current = newChatToken;
         // A start page link such as `/?q=…` opened inside a running chat asks its question in the new chat.
         if (isCurrentChatEmpty) {
+            refreshGreeting();
             setPendingQuestion(questionFromUrl);
             clearNavigationQueryParams();
             return;
@@ -728,7 +730,17 @@ const Chat = () => {
         setPendingQuestion(questionFromUrl);
         void startFreshChat();
         clearNavigationQueryParams();
-    }, [clearNavigationQueryParams, fetchHistory, getNavigationParams, isCurrentChatEmpty, isInitialized, loadChat, resetInputState, startFreshChat]);
+    }, [
+        clearNavigationQueryParams,
+        fetchHistory,
+        getNavigationParams,
+        isCurrentChatEmpty,
+        isInitialized,
+        loadChat,
+        refreshGreeting,
+        resetInputState,
+        startFreshChat
+    ]);
 
     useEffect(() => {
         if (!isInitialized || !isDocumentSelectionReady || !pendingQuestion || tools === undefined) {

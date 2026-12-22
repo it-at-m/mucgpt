@@ -129,7 +129,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
-    const welcomeMessage = useChatGreeting();
+    const { greeting: welcomeMessage, refreshGreeting } = useChatGreeting();
 
     const [error, setError] = useState<unknown>();
     const [question, setQuestion] = useState<string>("");
@@ -342,7 +342,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         activeChatRef.current = undefined;
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
-    }, [setLastQuestionValue, cancelToolApproval]);
+        refreshGreeting();
+    }, [setLastQuestionValue, cancelToolApproval, refreshGreeting]);
 
     // useEffect to load the assistant config and chat history
     const loadDataRunIdRef = useRef(0);

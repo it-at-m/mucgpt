@@ -109,8 +109,8 @@ export const greetingTranslations: Record<SupportedGreetingLocale, GreetingLocal
             nameless: ["Happy holidays!", "Wishing you peaceful holidays!", "Cozy winter season!"]
         },
         event_new_years_eve: {
-            named: ["Happy New Year’s Eve, {{user}}!", "Wishing you calm year-end days, {{user}}.", "Almost a wrap on this year, {{user}}!"],
-            nameless: ["Happy New Year’s Eve!", "Wishing you calm year-end days.", "Almost a wrap on this year!"]
+            named: ["All the best for the new year, {{user}}!", "Wishing you calm year-end days, {{user}}.", "Almost a wrap on this year, {{user}}!"],
+            nameless: ["All the best for the new year!", "Wishing you calm year-end days.", "Almost a wrap on this year!"]
         },
         event_new_year: {
             named: ["Happy New Year, {{user}}!", "Wishing you a great new year, {{user}}!", "Welcome to the new year, {{user}}!"],
@@ -233,8 +233,8 @@ export const greetingTranslations: Record<SupportedGreetingLocale, GreetingLocal
             nameless: ["Bonnes fêtes !", "Belles et paisibles fêtes !", "Douce période hivernale !"]
         },
         event_new_years_eve: {
-            named: ["Bon réveillon, {{user}} !", "Paisible fin d’année, {{user}}.", "Dernière ligne droite de l’année, {{user}} !"],
-            nameless: ["Bon réveillon !", "Paisible fin d’année.", "Dernière ligne droite de l’année !"]
+            named: ["Bientôt la nouvelle année, {{user}} !", "Paisible fin d’année, {{user}}.", "Dernière ligne droite de l’année, {{user}} !"],
+            nameless: ["Bientôt la nouvelle année !", "Paisible fin d’année.", "Dernière ligne droite de l’année !"]
         },
         event_new_year: {
             named: ["Bonne année, {{user}} !", "Meilleurs vœux, {{user}} !", "Bienvenue dans la nouvelle année, {{user}} !"],

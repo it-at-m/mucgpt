@@ -149,7 +149,7 @@ function writeStoredGreeting(storage: Storage | null, state: StoredGreetingState
     try {
         storage?.setItem(GREETING_STORAGE_KEY, JSON.stringify(state));
     } catch {
-        // Without storage (privacy mode, quota, disabled) the greeting is simply picked again per mount.
+        // Without storage (privacy mode, quota, disabled) the greeting is simply picked again for each new chat.
     }
 }
 

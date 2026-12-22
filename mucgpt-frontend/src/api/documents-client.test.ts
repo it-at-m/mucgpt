@@ -22,6 +22,8 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
 });
 
 it("lists documents with a GET request", async () => {
@@ -30,6 +32,17 @@ it("lists documents with a GET request", async () => {
 
     await expect(listDocumentsApi()).resolves.toEqual(entries);
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/backend/v1/documents", expect.objectContaining({ redirect: "manual" }));
+});
+
+it("retries a busy document library listing and succeeds afterwards", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 429 })).mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }));
+
+    const promise = listDocumentsApi();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    await expect(promise).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 it("uploads a file as multipart FormData without a manual Content-Type", async () => {

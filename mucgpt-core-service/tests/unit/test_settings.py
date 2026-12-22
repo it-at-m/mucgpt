@@ -72,6 +72,14 @@ def test_mcp_source_config_rejects_duplicate_tool_overrides() -> None:
         )
 
 
+def test_mcp_tool_override_rejects_whitespace_group_but_allows_empty_fallback() -> None:
+    with pytest.raises(ValidationError, match="group cannot contain only whitespace"):
+        MCPToolOverride(name="search", group=" \t")
+
+    override = MCPToolOverride(name="search", group="")
+    assert override.group == ""
+
+
 def test_mcp_config_models_remain_available_from_settings_module() -> None:
     assert settings_module.MCPConfig is MCPConfig
     assert settings_module.MCPSourceConfig is MCPSourceConfig
@@ -1472,6 +1480,21 @@ redis:
   port: 9999
 mcp:
   cache_ttl: 999
+  sources:
+    documents:
+      url: "https://yaml.test.example.com/mcp"
+      transport: "streamable_http"
+      forward_token: true
+      forward_auth_override: "Basic dXNlcjpwYXNz"
+      headers:
+        x-api-key: "yaml-api-key"
+      group: "Documents"
+      overrides:
+        - name: "search_documents"
+          group: "Search"
+          require_approval: true
+          data_classification: "internal"
+          run_limit: 3
 providers:
   gateway:
     type: "openai"
@@ -1503,6 +1526,27 @@ models:
                 assert settings.redis.host == "yaml-redis-host"
                 assert settings.redis.port == 9999
                 assert settings.mcp.cache_ttl == 999
+                assert settings.mcp.sources is not None
+                source = settings.mcp.sources["documents"]
+                assert source.url == "https://yaml.test.example.com/mcp"
+                assert source.transport is MCPTransport.STREAMABLE_HTTP
+                assert source.forward_token is True
+                assert source.forward_auth_override is not None
+                assert (
+                    source.forward_auth_override.get_secret_value()
+                    == "Basic dXNlcjpwYXNz"
+                )
+                assert source.headers is not None
+                assert source.headers["x-api-key"].get_secret_value() == "yaml-api-key"
+                assert source.group == "Documents"
+                assert source.overrides is not None
+                assert len(source.overrides) == 1
+                override = source.overrides[0]
+                assert override.name == "search_documents"
+                assert override.group == "Search"
+                assert override.require_approval is True
+                assert override.data_classification == "internal"
+                assert override.run_limit == 3
                 # Verify models
                 assert len(settings.models) == 1
                 model = settings.models[0]

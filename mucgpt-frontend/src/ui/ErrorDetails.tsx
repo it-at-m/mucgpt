@@ -46,6 +46,12 @@ export const ErrorDetails = ({ details }: ErrorDetailsProps) => {
 
     useEffect(() => clearCopyResetTimer, []);
 
+    const close = () => {
+        clearCopyResetTimer();
+        setCopyStatus("idle");
+        setOpen(false);
+    };
+
     const copyDetails = async () => {
         clearCopyResetTimer();
         try {
@@ -71,8 +77,7 @@ export const ErrorDetails = ({ details }: ErrorDetailsProps) => {
                 onOpenChange={(_, data) => {
                     setOpen(data.open);
                     if (!data.open) {
-                        clearCopyResetTimer();
-                        setCopyStatus("idle");
+                        close();
                     }
                 }}
             >
@@ -90,7 +95,7 @@ export const ErrorDetails = ({ details }: ErrorDetailsProps) => {
                                       ? t("common.errors.provider.details_copy_failed")
                                       : t("common.errors.provider.copy_details")}
                             </Button>
-                            <Button appearance="secondary" onClick={() => setOpen(false)}>
+                            <Button appearance="secondary" onClick={close}>
                                 {t("common.errors.provider.close_details")}
                             </Button>
                         </DialogActions>

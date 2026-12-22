@@ -118,9 +118,9 @@ von Migrationen eine frische Datenbanksicherung an.
   einem `Retry-After`-Header statt zu hängen (Gateways der RefArch-Familie
   schreiben 5xx-Antworten des Backends um, daher muss das Auslastungssignal
   ein 4xx-Status sein); Dokumentvorgänge, die ihre konfigurierte Frist
-  überschreiten, werden ebenso gemeldet. Das Frontend wiederholt Leseanfragen
-  transparent und zeigt andernfalls eine Meldung an, es kurz erneut zu
-  versuchen. Siehe
+  überschreiten, werden ebenso gemeldet. Das Frontend wiederholt
+  Assistentenlisten und den Dokumentenbibliothek-Abruf transparent und zeigt
+  andernfalls eine Meldung an, es kurz erneut zu versuchen. Siehe
   [Dokumente](./documents.md) und
   [Dienste & Speicher](./services.md).
 - Jede Nutzerin und jeder Nutzer hat zehn Plätze in der Dokumentenbibliothek.

@@ -95,11 +95,11 @@ Zwei Einstellungen begrenzen, wie lange ein Dokumentvorgang auf eine PostgreSQL-
 Die Dokumentenspeicher- und Gesprächspools verwenden TCP-Keepalives (`keepalives_idle` 60 s, `keepalives_interval` 10 s, `keepalives_count` 6). Verbindungen zu nicht mehr erreichbaren Gegenstellen schlagen dadurch nach etwa zwei Minuten fehl, statt eine Poolverbindung und ihre Transaktion unbegrenzt zu belegen. Ein serverseitiges Anweisungstimeout kann nicht greifen, wenn die Verbindung selbst ausgefallen ist.
 
 Kann ein Pool oder eine Engine innerhalb ihres Timeouts keine Verbindung
-ausgeben, antwortet der Core-Service mit `429` und einem `Retry-After`-Header
-statt mit einem hängenden Fehler und protokolliert die Poolzähler
-(`pool_size`, `pool_available`, `requests_waiting`, `requests_errors` usw.).
+ausgeben, antwortet der Core-Service mit `429` und einem `Retry-After`-Header.
 Eine Anweisung, die über das Anweisungslimit hinaus auf einer Sperre wartete,
-wird ebenso gemeldet. Der Status ist bewusst 4xx: Gateways der RefArch-Familie
+wird ebenso gemeldet. Der Dokumentenspeicher-Pool protokolliert im Fehlerfall
+zusätzlich seine Zähler (`pool_size`, `pool_available`, `requests_waiting`,
+`requests_errors` usw.). Der Status ist bewusst 4xx: Gateways der RefArch-Familie
 schreiben 5xx-Antworten des Backends in ein generisches 400/500 um, was das
 Auslastungssignal vor den Clients verbergen würde. So lässt sich ein
 ausgelasteter Pool von einer nicht erreichbaren Datenbank unterscheiden, ohne

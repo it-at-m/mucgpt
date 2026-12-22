@@ -33,9 +33,9 @@ from tests.integration.postgres_http_harness import (
 
 from agent.tools.approval import approval_metadata
 from api.routers.chat_router import CONVERSATION_RUN_LOCK_PREFIX
-from config.settings import MCPConfig, MCPSourceConfig
 from core.persistance_helpers import PersistanceHelpers
 from init_app import init_agent as production_init_agent
+from mcp_service.config import MCPConfig, MCPSourceConfig
 
 pytestmark = [
     pytest.mark.integration,

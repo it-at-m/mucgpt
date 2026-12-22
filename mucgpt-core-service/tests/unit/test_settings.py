@@ -8,13 +8,11 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
+import config.settings as settings_module
+from config.classification import DEFAULT_DATA_CLASSIFICATION, DataClassification
 from config.settings import (
     DBConfig,
     DocumentConfig,
-    MCPConfig,
-    MCPSourceConfig,
-    MCPToolOverride,
-    MCPTransport,
     ModelsConfig,
     ParserBackendType,
     Settings,
@@ -23,6 +21,12 @@ from config.settings import (
     get_redis_settings,
     get_settings,
     get_sso_settings,
+)
+from mcp_service.config import (
+    MCPConfig,
+    MCPSourceConfig,
+    MCPToolOverride,
+    MCPTransport,
 )
 
 
@@ -66,6 +70,15 @@ def test_mcp_source_config_rejects_duplicate_tool_overrides() -> None:
                 MCPToolOverride(name="search", group="Second"),
             ],
         )
+
+
+def test_mcp_config_models_remain_available_from_settings_module() -> None:
+    assert settings_module.MCPConfig is MCPConfig
+    assert settings_module.MCPSourceConfig is MCPSourceConfig
+    assert settings_module.MCPToolOverride is MCPToolOverride
+    assert settings_module.MCPTransport is MCPTransport
+    assert settings_module.DataClassification is DataClassification
+    assert settings_module.DEFAULT_DATA_CLASSIFICATION == DEFAULT_DATA_CLASSIFICATION
 
 
 def test_mcp_source_config_allows_unique_override_names() -> None:

@@ -59,28 +59,53 @@ Ein Durchlauf protokolliert eine Zusammenfassung, wenn er Zeilen untersucht hat.
 
 ## Größe der PostgreSQL-Pools und Diagnose
 
-Der Core-Service betreibt einen Prozess pro Container und hält die folgenden PostgreSQL-Ressourcen. Sie werden alle unter `db` konfiguriert:
+Der Core-Service betreibt einen Prozess pro Container und hält die folgenden
+PostgreSQL-Ressourcen. Sie werden alle unter `db` konfiguriert. Jeder Pool und
+jede Engine hat einen eigenen Größenabschnitt, sodass Lastspitzen pro
+Komponente begrenzt werden können:
 
-| Ressource                                | Verbindungen                                   | `application_name`      |
-| ---------------------------------------- | ---------------------------------------------- | ----------------------- |
-| Dokumentenspeicher-Pool                  | `pool_min_size` bis `pool_max_size` (4 bis 20) | `mucgpt-document-store` |
-| Pool für Gesprächsspeicherung            | `pool_min_size` bis `pool_max_size`            | `mucgpt-conversations`  |
-| Chats-/Canvas-Engine (SQLAlchemy)        | 5 Pool-Verbindungen + 10 Überlaufverbindungen  | `mucgpt-chats`          |
-| Dokumentkatalog-Engine (SQLAlchemy)      | 5 Pool-Verbindungen + 10 Überlaufverbindungen  | `mucgpt-catalog`        |
-| Verbindungen für Dokument-Advisory-Locks | eine pro laufendem Dokumentvorgang             | `mucgpt-document-lock`  |
+| Ressource                                | Verbindungen                                                                                     | `application_name`      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------- |
+| Pool für Gesprächsspeicherung            | `db.conversation_pool.min_size` … `max_size` (Fallback `pool_min_size`/`pool_max_size`, 4 … 20)  | `mucgpt-conversations`  |
+| Dokumentenspeicher-Pool                  | `db.document_pool.min_size` … `max_size` (Fallback `pool_min_size`/`pool_max_size`, 4 … 20)      | `mucgpt-document-store` |
+| Chats-/Canvas-Engine (SQLAlchemy)        | `db.chats_engine.pool_size` + `max_overflow` (5 + 5)                                             | `mucgpt-chats`          |
+| Dokumentkatalog-Engine (SQLAlchemy)      | `db.catalog_engine.pool_size` + `max_overflow` (2 + 2)                                           | `mucgpt-catalog`        |
+| Verbindungen für Dokument-Advisory-Locks | eine pro laufendem Dokumentvorgang                                                               | `mucgpt-document-lock`  |
 
-Nur die beiden psycopg-Pools verwenden `pool_min_size` und `pool_max_size`. Die SQLAlchemy-Engines behalten jeweils ihren Standardpool von 5 Verbindungen plus 10 Überlaufverbindungen. Ein kleineres `pool_max_size` reduziert deshalb nicht die Anzahl der Verbindungen für Katalog oder Chats/Canvas.
+Jeder psycopg-Pool kann `min_size`, `max_size`, `max_idle` (Sekunden, nach
+denen eine ungenutzte Verbindung jenseits von `min_size` geschlossen wird) und
+`max_waiting` (wie viele Anfragen auf eine Verbindung warten dürfen)
+überschreiben; nicht gesetzte Schlüssel fallen auf die gemeinsamen
+`db.pool_*`-Einstellungen zurück. Die beiden SQLAlchemy-Engines nehmen
+`pool_size` (nach der Nutzung offengehaltene Verbindungen) und `max_overflow`
+(zusätzliche Bedarfsverbindungen, die nach der Nutzung geschlossen werden).
 
 Zwei Einstellungen begrenzen, wie lange ein Dokumentvorgang auf eine PostgreSQL-Verbindung wartet:
 
 - `db.pool_timeout` (Standard: 30) legt fest, wie lange ein Vorgang auf eine Poolverbindung wartet, bevor er fehlschlägt. Ein kleinerer Wert führt schneller zum Fehler, sollte aber nicht unter der Zeit liegen, die eine gesunde Datenbank zum Bereitstellen einer Verbindung benötigt.
 - `db.connect_timeout` (Standard: 10) begrenzt einen Verbindungsversuch, damit ein Pool-Worker nicht unbegrenzt hängen bleibt und den Pool unbemerkt verkleinert.
 - `db.statement_timeout` (Standard: 60) begrenzt einzelne Katalog- oder Gesprächsanweisungen. Dadurch können Sperrwartezeiten oder langsame Abfragen den Pool nicht unbegrenzt belegen. Der Timeout umfasst nicht den Abschluss einer Transaktion: Aufgeschobene Constraints werden beim `COMMIT` außerhalb des Anweisungslimits ausgeführt, und SQLAlchemy wartet auf den Abschluss der Transaktion, selbst wenn die Anfrage abgebrochen wurde. Eine beim Abschluss stockende Datenbank kann die Antwort daher über ihre Frist hinaus verzögern; bei einem getrennten Kommunikationspartner helfen nur Keepalives.
-- `pool_max_size` (Standard: 20) und `pool_min_size` (Standard: 4) legen die Größe beider psycopg-Pools fest. Ein `pool_min_size` über `pool_max_size` wird beim Laden der Einstellungen abgewiesen. Die Gesamtkapazität gilt pro Replikat. Halten Sie die Summe über alle Replikate einschließlich der nicht gepoolten Sperrverbindungen unter `max_connections` des Servers.
+- `pool_max_size` (Standard: 20) und `pool_min_size` (Standard: 4) sind die
+  gemeinsamen Fallbacks für beide psycopg-Pools; ein `min_size` über dem
+  zugehörigen `max_size` wird beim Laden der Einstellungen abgewiesen. Die
+  Gesamtkapazität gilt pro Replikat. Halten Sie die Summe über alle Pools,
+  Engines und nicht gepoolten Sperrverbindungen hinweg unter `max_connections`
+  des Servers.
 
 Die Dokumentenspeicher- und Gesprächspools verwenden TCP-Keepalives (`keepalives_idle` 60 s, `keepalives_interval` 10 s, `keepalives_count` 6). Verbindungen zu nicht mehr erreichbaren Gegenstellen schlagen dadurch nach etwa zwei Minuten fehl, statt eine Poolverbindung und ihre Transaktion unbegrenzt zu belegen. Ein serverseitiges Anweisungstimeout kann nicht greifen, wenn die Verbindung selbst ausgefallen ist.
 
-Kann ein Vorgang innerhalb von `pool_timeout` keine Verbindung aus dem Dokumentenspeicher-Pool beziehen, protokolliert der Core-Service einen Fehler mit Vorgangsname und aktuellen Poolzählern (`pool_size`, `pool_available`, `requests_waiting`, `requests_errors` usw.). So lässt sich ein ausgelasteter Pool von einer nicht erreichbaren Datenbank unterscheiden, ohne Dokumentinhalte einzusehen. Die Zähler werden nur im Fehlerfall ausgegeben. Für eine Live-Ansicht verwenden Sie `pg_stat_activity` und filtern nach den oben genannten `application_name`-Werten.
+Kann ein Pool oder eine Engine innerhalb ihres Timeouts keine Verbindung
+ausgeben, antwortet der Core-Service mit `429` und einem `Retry-After`-Header
+statt mit einem hängenden Fehler und protokolliert die Poolzähler
+(`pool_size`, `pool_available`, `requests_waiting`, `requests_errors` usw.).
+Eine Anweisung, die über das Anweisungslimit hinaus auf einer Sperre wartete,
+wird ebenso gemeldet. Der Status ist bewusst 4xx: Gateways der RefArch-Familie
+schreiben 5xx-Antworten des Backends in ein generisches 400/500 um, was das
+Auslastungssignal vor den Clients verbergen würde. So lässt sich ein
+ausgelasteter Pool von einer nicht erreichbaren Datenbank unterscheiden, ohne
+Dokumentinhalte einzusehen. Die Zähler werden nur im Fehlerfall ausgegeben.
+Für eine Live-Ansicht verwenden Sie `pg_stat_activity` und filtern nach den
+oben genannten `application_name`-Werten.
 
 ## Dokumentprüfung und Guardrails für sensible Inhalte
 

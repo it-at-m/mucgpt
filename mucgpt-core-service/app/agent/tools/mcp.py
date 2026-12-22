@@ -13,17 +13,13 @@ from redis.asyncio import Redis
 from redis.exceptions import LockError
 
 from agent.tools.approval import approval_metadata
-from config.settings import (
-    MCPSourceConfig,
-    MCPToolOverride,
-    MCPTransport,
-    get_mcp_settings,
-)
+from config.settings import get_mcp_settings
 from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
 from core.logtools import getLogger
 from core.persistance_helpers import PersistanceHelpers
-from database.mcp_policy_repo import MCPPolicyRepository
+from mcp_service.config import MCPSourceConfig, MCPToolOverride, MCPTransport
+from mcp_service.policy_repository import MCPPolicyRepository
 
 
 async def _decline_elicitation(*_args: Any, **_kwargs: Any) -> ElicitResult:

@@ -20,10 +20,10 @@ test.describe("discovery busy handling", () => {
     let communityListRequests = 0;
     await mockAssistantListBusy(page);
     page.on("request", request => {
-      if (request.url().includes("/api/assistant?")) communityListRequests++;
+      if (/\/api\/assistant(\?|$)/.test(request.url())) communityListRequests++;
     });
 
-    await page.goto("/discovery");
+    await page.goto("/#/discovery");
 
     // The busy title (common.errors.assistants_busy), not the generic one.
     await expect(page.getByText(BUSY_TEXT_SUBSTRING)).toBeVisible();
@@ -35,7 +35,7 @@ test.describe("discovery busy handling", () => {
   test("shows the generic load error when the backend is not busy", async ({ page }) => {
     await abortAssistantLists(page);
 
-    await page.goto("/discovery");
+    await page.goto("/#/discovery");
 
     // Aborted requests are plain network failures: no retry, no busy title.
     await expect(page.getByText(GENERIC_LOAD_ERROR)).toBeVisible();
@@ -45,7 +45,7 @@ test.describe("discovery busy handling", () => {
   test("retry button blocks double clicks while the refetch runs and recovers on success", async ({ page }) => {
     await instantBusyRetries(page);
     await abortAssistantLists(page);
-    await page.goto("/discovery");
+    await page.goto("/#/discovery");
     const retryButton = page.getByRole("button", { name: "Wiederholen" });
     await expect(page.getByText(GENERIC_LOAD_ERROR)).toBeVisible();
 

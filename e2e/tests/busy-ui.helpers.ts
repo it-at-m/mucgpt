@@ -11,11 +11,12 @@ import { type Page, type Route } from "@playwright/test";
  */
 
 // The three read endpoints useDiscoveryAssistantLists and
-// useAssistantPickerData fetch on mount/open.
+// useAssistantPickerData fetch on mount/open. The query string is optional:
+// the picker calls them without params, discovery with limit/offset.
 const ASSISTANT_LIST_PATTERNS = [
-  "**/api/assistant?*",
-  "**/api/user/assistants?*",
-  "**/api/user/subscriptions?*"
+  /\/api\/assistant(\?.*)?$/,
+  /\/api\/user\/assistants(\?.*)?$/,
+  /\/api\/user\/subscriptions(\?.*)?$/
 ];
 
 export const BUSY_TEXT_SUBSTRING = "aufgrund hoher Anfragezahlen";

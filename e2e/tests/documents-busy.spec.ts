@@ -19,7 +19,7 @@ test.describe("document library busy handling", () => {
       return route.fulfill(busyResponse());
     });
 
-    await page.goto("/documents");
+    await page.goto("/#/documents");
 
     await expect(page.getByText("Deine Dokumente konnten nicht aktualisiert werden.")).toBeVisible();
     // Initial load + the two transparent auto-retries (fetch-utils).
@@ -39,7 +39,7 @@ test.describe("document library busy handling", () => {
       return route.fulfill(busyResponse());
     });
 
-    await page.goto("/documents");
+    await page.goto("/#/documents");
     await page
       .getByLabel("Hochladen")
       .setInputFiles({ name: "busy-upload.txt", mimeType: "text/plain", buffer: Buffer.from("MUCGPT busy upload test") });

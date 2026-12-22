@@ -103,8 +103,9 @@ before running migrations.
   and the assistant service one pool; all pool and engine sizes are configurable
   per component, and their defaults stay modest. Keep the total below
   PostgreSQL's `max_connections`. When a service cannot obtain a connection in
-  time it answers with `503` (core) or `429` (assistant) and a `Retry-After`
-  header instead of hanging; the frontend retries read-only requests
+  time it answers with `429` and a `Retry-After` header instead of hanging
+  (RefArch-family gateways rewrite backend 5xx responses, so the busy signal
+  must be a 4xx status); the frontend retries read-only requests
   transparently and shows a "try again shortly" message otherwise. See
   [Documents](./documents.md#postgresql-pool-sizing-and-diagnostics)
   and [Services & storage](./services.md).

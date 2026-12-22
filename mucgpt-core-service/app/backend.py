@@ -5,6 +5,7 @@ from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout, TooManyRequests
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 
 from api.exception import (
@@ -110,18 +111,44 @@ api_app.add_exception_handler(
 )
 
 
+_STATEMENT_TIMEOUT_SQLSTATE = "57014"  # query_canceled, e.g. our statement_timeout
+
+
+def _is_statement_timeout(exc: BaseException | None) -> bool:
+    """True when the DBAPI error chain originates from SQLSTATE 57014.
+
+    asyncpg reports a statement canceled by the server-side statement_timeout
+    as QueryCanceledError; SQLAlchemy wraps it into a DBAPIError, so the
+    sqlstate lives further down the exception chain.
+    """
+    seen = 0
+    while exc is not None and seen < 5:
+        if getattr(exc, "sqlstate", None) == _STATEMENT_TIMEOUT_SQLSTATE:
+            return True
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return False
+
+
 @api_app.exception_handler(PoolTimeout)
 @api_app.exception_handler(TooManyRequests)
 @api_app.exception_handler(SQLAlchemyPoolTimeoutError)
+@api_app.exception_handler(DBAPIError)
 async def database_busy_exception_handler(request: Request, exc: Exception):
-    """Report DB pool saturation as 503 instead of a hanging 500.
+    """Report database contention as 429 instead of a hanging 500.
 
     The pools queue requests up to their caps; these errors mean the queue or
-    the checkout wait was exhausted, so the operation never reached PostgreSQL.
+    the checkout wait was exhausted, or a statement was canceled by the
+    statement_timeout while it waited on a lock. The response must be 4xx:
+    RefArch-family gateways rewrite backend 5xx responses to a generic
+    400/500, which would hide the busy signal and its Retry-After from
+    clients.
     """
-    logger.warning("Database pool saturated at %s: %s", request.url.path, exc)
+    if isinstance(exc, DBAPIError) and not _is_statement_timeout(exc):
+        raise exc
+    logger.warning("Database busy at %s: %s", request.url.path, exc)
     return JSONResponse(
-        status_code=503,
+        status_code=429,
         headers={"Retry-After": "5"},
         content={"detail": "The database is currently busy. Please try again shortly."},
     )

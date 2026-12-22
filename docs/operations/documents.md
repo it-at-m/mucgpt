@@ -172,12 +172,16 @@ a pooled connection and its transaction indefinitely. A server-side statement
 timeout cannot fire when the connection itself is gone.
 
 When a pool or engine cannot hand out a connection within its timeout, the core
-service answers with `503` and a `Retry-After` header instead of a hanging
+service answers with `429` and a `Retry-After` header instead of a hanging
 error, and logs the pool counters (`pool_size`, `pool_available`,
-`requests_waiting`, `requests_errors`, …). That distinguishes a saturated pool
-from an unreachable database without inspecting document contents. The counters
-appear only on the failure path; use `pg_stat_activity` for a live view,
-filtered by the `application_name` values above.
+`requests_waiting`, `requests_errors`, …). A statement that sat on a lock past
+the statement timeout is reported the same way. The status is deliberately 4xx:
+gateways of the RefArch family rewrite backend 5xx responses to a generic
+400/500, which would hide the busy signal from clients. That distinguishes a
+saturated pool from an unreachable database without inspecting document
+contents. The counters appear only on the failure path; use
+`pg_stat_activity` for a live view, filtered by the `application_name` values
+above.
 
 ## Document review and sensitive-content guardrails
 

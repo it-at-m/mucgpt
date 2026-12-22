@@ -1,5 +1,6 @@
 import pytest
 from psycopg_pool import PoolTimeout, TooManyRequests
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 from starlette.requests import Request
 
@@ -18,11 +19,44 @@ def _request() -> Request:
     )
 
 
+class _FakeAsyncpgCanceled(Exception):
+    """Stands in for asyncpg's QueryCanceledError, which carries the sqlstate."""
+
+    sqlstate = "57014"
+
+
+def _statement_timeout_dbapi_error() -> DBAPIError:
+    """Mirrors the asyncpg chain: asyncpg error -> adapted DBAPI error -> DBAPIError."""
+    try:
+        try:
+            raise _FakeAsyncpgCanceled("canceling statement due to statement timeout")
+        except _FakeAsyncpgCanceled as orig:
+            raise DBAPIError("SELECT 1", {}, orig) from orig
+    except DBAPIError as exc:
+        return exc
+
+
 @pytest.mark.asyncio
-async def test_pool_timeout_is_reported_as_503_with_retry_after():
+async def test_pool_timeout_is_reported_as_429_with_retry_after():
     response = await database_busy_exception_handler(_request(), PoolTimeout())
-    assert response.status_code == 503
+    assert response.status_code == 429
     assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_statement_timeout_is_reported_as_busy():
+    response = await database_busy_exception_handler(
+        _request(), _statement_timeout_dbapi_error()
+    )
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_other_dbapi_errors_are_not_reported_as_busy():
+    error = DBAPIError("INSERT INTO t VALUES (1)", {}, Exception("unique violation"))
+    with pytest.raises(DBAPIError):
+        await database_busy_exception_handler(_request(), error)
 
 
 @pytest.mark.asyncio
@@ -35,3 +69,4 @@ async def test_all_database_busy_errors_are_registered():
         api_app.exception_handlers[SQLAlchemyPoolTimeoutError]
         is database_busy_exception_handler
     )
+    assert api_app.exception_handlers[DBAPIError] is database_busy_exception_handler

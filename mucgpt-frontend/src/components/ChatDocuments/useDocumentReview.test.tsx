@@ -1069,6 +1069,37 @@ it("blocks the conflict reload retry while the stash coexists with unsaved edits
     expect(onResult).not.toHaveBeenCalled();
 });
 
+it("clears the undo history across a conflict reload and a stash reapply", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi).mockResolvedValue({ ...snapshot, revision: "revision-2" });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later", hidden: true })).toBeEnabled());
+
+    const sidebar = screen.getByRole("complementary");
+    const toolbarUndo = () => screen.getAllByRole("button", { name: "document_library.review_undo" }).find(button => !sidebar.contains(button))!;
+
+    // the reload replaced the snapshot, so the pre-conflict history is already gone
+    await waitFor(() => expect(toolbarUndo()).toBeDisabled());
+
+    // a decision made against the refreshed snapshot ...
+    fireEvent.click(within(sidebar).getAllByRole("button", { name: "document_library.review_redact_short" })[0]);
+    expect(toolbarUndo()).toBeEnabled();
+
+    // ... must not survive the reapply as a stale undo entry
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_reapply_edits" }));
+    expect(toolbarUndo()).toBeDisabled();
+});
+
 it("requires resolving the conflict stash before saving after new decisions", async () => {
     const onResult = vi.fn();
     vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));

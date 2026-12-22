@@ -1089,6 +1089,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         // Decisions made against the refreshed snapshot do not map onto the stashed text;
         // the stash already carries pre-reload redactions as baked markers.
         setDecisions({});
+        syncHistoryStacks([], []);
         setConflictedDraft(undefined);
         setError(false);
         setErrorMessageKey(undefined);

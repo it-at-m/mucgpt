@@ -10,12 +10,10 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from config.settings import PoolConfig, ResolvedPool, Settings
+from config.settings import ResolvedPool, Settings
 
 
-def psycopg_pool_kwargs(
-    settings: Settings, pool: PoolConfig | ResolvedPool
-) -> dict[str, Any]:
+def psycopg_pool_kwargs(settings: Settings, pool: ResolvedPool) -> dict[str, Any]:
     """Common sizing kwargs for the two psycopg pools (conversation, document store)."""
     return {
         "min_size": pool.min_size,

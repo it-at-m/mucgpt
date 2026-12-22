@@ -34,7 +34,7 @@ from core.classification_policy import (
     get_policy_version_config,
     get_policy_version_configs,
 )
-from core.document_errors import DocumentOperationTimeoutError
+from core.document_errors import DocumentOperationTimeoutError, is_statement_timeout
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
     delete_document_key,
@@ -115,16 +115,6 @@ class DocumentStorageError(RuntimeError):
     """The body write or catalog finalization did not succeed."""
 
 
-# PostgreSQL cancels a statement that exceeds statement_timeout with SQLSTATE
-# 57014 (query_canceled); both asyncpg and psycopg expose it as ``sqlstate``.
-_DB_STATEMENT_TIMEOUT_SQLSTATE = "57014"
-
-
-def _is_database_statement_timeout(exc: DBAPIError) -> bool:
-    """Return whether a database error is PostgreSQL's statement timeout."""
-    return getattr(exc.orig, "sqlstate", None) == _DB_STATEMENT_TIMEOUT_SQLSTATE
-
-
 @asynccontextmanager
 async def document_deadline(timeout: float, operation: str) -> AsyncGenerator[None]:
     """Bound a whole document operation and report expiry as a public error.
@@ -161,7 +151,7 @@ async def document_deadline(timeout: float, operation: str) -> AsyncGenerator[No
         )
         raise DocumentOperationTimeoutError(f"Document {operation} timed out.") from exc
     except DBAPIError as exc:
-        if not _is_database_statement_timeout(exc):
+        if not is_statement_timeout(exc):
             raise
         logger.warning(
             "Document %s hit the database statement timeout after %.2fs",

@@ -164,8 +164,8 @@ async def get_db_session(
                 logger.debug("Database session closed")
 
     except exc.TimeoutError as e:
-        # asyncpg raises a queue-put timeout when the pool cannot supply a
-        # connection within pool_timeout: the request never reached PostgreSQL.
+        # SQLAlchemy's pool checkout timed out: the request never reached
+        # PostgreSQL and no connection was handed out.
         logger.warning(
             "Database pool saturated (pool_timeout=%ss), returning 429: %s",
             settings.db.pool_timeout,

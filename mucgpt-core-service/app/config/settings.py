@@ -590,8 +590,8 @@ class ResolvedPool(NamedTuple):
 class PoolConfig(BaseModel):
     """Size knobs for one psycopg connection pool.
 
-    ``None`` falls back to the shared ``db.pool_*`` settings so existing
-    deployments that only set the shared keys keep working.
+    ``None`` falls back to the shared ``db.pool_*`` settings, which stay the
+    single source of sizing when a pool section is omitted.
     """
 
     # Always-open DB connections the pool keeps alive.

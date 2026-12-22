@@ -124,6 +124,7 @@ export const documentLibraryTranslations = {
         review_revision_conflict_notice: "Das Dokument wurde geändert. Lade die neue Version. Deine Änderungen bleiben erhalten.",
         review_conflict_draft_notice: "Die neue Version ist geladen. Dein nicht gespeicherter Text bleibt erhalten.",
         review_reapply_edits: "Meine Änderungen erneut übernehmen",
+        review_discard_stash: "Verwerfen",
         review_stash_unresolved_error:
             "Dein Text aus dem Konflikt und deine aktuellen Änderungen können nicht gleichzeitig gespeichert werden. Übernimm zuerst den Text aus dem Konflikt oder verwerfe alle Änderungen.",
         review_error: "Der Text konnte nicht geprüft werden. Lade die aktuelle Version und versuche es noch einmal.",
@@ -324,6 +325,7 @@ export const documentLibraryTranslations = {
         review_revision_conflict_notice: "The document changed in the meantime. Load the current version; your draft will be kept.",
         review_conflict_draft_notice: "The current version is loaded. Your unsaved text is kept separately.",
         review_reapply_edits: "Reapply my draft",
+        review_discard_stash: "Discard draft",
         review_stash_unresolved_error:
             "Your conflict draft and your current changes cannot be saved together. Reapply the conflict draft first or discard all changes.",
         review_error: "Review failed. Reload the current version to retry.",
@@ -524,6 +526,7 @@ export const documentLibraryTranslations = {
         review_revision_conflict_notice: "Das Dokument wurde inzwischen geändert. Lade die aktuelle Fassung; dein Textentwurf bleibt erhalten.",
         review_conflict_draft_notice: "Die aktuelle Fassung ist geladen. Dein ungespeicherter Text bleibt separat erhalten.",
         review_reapply_edits: "Entwurf erneut übernehmen",
+        review_discard_stash: "Entwurf verwerfen",
         review_stash_unresolved_error:
             "Dein Text aus dem Konflikt und deine aktuellen Änderungen ko ned gleichzeitig gspeichert werden. Übernimm zuerst den Text aus dem Konflikt oder verwirf alle Änderungen.",
         review_error: "Prüfung fehlgeschlagen. Lade den aktuellen Stand nomoi.",
@@ -724,6 +727,7 @@ export const documentLibraryTranslations = {
         review_revision_conflict_notice: "Le document a changé entre-temps. Chargez la version actuelle ; votre brouillon sera conservé.",
         review_conflict_draft_notice: "La version actuelle est chargée. Votre texte non enregistré est conservé séparément.",
         review_reapply_edits: "Réappliquer mon brouillon",
+        review_discard_stash: "Abandonner le brouillon",
         review_stash_unresolved_error:
             "Votre brouillon de conflit et vos modifications actuelles ne peuvent pas être enregistrés ensemble. Réappliquez d'abord le brouillon de conflit ou abandonnez toutes les modifications.",
         review_error: "Échec de la vérification. Rechargez la version actuelle.",
@@ -925,6 +929,7 @@ export const documentLibraryTranslations = {
         review_revision_conflict_notice: "Документ тим часом змінився. Завантажте поточну версію; чернетку буде збережено.",
         review_conflict_draft_notice: "Поточну версію завантажено. Незбережений текст зберігається окремо.",
         review_reapply_edits: "Повторно застосувати чернетку",
+        review_discard_stash: "Відхилити чернетку",
         review_stash_unresolved_error:
             "Чернетку з конфлікту та поточні зміни не можна зберегти разом. Спочатку повторно застосуйте чернетку з конфлікту або скасуйте всі зміни.",
         review_error: "Не вдалося перевірити. Перезавантажте актуальну версію.",

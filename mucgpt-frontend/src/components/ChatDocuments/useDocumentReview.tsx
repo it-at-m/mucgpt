@@ -27,7 +27,8 @@ import {
     Checkmark12Regular,
     Checkmark20Regular,
     CheckmarkCircle16Regular,
-    CheckmarkCircle20Regular
+    CheckmarkCircle20Regular,
+    Dismiss20Regular
 } from "@fluentui/react-icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -921,7 +922,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
      */
     const submitAndConfirm = async () => {
         if (!active || !canConfirm) return;
-        if (conflictedDraft !== undefined && (dirty || hasUnsubmittedDecisions)) {
+        if (conflictedDraft !== undefined) {
             setRevisionConflict(false);
             setError(true);
             setErrorMessageKey("document_library.review_stash_unresolved_error");
@@ -1088,6 +1089,13 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         // Decisions made against the refreshed snapshot do not map onto the stashed text;
         // the stash already carries pre-reload redactions as baked markers.
         setDecisions({});
+        setConflictedDraft(undefined);
+        setError(false);
+        setErrorMessageKey(undefined);
+        setRevisionConflict(false);
+    };
+
+    const discardConflictedDraft = () => {
         setConflictedDraft(undefined);
         setError(false);
         setErrorMessageKey(undefined);
@@ -1265,6 +1273,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 <div className={styles.alertStrip} data-testid="document-review-status">
                     <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
                         <MessageBarBody>{t("document_library.review_revision_conflict_notice")}</MessageBarBody>
+                        {error && <MessageBarBody>{t(errorMessageKey ?? "document_library.review_error")}</MessageBarBody>}
                         <MessageBarActions>
                             <Button
                                 size="small"
@@ -1272,6 +1281,11 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                 icon={<ArrowSync20Regular />}
                                 disabled={busy}
                                 onClick={() => {
+                                    if (conflictedDraft !== undefined && (dirty || hasUnsubmittedDecisions)) {
+                                        setError(true);
+                                        setErrorMessageKey("document_library.review_stash_unresolved_error");
+                                        return;
+                                    }
                                     setConflictedDraft(conflictedDraft ?? composedDraftText());
                                     void reload();
                                 }}
@@ -1294,6 +1308,9 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                         <MessageBarActions>
                             <Button size="small" appearance="secondary" icon={<ArrowRedo20Regular />} disabled={busy} onClick={reapplyConflictedDraft}>
                                 {t("document_library.review_reapply_edits")}
+                            </Button>
+                            <Button size="small" appearance="secondary" icon={<Dismiss20Regular />} disabled={busy} onClick={discardConflictedDraft}>
+                                {t("document_library.review_discard_stash")}
                             </Button>
                         </MessageBarActions>
                     </MessageBar>

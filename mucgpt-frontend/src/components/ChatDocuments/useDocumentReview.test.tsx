@@ -1008,6 +1008,67 @@ it("requires resolving the conflict stash before confirming after new edits", as
     expect(onResult).not.toHaveBeenCalled();
 });
 
+it("requires discarding the conflict stash before confirming a clean refreshed snapshot", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi).mockResolvedValue({ ...snapshot, occurrences: [], revision: "revision-2" });
+    vi.mocked(confirmDocumentReviewApi).mockResolvedValueOnce({ id: "review-1" } as DocumentMetadata);
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_later", hidden: true })).toBeEnabled());
+
+    // the refreshed snapshot is clean, but the stash still holds the pre-reload draft
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+    expect(await screen.findByText("document_library.review_stash_unresolved_error")).toBeInTheDocument();
+    expect(confirmDocumentReviewApi).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_discard_stash" }));
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_confirm" }));
+
+    await waitFor(() => expect(confirmDocumentReviewApi).toHaveBeenCalledWith("review-1", "revision-2"));
+    expect(onResult).toHaveBeenCalled();
+});
+
+it("blocks the conflict reload retry while the stash coexists with unsaved edits", async () => {
+    const onResult = vi.fn();
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));
+    vi.mocked(getDocumentReviewApi)
+        .mockRejectedValueOnce(new Error("network down"))
+        .mockResolvedValue({ ...snapshot, revision: "revision-2" });
+
+    render(<ReviewHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open review" }));
+    const editor = await screen.findByRole("textbox", { name: "document_library.review_edit_text_label" });
+    fireEvent.paste(editor, { clipboardData: { getData: () => "unsaved " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_save_draft" }));
+
+    // the first reload attempt fails; the stash is set and the editor keeps the edits
+    fireEvent.click(await screen.findByRole("button", { name: "document_library.review_reload", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "document_library.review_reload", hidden: true })).toBeEnabled());
+
+    // type more instead of resolving the stash
+    fireEvent.paste(screen.getByRole("textbox", { name: "document_library.review_edit_text_label" }), {
+        clipboardData: { getData: () => "more " }
+    });
+
+    const reloadCallsBefore = vi.mocked(getDocumentReviewApi).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "document_library.review_reload", hidden: true }));
+
+    expect(await screen.findByText("document_library.review_stash_unresolved_error")).toBeInTheDocument();
+    expect(vi.mocked(getDocumentReviewApi).mock.calls.length).toBe(reloadCallsBefore);
+    expect(onResult).not.toHaveBeenCalled();
+});
+
 it("requires resolving the conflict stash before saving after new decisions", async () => {
     const onResult = vi.fn();
     vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("The document changed", 409));

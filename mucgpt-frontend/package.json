@@ -8,6 +8,9 @@
         "@fluentui/react-icons": "2.0.345",
         "@fontsource/montserrat": "5.3.0",
         "@huggingface/transformers": "4.3.2",
+        "@markmap/core": "1.1.2",
+        "@markmap/parse": "1.1.2",
+        "@markmap/view": "1.1.2",
         "@react-spring/web": "10.1.2",
         "@tiptap/core": "3.33.0",
         "@tiptap/extension-table": "3.33.0",
@@ -21,10 +24,6 @@
         "dompurify": "3.5.1",
         "i18next": "26.7.1",
         "idb": "8.0.4",
-        "markmap-common": "0.18.9",
-        "markmap-lib": "0.18.12",
-        "markmap-toolbar": "0.18.12",
-        "markmap-view": "0.18.12",
         "mermaid": "12.3.0",
         "ndjson-readablestream": "1.4.0",
         "onnxruntime-web": "1.31.1",
@@ -97,10 +96,7 @@
         },
         "css-what": "8.1.0",
         "terser": "5.51.3",
-        "ws": "8.23.0",
-        "cheerio": {
-            "undici": "6.29.1"
-        }
+        "ws": "8.23.0"
     },
     "homepage": "https://it-at-m.github.io/mucgpt/",
     "msw": {

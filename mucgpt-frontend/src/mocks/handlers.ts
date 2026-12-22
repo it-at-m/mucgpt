@@ -1470,6 +1470,32 @@ const buildCanvasToolCallEvents = (parentMessageId: string, conversationId: stri
     return events;
 };
 
+// Covers what the mindmap view has to handle: ordered lists, inline formatting
+// and links/images that must stay inert.
+const MOCK_MINDMAP_MESSAGE = `Hier ist deine Mindmap:
+
+\`\`\`MUCGPTBrainstorming
+# Digitale Verwaltung
+
+**Bürgernahe Services**
+
+## Online-Dienste
+
+- **Anträge** stellen
+  - Wohngeld & Kita-Platz mit einer etwas längeren Beschreibung, die umbrechen muss
+  - \`Formular-ID\`
+- Termine 😀
+  - [Terminportal](https://example.com)
+  - ![Lageplan](https://example.com/plan.png)
+
+## Ablauf
+
+1. Antrag ausfüllen
+2. Unterlagen prüfen
+3. Bescheid erhalten
+\`\`\`
+`;
+
 const APPROVAL_SCENARIOS: Record<string, Record<string, unknown>[]> = {
     "agui-approval": [{ query: "Kita-Gebühren München 2026" }],
     "agui-approval-multi": [{ query: "Kita-Gebühren München 2026" }, { query: "Anwohnerparken München Kosten" }],
@@ -1991,6 +2017,7 @@ export const handlers = [
                 }
 
                 const wantsRichMarkdownMock = /^\s*rich\s*$/i.test(latestUserMessage);
+                const wantsMindmapMock = /^\s*brainstorming\s*$/i.test(latestUserMessage);
                 const wantsCanvasMock = /^\s*canvas-demo\s*$/i.test(latestUserMessage);
 
                 if (wantsCanvasMock) {
@@ -2000,7 +2027,10 @@ export const handlers = [
                     }
                 }
 
-                const chunks = (wantsRichMarkdownMock ? buildRichMarkdownChatMessage() : buildChatMessage()).match(/[\s\S]{1,40}/g) ?? [];
+                let answer = buildChatMessage();
+                if (wantsRichMarkdownMock) answer = buildRichMarkdownChatMessage();
+                if (wantsMindmapMock) answer = MOCK_MINDMAP_MESSAGE;
+                const chunks = answer.match(/[\s\S]{1,40}/g) ?? [];
                 for (const delta of chunks) {
                     send({ type: "TEXT_MESSAGE_CHUNK", messageId, role: "assistant", delta });
                     await delay(50);

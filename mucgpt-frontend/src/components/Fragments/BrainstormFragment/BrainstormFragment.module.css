@@ -3,7 +3,6 @@
     width: 100%;
     height: 100%;
     max-width: 100%;
-    transition: opacity 0.2s ease;
 }
 
 .svgContainer {
@@ -14,13 +13,6 @@
     position: relative;
     border-radius: 8px;
     overflow: hidden;
-}
-
-.darkmindmap {
-    --markmap-code-bg: #000 !important;
-    --markmap-code-color: #fff !important;
-    --markmap-circle-open-bg: #222 !important;
-    --markmap-text-color: #ccc !important;
 }
 
 .answerText {
@@ -65,14 +57,6 @@
     font-weight: bold;
     z-index: 10000;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-}
-
-/* Loading and message states */
-.loadingContainer {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 32px;
 }
 
 .errorMessage {
@@ -155,20 +139,5 @@
 
     .fullscreenExit {
         display: none;
-    }
-}
-
-/* High contrast mode support */
-@media (prefers-contrast: high) {
-    .darkmindmap {
-        --markmap-text-color: #ffffff !important;
-        --markmap-circle-open-bg: #000000 !important;
-    }
-}
-
-/* Reduced motion support */
-@media (prefers-reduced-motion: reduce) {
-    .svgMark {
-        transition: none;
     }
 }

@@ -558,7 +558,6 @@ i18n
                             mindmap: "Mindmap-Ansicht",
                             exitFullscreen: "Beenden der Vollbildansicht",
                             fullscreen: "Vollbildansicht",
-                            loading: "Mindmap wird geladen...",
                             errors: {
                                 insufficientContent: "Zu wenig Inhalt für eine Mindmap",
                                 transformationError: "Mindmap konnte nicht erstellt werden"
@@ -1622,7 +1621,6 @@ i18n
                             mindmap: "Mindmap view",
                             exitFullscreen: "Exit fullscreen view",
                             fullscreen: "Fullscreen view",
-                            loading: "Loading mindmap...",
                             errors: {
                                 insufficientContent: "Not enough content for a mindmap",
                                 transformationError: "Mindmap could not be created"
@@ -2659,7 +2657,6 @@ i18n
                             mindmap: "Mindmapoisicht",
                             exitFullscreen: "Vollbildmodus verlass'n",
                             fullscreen: "Vollbildmodus",
-                            loading: "Lade Mindmap...",
                             errors: {
                                 insufficientContent: "Zu wenig Inhalt für a Mindmap",
                                 transformationError: "Mindmap konnt ned erstellt werd'n"
@@ -3716,7 +3713,6 @@ i18n
                             mindmap: "Vue de la carte mentale",
                             exitFullscreen: "Quitter le mode plein écran",
                             fullscreen: "Mode plein écran",
-                            loading: "Chargement de la carte mentale...",
                             errors: {
                                 insufficientContent: "Contenu insuffisant pour une carte mentale",
                                 transformationError: "La carte mentale n'a pas pu être créée en raison d'une erreur"
@@ -4763,7 +4759,6 @@ i18n
                             mindmap: "Вигляд інтелектуальної карти",
                             exitFullscreen: "Вийти з повноекранного режиму",
                             fullscreen: "Повноекранний режим",
-                            loading: "Завантаження інтелектуальної карти...",
                             errors: {
                                 insufficientContent: "Недостатньо вмісту для інтелектуальної карти",
                                 transformationError: "Не вдалося створити інтелектуальну карту через помилку"

@@ -1,46 +1,33 @@
 /**
- * Mindmap link/image neutralization on the token level: markmap renders node
- * content from the parsed markdown (issue #228), so link and image tokens are
- * rewritten to inert text nodes — regardless of which markdown geometry
- * produced them (shortcut references, multiline destinations, unbalanced
- * code spans). Real inline code stays untouched; raw HTML is already escaped
- * by the html: false setting.
+ * Mindmap link/image neutralization on the syntax-tree level: markmap turns
+ * link and image nodes into live elements (issue #228), so they are reduced to
+ * their label text - regardless of which markdown geometry produced them
+ * (references, multiline destinations, unbalanced code spans, bare URLs).
+ * Real inline code stays untouched; raw HTML is parsed as plain text.
  */
-interface InlineToken {
+interface MarkdownNode {
     type: string;
-    tag: string;
-    content: string;
-    children: InlineToken[] | null;
+    value?: string;
+    alt?: string | null;
+    children?: MarkdownNode[];
 }
 
-interface BlockToken {
-    type: string;
-    children?: InlineToken[] | null;
+interface MarkdownProcessor {
+    data(): object;
 }
 
-interface MarkdownItLike {
-    core: {
-        ruler: { push(name: string, rule: (state: { tokens: BlockToken[] }) => void): void };
+const toInertNodes = (node: MarkdownNode): MarkdownNode[] => {
+    if (node.type === "image") return [{ type: "text", value: node.alt ?? "" }];
+    if (!node.children) return [node];
+    const children = node.children.flatMap(toInertNodes);
+    return node.type === "link" ? children : [{ ...node, children }];
+};
+
+export function neutralizeImagesAndLinks(this: MarkdownProcessor) {
+    const data = this.data() as { micromarkExtensions?: object[] };
+    data.micromarkExtensions = [...(data.micromarkExtensions ?? []), { disable: { null: ["htmlFlow", "htmlText"] } }];
+
+    return (tree: MarkdownNode): void => {
+        tree.children = tree.children?.flatMap(toInertNodes);
     };
-}
-
-export function neutralizeImageAndLinkTokens(md: MarkdownItLike): void {
-    md.core.ruler.push("mucgpt_neutralize_links", state => {
-        for (const token of state.tokens) {
-            if (token.type !== "inline" || !token.children) continue;
-            for (const child of token.children) {
-                if (child.type === "image") {
-                    child.type = "text";
-                    child.tag = "";
-                    child.content = (child.children ?? []).map(part => part.content).join("");
-                    child.children = null;
-                } else if (child.type === "link_open" || child.type === "link_close") {
-                    child.type = "text";
-                    child.tag = "";
-                    child.content = "";
-                    child.children = null;
-                }
-            }
-        }
-    });
 }

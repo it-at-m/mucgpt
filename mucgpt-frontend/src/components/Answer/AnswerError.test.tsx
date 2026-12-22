@@ -63,4 +63,34 @@ describe("AnswerError details dialog", () => {
 
         expect(screen.getByRole("button", { name: "common.errors.provider.details_copy_failed" })).toBeInTheDocument();
     });
+
+    it("resets a failed copy when the dialog closes via the close button", async () => {
+        const user = userEvent.setup();
+        writeText.mockRejectedValue(new Error("clipboard unavailable"));
+        renderClosedError();
+
+        await user.click(screen.getByRole("button", { name: "common.errors.provider.details" }));
+        await user.click(screen.getByRole("button", { name: "common.errors.provider.copy_details" }));
+        expect(screen.getByRole("button", { name: "common.errors.provider.details_copy_failed" })).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "common.errors.provider.close_details" }));
+        await user.click(screen.getByRole("button", { name: "common.errors.provider.details" }));
+
+        expect(screen.getByRole("button", { name: "common.errors.provider.copy_details" })).toBeInTheDocument();
+    });
+
+    it("resets a failed copy when the dialog closes via escape", async () => {
+        const user = userEvent.setup();
+        writeText.mockRejectedValue(new Error("clipboard unavailable"));
+        renderClosedError();
+
+        await user.click(screen.getByRole("button", { name: "common.errors.provider.details" }));
+        await user.click(screen.getByRole("button", { name: "common.errors.provider.copy_details" }));
+        expect(screen.getByRole("button", { name: "common.errors.provider.details_copy_failed" })).toBeInTheDocument();
+
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByRole("button", { name: "common.errors.provider.details" }));
+
+        expect(screen.getByRole("button", { name: "common.errors.provider.copy_details" })).toBeInTheDocument();
+    });
 });

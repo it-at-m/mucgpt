@@ -1,0 +1,38 @@
+# Override for the DB-busy E2E tests (npm run test:busy).
+#
+# Chain it AFTER the E2E override; it only shrinks the database pools of the
+# two app services, so a table lock produces 429s within ~1s instead of the
+# ~30s the default pool_timeout would take (see the db-busy specs). The lock
+# tests run serially (workers: 1) against an otherwise idle stack, so the tiny
+# pools cannot starve normal traffic. Everything else - fake-llm, disposable
+# databases, gateway, Keycloak - comes from the E2E override.
+#
+# Usage (from the stack/ directory, or via
+# .worktrees/docker-compose-worktrees.sh <tree> --e2e-busy up -d --wait):
+#   podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
+#     -f ../e2e/stack/docker-compose.busy.yml up -d --wait --build \
+#     --force-recreate --renew-anon-volumes --scale pg-admin=0 --scale mcpdoc-server=0
+services:
+  core-service:
+    environment:
+      # Seconds to wait for a pooled connection before failing the operation.
+      - MUCGPT_CORE_DB__POOL_TIMEOUT=0.5
+      # Cancels statements blocked on the lock; the bouncer reports them as 429.
+      - MUCGPT_CORE_DB__STATEMENT_TIMEOUT=1
+      # Conversation persistence (checkpointer) and document store pools.
+      - MUCGPT_CORE_DB__CONVERSATION_POOL__MIN_SIZE=1
+      - MUCGPT_CORE_DB__CONVERSATION_POOL__MAX_SIZE=1
+      - MUCGPT_CORE_DB__DOCUMENT_POOL__MIN_SIZE=1
+      - MUCGPT_CORE_DB__DOCUMENT_POOL__MAX_SIZE=1
+      # Chats/canvas engine and document catalog engine.
+      - MUCGPT_CORE_DB__CHATS_ENGINE__POOL_SIZE=1
+      - MUCGPT_CORE_DB__CHATS_ENGINE__MAX_OVERFLOW=1
+      - MUCGPT_CORE_DB__CATALOG_ENGINE__POOL_SIZE=1
+      - MUCGPT_CORE_DB__CATALOG_ENGINE__MAX_OVERFLOW=0
+
+  assistant-service:
+    environment:
+      # Single SQLAlchemy pool for all assistant-service requests.
+      - MUCGPT_ASSISTANT_DB__POOL_SIZE=1
+      - MUCGPT_ASSISTANT_DB__MAX_OVERFLOW=0
+      - MUCGPT_ASSISTANT_DB__POOL_TIMEOUT=0.5

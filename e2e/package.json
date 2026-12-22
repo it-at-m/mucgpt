@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:busy": "playwright test --config playwright.busy.config.ts",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
     "show-report": "playwright show-report",
@@ -13,6 +14,8 @@
   "devDependencies": {
     "@playwright/test": "^1.58.0",
     "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
     "typescript": "^6.0.3"
   }
 }

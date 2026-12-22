@@ -48,6 +48,37 @@ npm run show-report  # open the HTML report of the last run
 
 Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/`, overridable via `E2E_BASE_URL`). Credentials default to the stack's demo admin and can be overridden with `E2E_USERNAME` / `E2E_PASSWORD`; defaults must stay in sync with `stack/keycloak/migration/04_add-users.yml`.
 
+The main suite ignores `tests/db-busy/` — those specs run through the dedicated busy configuration below.
+
+## DB-busy handling tests
+
+The database-busy behavior (429 + `Retry-After` instead of gateway-rewritten 5xx, busy vs. generic error copy, auto-retry budgets) is covered on two layers, split by what each layer can prove honestly:
+
+**Layer A — frontend busy behavior, network-mocked (`tests/*-busy.spec.ts`, part of `npm test`).** These specs intercept only the browser's API responses in the page (429 responses, aborted requests, held requests) and assert what the UI renders: the busy callout instead of the generic error, the retry button's disabled state during a refetch, the document library's auto-retry count and manual refresh recovery, uploads failing without auto-retry. The "a real backend actually produces 429" link is Layer B's job. The specs are parallel-safe (page-scoped routes, no shared state) and run with the normal suite; mocked `Retry-After` uses a tiny positive value plus a `Math.random` pin so the two auto-retries cost no wall-clock time. Note the frontend only honors `Retry-After` values > 0 — a `0` header silently falls back to the 2s default wait.
+
+**Layer B — the real 429 chain (`tests/db-busy/`, `npm run test:busy`).** These specs hold real `ACCESS EXCLUSIVE` table locks on the stack's PostgreSQL databases (via a `pg` client identified by the `mucgpt-e2e-busy-lock` application name) and assert that genuine pool saturation surfaces through the gateway as 429 with `Retry-After: 5` — for the assistant service, the core document catalog, and conversation deletion. They must run **serially and never alongside the main suite**:
+
+- The locks block every app request touching that table, so a concurrent test of the regular suite would fail spuriously.
+- The busy stack override shrinks the connection pools (`e2e/stack/docker-compose.busy.yml`) so a saturated pool 429s in ~0.5s instead of the ~30s default pool timeout. Those tiny pools must not race normal traffic either.
+
+```bash
+# From the stack/ directory (or via .worktrees/docker-compose-worktrees.sh <tree> --e2e-busy up -d --wait):
+podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
+  -f ../e2e/stack/docker-compose.busy.yml \
+  up -d --wait --build --force-recreate --renew-anon-volumes \
+  --scale pg-admin=0 --scale mcpdoc-server=0
+
+# From e2e/:
+npm run test:busy
+
+# Restore the normal E2E stack afterwards (every up recreates the app services):
+podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
+  up -d --wait --build --force-recreate --renew-anon-volumes \
+  --scale pg-admin=0 --scale mcpdoc-server=0
+```
+
+`playwright.busy.config.ts` runs with `workers: 1` and reuses the same login browser state as the main suite. Locks are released in the fixture teardown; a global teardown sweeps leftover lock sessions on both databases, and each lock connection carries an idle-in-transaction timeout as a last-resort self-heal, so an interrupted run cannot hold a table forever.
+
 ## LLM mocking
 
 The suite runs against the same override that CI will use, and it never calls a real LLM: the compose override mounts an E2E core configuration whose model provider is the `fake-llm` service (`e2e/stack/mock-llm/`), an OpenAI-compatible mock inside the compose network. **Only this outbound LLM endpoint is mocked** — frontend, gateway, core, assistant service, databases and the Keycloak login flow all run for real, and the AG-UI stream the frontend renders is produced by the real core agent. The fake is also usable outside tests: `curl http://localhost:9000/admin/scenarios` lists the registered scenarios.

@@ -14,6 +14,10 @@ const browserNoProxy = [
 
 export default defineConfig({
   testDir: "./tests",
+  // The DB-busy lock specs run in their own serial project
+  // (playwright.busy.config.ts, `npm run test:busy`); a held table lock would
+  // poison parallel tests of the regular suite.
+  testIgnore: "**/db-busy/**",
   fullyParallel: true,
   retries: 0,
   timeout: 60_000,

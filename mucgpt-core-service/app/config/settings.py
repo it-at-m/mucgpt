@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -33,6 +33,7 @@ from guardrails.sensitive_content.models import SensitiveContentCategory
 
 MODEL_INFO_TIMEOUT_SECONDS = 8.0
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+NonNegativeInt = Annotated[int, Field(ge=0)]
 _LEGACY_DOCUMENT_GUARDRAIL_MESSAGE = (
     "documents.guardrails now contains guardrail IDs. Move each guardrail "
     "definition to the top-level guardrails section and reference its ID "
@@ -577,6 +578,41 @@ class RedisConfig(BaseModel):
     password: SecretStr | None = None
 
 
+class ResolvedPool(NamedTuple):
+    """A pool's size knobs with the shared fallbacks filled in."""
+
+    min_size: int
+    max_size: int
+    max_idle: float
+    max_waiting: int
+
+
+class PoolConfig(BaseModel):
+    """Size knobs for one psycopg connection pool.
+
+    ``None`` falls back to the shared ``db.pool_*`` settings so existing
+    deployments that only set the shared keys keep working.
+    """
+
+    # Always-open DB connections the pool keeps alive.
+    min_size: PositiveInt | None = None
+    # Hard cap on open connections; further requests queue, then fail.
+    max_size: PositiveInt | None = None
+    # Seconds after which an unused connection beyond min_size is closed.
+    max_idle: PositiveSeconds | None = None
+    # Requests queued waiting for a connection; 0 means unbounded.
+    max_waiting: NonNegativeInt | None = None
+
+
+class EnginePoolConfig(BaseModel):
+    """Size knobs for one SQLAlchemy engine's connection pool."""
+
+    # Always-open DB connections the pool retains after use.
+    pool_size: PositiveInt = 5
+    # Extra connections opened on demand beyond pool_size, closed after use.
+    max_overflow: NonNegativeInt = 10
+
+
 class DBConfig(BaseModel):
     """PostgreSQL configuration (nested under db key in YAML)."""
 
@@ -585,11 +621,16 @@ class DBConfig(BaseModel):
     name: str = "checkpoints"
     user: str = "admin"
     password: SecretStr = SecretStr("admin")
-    # Per-process psycopg pools (documents and conversation persistence). Every
-    # replica holds its own pools, so the sum across replicas plus unpooled
-    # document-lock sessions must stay below the server's max_connections.
+    # Shared fallbacks for the psycopg pools (conversation persistence and
+    # document store). Every replica holds its own pools, so the sum across
+    # replicas plus unpooled document-lock sessions must stay below the
+    # server's max_connections.
     pool_min_size: PositiveInt = 4
     pool_max_size: PositiveInt = 20
+    # Seconds after which an unused connection beyond min_size is closed.
+    pool_max_idle: PositiveSeconds = 60.0
+    # Requests queued waiting for a pooled connection; 0 means unbounded.
+    pool_max_waiting: NonNegativeInt = 50
     # Seconds to wait for a pooled connection before failing the operation.
     pool_timeout: PositiveSeconds = 30.0
     # Bounds one TCP/TLS connect attempt so a pool worker cannot hang forever.
@@ -598,6 +639,18 @@ class DBConfig(BaseModel):
     # slow query cannot hold a pooled connection. It does not cover transaction
     # finalization: deferred work at COMMIT runs outside the statement limit.
     statement_timeout: PositiveSeconds = 60.0
+    # Per-component overrides of the shared pool fallbacks.
+    conversation_pool: PoolConfig = Field(default_factory=PoolConfig)
+    document_pool: PoolConfig = Field(default_factory=PoolConfig)
+    # The two SQLAlchemy engines are configured separately: chats/canvas serves
+    # every history, title, favorite and canvas request; the catalog serves
+    # only the document library.
+    chats_engine: EnginePoolConfig = Field(
+        default_factory=lambda: EnginePoolConfig(pool_size=5, max_overflow=5)
+    )
+    catalog_engine: EnginePoolConfig = Field(
+        default_factory=lambda: EnginePoolConfig(pool_size=2, max_overflow=2)
+    )
 
     @field_validator("statement_timeout")
     @classmethod
@@ -612,7 +665,32 @@ class DBConfig(BaseModel):
         """Reject a range psycopg_pool would refuse when the pools are created."""
         if self.pool_min_size > self.pool_max_size:
             raise ValueError("db.pool_min_size must not exceed db.pool_max_size")
+        for name in ("conversation_pool", "document_pool"):
+            resolved = self.resolved_pool(getattr(self, name))
+            if resolved.min_size > resolved.max_size:
+                raise ValueError(
+                    f"db.{name}.min_size must not exceed db.{name}.max_size"
+                )
         return self
+
+    def resolved_pool(self, pool: PoolConfig) -> ResolvedPool:
+        """Fill in the per-pool unset knobs from the shared fallbacks."""
+        return ResolvedPool(
+            min_size=(
+                pool.min_size if pool.min_size is not None else self.pool_min_size
+            ),
+            max_size=(
+                pool.max_size if pool.max_size is not None else self.pool_max_size
+            ),
+            max_idle=(
+                pool.max_idle if pool.max_idle is not None else self.pool_max_idle
+            ),
+            max_waiting=(
+                pool.max_waiting
+                if pool.max_waiting is not None
+                else self.pool_max_waiting
+            ),
+        )
 
 
 class SensitiveContentGuardrailConfig(BaseModel):

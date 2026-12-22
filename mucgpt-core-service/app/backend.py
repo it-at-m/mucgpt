@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout, TooManyRequests
+from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 
 from api.exception import (
     ChatDocumentUnavailableError,
@@ -106,6 +108,23 @@ api_app.include_router(chat_migration_router.router, tags=["Chat migration"])
 api_app.add_exception_handler(
     ChatDocumentUnavailableError, chat_document_unavailable_handler
 )
+
+
+@api_app.exception_handler(PoolTimeout)
+@api_app.exception_handler(TooManyRequests)
+@api_app.exception_handler(SQLAlchemyPoolTimeoutError)
+async def database_busy_exception_handler(request: Request, exc: Exception):
+    """Report DB pool saturation as 503 instead of a hanging 500.
+
+    The pools queue requests up to their caps; these errors mean the queue or
+    the checkout wait was exhausted, so the operation never reached PostgreSQL.
+    """
+    logger.warning("Database pool saturated at %s: %s", request.url.path, exc)
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": "5"},
+        content={"detail": "The database is currently busy. Please try again shortly."},
+    )
 
 
 @api_app.exception_handler(AuthError)

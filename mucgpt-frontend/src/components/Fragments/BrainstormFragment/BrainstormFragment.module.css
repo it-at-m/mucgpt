@@ -1,3 +1,14 @@
+.container {
+    width: 100%;
+    font-family: var(--fontFamilyBase);
+}
+
+.actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacingHorizontalXS);
+}
+
 .svgMark {
     min-height: 400px;
     width: 100%;
@@ -23,40 +34,28 @@
     padding: 16px;
 }
 
-/* Enhanced fullscreen support */
-.fullscreen {
-    position: fixed !important;
-    top: 0;
-    left: 0;
-    width: 100vw !important;
-    height: 100vh !important;
-    z-index: 9999;
-    background-color: var(--colorNeutralBackground1);
-    border-radius: 0 !important;
+svg.svgMark {
+    --mm-text: var(--colorNeutralForeground1);
+    --mm-toggle-bg: var(--colorNeutralBackground3);
+    --mm-code-bg: var(--colorNeutralBackground1);
+    --mm-code-text: var(--colorNeutralForeground1);
 }
 
-.fullscreenFragment {
-    position: fixed !important;
-    top: 0;
-    left: 0;
-    width: 100vw !important;
-    height: 100vh !important;
-    z-index: 9998;
-    background-color: var(--colorNeutralBackground1);
+.fullscreen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.fullscreen .svgMark {
+    --mm-toggle-bg: var(--colorNeutralBackground1);
+    --mm-code-bg: var(--colorNeutralBackground3);
+    flex: 1;
+    min-height: 0;
 }
 
 .fullscreenExit {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    background-color: var(--colorNeutralBackground3) !important;
-    border-radius: 50%;
-    width: 40px;
-    height: 40px;
-    font-size: 24px;
-    font-weight: bold;
-    z-index: 10000;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    align-self: flex-end;
 }
 
 .errorMessage {
@@ -97,21 +96,12 @@
 @media (max-width: 780px) {
     .svgMark {
         min-width: 50px;
-        max-width: 300px;
         min-height: 300px;
     }
 
     .answerText {
         font-size: var(--fontSizeBase300);
         padding: 12px;
-    }
-
-    .fullscreenExit {
-        width: 36px;
-        height: 36px;
-        font-size: 20px;
-        top: 12px;
-        right: 12px;
     }
 }
 
@@ -135,9 +125,5 @@
         position: static !important;
         background: white !important;
         color: black !important;
-    }
-
-    .fullscreenExit {
-        display: none;
     }
 }

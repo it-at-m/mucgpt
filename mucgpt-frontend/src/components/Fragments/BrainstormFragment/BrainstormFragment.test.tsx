@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { Markmap } from "@markmap/view";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrainstormFragment } from "./BrainstormFragment";
@@ -63,12 +63,30 @@ describe("BrainstormFragment", () => {
         const destroy = vi.spyOn(Markmap.prototype, "destroy");
         renderFragment("# Wurzel\n## Ast\n- Blatt");
 
-        await userEvent.click(screen.getByRole("button", { name: "components.mindmap.mindmap" }));
+        await userEvent.click(screen.getByRole("button", { name: "components.mindmap.source" }));
         expect(destroy).toHaveBeenCalledOnce();
         expect(document.querySelector("#markmap")).toBeNull();
 
-        await userEvent.click(screen.getByRole("button", { name: "components.mindmap.source" }));
+        await userEvent.click(screen.getByRole("button", { name: "components.mindmap.mindmap" }));
         expect(nodeLabels()).toContain("Blatt");
+    });
+
+    it("shows the mindmap in a fullscreen dialog and keeps folded nodes", async () => {
+        const create = vi.spyOn(Markmap, "create");
+        renderFragment("# Wurzel\n## Ast\n- Blatt");
+        const markmap: Markmap = create.mock.results.at(-1)?.value;
+        act(() => markmap.setFolded(markmap.tree!.children[0].id, true));
+
+        await userEvent.click(screen.getByRole("button", { name: "components.mindmap.fullscreen" }));
+        const dialog = screen.getByRole("dialog", { name: "components.mindmap.mindmap" });
+        expect(document.querySelectorAll("#markmap")).toHaveLength(1);
+        expect(dialog.querySelector("#markmap")).not.toBeNull();
+        expect(nodeLabels()).toEqual(expect.arrayContaining(["Wurzel", "Ast"]));
+        expect(nodeLabels()).not.toContain("Blatt");
+
+        await userEvent.click(screen.getByRole("button", { name: "components.mindmap.exitFullscreen" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(nodeLabels()).not.toContain("Blatt");
     });
 
     it("destroys the mindmap on unmount", () => {

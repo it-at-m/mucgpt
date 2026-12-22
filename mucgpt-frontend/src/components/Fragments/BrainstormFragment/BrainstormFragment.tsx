@@ -1,26 +1,34 @@
-import { walkTree } from "@markmap/core";
+import { MarkmapNode, walkTree } from "@markmap/core";
 import { parse } from "@markmap/parse";
 import { Markmap } from "@markmap/view";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useEffect } from "react";
 import styles from "./BrainstormFragment.module.css";
 import { useTranslation } from "react-i18next";
-import { Button, Tooltip, MessageBar } from "@fluentui/react-components";
-import { ArrowDownload24Regular, ContentView24Regular, ScaleFill24Regular, ArrowExpand24Regular } from "@fluentui/react-icons";
+import { Button, Dialog, DialogSurface, Tooltip, MessageBar, makeStyles, useRestoreFocusTarget } from "@fluentui/react-components";
+import { ArrowDownload20Regular, ContentView20Regular, ScaleFill20Regular, ArrowExpand20Regular, Dismiss24Regular } from "@fluentui/react-icons";
 import { AppThemeContext } from "../../../ui/theme/AppThemeContext";
 import { stripMarkdownLinks } from "../../MarkdownRenderer/markdownLinkPolicy";
 import { toFreeplaneXml } from "./freeplaneExport";
 import { keepListNumbers } from "./markmapListNumbers";
 import { neutralizeImagesAndLinks } from "./markmapNeutralizer";
-import { BaseFragment } from "../BaseFragment/BaseFragment";
 import { BaseFragmentProps } from "../types";
 
 // Constants
 const DEBOUNCE_DELAY = 500; // Increased for better performance
 const MARKMAP_FIT_PADDING = 20; // Increased for better spacing
-const RESCALE_DELAY = 100; // Slightly increased for smoother transitions
 const DOWNLOAD_FILENAME = "Idee.mm";
 const MIME_TYPE_FREEMIND = "application/x-freemind;charset=utf-8";
 const MIN_CONTENT_LENGTH = 10;
+
+const useDialogStyles = makeStyles({
+    surface: {
+        width: "100vw",
+        maxWidth: "100vw",
+        height: "100dvh",
+        maxHeight: "100dvh",
+        borderRadius: 0
+    }
+});
 
 interface Props extends BaseFragmentProps {
     markdown?: string;
@@ -31,8 +39,11 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
     // Use markdown prop if provided, otherwise use content
     const markdownContent = markdown || content;
     const { t } = useTranslation();
-    const svgEl = useRef<SVGSVGElement>(null);
+    const dialogStyles = useDialogStyles();
+    const restoreFocusTarget = useRestoreFocusTarget();
+    const [svgElement, setSvgElement] = useState<SVGSVGElement | null>(null);
     const markmapInstance = useRef<Markmap | null>(null);
+    const lastFolds = useRef<{ root: MarkmapNode; ids: ReadonlySet<string> } | null>(null);
     const [isSourceView, setIsSourceView] = useState(false);
     const [debouncedMarkdown, setDebouncedMarkdown] = useState(markdownContent);
     const [error, setError] = useState<string | null>(null);
@@ -74,10 +85,10 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
     }, [debouncedMarkdown, t]);
 
     useLayoutEffect(() => {
-        if (isSourceView || !svgEl.current || !mindmapRoot) return;
+        if (!svgElement || !mindmapRoot) return;
 
         try {
-            const markmap = Markmap.create(svgEl.current, mindmapRoot, {
+            const markmap = Markmap.create(svgElement, mindmapRoot, {
                 wrapWidth: 300,
                 foldLevel: 3,
                 siblingGap: 10,
@@ -86,6 +97,8 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
                 colorScheme: isLight ? "light" : "dark"
             });
             markmap.on("fold", () => markmap.fit());
+            // Entering fullscreen mounts a new SVG: keep what the user folded.
+            if (lastFolds.current?.root === mindmapRoot) markmap.setFoldedIds(lastFolds.current.ids, { animate: false });
             markmapInstance.current = markmap;
         } catch (err) {
             setError(t("components.mindmap.errors.transformationError"));
@@ -93,10 +106,13 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
         }
 
         return () => {
-            markmapInstance.current?.destroy();
+            const markmap = markmapInstance.current;
+            if (!markmap) return;
+            lastFolds.current = { root: mindmapRoot, ids: markmap.foldedIds };
+            markmap.destroy();
             markmapInstance.current = null;
         };
-    }, [mindmapRoot, isSourceView, isLight, t]);
+    }, [svgElement, mindmapRoot, isLight, t]);
 
     // toggle source view
     const toggleSourceView = useCallback(() => {
@@ -106,15 +122,6 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
     const rescale = useCallback(() => {
         markmapInstance.current?.fit();
     }, []);
-
-    // Toggle fullscreen mode
-    const toggleFullscreen = useCallback(() => {
-        setIsFullscreen(!isFullscreen);
-        // Rescale after fullscreen change
-        setTimeout(() => {
-            rescale();
-        }, RESCALE_DELAY);
-    }, [isFullscreen, rescale]);
 
     // download mindmap
     const download = useCallback(() => {
@@ -144,37 +151,26 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
             <Tooltip content={isSourceView ? t("components.mindmap.mindmap") : t("components.mindmap.source")} relationship="description" positioning="above">
                 <Button
                     appearance="subtle"
-                    aria-label={isSourceView ? t("components.mindmap.source") : t("components.mindmap.mindmap")}
-                    icon={<ContentView24Regular />}
+                    aria-label={isSourceView ? t("components.mindmap.mindmap") : t("components.mindmap.source")}
+                    icon={<ContentView20Regular />}
                     onClick={() => toggleSourceView()}
-                    size="large"
                 />
             </Tooltip>
 
             {!isSourceView && (
                 <Tooltip content={t("components.mindmap.reset")} relationship="description" positioning="above">
-                    <Button
-                        appearance="subtle"
-                        aria-label={t("components.mindmap.reset")}
-                        icon={<ScaleFill24Regular />}
-                        onClick={() => rescale()}
-                        size="large"
-                    />
+                    <Button appearance="subtle" aria-label={t("components.mindmap.reset")} icon={<ScaleFill20Regular />} onClick={() => rescale()} />
                 </Tooltip>
             )}
 
             {!isSourceView && (
-                <Tooltip
-                    content={isFullscreen ? t("components.mindmap.exitFullscreen") : t("components.mindmap.fullscreen")}
-                    relationship="description"
-                    positioning="above"
-                >
+                <Tooltip content={t("components.mindmap.fullscreen")} relationship="description" positioning="above">
                     <Button
                         appearance="subtle"
-                        aria-label={isFullscreen ? t("components.mindmap.exitFullscreen") : t("components.mindmap.fullscreen")}
-                        icon={<ArrowExpand24Regular />}
-                        onClick={() => toggleFullscreen()}
-                        size="large"
+                        aria-label={t("components.mindmap.fullscreen")}
+                        icon={<ArrowExpand20Regular />}
+                        onClick={() => setIsFullscreen(true)}
+                        {...restoreFocusTarget}
                     />
                 </Tooltip>
             )}
@@ -184,15 +180,16 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
                     <Button
                         appearance="subtle"
                         aria-label={t("components.mindmap.download")}
-                        icon={<ArrowDownload24Regular />}
+                        icon={<ArrowDownload20Regular />}
                         onClick={() => download()}
-                        size="large"
                         disabled={!mindmapRoot}
                     />
                 </Tooltip>
             )}
         </>
     );
+
+    const mindmap = <svg id="markmap" className={styles.svgMark} ref={setSvgElement} role="img" aria-label={t("components.mindmap.mindmap")} />;
 
     // Fragment content based on view mode with loading and error states
     const fragmentContent = (
@@ -204,19 +201,7 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
             )}
 
             {!isSourceView ? (
-                <div className={`${styles.svgContainer} ${isFullscreen ? styles.fullscreen : ""}`}>
-                    <svg id="markmap" className={styles.svgMark} ref={svgEl} role="img" aria-label={t("components.mindmap.mindmap")} />
-                    {isFullscreen && (
-                        <Button
-                            appearance="subtle"
-                            className={styles.fullscreenExit}
-                            onClick={toggleFullscreen}
-                            aria-label={t("components.mindmap.exitFullscreen")}
-                        >
-                            ×
-                        </Button>
-                    )}
-                </div>
+                <div className={styles.svgContainer}>{isFullscreen ? <div className={styles.svgMark} /> : mindmap}</div>
             ) : (
                 <div className={`${styles.answerText} ${showLineNumbers ? styles.withLineNumbers : ""}`}>
                     {showLineNumbers ? (
@@ -237,13 +222,24 @@ export const BrainstormFragment = ({ content, markdown, showLineNumbers = true }
     );
 
     return (
-        <BaseFragment
-            title="Brainstorming"
-            content={debouncedMarkdown}
-            actions={fragmentActions}
-            className={isFullscreen ? styles.fullscreenFragment : undefined}
-        >
+        <div className={styles.container}>
+            <div className={styles.actions}>{fragmentActions}</div>
             {fragmentContent}
-        </BaseFragment>
+            <Dialog open={isFullscreen} onOpenChange={(_event, data) => setIsFullscreen(data.open)} surfaceMotion={null}>
+                <DialogSurface className={dialogStyles.surface} aria-label={t("components.mindmap.mindmap")}>
+                    <div className={styles.fullscreen}>
+                        <Button
+                            appearance="subtle"
+                            className={styles.fullscreenExit}
+                            icon={<Dismiss24Regular />}
+                            aria-label={t("components.mindmap.exitFullscreen")}
+                            onClick={() => setIsFullscreen(false)}
+                            size="large"
+                        />
+                        {mindmap}
+                    </div>
+                </DialogSurface>
+            </Dialog>
+        </div>
     );
 };

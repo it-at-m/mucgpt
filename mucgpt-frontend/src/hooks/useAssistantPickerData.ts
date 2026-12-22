@@ -277,8 +277,7 @@ export const useAssistantPickerData = ({ includeOrphans = false }: Options = {})
             } catch (error) {
                 console.error("Failed to load assistants", error);
                 if (mounted) {
-                    // Bursts of logins can exhaust the assistant service's DB pool (429/503);
-                    // the UI then explains that instead of a generic failure.
+                    // Busy backends (429/503) get their own explanation instead of a generic failure.
                     const busy = error instanceof ApiError && (error.status === 429 || error.status === 503);
                     setData({ ...EMPTY_DATA, status: "error", busy });
                 }

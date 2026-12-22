@@ -95,6 +95,7 @@ const Discovery = () => {
     const {
         isLoading,
         loadError,
+        loadBusy,
         searchText,
         setSearchText,
         communitySortMethod,
@@ -631,7 +632,7 @@ const Discovery = () => {
                         {loadError ? (
                             <Callout
                                 intent="error"
-                                title={t("common.errors.assistants_busy")}
+                                title={loadBusy ? t("common.errors.assistants_busy") : t("chat_header.load_error")}
                                 primaryAction={
                                     <Button appearance="secondary" onClick={() => setReloadNonce(n => n + 1)}>
                                         {t("components.answererror.retry")}

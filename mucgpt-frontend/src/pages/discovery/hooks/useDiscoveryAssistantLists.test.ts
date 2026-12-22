@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/fetch-utils";
 import type { Assistant, AssistantResponse, CommunityAssistant, CommunityAssistantSnapshot } from "../../../api/models";
 import type { AssistantCardData } from "../../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
 import type { AssistantStorageService } from "../../../service/assistantstorage";
@@ -233,10 +234,23 @@ describe("useDiscoveryAssistantLists initial load", () => {
         const { result, rerender } = setup();
         await waitFor(() => expect(result.current.loadError).toBeInstanceOf(Error));
 
+        expect(result.current.loadBusy).toBe(false);
+
         vi.mocked(getAllCommunityAssistantsApi).mockResolvedValue([]);
         rerender({ reloadNonce: 1 });
         await waitFor(() => expect(result.current.loadError).toBeNull());
         expect(errorSpy).toHaveBeenCalledTimes(1);
+        errorSpy.mockRestore();
+    });
+
+    it("marks a load failure as busy when the backend answered 429", async () => {
+        vi.mocked(getAllCommunityAssistantsApi).mockRejectedValue(new ApiError("busy", 429));
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result } = setup();
+        await waitFor(() => expect(result.current.loadError).toBeInstanceOf(ApiError));
+
+        expect(result.current.loadBusy).toBe(true);
         errorSpy.mockRestore();
     });
 });

@@ -3,6 +3,7 @@ import { initReactI18next } from "react-i18next";
 import { tutorialsTranslations } from "./i18n.tutorials";
 import { documentLibraryTranslations } from "./i18n.documents";
 import { mcpToolsTranslations } from "./i18n.mcp-tools";
+import { greetingTranslations } from "./i18n.greetings";
 
 i18n
     // pass the i18n instance to react-i18next.
@@ -28,6 +29,7 @@ i18n
                         allow_session: "Für diese URL nicht mehr fragen (diese Sitzung)"
                     },
                     document_library: documentLibraryTranslations.DE,
+                    greetings: greetingTranslations.DE,
                     header: {
                         nutzungsbedingungen: "Nutzungsbedingungen",
                         create_assistant: "Assistent erstellen",
@@ -185,11 +187,7 @@ i18n
                         all_assistants: "Alle Assistenten",
                         recommended_badge: "Empfohlen"
                     },
-                    home: {
-                        chat_header: "Hallo {{user}}, was hast du heute vor?"
-                    },
                     chat: {
-                        header: "Stelle eine Frage oder probiere ein Beispiel",
                         prompt: "Stelle eine Frage oder lade ein Dokument hoch",
                         prompt_no_upload: "Stelle eine Frage",
                         answer_loading: "Erstelle Antwort",
@@ -401,6 +399,8 @@ i18n
                             configuration_error: "Konfigurationsfehler",
                             unauthorized_title: "Zugriff verweigert",
                             unauthorized_message: "Hallo {{name}}, Sie haben keine Berechtigung, auf diese Anwendung zuzugreifen.",
+                            assistants_busy:
+                                "Assistenten sind derzeit aufgrund hoher Anfragezahlen nicht verfügbar. Bitte versuchen Sie es in einigen Minuten erneut.",
                             unauthorized_link_text: "Zugriff beantragen ",
                             provider: {
                                 details: "Details anzeigen",
@@ -1113,6 +1113,7 @@ i18n
                         allow_session: "Don't ask again for this URL (this session)"
                     },
                     document_library: documentLibraryTranslations.EN,
+                    greetings: greetingTranslations.EN,
                     header: {
                         nutzungsbedingungen: "Terms of use",
                         create_assistant: "Create assistant",
@@ -1270,11 +1271,7 @@ i18n
                         all_assistants: "All assistants",
                         recommended_badge: "Recommended"
                     },
-                    home: {
-                        chat_header: "Hello {{user}}, what are you planning today?"
-                    },
                     chat: {
-                        header: "Ask a question or try an example",
                         prompt: "Ask a question or upload a document",
                         prompt_no_upload: "Ask a question",
                         answer_loading: "Generating answer",
@@ -1483,6 +1480,7 @@ i18n
                             configuration_error: "Configuration error",
                             unauthorized_title: "Access Denied",
                             unauthorized_message: "Hello {{name}}, you do not have permission to access this application.",
+                            assistants_busy: "Assistants are currently not available due to high amount of requests, please try again in a few minutes.",
                             unauthorized_link_text: "Get permission",
                             provider: {
                                 details: "Show details",
@@ -2181,6 +2179,7 @@ i18n
                         allow_session: "Für die URL nimmer nagfrong (dere Sitzung)"
                     },
                     document_library: documentLibraryTranslations.BA,
+                    greetings: greetingTranslations.BA,
                     header: {
                         nutzungsbedingungen: "Gebrauchsvorschriftn",
                         create_assistant: "Assistenten erstoin",
@@ -2308,11 +2307,7 @@ i18n
                         all_assistants: "Olle Assistentn",
                         recommended_badge: "Empfohlen"
                     },
-                    home: {
-                        chat_header: "Griaß di {{user}}, wos host heid vor?"
-                    },
                     chat: {
-                        header: "Stelle a Froog oda probier a Beispui",
                         prompt: "Stell a Froog oder lad a Dokument hoch",
                         prompt_no_upload: "Stell a Froog",
                         answer_loading: "I bearbeit grad de Frog",
@@ -2419,6 +2414,7 @@ i18n
                             configuration_error: "Konfigurationsfehler",
                             unauthorized_title: "Zugriff verweigert",
                             unauthorized_message: "Servus {{name}}, du host koa Berechtigung, dass du auf desah Applikation zugreifen kannst.",
+                            assistants_busy: "Assistenten san derzeit wenga hoicha Ofrong ned verfingbar. Bitte versuachs in a boar Minutn wieda.",
                             unauthorized_link_text: "Berechtigung holn",
                             provider: {
                                 details: "Details zoagn",
@@ -3217,6 +3213,7 @@ i18n
                         allow_session: "Ne plus demander pour cette URL (cette session)"
                     },
                     document_library: documentLibraryTranslations.FR,
+                    greetings: greetingTranslations.FR,
                     header: {
                         nutzungsbedingungen: "Conditions d'utilisation",
                         create_assistant: "Créer un assistant",
@@ -3344,11 +3341,7 @@ i18n
                         all_assistants: "Tous les assistants",
                         recommended_badge: "Recommandé"
                     },
-                    home: {
-                        chat_header: "Bonjour {{user}}, qu'est-ce que vous prévoyez aujourd'hui ?"
-                    },
                     chat: {
-                        header: "Posez une question ou essayez un exemple",
                         prompt: "Posez une question ou téléchargez un document",
                         prompt_no_upload: "Posez une question",
                         answer_loading: "Créer une réponse",
@@ -3560,6 +3553,8 @@ i18n
                             configuration_error: "Erreur de configuration",
                             unauthorized_title: "Accès refusé",
                             unauthorized_message: "Bonjour {{name}}, vous n'avez pas la permission d'accéder à cette application.",
+                            assistants_busy:
+                                "Les assistants ne sont actuellement pas disponibles en raison d'un nombre élevé de requêtes. Veuillez réessayer dans quelques minutes.",
                             unauthorized_link_text: "Obtenir la permission",
                             provider: {
                                 details: "Afficher les détails",
@@ -4258,6 +4253,7 @@ i18n
                         allow_session: "Більше не питати для цього URL (у цій сесії)"
                     },
                     document_library: documentLibraryTranslations.UK,
+                    greetings: greetingTranslations.UK,
                     header: {
                         go_to_tutorials_aria: "Перейти до навчальних матеріалів та інструкцій",
                         go_to_tutorials: "Навчальні матеріали",
@@ -4387,11 +4383,7 @@ i18n
                         all_assistants: "Усі асистенти",
                         recommended_badge: "Рекомендовано"
                     },
-                    home: {
-                        chat_header: "Привіт {{user}}, що ти плануєш сьогодні?"
-                    },
                     chat: {
-                        header: "Задайте питання або спробуйте приклад",
                         prompt: "Задайте питання або завантажте документ",
                         prompt_no_upload: "Задайте питання",
                         answer_loading: "Створення відповіді",
@@ -4609,6 +4601,7 @@ i18n
                             configuration_error: "Помилка конфігурації",
                             unauthorized_title: "Доступ заборонено",
                             unauthorized_message: "Привіт, {{name}}, у вас немає дозволу на доступ до цього додатку.",
+                            assistants_busy: "Асистенти наразі недоступні через велику кількість запитів. Будь ласка, спробуйте за кілька хвилин.",
                             unauthorized_link_text: "Отримати дозвіл",
                             provider: {
                                 details: "Показати деталі",

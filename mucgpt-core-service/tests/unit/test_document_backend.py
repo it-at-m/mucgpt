@@ -291,6 +291,24 @@ async def test_grep_searches_complete_text_and_preserves_limits(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("asynchronous", [False, True])
+async def test_grep_can_ignore_case(store, asynchronous):
+    store.put(NAMESPACE, SELECTED_PATH, create_file_data("Needle in mixed case"))
+    backend = DocumentBackend(
+        store=store, namespace=lambda _: NAMESPACE, allowed_paths=[SELECTED_PATH]
+    )
+    result = (
+        await backend.agrep("needle", ignore_case=True)
+        if asynchronous
+        else backend.grep("needle", ignore_case=True)
+    )
+    assert result.error is None
+    assert result.matches == [
+        {"path": SELECTED_PATH, "line": 1, "text": "Needle in mixed case"}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize("body", [None, {"content": 123}])
 async def test_grep_propagates_missing_or_invalid_body(store, asynchronous, body):
     if body is None:

@@ -14,7 +14,15 @@ from typing import Any, Final
 import openai
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout, TooManyRequests
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
+
+from core.document_errors import (
+    DocumentOperationTimeoutError,
+    is_statement_timeout,
+)
 
 # Stable error codes. Part of the API contract with the frontend —
 # do not rename a code; extend the i18n mapping instead.
@@ -75,6 +83,52 @@ async def chat_document_unavailable_handler(
             "detail": str(exc),
             "status_code": 404,
         },
+    )
+
+
+# --- Database contention -------------------------------------------------
+#
+# RefArch-family gateways rewrite every backend 5xx response to a generic
+# 400/500, so busy signals must be reported as 4xx to reach clients.
+
+
+def is_database_busy(exc: BaseException) -> bool:
+    """True for database-contention signals the app reports as 429.
+
+    Keep the classification in one place: the exception handler returns the
+    retry response only for these, everything else re-raises to a plain 500.
+    """
+    if isinstance(
+        exc,
+        PoolTimeout
+        | TooManyRequests
+        | SQLAlchemyPoolTimeoutError
+        | DocumentOperationTimeoutError,
+    ):
+        return True
+    return isinstance(exc, DBAPIError) and is_statement_timeout(exc)
+
+
+def reraise_if_database_busy(exc: BaseException) -> None:
+    """Re-raise database-contention errors out of a router's generic handler.
+
+    Routers translate unexpected exceptions into clean 500 responses; busy
+    signals must pass through instead so the app-level handlers can answer
+    429 with Retry-After (a 5xx would be rewritten by RefArch-family
+    gateways and lose the busy semantics).
+    """
+    if is_database_busy(exc):
+        raise exc
+
+
+async def document_operation_timeout_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Report a timed-out document operation as retryable 429."""
+    return JSONResponse(
+        status_code=429,
+        headers={"Retry-After": "5"},
+        content={"detail": str(exc)},
     )
 
 

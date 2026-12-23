@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render, screen } from "@testing-library/react";
 import { HashRouter, useNavigate } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
@@ -60,6 +60,11 @@ beforeEach(() => {
     }));
 });
 
+afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+});
+
 it("keeps the unsent question when an opened chat is reloaded", async () => {
     sessionStorage.setItem(DRAFT_KEY, "Halb geschriebene Frage");
 
@@ -80,4 +85,19 @@ it("discards the unsent question when switching to another chat", async () => {
     expect(await screen.findByText(answerOf("c2"))).toBeInTheDocument();
     expect(questionInput()).toHaveValue("");
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+});
+
+it.each([
+    ["an empty chat", "/chat", "greetings.morning.nameless.0"],
+    ["an opened chat", "/chat?chatId=c1", answerOf("c1")]
+])("updates the greeting when a new chat is started from %s later that day", async (_name, entry, initialText) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 9, 0) });
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    renderChat(entry);
+    expect(await screen.findByText(initialText)).toBeInTheDocument();
+
+    vi.setSystemTime(new Date(2026, 4, 12, 15, 0));
+    act(() => navigateTo("/chat?new=1"));
+
+    expect(await screen.findByText("greetings.afternoon.nameless.0")).toBeInTheDocument();
 });

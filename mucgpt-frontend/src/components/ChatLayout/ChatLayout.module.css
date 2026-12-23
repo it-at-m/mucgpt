@@ -144,7 +144,7 @@
     align-items: center;
     justify-content: flex-end;
     width: 100%;
-    padding: var(--spacingVerticalXXL) 0 var(--spacingVerticalXL);
+    padding: var(--spacingVerticalXL) 0 var(--spacingVerticalL);
     box-sizing: border-box;
 }
 
@@ -156,24 +156,23 @@
 }
 
 .chatEmptyStateSubtitle {
-    font-size: 1.75rem;
-    font-weight: 600;
+    font-size: var(--fontSizeHero700);
+    font-weight: var(--fontWeightSemibold);
+    line-height: var(--lineHeightHero700);
     margin: 0;
     text-align: center;
+    text-wrap: balance;
     color: var(--colorNeutralForeground1);
-    letter-spacing: -0.3px;
-    line-height: 1.3;
     max-width: var(--chatContentWidth, min(60%, 1000px));
 }
 
 .chatEmptyStateSubtitleMarkdown {
-    font-size: 1.75rem;
-    font-weight: 600;
+    font-size: var(--fontSizeHero700);
+    font-weight: var(--fontWeightSemibold);
+    line-height: var(--lineHeightHero700);
     margin: 0;
     text-align: start;
     color: var(--colorNeutralForeground1);
-    letter-spacing: -0.3px;
-    line-height: 1.3;
     width: 100%;
     max-width: var(--chatContentWidth, min(60%, 1000px));
 }
@@ -201,10 +200,13 @@
         font-size: 3rem;
         margin-bottom: 0;
     }
+}
 
+@media (max-height: 780px), (max-width: 600px) {
     .chatEmptyStateSubtitle,
     .chatEmptyStateSubtitleMarkdown {
-        font-size: 1.25rem;
+        font-size: var(--fontSizeBase500);
+        line-height: var(--lineHeightBase500);
     }
 }
 

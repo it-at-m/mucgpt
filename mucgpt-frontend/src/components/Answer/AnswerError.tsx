@@ -34,6 +34,12 @@ export const AnswerError = ({ error, onRetry, retryUnavailableReason }: Props) =
 
     useEffect(() => clearCopyResetTimer, []);
 
+    const closeDetails = () => {
+        clearCopyResetTimer();
+        setCopyStatus("idle");
+        setDetailsOpen(false);
+    };
+
     /** Copies the technical details and tracks success/failure for user feedback. */
     const copyDetails = async () => {
         clearCopyResetTimer();
@@ -77,8 +83,7 @@ export const AnswerError = ({ error, onRetry, retryUnavailableReason }: Props) =
                     onOpenChange={(_, data) => {
                         setDetailsOpen(data.open);
                         if (!data.open) {
-                            clearCopyResetTimer();
-                            setCopyStatus("idle");
+                            closeDetails();
                         }
                     }}
                 >
@@ -96,7 +101,7 @@ export const AnswerError = ({ error, onRetry, retryUnavailableReason }: Props) =
                                           ? t("common.errors.provider.details_copy_failed")
                                           : t("common.errors.provider.copy_details")}
                                 </Button>
-                                <Button appearance="secondary" onClick={() => setDetailsOpen(false)}>
+                                <Button appearance="secondary" onClick={closeDetails}>
                                     {t("common.errors.provider.close_details")}
                                 </Button>
                             </DialogActions>

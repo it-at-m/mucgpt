@@ -31,9 +31,9 @@ async def test_checkpoint_pool_checks_connections_before_checkout(monkeypatch):
 
     pool_constructor.assert_called_once_with(
         conninfo="",
-        min_size=settings.db.pool_min_size,
-        max_size=settings.db.pool_max_size,
-        timeout=settings.db.pool_timeout,
+        **persistence.psycopg_pool_kwargs(
+            settings, settings.db.resolved_pool(settings.db.conversation_pool)
+        ),
         open=False,
         check=persistence.AsyncConnectionPool.check_connection,
         kwargs=persistence._create_connection_args(settings, "mucgpt-conversations"),
@@ -41,7 +41,12 @@ async def test_checkpoint_pool_checks_connections_before_checkout(monkeypatch):
     pool.open.assert_awaited_once()
     # The engine and the checkpointer pool are distinct resources, so each gets
     # its own label in pg_stat_activity.
-    create_engine.assert_called_once_with(settings, application_name="mucgpt-chats")
+    create_engine.assert_called_once_with(
+        settings,
+        application_name="mucgpt-chats",
+        pool_size=settings.db.chats_engine.pool_size,
+        max_overflow=settings.db.chats_engine.max_overflow,
+    )
     assert persistence.PersistanceHelpers.get_checkpointer() is checkpointer
 
     await persistence.PersistanceHelpers.close()

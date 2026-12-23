@@ -27,7 +27,8 @@ import {
     Checkmark12Regular,
     Checkmark20Regular,
     CheckmarkCircle16Regular,
-    CheckmarkCircle20Regular
+    CheckmarkCircle20Regular,
+    Dismiss20Regular
 } from "@fluentui/react-icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -921,6 +922,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
      */
     const submitAndConfirm = async () => {
         if (!active || !canConfirm) return;
+        if (conflictedDraft !== undefined) {
+            setRevisionConflict(false);
+            setError(true);
+            setErrorMessageKey("document_library.review_stash_unresolved_error");
+            return;
+        }
         const task = active;
         setPopover(null);
         setError(false);
@@ -1079,10 +1086,26 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         setEditorVersion(value => value + 1);
         setTextDraft(conflictedDraft);
         setActiveOccurrenceIndices(new Set());
+        // Decisions made against the refreshed snapshot do not map onto the stashed text;
+        // the stash already carries pre-reload redactions as baked markers.
+        setDecisions({});
+        syncHistoryStacks([], []);
         setConflictedDraft(undefined);
         setError(false);
         setErrorMessageKey(undefined);
         setRevisionConflict(false);
+    };
+
+    const discardConflictedDraft = () => {
+        setConflictedDraft(undefined);
+        setError(false);
+        setErrorMessageKey(undefined);
+        setRevisionConflict(false);
+    };
+
+    const composedDraftText = () => {
+        const changes = editorRef.current?.getFindingRedactionChanges(decisions) ?? [];
+        return changes.length > 0 ? applyReviewTextChanges(textDraft, changes) : textDraft;
     };
 
     const deferReview = () => {
@@ -1095,6 +1118,45 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             setUnsavedDeferConfirmOpen(true);
         } else {
             deferReview();
+        }
+    };
+
+    const saveDraftAndDefer = async () => {
+        if (!active) return;
+        if (conflictedDraft !== undefined && (dirty || hasUnsubmittedDecisions)) {
+            setUnsavedDeferConfirmOpen(false);
+            setRevisionConflict(false);
+            setError(true);
+            setErrorMessageKey("document_library.review_stash_unresolved_error");
+            return;
+        }
+        const task = active;
+        setPopover(null);
+        setError(false);
+        setErrorMessageKey(undefined);
+        setRevisionConflict(false);
+        setDocumentBusy(false);
+        setNewFindingsNotice(false);
+
+        const composedText = composedDraftText();
+        // A stashed conflict draft is the only unsaved work while textDraft matches the server text.
+        const draftText = conflictedDraft !== undefined && !dirty ? conflictedDraft : composedText;
+
+        setBusy(true);
+        try {
+            if (draftText !== task.snapshot.text) {
+                await saveDocumentReviewTextApi(task.snapshot.id, task.snapshot.revision, draftText);
+                if (queue.current[0]?.resolve !== task.resolve) return;
+            }
+            finish({ id: task.snapshot.id, filename: task.snapshot.filename, status: "pending_review" });
+        } catch (err) {
+            if (queue.current[0]?.resolve === task.resolve) {
+                setError(true);
+                setErrorMessageKey("document_library.review_save_draft_error");
+                setRevisionConflict(err instanceof ApiError && err.status === 409 && err.message.startsWith("The document changed"));
+            }
+        } finally {
+            if (queue.current[0]?.resolve === task.resolve) setBusy(false);
         }
     };
 
@@ -1212,6 +1274,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 <div className={styles.alertStrip} data-testid="document-review-status">
                     <MessageBar intent="warning" layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
                         <MessageBarBody>{t("document_library.review_revision_conflict_notice")}</MessageBarBody>
+                        {error && <MessageBarBody>{t(errorMessageKey ?? "document_library.review_error")}</MessageBarBody>}
                         <MessageBarActions>
                             <Button
                                 size="small"
@@ -1219,7 +1282,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                 icon={<ArrowSync20Regular />}
                                 disabled={busy}
                                 onClick={() => {
-                                    setConflictedDraft(textDraft);
+                                    if (conflictedDraft !== undefined && (dirty || hasUnsubmittedDecisions)) {
+                                        setError(true);
+                                        setErrorMessageKey("document_library.review_stash_unresolved_error");
+                                        return;
+                                    }
+                                    setConflictedDraft(conflictedDraft ?? composedDraftText());
                                     void reload();
                                 }}
                             >
@@ -1233,11 +1301,17 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
         if (conflictedDraft !== undefined) {
             return (
                 <div className={styles.alertStrip} data-testid="document-review-status">
-                    <MessageBar intent="info" layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
-                        <MessageBarBody>{t("document_library.review_conflict_draft_notice")}</MessageBarBody>
+                    <MessageBar intent={error ? "error" : "info"} layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
+                        <MessageBarBody>
+                            <div>{t("document_library.review_conflict_draft_notice")}</div>
+                            {error && <div>{t(errorMessageKey ?? "document_library.review_error")}</div>}
+                        </MessageBarBody>
                         <MessageBarActions>
                             <Button size="small" appearance="secondary" icon={<ArrowRedo20Regular />} disabled={busy} onClick={reapplyConflictedDraft}>
                                 {t("document_library.review_reapply_edits")}
+                            </Button>
+                            <Button size="small" appearance="secondary" icon={<Dismiss20Regular />} disabled={busy} onClick={discardConflictedDraft}>
+                                {t("document_library.review_discard_stash")}
                             </Button>
                         </MessageBarActions>
                     </MessageBar>
@@ -1249,7 +1323,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 <div className={styles.alertStrip} data-testid="document-review-status">
                     <MessageBar intent="error" layout="multiline" role="status" aria-live="polite" className={styles.alertMessageBar}>
                         <MessageBarBody>
-                            {t(dirty ? "document_library.review_dirty_error" : (errorMessageKey ?? "document_library.review_error"))}
+                            {t(errorMessageKey ?? (dirty ? "document_library.review_dirty_error" : "document_library.review_error"))}
                         </MessageBarBody>
                         {!dirty && (
                             <MessageBarActions>
@@ -2061,12 +2135,12 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                 <CloseConfirmationDialog
                                     open={unsavedDeferConfirmOpen}
                                     onOpenChange={setUnsavedDeferConfirmOpen}
-                                    onConfirmClose={deferReview}
-                                    title={t("document_library.review_discard_title")}
-                                    message={t("document_library.review_discard_message")}
+                                    onConfirmClose={() => void saveDraftAndDefer()}
+                                    title={t("document_library.review_defer_title")}
+                                    message={t("document_library.review_defer_message")}
                                     cancelLabel={t("document_library.review_keep_reviewing")}
-                                    confirmLabel={t("document_library.review_discard_confirm")}
-                                    confirmIntent="danger"
+                                    confirmLabel={t("document_library.review_save_draft")}
+                                    secondaryAction={{ label: t("document_library.review_discard_confirm"), onClick: deferReview }}
                                     confirmDisabled={busy}
                                     initialFocus="cancel"
                                 />

@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from collections.abc import AsyncGenerator, Generator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
@@ -759,6 +760,11 @@ def document_classification_issue(
             return reason
         return "unclassified"
     return None
+
+
+# Matches the redaction markers produced by ``_redact_occurrences`` and accepted
+# from user content: the marker, not its origin, decides whether text is redacted.
+REDACTION_MARKER_PATTERN = re.compile(r"\[REDACTED(?:: [A-Z0-9_]+(?:, [A-Z0-9_]+)*)?\]")
 
 
 def _redact_occurrences(
@@ -2120,6 +2126,7 @@ class DocumentReviewService:
                 raise DocumentReviewConflictError(
                     "The document changed. Review the updated text."
                 )
+            finalized_redacted = bool(REDACTION_MARKER_PATTERN.search(snapshot.text))
             text_changed = (
                 state.get("mode") == "manual"
                 and snapshot.text != snapshot.original_text
@@ -2239,7 +2246,7 @@ class DocumentReviewService:
             history.append(
                 {
                     "reviewed_at": now.isoformat(),
-                    "redacted": bool(state.get("redacted", False)),
+                    "redacted": finalized_redacted,
                     "occurrence_count": len(old_sensitive.get("occurrences") or [])
                     if preserve_prior_scan
                     else len(snapshot.occurrences),
@@ -2264,7 +2271,7 @@ class DocumentReviewService:
                         }
                     ),
                     "review_revision": revision,
-                    "redacted": bool(state.get("redacted", False)),
+                    "redacted": finalized_redacted,
                     "edited": bool(state.get("edited", False)),
                     "edited_by": state.get("edited_by"),
                     "edited_at": state.get("edited_at"),

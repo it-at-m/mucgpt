@@ -23,14 +23,12 @@ from tests import container_runtime
 from agent.tools.mcp import McpBearerAuthProvider, McpLoader
 from chat_migration import router as chat_migration_router
 from config.settings import (
-    MCPConfig,
-    MCPSourceConfig,
-    MCPTransport,
     RedisConfig,
     Settings,
 )
 from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
+from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
 
 # Captured at import time, before the session-wide held_run_locks fixture
 # replaces RedisCache.get_redis with a fake.

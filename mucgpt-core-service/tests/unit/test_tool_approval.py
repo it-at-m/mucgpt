@@ -23,9 +23,9 @@ from agent.tools.approval import (
 from agent.tools.mcp import CachedMCPTool, McpLoader
 from agent.tools.spec import LocalTool
 from api.api_models import CanvasState, ToolApprovalResumeEntry
-from config.settings import MCPConfig, MCPSourceConfig, MCPToolOverride
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import ResolvedPrompt
+from mcp_service.config import MCPConfig, MCPSourceConfig, MCPToolOverride
 
 
 def make_source(**kwargs: Any) -> MCPSourceConfig:

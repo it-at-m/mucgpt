@@ -14,7 +14,7 @@ from core.auth import authenticate_user, require_admin
 from core.auth_models import AuthenticationResult
 from core.logtools import getLogger
 from core.persistance_helpers import PersistanceHelpers
-from database.mcp_policy_repo import MCPPolicyRepository
+from mcp_service.policy_repository import MCPPolicyRepository
 
 router = APIRouter(prefix="/v1")
 

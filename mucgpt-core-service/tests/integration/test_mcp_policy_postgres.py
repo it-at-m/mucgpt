@@ -5,8 +5,8 @@ import unittest
 
 from tests.postgres import isolated_postgres_database
 
-from database.mcp_policy_repo import MCPPolicyRepository
 from database.session import create_engine_and_session_factory
+from mcp_service.policy_repository import MCPPolicyRepository
 
 
 @unittest.skipUnless(

@@ -14,17 +14,17 @@ from agent.tools.mcp import (
     McpToolsRefreshUnavailableError,
 )
 from backend import api_app
-from config.settings import (
+from core.auth import authenticate_user
+from core.auth_models import AuthenticationResult
+from core.persistance_helpers import PersistanceHelpers
+from database.database_models import MCPToolPolicy
+from mcp_service.config import (
     MCPConfig,
     MCPSourceConfig,
     MCPToolOverride,
     MCPTransport,
 )
-from core.auth import authenticate_user
-from core.auth_models import AuthenticationResult
-from core.persistance_helpers import PersistanceHelpers
-from database.database_models import MCPToolPolicy
-from database.mcp_policy_repo import MCPPolicyRepository
+from mcp_service.policy_repository import MCPPolicyRepository
 
 headers = {
     "Authorization": "Bearer dummy_access_token",

@@ -2,7 +2,7 @@ from typing import cast
 
 from langchain_core.tools.base import BaseTool
 
-from config.settings import DEFAULT_DATA_CLASSIFICATION, DataClassification
+from config.classification import DEFAULT_DATA_CLASSIFICATION, DataClassification
 
 REQUIRE_APPROVAL_KEY = "require_approval"
 DATA_CLASSIFICATION_KEY = "data_classification"

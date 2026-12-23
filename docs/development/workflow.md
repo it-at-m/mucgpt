@@ -142,6 +142,43 @@ real model endpoint is needed. It does not start the stack itself — bring-up
 command, prerequisites, and the login browser-state mechanism are described in
 the [E2E testing guide](e2e-testing.md).
 
+## Maintaining diagrams
+
+`docs/architecture.excalidraw` is the canonical product architecture overview.
+The English and German roadmaps are `docs/roadmap.en.excalidraw` and
+`docs/roadmap.de.excalidraw`; update the corresponding text on both roadmap
+pages as well. Open sources in Excalidraw or a compatible editor, then
+regenerate the committed PNGs:
+
+```bash
+cd docs
+npm ci
+npx playwright install chromium
+npm run export:diagrams
+npm run check:diagrams
+```
+
+The renderer uses the pinned Excalidraw package and local headless Chromium;
+diagrams are not uploaded, and browser network requests outside localhost are
+blocked. Chromium's installation is a one-time download; on networks with a
+custom certificate authority, configure Node's trusted CA before installing it.
+Both light and dark images are produced from each current source. Inspect them
+after editing, especially if using nonstandard fonts or embedded images.
+
+For another scene, export one PNG without changing the managed manifest:
+
+```bash
+node scripts/export-diagrams.mjs development/architecture/02-agui-streaming.excalidraw output.png
+node scripts/export-diagrams.mjs development/architecture/02-agui-streaming.excalidraw output-dark.png --dark
+```
+
+Embedded images must be stored in the scene's `files` section. An optional
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE` environment variable selects an already
+installed Chromium-compatible browser. `check:diagrams` compares the source and
+PNG hashes with `diagram-exports.json` without starting a browser; commit the
+manifest with the sources and generated images. CI checks those hashes, not
+pixel-for-pixel rendering across operating systems.
+
 ## Analyze a Langfuse trace
 
 The core service includes the diagnostic script `app/scripts/analyze_langfuse_trace.py`

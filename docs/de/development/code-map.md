@@ -82,7 +82,7 @@ implementiert ist.
   zum Erstellen und Anzeigen von Assistenten.
 - `src/components/MarkdownRenderer/`, `Answer/` — gerenderte Antworten mit
   Mermaid, Tabellen, Code, Bildern.
-- `src/components/Transcription/`, `MicrophoneButton/` — Sprache-zu-Text im
+- `src/components/Transcription/`, `MicrophoneButton/` — Diktierfunktion im
   Browser.
 - `src/ui/theme/` — Fluent-Theme und App-Tokens. Für Produktdesignregeln gilt
   `DESIGN.md`; für Frontend-Konventionen `mucgpt-frontend/AGENTS.md`.

@@ -128,14 +128,39 @@ db:
   # Demo value for the local stack only (matches POSTGRES_PASSWORD in docker-compose.yml).
   # For real deployments provide it via MUCGPT_CORE_DB__PASSWORD instead of storing it here.
   password: "admin"
-  # Per-process psycopg pools. Keep the sum across replicas below the server's
+  # Shared fallbacks for the two psycopg pools (conversation persistence and
+  # document store). Keep the sum across replicas below the server's
   # max_connections. See docs/operations/documents.md.
   pool_min_size: 4
   pool_max_size: 20
+  # Seconds after which an unused connection beyond min_size is closed.
+  pool_max_idle: 60.0
+  # Requests queued waiting for a pooled connection; 0 means unbounded.
+  pool_max_waiting: 50
   pool_timeout: 30.0
   connect_timeout: 10.0
   # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
   statement_timeout: 60.0
+  # Per-pool overrides of the shared pool_* fallbacks. Each pool can set
+  # min_size, max_size, max_idle and max_waiting; unset keys fall back.
+  conversation_pool:
+    # Always-open DB connections for chat history persistence.
+    min_size: 4
+    max_size: 8
+  document_pool:
+    # Always-open DB connections for the document library store.
+    min_size: 2
+    max_size: 3
+  # SQLAlchemy engine pools. pool_size connections stay open after use;
+  # max_overflow extra connections are opened on demand and closed after use.
+  chats_engine:
+    # Serves every history, title, favorite and canvas request.
+    pool_size: 5
+    max_overflow: 5
+  catalog_engine:
+    # Serves only the document library catalog.
+    pool_size: 2
+    max_overflow: 2
 
 # Central guardrail definitions. Documents attach a configured guardrail by ID.
 # Sensitive-content findings store categories and counts only, never matched values.

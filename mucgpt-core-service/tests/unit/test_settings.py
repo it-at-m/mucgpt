@@ -416,6 +416,54 @@ documents:
         with pytest.raises(ValidationError, match="pool_min_size"):
             DBConfig(pool_min_size=5, pool_max_size=4)
 
+    def test_db_engine_sections_default_to_the_chat_weighted_sizes(self):
+        db = DBConfig()
+        assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (5, 5)
+        assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (2, 2)
+        assert db.pool_max_idle == 60.0
+        assert db.pool_max_waiting == 50
+
+    def test_db_engine_sections_are_configurable(self):
+        db = DBConfig(
+            chats_engine={"pool_size": 10, "max_overflow": 15},
+            catalog_engine={"pool_size": 3, "max_overflow": 4},
+        )
+        assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (10, 15)
+        assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (3, 4)
+
+    def test_partial_engine_sections_keep_their_component_defaults(self):
+        db = DBConfig(
+            chats_engine={"pool_size": 1},
+            catalog_engine={"max_overflow": 0},
+        )
+        assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (1, 5)
+        assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (2, 0)
+
+    def test_db_pool_sections_fall_back_to_shared_keys(self):
+        db = DBConfig(
+            conversation_pool={"min_size": 4, "max_size": 8},
+            document_pool={"min_size": 2},
+        )
+        conversation = db.resolved_pool(db.conversation_pool)
+        assert (conversation.min_size, conversation.max_size) == (4, 8)
+        # Unset knobs fall back to the shared db.pool_* values.
+        assert (conversation.max_idle, conversation.max_waiting) == (
+            db.pool_max_idle,
+            db.pool_max_waiting,
+        )
+        document = db.resolved_pool(db.document_pool)
+        assert (document.min_size, document.max_size) == (2, db.pool_max_size)
+
+    def test_db_pool_section_size_range_is_rejected_at_load(self):
+        with pytest.raises(ValidationError, match="conversation_pool"):
+            DBConfig(conversation_pool={"min_size": 9, "max_size": 8})
+        with pytest.raises(ValidationError, match="document_pool"):
+            # A per-pool override may not exceed the shared fallback either.
+            DBConfig(
+                document_pool={"min_size": 10},
+                pool_max_size=8,
+            )
+
     @pytest.mark.parametrize(
         "field_name",
         [

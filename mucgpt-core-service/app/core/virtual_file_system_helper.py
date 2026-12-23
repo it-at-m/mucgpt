@@ -24,10 +24,11 @@ from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from api.exception import ChatDocumentUnavailableError
 from config.settings import Settings, get_settings
-from core.document_backend import DocumentBackend
+from core.document_backend import DOCUMENTS_ROUTE, DocumentBackend
 from core.logtools import getLogger
 from core.persistance_helpers import _create_connection_args
 from database.document_lock import document_work_lock
+from database.session import psycopg_pool_kwargs
 
 # These imports are only for type checkers. Deferred annotations avoid needing
 # them at runtime, where importing the document service would create a cycle.
@@ -78,7 +79,6 @@ async def _fenced_store_connection(
             _store_checkout_deadline.reset(token)
 
 
-DOCUMENTS_ROUTE = "/documents/"
 _SAFE_USER_ID = re.compile(r"[A-Za-z0-9\-_.@+:~]+")
 _ENCODED_USER_PREFIX = "utf8:"
 
@@ -466,9 +466,9 @@ class FileStoreManager:
 
         pool = AsyncConnectionPool(
             conninfo="",
-            min_size=settings.db.pool_min_size,
-            max_size=settings.db.pool_max_size,
-            timeout=settings.db.pool_timeout,
+            **psycopg_pool_kwargs(
+                settings, settings.db.resolved_pool(settings.db.document_pool)
+            ),
             open=False,
             check=_check_document_store_connection,
             kwargs=_create_connection_args(settings, "mucgpt-document-store"),

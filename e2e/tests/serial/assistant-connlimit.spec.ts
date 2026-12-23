@@ -1,8 +1,12 @@
+import { type APIResponse } from "@playwright/test";
+
 import {
+  CONNECTION_LIMIT_MARGIN,
   APP_ROLE,
   ASSISTANTS_DB,
   countRoleSessions,
   liftRoleConnections,
+  pinIdleConnections,
   restrictRoleConnections,
   test,
   expect
@@ -10,10 +14,10 @@ import {
 
 // C1: the assistant service's overflow connection attempt hits the role's
 // CONNECTION LIMIT (FATAL 53300, see e2e/stack/serial-initdb/). The pool's
-// geometry is the production default (5 base + 5 overflow, serial stack
-// override): the first five requests drain every idle base connection and
-// hold them on the table lock, so the sixth must open a new connection - and
-// that open is refused by the role limit.
+// geometry is the production default (5 base + 5 overflow, E2E stack
+// override): the test pins every idle pool connection on the table lock
+// (pinIdleConnections re-measures until none are left), so the next request
+// must open a new connection - and that open is refused by the role limit.
 //
 // Today the refusal escapes the service as a 500 and the RefArch gateway
 // rewrites it, losing the busy semantics entirely (no 429, no Retry-After).
@@ -26,28 +30,37 @@ import {
 // limited.
 
 const ASSISTANT_LIST_URL = "/api/assistant?limit=5";
-const ASSISTANT_POOL_BASE = 5;
-const PIN_DELAY_MS = 500;
 
 test.describe("assistant service connection limit", () => {
   test("refused overflow connection loses the busy signal while every other service keeps working", async ({
     page,
     tableLock
   }) => {
-    // Warm the pool so its base connections exist.
+    // Warm the assistant pool and the core pools, so the cross-checks below
+    // never need a new connection while the limit is set.
     expect((await page.request.get(ASSISTANT_LIST_URL)).status()).toBe(200);
+    expect((await page.request.get("/api/backend/v1/documents")).status()).toBe(200);
+    expect((await page.request.get("/api/backend/v1/conversations")).status()).toBe(200);
 
     const lock = await tableLock("assistants");
-    // Drain every idle base connection; requests beyond the idle count open
-    // their own connection (allowed, the limit is not set yet). All end up
-    // pinned on the lock.
-    const pinned = Array.from({ length: ASSISTANT_POOL_BASE }, () => page.request.get(ASSISTANT_LIST_URL));
-    await page.waitForTimeout(PIN_DELAY_MS);
+    const pinned: Promise<APIResponse>[] = [];
+    await pinIdleConnections(
+      ASSISTANTS_DB,
+      { role: APP_ROLE.assistants },
+      () => {
+        // The pinned requests hold their pool connections on the lock for the
+        // rest of the test; the default client timeout would abort them.
+        const request = page.request.get(ASSISTANT_LIST_URL, { timeout: 0 });
+        pinned.push(request);
+        return request;
+      },
+      ms => page.waitForTimeout(ms)
+    );
 
     // Limit = the sessions that must keep working; any new connection of the
     // app role is refused from now on.
     const sessions = await countRoleSessions(ASSISTANTS_DB, APP_ROLE.assistants);
-    await restrictRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants, sessions);
+    await restrictRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants, sessions - CONNECTION_LIMIT_MARGIN);
 
     const overflow = await page.request.get(ASSISTANT_LIST_URL);
     expect(overflow.status()).toBeGreaterThanOrEqual(400);
@@ -62,6 +75,6 @@ test.describe("assistant service connection limit", () => {
     await liftRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants);
     await lock.release();
     const pinnedStatuses = (await Promise.all(pinned)).map(response => response.status());
-    expect(pinnedStatuses).toEqual([200, 200, 200, 200, 200]);
+    expect(pinnedStatuses.every(status => status === 200)).toBe(true);
   });
 });

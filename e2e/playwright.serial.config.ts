@@ -1,12 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Config for the DB-contention lock specs (`npm run test:serial`). They hold ACCESS
-// EXCLUSIVE table locks inside the Compose databases, so they must run
-// serially and never concurrently with the regular suite: a held lock would
-// fail every test touching that table, and the tiny-pool stack override
-// (e2e/stack/docker-compose.serial.yml, brought up via
-// `.worktrees/docker-compose-worktrees.sh <tree> --e2e-serial up -d --wait`)
-// must not race normal traffic either.
+// Config for the DB-contention lock specs (`npm run test:serial`). They hold
+// ACCESS EXCLUSIVE table locks and lowered connection limits inside the
+// Compose databases, so they must run serially and never concurrently with
+// any other test run against the E2E stack: a held lock would fail every test
+// touching that table, and a lowered limit would fail every test whose pool
+// needs a new connection.
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:8083/";
 
 const browserNoProxy = [

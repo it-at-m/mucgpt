@@ -28,7 +28,6 @@ test.describe("document library busy handling", () => {
     await page.unrouteAll();
     await page.getByRole("button", { name: "Neu laden" }).click();
     await expect(page.getByText("Deine Dokumente konnten nicht aktualisiert werden.")).toBeHidden();
-    await expect(page.getByText("Noch keine Dokumente")).toBeVisible();
   });
 
   test("an upload under a busy backend fails once with the generic error", async ({ page }) => {

@@ -6,10 +6,11 @@ import type { Page } from "@playwright/test";
 // (not the router's generic 500, which the gateway would rewrite again) and a
 // delete retried after the busy phase must succeed.
 //
-// erase_conversation runs on the conversation pool, which has no statement
-// timeout: the first delete checks out the pool's only connection and blocks
-// on the chats lock, while the second delete times out on the pool checkout
-// and surfaces as 429. Releasing the lock lets the blocked delete commit with
+// erase_conversation runs on the conversation pool (min 1, max 2): the first
+// delete checks out the pool's only startup connection and blocks on the
+// chats lock, the second opens the single overflow connection and blocks
+// too, and the third waits for a pool checkout until it times out and
+// surfaces as 429. Releasing the lock lets the blocked deletes commit with
 // 204, proving the retry-after-release contract.
 
 const QUESTION = "Wie viele Einwohner hat München?";
@@ -43,19 +44,19 @@ test.describe("conversation deletion database busy", () => {
     const xsrfToken = (await page.context().cookies()).find(cookie => cookie.name === "XSRF-TOKEN")?.value;
 
     const lock = await tableLock("chats");
-    const wave = Array.from({ length: 2 }, () =>
+    const wave = Array.from({ length: 3 }, () =>
       page.request.delete(`/api/backend/v1/conversations/${conversationId}`, {
         headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
       })
     );
-    // The first response arrives within the pool timeout; the other delete
-    // stays blocked on the lock until it is released below.
+    // The first two deletes block on the lock (pool connection + overflow
+    // connection); the third fails the pool checkout within the pool timeout.
     const first = await Promise.any(wave);
     expect(first.status()).toBe(429);
     expect(first.headers()["retry-after"]).toBe("5");
 
     await lock.release();
     const statuses = (await Promise.all(wave)).map(response => response.status()).sort();
-    expect(statuses).toEqual([204, 429]);
+    expect(statuses).toEqual([204, 204, 429]);
   });
 });

@@ -39,14 +39,24 @@ test("authenticate and store browser state", async ({ page }: { page: Page }) =>
   // 6) The first consent of the day opens the 'Was gibt's Neues?' release
   //    notes page; close it via its dismiss button when it appeared.
   const whatsNewHeading = page.getByRole("heading", { name: "Was gibt's Neues?" });
-  // The greeting follows the account's first name, so match it
-  // account-independently.
-  const greeting = page.getByText(/^Hallo /);
-  await expect(whatsNewHeading.or(greeting).first()).toBeVisible();
+  // The greeting is picked from seasonal/time-of-day categories, so match it
+  // structurally: the start page's level-2 headings inside main are the
+  // greeting and the recommended-assistants section, independent of date,
+  // variant and account name.
+  const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
+  // The one-time assistant-switcher hint may open over the start page; it is
+  // dismissed for good here so no test ever sees it (the dismissal persists
+  // in the saved browser state's localStorage).
+  const switcherHint = page.getByRole("dialog", { name: "Neu: Assistent direkt hier wählen" });
+  await expect(whatsNewHeading.or(greeting).or(switcherHint).first()).toBeVisible();
   if (await whatsNewHeading.isVisible()) {
     const closeButton = page.getByRole("button", { name: "Schließen", exact: true });
     await closeButton.click();
     await expect(whatsNewHeading).toBeHidden();
+  }
+  if (await switcherHint.isVisible()) {
+    await switcherHint.getByRole("button", { name: "Verstanden" }).click();
+    await expect(switcherHint).toBeHidden();
   }
 
   // 7) Verify the logged-in MUCGPT start page is shown

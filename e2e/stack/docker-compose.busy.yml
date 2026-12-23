@@ -1,10 +1,13 @@
-# Override for the DB-busy E2E tests (npm run test:busy).
+# Override for the DB-contention E2E tests (npm run test:busy).
 #
-# Chain it AFTER the E2E override; it only shrinks the database pools of the
-# two app services, so a table lock produces 429s within ~1s instead of the
-# ~30s the default pool_timeout would take (see the db-busy specs). The lock
-# tests run serially (workers: 1) against an otherwise idle stack, so the tiny
-# pools cannot starve normal traffic. Everything else - fake-llm, disposable
+# Chain it AFTER the E2E override; it shrinks the database pools of the two
+# app services so contention produces fast 429s instead of the ~30s default
+# pool_timeout, while keeping exactly one overflow connection per pool:
+# the lock-based specs (tests/db-busy) saturate a pool below its cap, and
+# the connection-limit specs need that single overflow attempt to hit a
+# dynamically lowered role CONNECTION LIMIT (FATAL 53300). The specs run
+# serially (workers: 1) against an otherwise idle stack, so the tiny pools
+# cannot starve normal traffic. Everything else - fake-llm, disposable
 # databases, gateway, Keycloak - comes from the E2E override.
 #
 # Usage (from the stack/ directory, or via
@@ -15,24 +18,27 @@
 services:
   core-service:
     environment:
-      # Seconds to wait for a pooled connection before failing the operation.
+      # Seconds to wait for a pooled connection before failing the operation
+      # (psycopg pools and SQLAlchemy engines share this knob).
       - MUCGPT_CORE_DB__POOL_TIMEOUT=0.5
-      # Cancels statements blocked on the lock; the bouncer reports them as 429.
-      - MUCGPT_CORE_DB__STATEMENT_TIMEOUT=1
+      # Must exceed a lock-hold so a statement blocked on the table lock pins
+      # its pool connection for the whole test instead of being canceled.
+      - MUCGPT_CORE_DB__STATEMENT_TIMEOUT=15
       # Conversation persistence (checkpointer) and document store pools.
       - MUCGPT_CORE_DB__CONVERSATION_POOL__MIN_SIZE=1
-      - MUCGPT_CORE_DB__CONVERSATION_POOL__MAX_SIZE=1
+      - MUCGPT_CORE_DB__CONVERSATION_POOL__MAX_SIZE=2
       - MUCGPT_CORE_DB__DOCUMENT_POOL__MIN_SIZE=1
-      - MUCGPT_CORE_DB__DOCUMENT_POOL__MAX_SIZE=1
+      - MUCGPT_CORE_DB__DOCUMENT_POOL__MAX_SIZE=2
       # Chats/canvas engine and document catalog engine.
       - MUCGPT_CORE_DB__CHATS_ENGINE__POOL_SIZE=1
       - MUCGPT_CORE_DB__CHATS_ENGINE__MAX_OVERFLOW=1
       - MUCGPT_CORE_DB__CATALOG_ENGINE__POOL_SIZE=1
-      - MUCGPT_CORE_DB__CATALOG_ENGINE__MAX_OVERFLOW=0
+      - MUCGPT_CORE_DB__CATALOG_ENGINE__MAX_OVERFLOW=1
 
   assistant-service:
     environment:
-      # Single SQLAlchemy pool for all assistant-service requests.
+      # Single SQLAlchemy pool for all assistant-service requests, with one
+      # overflow connection.
       - MUCGPT_ASSISTANT_DB__POOL_SIZE=1
-      - MUCGPT_ASSISTANT_DB__MAX_OVERFLOW=0
+      - MUCGPT_ASSISTANT_DB__MAX_OVERFLOW=1
       - MUCGPT_ASSISTANT_DB__POOL_TIMEOUT=0.5

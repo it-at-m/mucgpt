@@ -71,6 +71,7 @@ dev = [
 constraint-dependencies = [
     "pyasn1>=0.6.5",
     "langgraph-sdk>=0.4.16",
+    "wcmatch>=13.0.0,<14",
 ]
 
 [[tool.uv.index]]

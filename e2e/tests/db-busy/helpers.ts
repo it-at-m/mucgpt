@@ -46,12 +46,21 @@ export const CHECKPOINTS_DB: PostgresTarget = {
   password: process.env.E2E_PG_PASSWORD ?? "admin",
 };
 
-export type LockableTable = "assistants" | "chats" | "documents";
+export type LockableTable = "assistants" | "chats" | "documents" | "store";
 
 const TABLE_TARGET: Record<LockableTable, PostgresTarget> = {
   assistants: ASSISTANTS_DB,
   chats: CHECKPOINTS_DB,
   documents: CHECKPOINTS_DB,
+  store: CHECKPOINTS_DB,
+};
+
+/** The non-superuser role the app service runs as on each table's database (see e2e/stack/busy-initdb/). */
+export const APP_ROLE: Record<LockableTable, string> = {
+  assistants: "assistant_e2e",
+  chats: "core_e2e",
+  documents: "core_e2e",
+  store: "core_e2e",
 };
 
 /** Terminates every leftover lock session in the target database. */
@@ -111,6 +120,48 @@ export class TableLock {
     }
     await terminateLockSessions(this.target).catch(() => {});
   }
+}
+
+/** Sessions of `role` currently open in the target database (helper sessions run as admin, so they never count). */
+export async function countRoleSessions(target: PostgresTarget, role: string): Promise<number> {
+  const counter = new Client({ ...target, application_name: `${LOCK_APPLICATION_NAME}-counter` });
+  try {
+    await counter.connect();
+    const result = await counter.query<{ count: string }>(
+      `SELECT count(*) AS count FROM pg_stat_activity
+       WHERE datname = current_database() AND usename = $1 AND pid <> pg_backend_pid()`,
+      [role]
+    );
+    return Number(result.rows[0]?.count ?? 0);
+  } finally {
+    await counter.end().catch(() => {});
+  }
+}
+
+/**
+ * Lowers `role`'s CONNECTION LIMIT so PostgreSQL refuses any new connection
+ * of that role with FATAL 53300 (too many connections) while sessions that
+ * are already open keep working. Existing connections are never killed; a
+ * pool serving from its idle connections is therefore unaffected, which is
+ * exactly the behavior the connection-limit specs assert for the healthy
+ * services. The helper connects as the superuser, who is never limited.
+ */
+export async function restrictRoleConnections(target: PostgresTarget, role: string, limit: number): Promise<void> {
+  if (!Object.values(APP_ROLE).includes(role)) {
+    throw new Error(`unexpected role for connection limit: ${role}`);
+  }
+  const setter = new Client({ ...target, application_name: `${LOCK_APPLICATION_NAME}-limit` });
+  try {
+    await setter.connect();
+    await setter.query(`ALTER ROLE ${role} CONNECTION LIMIT $1`, [limit]);
+  } finally {
+    await setter.end().catch(() => {});
+  }
+}
+
+/** Lifts the role's connection limit again (unlimited). */
+export async function liftRoleConnections(target: PostgresTarget, role: string): Promise<void> {
+  await restrictRoleConnections(target, role, -1);
 }
 
 export const test = base.extend<{

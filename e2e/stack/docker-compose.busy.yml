@@ -1,14 +1,21 @@
 # Override for the DB-contention E2E tests (npm run test:busy).
 #
-# Chain it AFTER the E2E override; it shrinks the database pools of the two
-# app services so contention produces fast 429s instead of the ~30s default
-# pool_timeout, while keeping exactly one overflow connection per pool:
-# the lock-based specs (tests/db-busy) saturate a pool below its cap, and
-# the connection-limit specs need that single overflow attempt to hit a
-# dynamically lowered role CONNECTION LIMIT (FATAL 53300). The specs run
-# serially (workers: 1) against an otherwise idle stack, so the tiny pools
-# cannot starve normal traffic. Everything else - fake-llm, disposable
-# databases, gateway, Keycloak - comes from the E2E override.
+# Chain it AFTER the E2E override; it prepares the stack for both contention
+# flavors the specs exercise:
+#
+# - Pool sizing: every pool gets one base connection plus exactly one
+#   overflow connection and a 0.5s checkout timeout, so lock-based
+#   saturation produces fast 429s and the connection-limit specs have a
+#   single overflow attempt that can fail against the role limit.
+# - Roles: PostgreSQL ignores CONNECTION LIMIT for superusers, and the
+#   Compose bootstrap user (admin) is exactly that. The two app services
+#   therefore run as dedicated non-superuser roles (created by the initdb
+#   scripts in busy-initdb/), so the connection-limit specs can refuse their
+#   new connections with FATAL 53300. Migrations keep running as admin.
+#
+# The specs run serially (workers: 1) against an otherwise idle stack, so
+# the tiny pools cannot starve normal traffic. Everything else - fake-llm,
+# disposable databases, gateway, Keycloak - comes from the E2E override.
 #
 # Usage (from the stack/ directory, or via
 # .worktrees/docker-compose-worktrees.sh <tree> --e2e-busy up -d --wait):
@@ -16,8 +23,20 @@
 #     -f ../e2e/stack/docker-compose.busy.yml up -d --wait --build \
 #     --force-recreate --renew-anon-volumes --scale pg-admin=0 --scale mcpdoc-server=0
 services:
+  postgres:
+    volumes:
+      # Relative to the compose project directory (stack/), like the E2E
+      # override's config mounts.
+      - ../e2e/stack/busy-initdb/assistants.sql:/docker-entrypoint-initdb.d/10-app-role.sql:ro
+
+  checkpoint-postgres:
+    volumes:
+      - ../e2e/stack/busy-initdb/checkpoints.sql:/docker-entrypoint-initdb.d/10-app-role.sql:ro
+
   core-service:
     environment:
+      # Non-superuser role: CONNECTION LIMIT applies to it (see busy-initdb/).
+      - MUCGPT_CORE_DB__USER=core_e2e
       # Seconds to wait for a pooled connection before failing the operation
       # (psycopg pools and SQLAlchemy engines share this knob).
       - MUCGPT_CORE_DB__POOL_TIMEOUT=0.5
@@ -37,6 +56,8 @@ services:
 
   assistant-service:
     environment:
+      # Non-superuser role: CONNECTION LIMIT applies to it (see busy-initdb/).
+      - MUCGPT_ASSISTANT_DB__USER=assistant_e2e
       # Single SQLAlchemy pool for all assistant-service requests, with one
       # overflow connection.
       - MUCGPT_ASSISTANT_DB__POOL_SIZE=1

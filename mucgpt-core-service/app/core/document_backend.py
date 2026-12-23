@@ -24,6 +24,7 @@ from deepagents.backends.utils import (
 )
 from langgraph.store.base import BaseStore
 
+DOCUMENTS_ROUTE = "/documents/"
 DEFAULT_DOCUMENT_READ_LIMIT = 100
 
 

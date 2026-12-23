@@ -253,6 +253,46 @@ describe("useDiscoveryAssistantLists initial load", () => {
         errorSpy.mockRestore();
     });
 
+    it("does not let a superseded successful load replace a newer error", async () => {
+        let resolveOld!: (value: Assistant[]) => void;
+        vi.mocked(assistantStorageService.getAllAssistantConfigs).mockImplementationOnce(() => new Promise(resolve => (resolveOld = resolve)));
+        vi.mocked(getAllCommunityAssistantsApi)
+            .mockResolvedValueOnce([serverAssistant("old", "Old result")])
+            .mockRejectedValueOnce(new ApiError("busy", 429));
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result, rerender } = setup();
+        rerender({ reloadNonce: 1 });
+        await waitFor(() => expect(result.current.loadBusy).toBe(true));
+
+        await act(async () => resolveOld([localAssistant("old-local", "Old local")]));
+        expect(result.current.loadError).toBeInstanceOf(ApiError);
+        expect(result.current.loadBusy).toBe(true);
+        expect(result.current.communityAssistants).toEqual([]);
+        expect(result.current.filteredMyAssistants).toEqual([]);
+        expect(result.current.hasLoadedSuccessfully).toBe(false);
+        errorSpy.mockRestore();
+    });
+
+    it("ignores a storage failure from a superseded load", async () => {
+        let rejectOld!: (reason: Error) => void;
+        vi.mocked(assistantStorageService.getAllAssistantConfigs).mockImplementationOnce(() => new Promise((_resolve, reject) => (rejectOld = reject)));
+        vi.mocked(getAllCommunityAssistantsApi)
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([serverAssistant("new", "New result")]);
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result, rerender } = setup();
+        rerender({ reloadNonce: 1 });
+        await waitFor(() => expect(result.current.communityAssistants.map(a => a.id)).toEqual(["new"]));
+
+        await act(async () => rejectOld(new Error("old storage failure")));
+        expect(result.current.loadError).toBeNull();
+        expect(result.current.communityAssistants.map(a => a.id)).toEqual(["new"]);
+        expect(errorSpy).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
+    });
+
     it("marks a load failure as busy when the backend answered 429", async () => {
         vi.mocked(getAllCommunityAssistantsApi).mockRejectedValue(new ApiError("busy", 429));
         const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});

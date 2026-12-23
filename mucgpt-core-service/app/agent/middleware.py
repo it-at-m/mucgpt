@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from xml.sax.saxutils import escape, quoteattr
 from zoneinfo import ZoneInfo
 
+from deepagents.backends.utils import validate_path
 from langchain.agents.middleware import (
     AgentMiddleware,
     AgentState,
@@ -37,6 +38,7 @@ from config.harness_profiles import DEEP_AGENT_BUILTIN_TOOLS
 from config.langfuse_provider import LangfuseProvider
 from config.model_provider import ModelRegistry
 from config.settings import get_settings
+from core.document_backend import DEFAULT_DOCUMENT_READ_LIMIT, DOCUMENTS_ROUTE
 from core.document_context import add_document_context, build_document_context
 from core.lf_prompts import PromptPool
 from core.logtools import getLogger
@@ -317,6 +319,36 @@ def _state_canvas(request: ModelRequest | ToolCallRequest) -> CanvasState | None
     state = getattr(request, "state", None)
     state_canvas = state.get("canvas") if isinstance(state, dict) else None
     return _canvas_from(state_canvas)
+
+
+def _default_document_read_limit(request: ToolCallRequest) -> ToolCallRequest:
+    """Set the document page size before the filesystem tool fills its default."""
+    """
+    Deepagents 0.7.49 changes the read_file default from 100 to 1,000 lines. 
+    Its middleware passes that limit explicitly through CompositeBackend, 
+    so the 100-line DocumentBackend default is not used for agent reads. 
+    This enforces that if the model calls read_filse without a limit,
+    the old default of 100 lines is set.
+    """
+    args = request.tool_call.get("args") or {}
+    path = args.get("file_path")
+    if request.tool_call.get("name") != "read_file" or "limit" in args:
+        return request
+    if not isinstance(path, str):
+        return request
+    try:
+        document_path = validate_path(path).startswith(DOCUMENTS_ROUTE)
+    except ValueError:
+        # Leave malformed paths for the filesystem tool's own error handling.
+        return request
+    if not document_path:
+        return request
+    return request.override(
+        tool_call={
+            **request.tool_call,
+            "args": {**args, "limit": DEFAULT_DOCUMENT_READ_LIMIT},
+        }
+    )
 
 
 def _inject_canvas_state(request: ToolCallRequest) -> ToolCallRequest:
@@ -690,14 +722,16 @@ class ContextMiddleware(AgentMiddleware):
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], ToolMessage | Command],
     ) -> ToolMessage | Command:
-        return handler(_inject_canvas_state(request))
+        return handler(_default_document_read_limit(_inject_canvas_state(request)))
 
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
-        return await handler(_inject_canvas_state(request))
+        return await handler(
+            _default_document_read_limit(_inject_canvas_state(request))
+        )
 
 
 # Extra argument the model fills on every tool call: a short status line shown to the user

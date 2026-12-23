@@ -24,7 +24,7 @@ from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from api.exception import ChatDocumentUnavailableError
 from config.settings import Settings, get_settings
-from core.document_backend import DocumentBackend
+from core.document_backend import DOCUMENTS_ROUTE, DocumentBackend
 from core.logtools import getLogger
 from core.persistance_helpers import _create_connection_args
 from database.document_lock import document_work_lock
@@ -79,7 +79,6 @@ async def _fenced_store_connection(
             _store_checkout_deadline.reset(token)
 
 
-DOCUMENTS_ROUTE = "/documents/"
 _SAFE_USER_ID = re.compile(r"[A-Za-z0-9\-_.@+:~]+")
 _ENCODED_USER_PREFIX = "utf8:"
 

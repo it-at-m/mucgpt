@@ -206,6 +206,9 @@ export const useDiscoveryAssistantLists = ({
                         assistantStorageService.getChatStorageService().getAll()
                     ]);
 
+                if (abortController.signal.aborted) {
+                    return;
+                }
                 const ownedIds = new Set(ownedAssistants.map((a: AssistantResponse) => a.id));
                 setOwnedAssistantIds(ownedIds);
 
@@ -338,7 +341,7 @@ export const useDiscoveryAssistantLists = ({
                 // filtered runs keep the last correct orphan result in place.
                 setHasLoadedSuccessfully(!debouncedNormalizedSearchText && myAssistantFilter === "all");
             } catch (error) {
-                if (error instanceof Error && error.name === "AbortError") {
+                if (abortController.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
                     return;
                 }
                 console.error("Failed to fetch assistants:", error);

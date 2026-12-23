@@ -238,6 +238,32 @@ class TestGetDbSession:
         assert raised.value.headers is not None
         assert raised.value.headers["Retry-After"] == "5"
 
+    @pytest.mark.asyncio
+    async def test_too_many_connections_is_reported_as_429_with_retry_after(
+        self, monkeypatch
+    ):
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "CONNECT",
+                {},
+                Exception('FATAL:  too many connections for role "mucgpt"'),
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(HTTPException) as raised:
+            await agen.__anext__()
+        await agen.aclose()
+        assert raised.value.status_code == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers["Retry-After"] == "5"
+
 
 class TestValidateDatabaseConnection:
     @pytest.mark.asyncio

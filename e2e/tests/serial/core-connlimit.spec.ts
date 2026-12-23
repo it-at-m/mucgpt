@@ -24,11 +24,10 @@ import { createConversation } from "./conversation";
 //
 // The two psycopg pools (conversation, document store) retry the refused
 // connect in the background and report a pool checkout timeout as 429 +
-// Retry-After - the correct busy semantics. The two SQLAlchemy engines
-// (chats, catalog) raise the refusal into the request: today it escapes as a
-// 500 and the RefArch gateway rewrites it, losing the busy semantics (no 429,
-// no Retry-After). The pinned requests prove recovery after the limit is
-// lifted and the lock released, without any service restart.
+// Retry-After; the two SQLAlchemy engines (chats, catalog) raise the refusal
+// into the request, where the busy handler reports it the same way. The
+// pinned requests prove recovery after the limit is lifted and the lock
+// released, without any service restart.
 //
 // The healthy services keep working throughout: the assistant service runs on
 // the other PostgreSQL instance, and the core pools not under test serve from
@@ -40,11 +39,10 @@ const DOCUMENTS_URL = "/api/backend/v1/documents";
 const CONVERSATIONS_URL = "/api/backend/v1/conversations";
 const ASSISTANT_LIST_URL = "/api/assistant?limit=5";
 
-/** Expectations for the engine paths while the 53300 handling is unfixed. */
-async function expectLostBusySignal(response: APIResponse): Promise<void> {
-  expect(response.status()).toBeGreaterThanOrEqual(400);
-  expect(response.status()).not.toBe(429);
-  expect(response.headers()["retry-after"]).toBeUndefined();
+/** The refusal must surface as the busy semantics, exactly like a pool timeout. */
+async function expectRefusedAsBusy(response: APIResponse): Promise<void> {
+  expect(response.status()).toBe(429);
+  expect(response.headers()["retry-after"]).toBe("5");
 }
 
 /** Opens one connection in every core pool that is not under test. */
@@ -114,7 +112,7 @@ test.describe("core service connection limit", () => {
   });
 
   // C4: chats/canvas engine (SQLAlchemy).
-  test("chats engine: refused overflow connection loses the busy signal while every other service keeps working", async ({
+  test("chats engine: refused overflow connection surfaces as 429 while every other service keeps working", async ({
     page,
     tableLock
   }) => {
@@ -137,7 +135,7 @@ test.describe("core service connection limit", () => {
     await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, sessions - CONNECTION_LIMIT_MARGIN);
 
     const overflow = await page.request.get(CONVERSATIONS_URL);
-    await expectLostBusySignal(overflow);
+    await expectRefusedAsBusy(overflow);
 
     expect((await page.request.get(DOCUMENTS_URL)).status()).toBe(200);
     expect((await page.request.get(ASSISTANT_LIST_URL)).status()).toBe(200);
@@ -149,7 +147,7 @@ test.describe("core service connection limit", () => {
   });
 
   // C5: document catalog engine (SQLAlchemy).
-  test("catalog engine: refused overflow connection loses the busy signal while every other service keeps working", async ({
+  test("catalog engine: refused overflow connection surfaces as 429 while every other service keeps working", async ({
     page,
     tableLock
   }) => {
@@ -172,7 +170,7 @@ test.describe("core service connection limit", () => {
     await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, sessions - CONNECTION_LIMIT_MARGIN);
 
     const overflow = await page.request.get(DOCUMENTS_URL);
-    await expectLostBusySignal(overflow);
+    await expectRefusedAsBusy(overflow);
 
     expect((await page.request.get(CONVERSATIONS_URL)).status()).toBe(200);
     expect((await page.request.get(ASSISTANT_LIST_URL)).status()).toBe(200);

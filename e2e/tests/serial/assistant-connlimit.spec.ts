@@ -32,7 +32,7 @@ import {
 const ASSISTANT_LIST_URL = "/api/assistant?limit=5";
 
 test.describe("assistant service connection limit", () => {
-  test("refused overflow connection loses the busy signal while every other service keeps working", async ({
+  test("refused overflow connection surfaces as 429 while every other service keeps working", async ({
     page,
     tableLock
   }) => {
@@ -63,10 +63,8 @@ test.describe("assistant service connection limit", () => {
     await restrictRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants, sessions - CONNECTION_LIMIT_MARGIN);
 
     const overflow = await page.request.get(ASSISTANT_LIST_URL);
-    expect(overflow.status()).toBeGreaterThanOrEqual(400);
-    // The gap under test: the busy semantics are lost on the way out.
-    expect(overflow.status()).not.toBe(429);
-    expect(overflow.headers()["retry-after"]).toBeUndefined();
+    expect(overflow.status()).toBe(429);
+    expect(overflow.headers()["retry-after"]).toBe("5");
 
     // Healthy services: core on the other instance, served from idle pools.
     expect((await page.request.get("/api/backend/v1/documents")).status()).toBe(200);

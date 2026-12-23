@@ -22,6 +22,7 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 from core.document_errors import (
     DocumentOperationTimeoutError,
     is_statement_timeout,
+    is_too_many_connections,
 )
 
 # Stable error codes. Part of the API contract with the frontend —
@@ -106,7 +107,9 @@ def is_database_busy(exc: BaseException) -> bool:
         | DocumentOperationTimeoutError,
     ):
         return True
-    return isinstance(exc, DBAPIError) and is_statement_timeout(exc)
+    return isinstance(exc, DBAPIError) and (
+        is_statement_timeout(exc) or is_too_many_connections(exc)
+    )
 
 
 def reraise_if_database_busy(exc: BaseException) -> None:

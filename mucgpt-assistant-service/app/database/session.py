@@ -182,6 +182,16 @@ async def get_db_session(
         )
 
         error_msg = str(e).lower()
+        if "too many connections" in error_msg:
+            # PostgreSQL refused the connection (role or server limit): like a
+            # pool timeout this is contention a client can retry, and a 5xx
+            # would be rewritten by the gateway and lose the busy semantics.
+            logger.warning("Database connection limit exhausted, returning 429: %s", e)
+            raise HTTPException(
+                status_code=429,
+                headers={"Retry-After": "5"},
+                detail="The assistant service is currently busy. Please try again shortly.",
+            ) from e
         if "password authentication failed" in error_msg:
             logger.error("🔐 Password authentication failed - please check:")
             logger.error("   1. db.user is correct (current: %s)", settings.db.user)

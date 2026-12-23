@@ -2,10 +2,6 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-from fastmcp import Client
-from fastmcp.client.elicitation import ElicitResult
-from fastmcp.client.transports import SSETransport, StreamableHttpTransport
-from httpx2 import Auth, Request
 from langchain.mcp import MCPAdapter, as_langchain_tool
 from langchain_core.tools import BaseTool
 from mcp.types import Tool as MCPTool
@@ -18,13 +14,9 @@ from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
 from core.logtools import getLogger
 from core.persistance_helpers import PersistanceHelpers
-from mcp_service.config import MCPSourceConfig, MCPToolOverride, MCPTransport
+from mcp_service.config import MCPSourceConfig, MCPToolOverride
+from mcp_service.connections import build_mcp_connection
 from mcp_service.policy_repository import MCPPolicyRepository
-
-
-async def _decline_elicitation(*_args: Any, **_kwargs: Any) -> ElicitResult:
-    """Keep MCP elicitation out of the chat stream until the UI supports it."""
-    return ElicitResult(action="decline")
 
 
 @dataclass(frozen=True)
@@ -220,9 +212,11 @@ class McpLoader:
                         f"Retrieved MCP tools from '{source_id}': {len(raw_tools)}"
                     )
                 except Exception as e:
+                    # Third-party exception text can contain the full request URL
+                    # or authorization headers, so log only its type.
                     McpLoader._logger.error(
-                        f"Exception while fetching MCP tools from '{source_id}'",
-                        exc_info=e,
+                        f"Exception while fetching MCP tools from '{source_id}' "
+                        f"(error type: {type(e).__name__})"
                     )
                     failed_sources.add(source_id)
 
@@ -356,57 +350,11 @@ class McpLoader:
         source_cfg: MCPSourceConfig,
         user_info: AuthenticationResult,
         isolated_auth: bool = False,
-    ) -> Client | None:
-        """Build a live FastMCP client with headers/auth for one MCP source.
-
-        This is the only place credentials are ever materialized. It must be called
-        fresh for every use (discovery and tool invocation alike) and its result must
-        never be cached, since it carries plaintext secrets (static headers, forwarded
-        bearer tokens, auth overrides).
-        """
-        headers: dict[str, str] = {}
-        if source_cfg.headers:
-            headers.update(
-                {
-                    header_name: header_value.get_secret_value()
-                    for header_name, header_value in source_cfg.headers.items()
-                    if header_name.lower() != "authorization"
-                }
-            )
-
-        auth: McpBearerAuthProvider | None = None
-        if source_cfg.forward_token:
-            auth_override = (
-                source_cfg.forward_auth_override.get_secret_value()
-                if source_cfg.forward_auth_override
-                else None
-            )
-            auth = McpBearerAuthProvider(
-                uid=user_info.user_id,
-                token=user_info.token,
-                auth_override=auth_override,
-                isolated_token=user_info.token if isolated_auth else None,
-            )
-
-        if source_cfg.transport is MCPTransport.SSE:
-            transport = SSETransport(source_cfg.url, headers=headers)
-        elif source_cfg.transport is MCPTransport.STREAMABLE_HTTP:
-            transport = StreamableHttpTransport(source_cfg.url, headers=headers)
-        else:
-            McpLoader._logger.error(
-                f"Unsupported transport protocol {source_cfg.transport} "
-                f"for MCP source {source_id}"
-            )
-            return None
-
-        header_names = sorted(headers.keys())
-        McpLoader._logger.debug(
-            f"Header names configured for source '{source_id}': {header_names}"
+    ) -> Any | None:
+        """Keep the loader seam while MCP owns all live connection construction."""
+        return build_mcp_connection(
+            source_id, source_cfg, user_info, isolated_auth=isolated_auth
         )
-
-        # Passing a handler prevents MCPAdapter from installing its default
-        # interrupt-based elicitation flow, which has no frontend counterpart yet.
-        return Client(transport, auth=auth, elicitation_handler=_decline_elicitation)
 
     @staticmethod
     def _to_cached_tool(tool: BaseTool, server_info: Any | None) -> CachedMCPTool:
@@ -532,9 +480,10 @@ class McpLoader:
                 if client is None:
                     continue
             except Exception as e:
+                # Client/transport errors can embed configured URLs or credentials.
                 McpLoader._logger.error(
-                    f"Failed to configure MCP connection for '{source_id}' while wrapping cached tools",
-                    exc_info=e,
+                    f"Failed to configure MCP connection for '{source_id}' while "
+                    f"wrapping cached tools (error type: {type(e).__name__})"
                 )
                 continue
 
@@ -551,8 +500,7 @@ class McpLoader:
                 except Exception as e:
                     McpLoader._logger.error(
                         f"Failed to wrap cached MCP tool '{cached_tool.tool.name}' from "
-                        f"'{source_id}'",
-                        exc_info=e,
+                        f"'{source_id}' (error type: {type(e).__name__})"
                     )
 
         return tools
@@ -615,54 +563,3 @@ class McpLoader:
                     f"MCP source '{source_id}' has an override for unknown tool "
                     f"'{override.name}'; it has no effect"
                 )
-
-
-class McpBearerAuthProvider(Auth):
-    """
-    Authentication scheme with updatable token per user for MCP requests.
-    Supports explicit auth override and fallback token forwarding.
-    """
-
-    _tokens: dict[str, str] = {}
-
-    def __init__(
-        self,
-        uid: str,
-        token: str,
-        auth_override: str | None = None,
-        isolated_token: str | None = None,
-    ) -> None:
-        self._uid = uid
-        self._auth_override = auth_override
-        self._isolated_token = isolated_token
-        if isolated_token is None:
-            McpBearerAuthProvider._tokens[uid] = token
-
-    @staticmethod
-    def set_token(uid: str, token: str) -> None:
-        McpBearerAuthProvider._tokens[uid] = token
-
-    def auth_flow(self, request: Request):
-        if self._auth_override:
-            request.headers["Authorization"] = self._auth_override
-            yield request
-            return
-
-        token = (
-            self._isolated_token
-            if self._isolated_token is not None
-            else McpBearerAuthProvider._tokens.get(self._uid)
-        )
-        if token is None:
-            raise ValueError("Token is None but needed")
-
-        normalized = token.strip()
-        if token != normalized:
-            McpLoader._logger.warning("Given authentication token was not normalized.")
-        scheme, sep, _ = normalized.partition(" ")
-        if sep and scheme.lower() in {"bearer", "basic"}:
-            request.headers["Authorization"] = normalized
-        else:
-            request.headers["Authorization"] = f"Bearer {normalized}"
-
-        yield request

@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-import { busyResponse, instantBusyRetries } from "./busy-ui.helpers";
+import { busyResponse, instantBusyRetries } from "./helpers";
 
-// A5/A6: the document library's busy handling - the listing auto-retries
-// (initial + 2 attempts) and fails into a MessageBar with a manual refresh,
-// while uploads are deliberately not auto-retried. The real-backend 429 chain
-// is covered in tests/serial.
+// The document library's busy handling - the listing auto-retries (initial +
+// 2 attempts) and fails into a MessageBar with a manual refresh, while
+// uploads are deliberately not auto-retried. The real-backend 429 chain is
+// covered in tests/serial.
 
 const DOCUMENTS_URL = "**/api/backend/v1/documents";
 

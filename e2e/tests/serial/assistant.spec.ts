@@ -1,9 +1,12 @@
 import { type APIResponse } from "@playwright/test";
 
 import {
-  CONNECTION_LIMIT_MARGIN,
+  ASSISTANT_LIST_URL,
+  CONVERSATIONS_URL,
+  DOCUMENTS_URL,
   APP_ROLE,
   ASSISTANTS_DB,
+  CONNECTION_LIMIT_MARGIN,
   countRoleSessions,
   liftRoleConnections,
   pinIdleConnections,
@@ -12,31 +15,36 @@ import {
   expect
 } from "./helpers";
 
-// C1: the assistant service's overflow connection attempt hits the role's
-// CONNECTION LIMIT (FATAL 53300, see e2e/stack/serial-initdb/). The pool's
-// geometry is the production default (5 base + 5 overflow, E2E stack
-// override): the test pins every idle pool connection on the table lock
-// (pinIdleConnections re-measures until none are left), so the next request
-// must open a new connection - and that open is refused by the role limit.
-//
-// The pinned requests prove recovery: they complete once the lock is released
-// and the limit is lifted, without any service restart. The healthy services
-// keep working throughout: core runs on the other PostgreSQL instance and
-// serves from its idle pool connections, so no request of theirs needs a new
-// connection while the assistant role is limited.
 
-const ASSISTANT_LIST_URL = "/api/assistant?limit=5";
+test.describe("assistant service database busy", () => {
+  test("surfaces pool saturation as 429 with Retry-After through the gateway", async ({ page, tableLock }) => {
+    const lock = await tableLock("assistants");
+    // The E2E stack override caps the pool at ten connections (5 base + 5
+    // overflow): ten requests hold them on the lock while the eleventh times
+    // out on the checkout within ~0.5s. Promise.any returns the first
+    // completed response, so the hung requests never delay the assertion.
+    const wave = Array.from({ length: 11 }, () => page.request.get(ASSISTANT_LIST_URL));
+    const first = await Promise.any(wave);
+    expect(first.status()).toBe(429);
+    expect(first.headers()["retry-after"]).toBe("5");
+    await lock.release();
+  });
+});
 
 test.describe("assistant service connection limit", () => {
   test("refused overflow connection surfaces as 429 while every other service keeps working", async ({
     page,
     tableLock
   }) => {
+    // The pool's geometry is the production default (5 base + 5 overflow,
+    // E2E stack override): pinning every idle pool connection on the table
+    // lock forces the next request to open a new connection, and that open is
+    // refused by the role limit (FATAL 53300, see e2e/stack/serial-initdb/).
     // Warm the assistant pool and the core pools, so the cross-checks below
     // never need a new connection while the limit is set.
     expect((await page.request.get(ASSISTANT_LIST_URL)).status()).toBe(200);
-    expect((await page.request.get("/api/backend/v1/documents")).status()).toBe(200);
-    expect((await page.request.get("/api/backend/v1/conversations")).status()).toBe(200);
+    expect((await page.request.get(DOCUMENTS_URL)).status()).toBe(200);
+    expect((await page.request.get(CONVERSATIONS_URL)).status()).toBe(200);
 
     const lock = await tableLock("assistants");
     const pinned: Promise<APIResponse>[] = [];
@@ -53,8 +61,6 @@ test.describe("assistant service connection limit", () => {
       ms => page.waitForTimeout(ms)
     );
 
-    // Limit = the sessions that must keep working; any new connection of the
-    // app role is refused from now on.
     const sessions = await countRoleSessions(ASSISTANTS_DB, APP_ROLE.assistants);
     await restrictRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants, sessions - CONNECTION_LIMIT_MARGIN);
 
@@ -63,8 +69,8 @@ test.describe("assistant service connection limit", () => {
     expect(overflow.headers()["retry-after"]).toBe("5");
 
     // Healthy services: core on the other instance, served from idle pools.
-    expect((await page.request.get("/api/backend/v1/documents")).status()).toBe(200);
-    expect((await page.request.get("/api/backend/v1/conversations")).status()).toBe(200);
+    expect((await page.request.get(DOCUMENTS_URL)).status()).toBe(200);
+    expect((await page.request.get(CONVERSATIONS_URL)).status()).toBe(200);
 
     await liftRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants);
     await lock.release();

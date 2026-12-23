@@ -1,7 +1,7 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { Client } from "pg";
 
-import { test as base } from "../fixtures";
+import { type FakeLLM, test as base, TURN_TIMEOUT, waitForTurnComplete } from "../fixtures";
 
 /**
  * Table-lock mechanics for the DB-contention specs.
@@ -53,6 +53,11 @@ const TABLE_TARGET: Record<LockableTable, PostgresTarget> = {
   documents: CHECKPOINTS_DB,
   store: CHECKPOINTS_DB,
 };
+
+/** Backend API entry points the serial specs address. */
+export const ASSISTANT_LIST_URL = "/api/assistant?limit=5";
+export const CONVERSATIONS_URL = "/api/backend/v1/conversations";
+export const DOCUMENTS_URL = "/api/backend/v1/documents";
 
 /** The non-superuser role the app service runs as on each table's database (see e2e/stack/serial-initdb/). */
 export const APP_ROLE: Record<LockableTable, string> = {
@@ -200,6 +205,36 @@ export async function restrictRoleConnections(target: PostgresTarget, role: stri
 /** Lifts the role's connection limit again (unlimited). */
 export async function liftRoleConnections(target: PostgresTarget, role: string): Promise<void> {
   await restrictRoleConnections(target, role, -1);
+}
+
+const QUESTION = "Wie viele Einwohner hat München?";
+const ANSWER = "München hat etwa 1,5 Millionen Einwohner.";
+
+/**
+ * Completes one persisted chat turn and returns its server-side conversation
+ * id, read off the AG-UI request. The turn must complete before the caller
+ * locks anything the conversation pools need.
+ */
+export async function createConversation(llm: FakeLLM, page: Page): Promise<string> {
+  const conversationIds: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/v1/chat/v2/completions")) {
+      try {
+        const threadId = (JSON.parse(request.postData() ?? "{}") as { threadId?: string }).threadId;
+        if (threadId && /^[0-9a-f-]{36}$/.test(threadId)) conversationIds.push(threadId);
+      } catch {
+        // the request listener must never break the turn
+      }
+    }
+  });
+  await llm.expectChatTurn(QUESTION, { answer: ANSWER });
+  await page.goto("/");
+  await llm.send(page, QUESTION);
+  await expect(page.getByText(ANSWER)).toBeVisible({ timeout: TURN_TIMEOUT });
+  await waitForTurnComplete(page);
+  const conversationId = conversationIds[0];
+  expect(conversationId, "the chat turn must expose the server-side conversation id").toBeDefined();
+  return conversationId;
 }
 
 /**

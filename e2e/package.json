@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "test:serial": "playwright test --config playwright.serial.config.ts",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
+    "test:serial": "playwright test --config playwright.serial.config.ts",
+    "test:serial:headed": "playwright test --config playwright.serial.config.ts --headed",
+    "test:serial:ui": "playwright test --config playwright.serial.config.ts --ui",
     "show-report": "playwright show-report",
     "typecheck": "tsc --noEmit"
   },

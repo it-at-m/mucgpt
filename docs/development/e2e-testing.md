@@ -52,7 +52,7 @@ Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/
 
 The database-contention behavior (429 + `Retry-After` instead of gateway-rewritten 5xx, busy vs. generic error copy, auto-retry budgets, refused connections under an exhausted connection limit) is covered on two layers, split by what each layer can prove honestly:
 
-**Layer A — frontend busy behavior, network-mocked (`tests/*-busy.spec.ts`, part of `npm test`).** These specs intercept only the browser's API responses in the page (429 responses, aborted requests, held requests) and assert what the UI renders: the busy callout instead of the generic error, the retry button's disabled state during a refetch, the document library's auto-retry count and manual refresh recovery, uploads failing without auto-retry. The "a real backend actually produces 429" link is Layer B's job. The specs are parallel-safe (page-scoped routes, no shared state) and run with the normal suite; mocked `Retry-After` uses a tiny positive value plus a `Math.random` pin so the two auto-retries cost no wall-clock time. Note the frontend only honors `Retry-After` values > 0 — a `0` header silently falls back to the 2s default wait.
+**Layer A — frontend busy behavior, network-mocked (`tests/busy/`, part of `npm test`).** These specs intercept only the browser's API responses in the page (429 responses, aborted requests, held requests) and assert what the UI renders: the busy callout instead of the generic error, the retry button's disabled state during a refetch, the document library's auto-retry count and manual refresh recovery, uploads failing without auto-retry. The "a real backend actually produces 429" link is Layer B's job. The specs are parallel-safe (page-scoped routes, no shared state) and run with the normal suite; mocked `Retry-After` uses a tiny positive value plus a `Math.random` pin so the two auto-retries cost no wall-clock time. Note the frontend only honors `Retry-After` values > 0 — a `0` header silently falls back to the 2s default wait.
 
 **Layer B — the real contention chain (`tests/serial/`, `npm run test:serial`).** These specs work with real database contention and must run **serially (`workers: 1`) and never concurrently with any other test run** against the same stack — held table locks and lowered connection limits would poison every parallel test:
 
@@ -68,7 +68,7 @@ podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \
   --scale pg-admin=0 --scale mcpdoc-server=0
 
 # From e2e/ — the main suite and the serial suite run against the same stack,
-# but never at the same time:
+# but should never run at the same time:
 npm test
 npm run test:serial
 ```

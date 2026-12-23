@@ -1836,7 +1836,7 @@ wheels = [
 
 [[package]]
 name = "mucgpt-core-service"
-version = "1.29.0"
+version = "1.30.0"
 source = { virtual = "." }
 dependencies = [
     { name = "ag-ui-langgraph", extra = ["fastapi"] },

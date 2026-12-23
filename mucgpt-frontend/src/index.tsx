@@ -118,11 +118,6 @@ const router = createHashRouter([
                 errorElement: <div>Fehler</div>
             },
             {
-                path: "tutorials/brainstorm",
-                element: <Tutorials />,
-                errorElement: <div>Fehler</div>
-            },
-            {
                 path: "tutorials/simplify",
                 element: <Tutorials />,
                 errorElement: <div>Fehler</div>

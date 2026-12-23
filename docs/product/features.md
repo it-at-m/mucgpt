@@ -46,7 +46,6 @@ Share assistants with selected teams or wider audiences. MUCGPT makes ownership,
 Assistants can use built-in and extendable tools. Examples include:
 
 - Summarization for condensing long texts.
-- Brainstorming to generate mind maps that can be exported and refined.
 - Easy Language to translate complex text into simpler language.
 
 These examples are illustrative—the platform is designed to grow with additional tools as organizational needs evolve.

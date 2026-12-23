@@ -3,7 +3,7 @@
 This folder builds the tools the agent can call and the metadata the frontend
 uses to let a user pick which tools are enabled. There are two kinds of tools:
 
-- **Local tools** - defined in this repo (`brainstorm.py`, `simplify.py`).
+- **Local tools** - defined in this repo (`simplify.py`, `canvas.py`).
   Adding one is a code change.
 - **MCP tools** - loaded at runtime from configured MCP servers (`mcp.py`).
   Adding a server is a config change (`config.yaml` / `MUCGPT_CORE_MCP__...`),
@@ -23,7 +23,7 @@ tool picker), `needs_model` (does the factory need a bound LLM?),
 be reported without constructing the tool - see "State schema" below).
 
 **`tools.py` - `LOCAL_TOOLS` and `ToolCollection`**
-`LOCAL_TOOLS` is the list of all local tools (`[brainstorm.TOOL, simplify.TOOL]`).
+`LOCAL_TOOLS` is the list of all local tools (`[simplify.TOOL, *canvas.TOOLS]`).
 `ToolCollection` is a thin, per-request object:
 `ToolCollection(model).get_tools(user_info, enabled_tools=None)` builds every
 configured local tool plus whatever `McpLoader` returns for this user, and
@@ -37,13 +37,11 @@ and adds a `MUCGPT_TOOL_NAME:<id>` tag. Settings pass through
 `ModelRegistry.normalize_model_settings`, just like the main agent's calls,
 so reasoning defaults and supported parameters also apply inside local tools.
 
-Both tools consume async model streams internally. Nested calls are tagged
+The local tools consume async model streams internally. Nested calls are tagged
 `internal` so their text is excluded from user-facing assistant streams.
-Brainstorming's custom events through `ToolRuntime.stream_writer` contain status
-updates and the completed mind map, not partial model output. Simplify retains
-its existing section-based custom progress events.
-Simplify performs one generation, one quality
-check, and at most one refinement (two or three model calls).
+Simplify retains its existing section-based custom progress events and performs
+one generation, one quality check, and at most one refinement (two or three
+model calls).
 
 **`tool_metadata.py` - `list_tool_metadata`**
 Powers `GET /v1/tools`. For local tools this is pure data lookup -
@@ -52,9 +50,7 @@ back to `"english"` if that tool has no translation for the requested
 language yet. For MCP tools it calls
 `McpLoader.load_mcp_tools` (the exact same call `get_tools` makes) and reads
 each tool's own `name`/`description`/`.metadata`. Nothing here constructs a
-local tool instance or needs a model - the old version did, via a `DummyModel`
-that faked being a `RunnableSerializable` purely so `make_brainstorm_tool`
-etc. could be called just to read the resulting object's `.name`.
+local tool instance or needs a model.
 
 **`mcp.py` - `McpLoader`**
 Connects to configured MCP servers per source, caches raw discovery results in
@@ -195,7 +191,7 @@ How a paused run works (`deep_agent.py`, `agent_executor.py`,
   again. Deleted; only the resolved `tools: list[BaseTool]` is threaded
   through.
 - **`llm_user`/`assistant_id` params on `get_tools`/`_bind_model`** - meant to
-  tag Brainstorming/Simplify's own LLM calls with the requesting user and
+  tag the local tools' own LLM calls with the requesting user and
   assistant, same as the main model gets. Deleted because they were
   structurally unreachable: tools are constructed in `init_agent()`, but
   `llm_user` (a department-prefix derived from `user_info.department`) and

@@ -341,7 +341,7 @@ export const tutorialsTranslations = {
                     intro: {
                         title: "Was sind KI-Werkzeuge?",
                         description:
-                            "KI-Werkzeuge sind spezialisierte Funktionen, die den Sprachmodellen erweiterte Fähigkeiten verleihen. Sie ermöglichen es der KI, spezifische Aufgaben wie Web-Recherche, Brainstorming oder Textvereinfachung durchzuführen.",
+                            "KI-Werkzeuge sind spezialisierte Funktionen, die den Sprachmodellen erweiterte Fähigkeiten verleihen. Sie ermöglichen es der KI, spezifische Aufgaben wie Web-Recherche oder Textvereinfachung durchzuführen.",
                         key_point: "Wichtig:",
                         key_explanation:
                             "Werkzeuge erweitern die Kernfähigkeiten der KI und ermöglichen es ihr, aktuelle Informationen abzurufen oder komplexe Berechnungen durchzuführen."
@@ -350,10 +350,6 @@ export const tutorialsTranslations = {
                         title: "Werkzeug-Auswahl",
                         description:
                             "Die Auswahl der richtigen Werkzeuge ist entscheidend für optimale Ergebnisse. Jedes Werkzeug ist für spezifische Aufgaben optimiert.",
-                        brainstorming: {
-                            title: "Brainstorming",
-                            description: "Erstellt strukturierte Mind Maps zu jedem Thema"
-                        },
                         simplify: {
                             title: "Vereinfachen",
                             description: "Übersetzt komplexe Texte in einfache Sprache"
@@ -395,43 +391,6 @@ export const tutorialsTranslations = {
                 },
                 buttons: {
                     show_example: "Beispiel anzeigen"
-                }
-            },
-            brainstorm: {
-                title: "Brainstorming Werkzeug",
-                description: "Lerne, wie du mit dem Brainstorming-Werkzeug kreative Mindmaps erstellen und strukturieren kannst.",
-                progress: {
-                    title: "Brainstorming-Tutorial Fortschritt"
-                },
-                sections: {
-                    titles: {
-                        intro: "Einführung",
-                        example: "Beispiel",
-                        tips: "Tipps"
-                    }
-                },
-                intro: {
-                    title: "Was ist das Brainstorming Werkzeug?",
-                    description:
-                        "Das Brainstorming-Werkzeug generiert strukturierte Mindmaps zu jedem Thema. Es nutzt KI, um kreative Ideen zu sammeln, zu organisieren und als interaktive Mindmap darzustellen."
-                },
-                example: {
-                    title: "Brainstorming Beispiel",
-                    description: ""
-                },
-                tips: {
-                    specific: {
-                        title: "Seien Sie spezifisch",
-                        description: "Je präziser Ihr Thema, desto gezielter und relevanter werden die generierten Ideen."
-                    },
-                    context: {
-                        title: "Kontext hinzufügen",
-                        description: "Fügen Sie zusätzlichen Kontext hinzu, um die KI bei der Ideengenerierung zu unterstützen."
-                    },
-                    iterate: {
-                        title: "Iterativ arbeiten",
-                        description: "Nutzen Sie die Ergebnisse als Ausgangspunkt und verfeinern Sie Ihre Anfragen schrittweise."
-                    }
                 }
             },
             simplify: {
@@ -839,7 +798,7 @@ export const tutorialsTranslations = {
                     intro: {
                         title: "What are AI Tools?",
                         description:
-                            "AI tools are specialized functions that add advanced capabilities to language models. They enable AI to perform specific tasks such as web research, brainstorming, or text simplification.",
+                            "AI tools are specialized functions that add advanced capabilities to language models. They enable AI to perform specific tasks such as web research or text simplification.",
                         key_point: "Important:",
                         key_explanation:
                             "Tools extend the core capabilities of AI and enable it to retrieve current information or perform complex calculations."
@@ -847,10 +806,6 @@ export const tutorialsTranslations = {
                     selection: {
                         title: "Tool Selection",
                         description: "Selecting the right tools is crucial for optimal results. Each tool is optimized for specific tasks.",
-                        brainstorming: {
-                            title: "Brainstorming",
-                            description: "Creates structured mind maps on any topic"
-                        },
                         simplify: {
                             title: "Simplify",
                             description: "Translates complex texts into plain language"
@@ -891,43 +846,6 @@ export const tutorialsTranslations = {
                 },
                 buttons: {
                     show_example: "Show example"
-                }
-            },
-            brainstorm: {
-                title: "Brainstorming Tool",
-                description: "Learn how to create and structure creative mind maps with the brainstorming tool.",
-                progress: {
-                    title: "Brainstorming Tutorial Progress"
-                },
-                sections: {
-                    titles: {
-                        intro: "Introduction",
-                        example: "Example",
-                        tips: "Tips"
-                    }
-                },
-                intro: {
-                    title: "What is the Brainstorming Tool?",
-                    description:
-                        "The brainstorming tool generates structured mind maps on any topic. It uses AI to collect, organize, and present creative ideas as an interactive mind map."
-                },
-                example: {
-                    title: "Brainstorming Example",
-                    description: ""
-                },
-                tips: {
-                    specific: {
-                        title: "Be Specific",
-                        description: "The more precise your topic, the more targeted and relevant the generated ideas will be."
-                    },
-                    context: {
-                        title: "Add Context",
-                        description: "Add additional context to support the AI in idea generation."
-                    },
-                    iterate: {
-                        title: "Work Iteratively",
-                        description: "Use the results as a starting point and gradually refine your requests."
-                    }
                 }
             },
             simplify: {
@@ -1337,7 +1255,7 @@ export const tutorialsTranslations = {
                     intro: {
                         title: "Was san KI-Werkzeuge?",
                         description:
-                            "KI-Werkzeuge san spezialisierte Funktionen, die den Sprachmodellen erweiterte Fähigkeiten verleihen. Sie ermöglichen es der KI, spezifische Aufgaben wie Web-Recherche, Brainstorming oder Textvereinfachung durchzuführen.",
+                            "KI-Werkzeuge san spezialisierte Funktionen, die den Sprachmodellen erweiterte Fähigkeiten verleihen. Sie ermöglichen es der KI, spezifische Aufgaben wie Web-Recherche oder Textvereinfachung durchzuführen.",
                         key_point: "Wichtig:",
                         key_explanation:
                             "Werkzeuge erweitern die Kernfähigkeiten der KI und ermöglichen es ihr, aktuelle Informationen abzurufen oder komplexe Berechnungen durchzuführen."
@@ -1346,10 +1264,6 @@ export const tutorialsTranslations = {
                         title: "Werkzeug-Auswahl",
                         description:
                             "Die Auswahl der richtigen Werkzeuge is entscheidend für optimale Ergebnisse. Jedes Werkzeug is für spezifische Aufgaben optimiert.",
-                        brainstorming: {
-                            title: "Brainstorming",
-                            description: "Erstellt strukturierte Mind Maps zu jedem Thema"
-                        },
                         simplify: {
                             title: "Vereinfachen",
                             description: "Übersetzt komplexe Texte in einfache Sprache"
@@ -1390,43 +1304,6 @@ export const tutorialsTranslations = {
                 },
                 buttons: {
                     show_example: "Beispiel anzeigen"
-                }
-            },
-            brainstorm: {
-                title: "Brainstorming Werkzeug",
-                description: "Lern, wia du mit dem Brainstorming-Werkzeug kreative Mindmaps erstellen und strukturieren kannst.",
-                progress: {
-                    title: "Brainstorming-Tutorial Fortschritt"
-                },
-                sections: {
-                    titles: {
-                        intro: "Einführung",
-                        example: "Beispiel",
-                        tips: "Tipps"
-                    }
-                },
-                intro: {
-                    title: "Was ist das Brainstorming Werkzeug?",
-                    description:
-                        "Das Brainstorming-Werkzeug generiert strukturierte Mindmaps zu jedem Thema. Es nutzt KI, um kreative Ideen zu sammeln, zu organisieren und als interaktive Mindmap darzustellen."
-                },
-                example: {
-                    title: "Brainstorming Beispiel",
-                    description: ""
-                },
-                tips: {
-                    specific: {
-                        title: "Sei spezifisch",
-                        description: "Je präziser dein Thema, desto gezielter und relevanter werden die generierten Ideen."
-                    },
-                    context: {
-                        title: "Kontext hinzufügen",
-                        description: "Füg zusätzlichen Kontext hinzu, um die KI bei der Ideengenerierung zu unterstützen."
-                    },
-                    iterate: {
-                        title: "Iterativ arbeiten",
-                        description: "Nutze die Ergebnisse als Ausgangspunkt und verfeinere deine Anfragen schrittweise."
-                    }
                 }
             },
             simplify: {
@@ -1848,7 +1725,7 @@ export const tutorialsTranslations = {
                     intro: {
                         title: "Que sont les outils IA ?",
                         description:
-                            "Les outils IA sont des fonctions spécialisées qui ajoutent des capacités avancées aux modèles de langage. Ils permettent à l'IA d'effectuer des tâches spécifiques comme la recherche web, le brainstorming ou la simplification de texte.",
+                            "Les outils IA sont des fonctions spécialisées qui ajoutent des capacités avancées aux modèles de langage. Ils permettent à l'IA d'effectuer des tâches spécifiques comme la recherche web ou la simplification de texte.",
                         key_point: "Important :",
                         key_explanation:
                             "Les outils étendent les capacités de base de l'IA et lui permettent de récupérer des informations actuelles ou d'effectuer des calculs complexes."
@@ -1856,10 +1733,6 @@ export const tutorialsTranslations = {
                     selection: {
                         title: "Sélection d'outils",
                         description: "Choisir les bons outils est crucial pour des résultats optimaux. Chaque outil est optimisé pour des tâches spécifiques.",
-                        brainstorming: {
-                            title: "Brainstorming",
-                            description: "Crée des cartes mentales structurées sur n'importe quel sujet"
-                        },
                         simplify: {
                             title: "Simplifier",
                             description: "Traduit des textes complexes en langage simple"
@@ -1901,43 +1774,6 @@ export const tutorialsTranslations = {
                 },
                 buttons: {
                     show_example: "Afficher l'exemple"
-                }
-            },
-            brainstorm: {
-                title: "Outil de brainstorming",
-                description: "Apprenez comment créer et structurer des cartes mentales créatives avec l'outil de brainstorming.",
-                progress: {
-                    title: "Progrès du tutoriel de brainstorming"
-                },
-                sections: {
-                    titles: {
-                        intro: "Introduction",
-                        example: "Exemple",
-                        tips: "Conseils"
-                    }
-                },
-                intro: {
-                    title: "Qu'est-ce que l'outil de brainstorming ?",
-                    description:
-                        "L'outil de brainstorming génère des cartes mentales structurées sur n'importe quel sujet. Il utilise l'IA pour collecter, organiser et présenter des idées créatives sous forme de carte mentale interactive."
-                },
-                example: {
-                    title: "Exemple de brainstorming",
-                    description: ""
-                },
-                tips: {
-                    specific: {
-                        title: "Soyez spécifique",
-                        description: "Plus votre sujet est précis, plus les idées générées seront ciblées et pertinentes."
-                    },
-                    context: {
-                        title: "Ajoutez du contexte",
-                        description: "Ajoutez un contexte supplémentaire pour aider l'IA dans la génération d'idées."
-                    },
-                    iterate: {
-                        title: "Travaillez de manière itérative",
-                        description: "Utilisez les résultats comme point de départ et affinez progressivement vos demandes."
-                    }
                 }
             },
             simplify: {
@@ -2344,7 +2180,7 @@ export const tutorialsTranslations = {
                     intro: {
                         title: "Що таке інструменти ШІ?",
                         description:
-                            "Інструменти ШІ - це спеціалізовані функції, які додають розширені можливості мовним моделям. Вони дозволяють ШІ виконувати конкретні завдання, такі як веб-дослідження, мозковий штурм або спрощення тексту.",
+                            "Інструменти ШІ - це спеціалізовані функції, які додають розширені можливості мовним моделям. Вони дозволяють ШІ виконувати конкретні завдання, такі як веб-дослідження або спрощення тексту.",
                         key_point: "Важливо:",
                         key_explanation:
                             "Інструменти розширюють основні можливості ШІ та дозволяють їй отримувати актуальну інформацію або виконувати складні обчислення."
@@ -2353,10 +2189,6 @@ export const tutorialsTranslations = {
                         title: "Вибір інструментів",
                         description:
                             "Вибір правильних інструментів є вирішальним для оптимальних результатів. Кожен інструмент оптимізовано для конкретних завдань.",
-                        brainstorming: {
-                            title: "Мозковий штурм",
-                            description: "Створює структуровані мапи мислення на будь-яку тему"
-                        },
                         simplify: {
                             title: "Спростити",
                             description: "Переводить складні тексти в просту мову"
@@ -2397,43 +2229,6 @@ export const tutorialsTranslations = {
                 },
                 buttons: {
                     show_example: "Показати приклад"
-                }
-            },
-            brainstorm: {
-                title: "Інструмент для мозкового штурму",
-                description: "Дізнайтеся, як створювати та структурувати креативні мапи мислення за допомогою інструмента для мозкового штурму.",
-                progress: {
-                    title: "Прогрес навчання мозкового штурму"
-                },
-                sections: {
-                    titles: {
-                        intro: "Вступ",
-                        example: "Приклад",
-                        tips: "Поради"
-                    }
-                },
-                intro: {
-                    title: "Що таке інструмент для мозкового штурму?",
-                    description:
-                        "Інструмент для мозкового штурму генерує структуровані мапи мислення на будь-яку тему. Він використовує ШІ для збору, організації та представлення креативних ідей у вигляді інтерактивної мапи мислення."
-                },
-                example: {
-                    title: "Приклад мозкового штурму",
-                    description: ""
-                },
-                tips: {
-                    specific: {
-                        title: "Будьте специфічними",
-                        description: "Чим точніше ваша тема, тим орієнтованішими та релевантнішими будуть згенеровані ідеї."
-                    },
-                    context: {
-                        title: "Додайте контекст",
-                        description: "Додайте додатковий контекст, щоб підтримати ШІ в генерації ідей."
-                    },
-                    iterate: {
-                        title: "Працюйте ітеративно",
-                        description: "Використовуйте результати як вихідну точку та поступово вдосконалюйте свої запити."
-                    }
                 }
             },
             simplify: {

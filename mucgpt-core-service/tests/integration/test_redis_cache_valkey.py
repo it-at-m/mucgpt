@@ -266,7 +266,7 @@ async def test_mcp_loader_reuses_cached_metadata_from_real_valkey(
     monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
     monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
     monkeypatch.setattr(
-        "agent.tools.mcp.MCPAdapter",
+        "mcp_service.discovery.MCPAdapter",
         lambda _client: _FakeMcpAdapter([_mcp_tool("search")]),
     )
     user = _mcp_user("valkey-cache-hit")
@@ -282,7 +282,7 @@ async def test_mcp_loader_reuses_cached_metadata_from_real_valkey(
     assert len(build_calls) == 2
 
     monkeypatch.setattr(
-        "agent.tools.mcp.MCPAdapter",
+        "mcp_service.discovery.MCPAdapter",
         lambda _client: (_ for _ in ()).throw(
             AssertionError("cache hit rediscovered MCP tools")
         ),
@@ -291,6 +291,41 @@ async def test_mcp_loader_reuses_cached_metadata_from_real_valkey(
 
     assert [tool.name for tool in second] == ["search"]
     assert len(build_calls) == 3  # A cache hit only creates the invocation client.
+
+
+@pytest.mark.asyncio
+async def test_mcp_loader_ignores_legacy_payload_namespace(
+    valkey_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rolling upgrade never deserializes an older cache schema as current data."""
+    source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
+    monkeypatch.setattr(
+        McpLoader,
+        "_mcp_settings",
+        MCPConfig(sources={"documents": source}, cache_ttl=60),
+    )
+    monkeypatch.setattr(
+        McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
+    )
+    monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: _FakeMcpClient())
+
+    async def wrap_tool(raw_tool, _client: _FakeMcpClient) -> StructuredTool:
+        return _mcp_tool(raw_tool.name)
+
+    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr(
+        "mcp_service.discovery.MCPAdapter",
+        lambda _client: _FakeMcpAdapter([_mcp_tool("rediscovered")]),
+    )
+    user = _mcp_user("valkey-legacy-cache")
+    legacy_key = f"mcp_tools_raw_v3:{user.user_id}"
+    legacy_payload = {"documents": ["incompatible legacy schema"]}
+    await RedisCache.set_object(legacy_key, legacy_payload, ttl=60)
+
+    tools = await McpLoader.load_mcp_tools(user)
+
+    assert [tool.name for tool in tools] == ["rediscovered"]
+    assert await RedisCache.get_object(legacy_key) == legacy_payload
 
 
 @pytest.mark.asyncio
@@ -321,7 +356,7 @@ async def test_mcp_loader_force_reload_replaces_real_valkey_cache(
         ttl=60,
     )
     monkeypatch.setattr(
-        "agent.tools.mcp.MCPAdapter",
+        "mcp_service.discovery.MCPAdapter",
         lambda _client: _FakeMcpAdapter([_mcp_tool("fresh")]),
     )
 
@@ -364,7 +399,7 @@ async def test_mcp_loader_cache_hit_uses_current_forwarded_token(
         invocation_clients.append(client)
         return _mcp_tool(raw_tool.name)
 
-    monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter_factory)
+    monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter_factory)
     monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
     user_id = "valkey-forward-token"
     old_token = "old-token-must-not-be-cached"

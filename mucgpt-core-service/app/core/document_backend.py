@@ -104,6 +104,7 @@ class DocumentBackend(StoreBackend):
         glob: str | None = None,
         *,
         max_count: int | None = None,
+        ignore_case: bool = False,
     ) -> GrepResult:
         try:
             paths = self._grep_paths(path, glob)
@@ -118,7 +119,9 @@ class DocumentBackend(StoreBackend):
                 files[key] = self._convert_store_item_to_file_data(item)
             except (ValueError, TypeError) as exc:
                 return GrepResult(error=str(exc))
-        return grep_matches_from_files(files, pattern, max_count=max_count)
+        return grep_matches_from_files(
+            files, pattern, max_count=max_count, ignore_case=ignore_case
+        )
 
     async def agrep(
         self,
@@ -127,6 +130,7 @@ class DocumentBackend(StoreBackend):
         glob: str | None = None,
         *,
         max_count: int | None = None,
+        ignore_case: bool = False,
     ) -> GrepResult:
         try:
             paths = self._grep_paths(path, glob)
@@ -141,7 +145,9 @@ class DocumentBackend(StoreBackend):
                 files[key] = self._convert_store_item_to_file_data(item)
             except (ValueError, TypeError) as exc:
                 return GrepResult(error=str(exc))
-        return grep_matches_from_files(files, pattern, max_count=max_count)
+        return grep_matches_from_files(
+            files, pattern, max_count=max_count, ignore_case=ignore_case
+        )
 
     def write(self, file_path: str, content: str) -> WriteResult:
         return WriteResult(error="permission denied: documents are read-only")

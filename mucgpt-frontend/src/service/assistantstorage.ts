@@ -1,6 +1,6 @@
 import { StorageService, DBMessage } from "./storage";
 import { Assistant, ChatResponse, deleteConversationApi } from "../api";
-import { rebindConversationAssistantApi } from "../api/conversations-client";
+import { listConversationsApi, rebindConversationAssistantApi } from "../api/conversations-client";
 import { ApiError } from "../api/fetch-utils";
 import { v4 as uuid } from "uuid";
 import { IndexedDBStorage } from "./indexedDBStorage";
@@ -152,20 +152,24 @@ export class AssistantStorageService {
         }
     }
 
-    /** Erases each chat on the server before removing its cache; a failure leaves remaining records retryable. */
+    /**
+     * Erases each chat on the server before removing its cache; a failure leaves remaining records retryable.
+     * Includes server conversations from other devices that this browser has not cached yet.
+     */
     async deleteChatsForAssistant(assistant_id: string): Promise<void> {
         const stored = await this.storageService.getAll();
         if (!stored) {
             throw new Error(`Failed to load chats for assistant "${assistant_id}"`);
         }
-        const results = stored.filter(chat => chat.id?.startsWith(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id)));
-        for (let i = 0; i < results.length; i++) {
-            const id = results[i].id;
-            if (id) {
-                await AssistantStorageService.deleteChatOnServer(assistant_id, id);
-                if (!(await this.storageService.delete(id))) {
-                    throw new Error(`Failed to delete assistant chat "${id}"`);
-                }
+        const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
+        const cachedIds = stored.flatMap(chat => (chat.id?.startsWith(prefix) ? [chat.id] : []));
+        const serverIds = (await listConversationsApi())
+            .filter(conversation => conversation.assistant_id === assistant_id)
+            .map(conversation => AssistantStorageService.GENERATE_BOT_CHAT_ID(assistant_id, conversation.conversation_id));
+        for (const id of new Set([...cachedIds, ...serverIds])) {
+            await AssistantStorageService.deleteChatOnServer(assistant_id, id);
+            if (!(await this.storageService.delete(id))) {
+                throw new Error(`Failed to delete assistant chat "${id}"`);
             }
         }
     }

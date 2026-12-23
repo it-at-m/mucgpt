@@ -1012,7 +1012,7 @@ i18n
                             unsubscribe_failed_message: "Beim Entfernen des Abonnements ist ein Fehler aufgetreten.",
                             unsubscribe_delete_chats_failed_title: "Chats konnten nicht gelöscht werden",
                             unsubscribe_delete_chats_failed_message:
-                                "Das Abonnement wurde entfernt. Die Chats findest du weiterhin unter „Nicht mehr verfügbare Assistenten“ und kannst sie dort löschen.",
+                                "Das Abonnement wurde entfernt. Die Chats findest du weiterhin in der Seitenleiste unter „Letzte Unterhaltungen“ und kannst sie dort löschen.",
                             unsubscribed_state_title: "Assistent nicht abonniert",
                             unsubscribed_state_hint:
                                 "Dein Chatverlauf bleibt erhalten und kann eingesehen werden. Abonniere den Assistenten erneut, um ihn weiterzuverwenden.",
@@ -2085,7 +2085,7 @@ i18n
                             unsubscribe_failed_message: "An error occurred while removing the subscription.",
                             unsubscribe_delete_chats_failed_title: "Chats could not be deleted",
                             unsubscribe_delete_chats_failed_message:
-                                'The subscription was removed. You can still find the chats under "Assistants no longer available" and delete them there.',
+                                'The subscription was removed. You can still find the chats in the sidebar under "Recent chats" and delete them there.',
                             unsubscribed_state_title: "Assistant not subscribed",
                             unsubscribed_state_hint:
                                 "Your chat history is preserved and can still be viewed. Subscribe to the assistant again to continue using it.",
@@ -3119,7 +3119,7 @@ i18n
                             unsubscribe_failed_message: "Beim Entfernen vom Abo is a Fehler aufgetreten.",
                             unsubscribe_delete_chats_failed_title: "Chats kenntn ned glöscht werdn",
                             unsubscribe_delete_chats_failed_message:
-                                "Des Abo is entfernt. De Chats findst weidahin unter „Assistentn, de nimmer verfuegbar san“ und kannst es do leschn.",
+                                "Des Abo is entfernt. De Chats findst weidahin in da Seitnleistn unter „Letzte Chats“ und kannst es do leschn.",
                             unsubscribed_state_title: "Assistent ned abonniert",
                             unsubscribed_state_hint: "Dei Chatverlauf bleibt erhaltn und ko ogschaut wern. Abonniere den Assistentn wieder, um weitazumacha.",
                             revoked_state_title: "Koa Zugriff mehr auf den Assistentn",
@@ -4159,7 +4159,7 @@ i18n
                             unsubscribe_failed_message: "Une erreur est survenue lors de la suppression de l'abonnement.",
                             unsubscribe_delete_chats_failed_title: "Les conversations n’ont pas pu être supprimées",
                             unsubscribe_delete_chats_failed_message:
-                                "L’abonnement a été supprimé. Vous retrouverez les conversations sous « Assistants indisponibles » et pourrez les y supprimer.",
+                                "L’abonnement a été supprimé. Vous retrouverez les conversations dans la barre latérale sous « Chats récents » et pourrez les y supprimer.",
                             unsubscribed_state_title: "Assistant non abonné",
                             unsubscribed_state_hint:
                                 "Votre historique de conversation est conservé et reste consultable. Abonnez-vous à nouveau à l'assistant pour continuer à l'utiliser.",
@@ -5209,7 +5209,7 @@ i18n
                             unsubscribe_failed_message: "Під час скасування підписки сталася помилка.",
                             unsubscribe_delete_chats_failed_title: "Не вдалося видалити чати",
                             unsubscribe_delete_chats_failed_message:
-                                "Підписку скасовано. Чати й далі доступні в розділі «Асистенти, які більше недоступні», де їх можна видалити.",
+                                "Підписку скасовано. Чати й далі доступні на бічній панелі в розділі «Недавні чати», де їх можна видалити.",
                             unsubscribed_state_title: "Асистента не підписано",
                             unsubscribed_state_hint:
                                 "Вашу історію чатів збережено, її можна переглядати. Оформіть підписку на асистента знову, щоб продовжити користуватися.",

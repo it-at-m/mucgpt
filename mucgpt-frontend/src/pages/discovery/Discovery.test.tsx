@@ -212,7 +212,7 @@ describe("Discovery unsubscribe", () => {
 
         await waitFor(() => expect(toast.showError).toHaveBeenCalledWith("components.community_assistants.unsubscribe_failed_title", expect.any(String)));
         expect(calls.order).toEqual([]);
-        expect(screen.getByRole("button", { name: /^Alpha/ })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: /^Alpha/ })).toBeInTheDocument();
     });
 
     it("reports chats that could not be deleted after unsubscribing", async () => {

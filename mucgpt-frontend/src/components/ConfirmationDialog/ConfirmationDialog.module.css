@@ -1,0 +1,14 @@
+.title {
+    overflow-wrap: anywhere;
+}
+
+/* Softens the page behind the dialog so the decision is the only focal point. */
+.backdrop {
+    backdrop-filter: blur(2px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .backdrop {
+        backdrop-filter: none;
+    }
+}

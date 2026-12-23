@@ -36,6 +36,28 @@ const useStyles = makeStyles({
             }
         }
     },
+    dangerPrimary: {
+        backgroundColor: tokens.colorStatusDangerBackground3,
+        color: tokens.colorNeutralForegroundOnBrand,
+        ...shorthands.borderColor(tokens.colorTransparentStroke),
+        [`& .${buttonClassNames.icon}`]: {
+            color: tokens.colorNeutralForegroundOnBrand
+        },
+        ":hover": {
+            backgroundColor: tokens.colorStatusDangerBackground3Hover,
+            color: tokens.colorNeutralForegroundOnBrand,
+            [`& .${buttonClassNames.icon}`]: {
+                color: tokens.colorNeutralForegroundOnBrand
+            }
+        },
+        ":hover:active": {
+            backgroundColor: tokens.colorStatusDangerBackground3Pressed,
+            color: tokens.colorNeutralForegroundOnBrand,
+            [`& .${buttonClassNames.icon}`]: {
+                color: tokens.colorNeutralForegroundOnBrand
+            }
+        }
+    },
     // "Temporarily unavailable" action: recedes like a disabled control but remains
     // clickable because the click opens a setup panel (e.g. transcription model download).
     // NeutralForeground3 (instead of the disabled token) keeps the unlabeled icon at
@@ -69,7 +91,7 @@ export const Button = forwardRef<HTMLButtonElement, MucgptButtonProps>(({ appear
             disabledFocusable={disabledFocusable}
             className={mergeClasses(
                 useDarkSubtleForeground && styles.darkSubtle,
-                isEnabled && tone === "danger" && styles.danger,
+                isEnabled && tone === "danger" && (appearance === "primary" ? styles.dangerPrimary : styles.danger),
                 isEnabled && tone === "muted" && styles.muted,
                 className
             )}

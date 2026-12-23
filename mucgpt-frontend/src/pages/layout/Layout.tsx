@@ -251,7 +251,7 @@ export const AppShell = ({
                         </aside>
                     )}
 
-                    <main id="main-content" role="main" aria-label={t("common.main_content", "Hauptinhalt")} className={styles.mainContent}>
+                    <main id="main-content" role="main" aria-label={t("common.main_content", "Hauptinhalt")} tabIndex={-1} className={styles.mainContent}>
                         <Outlet />
                     </main>
                 </div>

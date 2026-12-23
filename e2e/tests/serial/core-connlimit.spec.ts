@@ -2,7 +2,6 @@ import { type APIResponse } from "@playwright/test";
 
 import {
   APP_ROLE,
-  ASSISTANTS_DB,
   CHECKPOINTS_DB,
   CONNECTION_LIMIT_MARGIN,
   countRoleSessions,
@@ -19,21 +18,14 @@ import { createConversation } from "./conversation";
 // pins every idle connection of the pool under test on a table lock
 // (pinIdleConnections re-measures until none are left, because background
 // work releases connections into idle while the test runs), so the next
-// request must open a new connection - and that open is refused by the role
-// limit.
-//
-// The two psycopg pools (conversation, document store) retry the refused
-// connect in the background and report a pool checkout timeout as 429 +
-// Retry-After; the two SQLAlchemy engines (chats, catalog) raise the refusal
-// into the request, where the busy handler reports it the same way. The
-// pinned requests prove recovery after the limit is lifted and the lock
-// released, without any service restart.
-//
-// The healthy services keep working throughout: the assistant service runs on
-// the other PostgreSQL instance, and the core pools not under test serve from
-// their idle connections, so no request of theirs needs a new connection
-// while the core role is limited. The other core pools are warmed before the
-// limit is set for exactly that reason.
+// request must open a new connection - and that open is refused and surfaces
+// as 429 + Retry-After: the psycopg pools report the checkout timeout, the
+// SQLAlchemy engines raise the refusal into the request where the busy
+// handler answers it. The pinned requests prove recovery after the limit is
+// lifted and the lock released, and the healthy services (assistant on the
+// other instance, the other core pools from their idle connections) keep
+// working throughout - they are warmed before the limit is set for exactly
+// that reason.
 
 const DOCUMENTS_URL = "/api/backend/v1/documents";
 const CONVERSATIONS_URL = "/api/backend/v1/conversations";

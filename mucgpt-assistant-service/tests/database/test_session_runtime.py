@@ -264,6 +264,35 @@ class TestGetDbSession:
         assert raised.value.headers is not None
         assert raised.value.headers["Retry-After"] == "5"
 
+    @pytest.mark.asyncio
+    async def test_server_wide_too_many_clients_is_reported_as_429(self, monkeypatch):
+        class _FakeAsyncpgTooManyClients(Exception):
+            """asyncpg's TooManyConnectionsError carries the sqlstate."""
+
+            sqlstate = "53300"
+
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "CONNECT",
+                {},
+                _FakeAsyncpgTooManyClients("FATAL: sorry, too many clients already"),
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(HTTPException) as raised:
+            await agen.__anext__()
+        await agen.aclose()
+        assert raised.value.status_code == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers["Retry-After"] == "5"
+
 
 class TestValidateDatabaseConnection:
     @pytest.mark.asyncio

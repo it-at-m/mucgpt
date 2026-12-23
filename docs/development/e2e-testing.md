@@ -46,9 +46,7 @@ npm run test:ui      # Playwright UI mode
 npm run show-report  # open the HTML report of the last run
 ```
 
-Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/`, overridable via `E2E_BASE_URL`). Credentials default to the stack's demo admin and can be overridden with `E2E_USERNAME` / `E2E_PASSWORD`; defaults must stay in sync with `stack/keycloak/migration/04_add-users.yml`.
-
- The main suite ignores `tests/serial/` — those specs run through the dedicated serial configuration below.
+Configuration is in `e2e/playwright.config.ts` (base URL `http://localhost:8083/`, overridable via `E2E_BASE_URL`). Credentials default to the stack's demo admin and can be overridden with `E2E_USERNAME` / `E2E_PASSWORD`; defaults must stay in sync with `stack/keycloak/migration/04_add-users.yml`. The main suite ignores `tests/serial/` — those specs run through the dedicated serial configuration below.
 
 ## DB-contention tests
 
@@ -59,9 +57,9 @@ The database-contention behavior (429 + `Retry-After` instead of gateway-rewritt
 **Layer B — the real contention chain (`tests/serial/`, `npm run test:serial`).** These specs work with real database contention and must run **serially (`workers: 1`) and never concurrently with any other test run** against the same stack — held table locks and lowered connection limits would poison every parallel test:
 
 - *Pool saturation specs:* real `ACCESS EXCLUSIVE` table locks (via a `pg` client identified by the `mucgpt-e2e-busy-lock` application name) saturate a pool below its cap, so a request times out on the checkout and surfaces through the gateway as 429 with `Retry-After: 5` — for the assistant service, the core document catalog, and conversation deletion.
-- *Connection-limit specs:* the app services run as dedicated non-superuser roles (`serial-initdb/`; PostgreSQL ignores `CONNECTION LIMIT` for superusers, and the Compose bootstrap user is exactly that). A spec pins every idle connection of the pool under test on a table lock, lowers the role's `CONNECTION LIMIT` to the currently open sessions, and asserts that the next connection attempt is refused and surfaces through the gateway as 429 with `Retry-After: 5` — for every pool. Every spec also asserts that the *other* services keep working from their idle connections while one role is limited, and that everything recovers after the limit is lifted.
+- *Connection-limit specs:* the app services run as dedicated non-superuser roles (`serial-initdb/`; PostgreSQL ignores `CONNECTION LIMIT` for superusers, and the Compose bootstrap user is exactly that). A spec pins every idle connection of the pool under test on a table lock, lowers the role's `CONNECTION LIMIT` to just below the currently open sessions (a small margin absorbs connections the pools close when their lifetime expires), and asserts that the next connection attempt is refused and surfaces through the gateway as 429 with `Retry-After: 5` — for every pool. Every spec also asserts that the *other* services keep working from their idle connections while one role is limited, and that everything recovers after the limit is lifted.
 
-The E2E stack override (`e2e/stack/docker-compose.e2e.yml`) gives the pools production-like base connections (so the main suite can run against this stack without saturating anything) with trimmed caps (so the saturation specs reach them with small waves) and a 0.5s checkout timeout (so saturation 429s fast instead of the ~30s default).
+The E2E stack override (`e2e/stack/docker-compose.e2e.yml`) gives the pools production-like base connections (so the main suite can run against this stack without saturating anything) with trimmed caps (so the saturation specs reach them with small waves) and a 0.5s checkout timeout (so saturation 429s fast instead of the ~30s default). The trimmed caps and the 0.5s timeout govern the parallel main suite as well: under heavy parallel load a pool checkout that cannot be served within 0.5s becomes a 429, which the frontend's transparent auto-retry absorbs.
 
 ```bash
 # From the stack/ directory:
@@ -75,7 +73,7 @@ npm test
 npm run test:serial
 ```
 
-`playwright.serial.config.ts` runs with `workers: 1` and reuses the same login browser state as the main suite. Locks are released and connection limits lifted in the fixture teardown; a global teardown sweeps leftover lock sessions and lifts any forgotten limit on both databases, and each lock connection carries an idle-in-transaction timeout as a last-resort self-heal, so an interrupted run cannot hold a table or a limit forever.
+`playwright.serial.config.ts` runs with `workers: 1` and performs its own login (`tests/auth.setup.ts`), writing the same `.auth/logged_in.json` browser state the main suite uses. Locks are released and connection limits lifted in the fixture teardown; a global teardown sweeps leftover lock sessions and lifts any forgotten limit on both databases, and each lock connection carries an idle-in-transaction timeout as a last-resort self-heal, so an interrupted run cannot hold a table or a limit forever.
 
 ## LLM mocking
 

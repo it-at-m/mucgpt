@@ -130,6 +130,24 @@ def get_engine_and_factory_direct(settings: Settings):
         raise
 
 
+def _has_sqlstate(exc: BaseException | None, sqlstate: str) -> bool:
+    """True when the DBAPI error chain carries the given SQLSTATE.
+
+    asyncpg reports server-side errors with a sqlstate on the wrapped error;
+    SQLAlchemy wraps it into its own exception, so the sqlstate lives on the
+    wrapped ``orig`` error or further down the exception chain.
+    """
+    seen = 0
+    while exc is not None and seen < 5:
+        if getattr(exc, "sqlstate", None) == sqlstate:
+            return True
+        if getattr(getattr(exc, "orig", None), "sqlstate", None) == sqlstate:
+            return True
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return False
+
+
 async def get_db_session(
     settings: Settings = Depends(get_settings),
 ) -> AsyncGenerator[AsyncSession]:
@@ -182,7 +200,7 @@ async def get_db_session(
         )
 
         error_msg = str(e).lower()
-        if "too many connections" in error_msg:
+        if _has_sqlstate(e, "53300") or "too many connections" in error_msg:
             # PostgreSQL refused the connection (role or server limit): like a
             # pool timeout this is contention a client can retry, and a 5xx
             # would be rewritten by the gateway and lose the busy semantics.

@@ -4,7 +4,7 @@ import { type Page, type Route } from "@playwright/test";
  * Network-mocked busy scenarios for the frontend's busy handling (the "Layer
  * A" tests). They intercept only the responses the behavior under test
  * consumes; the real-backend 429 chain is covered separately by the lock-based
- * specs in tests/serial (npm run test:busy).
+ * specs in tests/serial (npm run test:serial).
  *
  * These specs are parallel-safe: routes are page-scoped and no shared state is
  * touched, so they run in the regular fullyParallel suite.

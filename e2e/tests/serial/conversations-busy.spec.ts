@@ -1,9 +1,9 @@
 import { test, expect } from "./helpers";
 import { createConversation } from "./conversation";
 
-// B3 (fix de089ebcd): busy errors must escape conversation deletion as 429
-// (not the router's generic 500, which the gateway would rewrite again) and a
-// delete retried after the busy phase must succeed.
+// B3: busy errors must escape conversation deletion as 429 (not the router's
+// generic 500, which the gateway would rewrite again) and a delete retried
+// after the busy phase must succeed.
 //
 // erase_conversation runs on the conversation pool (min 4, max 8): the first
 // eight deletes check out the pool's eight connections and block on the

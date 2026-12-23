@@ -1,12 +1,12 @@
 import { test, expect } from "./helpers";
 
 // B1: the assistant service reports pool saturation as 429 + Retry-After, and
-// the RefArch gateway must forward that busy response unchanged (before the
-// fix, backend 5xx was rewritten to a generic 400/500 and lost the busy
-// semantics). The E2E stack override (e2e/stack/docker-compose.e2e.yml)
-// caps the pool at ten connections (5 base + 5 overflow): the first ten wave
-// requests hold them on the lock while the eleventh times out on the checkout
-// within ~0.5s.
+// the RefArch gateway must forward that busy response unchanged, because a
+// 5xx would be rewritten to a generic 400/500 and lose the busy semantics.
+// The E2E stack override (e2e/stack/docker-compose.e2e.yml) caps the pool at
+// ten connections (5 base + 5 overflow): the first ten wave requests hold
+// them on the lock while the eleventh times out on the checkout within
+// ~0.5s.
 
 const ASSISTANT_LIST_URL = "/api/assistant?limit=5";
 

@@ -21,10 +21,13 @@
 # caps with small waves and 429 fast; and the app services run as dedicated
 # non-superuser roles (created by the initdb scripts in serial-initdb/)
 # because PostgreSQL ignores CONNECTION LIMIT for superusers, which the
-# connection-limit specs need. The main suite must never saturate these
-# pools; the DB-contention specs (tests/serial/, npm run test:serial) are the
-# only tests that do — they run serially and never concurrently with anything
-# else against this stack. Migrations keep running as the admin superuser.
+# connection-limit specs need. The trimmed caps and the 0.5s timeout govern
+# the parallel main suite too: under heavy load an unservable checkout turns
+# into a 429, which the frontend's transparent auto-retry absorbs. The main
+# suite must never saturate these pools; the DB-contention specs
+# (tests/serial/, npm run test:serial) are the only tests that do — they run
+# serially and never concurrently with anything else against this stack.
+# Migrations keep running as the admin superuser.
 #
 # Usage (from the stack/ directory):
 #   podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml \

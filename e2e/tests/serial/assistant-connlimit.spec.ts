@@ -19,15 +19,11 @@ import {
 // (pinIdleConnections re-measures until none are left), so the next request
 // must open a new connection - and that open is refused by the role limit.
 //
-// Today the refusal escapes the service as a 500 and the RefArch gateway
-// rewrites it, losing the busy semantics entirely (no 429, no Retry-After).
 // The pinned requests prove recovery: they complete once the lock is released
-// and the limit is lifted, without any service restart.
-//
-// The healthy services keep working throughout: core runs on the other
-// PostgreSQL instance and serves from its idle pool connections, so no
-// request of theirs needs a new connection while the assistant role is
-// limited.
+// and the limit is lifted, without any service restart. The healthy services
+// keep working throughout: core runs on the other PostgreSQL instance and
+// serves from its idle pool connections, so no request of theirs needs a new
+// connection while the assistant role is limited.
 
 const ASSISTANT_LIST_URL = "/api/assistant?limit=5";
 

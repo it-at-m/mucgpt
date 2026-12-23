@@ -82,17 +82,14 @@ export async function terminateLockSessions(target: PostgresTarget): Promise<num
 }
 
 export class TableLock {
-  private constructor(
-    readonly table: LockableTable,
-    readonly target: PostgresTarget
-  ) {}
+  private constructor(private target: PostgresTarget) {}
 
   static async acquire(table: LockableTable): Promise<TableLock> {
     const target = TABLE_TARGET[table];
     // A leftover session from an interrupted earlier run would make the LOCK
     // wait forever; sweep before acquiring.
     await terminateLockSessions(target);
-    const lock = new TableLock(table, target);
+    const lock = new TableLock(target);
     const client = new Client({
       ...target,
       application_name: LOCK_APPLICATION_NAME,
@@ -121,21 +118,58 @@ export class TableLock {
   }
 }
 
-/** Sessions of `role` currently open in the target database (helper sessions run as admin, so they never count). */
-export async function countRoleSessions(target: PostgresTarget, role: string): Promise<number> {
-  const counter = new Client({ ...target, application_name: `${LOCK_APPLICATION_NAME}-counter` });
+async function queryDatabase(target: PostgresTarget, sql: string, params: unknown[] = []): Promise<number> {
+  const client = new Client({ ...target, application_name: `${LOCK_APPLICATION_NAME}-counter` });
   try {
-    await counter.connect();
-    const result = await counter.query<{ count: string }>(
-      `SELECT count(*) AS count FROM pg_stat_activity
-       WHERE datname = current_database() AND usename = $1 AND pid <> pg_backend_pid()`,
-      [role]
-    );
+    await client.connect();
+    const result = await client.query<{ count: string }>(sql, params);
     return Number(result.rows[0]?.count ?? 0);
   } finally {
-    await counter.end().catch(() => {});
+    await client.end().catch(() => {});
   }
 }
+
+/** Sessions of `role` currently open in the target database (helper sessions run as admin, so they never count). */
+export function countRoleSessions(target: PostgresTarget, role: string): Promise<number> {
+  return queryDatabase(
+    target,
+    `SELECT count(*) AS count FROM pg_stat_activity
+     WHERE datname = current_database() AND usename = $1 AND pid <> pg_backend_pid()`,
+    [role]
+  );
+}
+
+/** Idle sessions of one pool, identified by its application_name (the core pools name themselves). */
+function countIdlePoolSessions(target: PostgresTarget, applicationName: string): Promise<number> {
+  return queryDatabase(
+    target,
+    `SELECT count(*) AS count FROM pg_stat_activity
+     WHERE datname = current_database() AND application_name = $1 AND state = 'idle'
+       AND pid <> pg_backend_pid()`,
+    [applicationName]
+  );
+}
+
+/** Idle sessions of the assistant service (its pool sets no application_name). */
+function countIdleRoleSessions(target: PostgresTarget, role: string): Promise<number> {
+  return queryDatabase(
+    target,
+    `SELECT count(*) AS count FROM pg_stat_activity
+     WHERE datname = current_database() AND usename = $1 AND state = 'idle'
+       AND pid <> pg_backend_pid()`,
+    [role]
+  );
+}
+
+/**
+ * How many sessions may close between counting them and the refused request.
+ * The pools close connections when their lifetime expires (SQLAlchemy
+ * `pool_recycle` and psycopg_pool `max_lifetime` are one hour); a closure in
+ * the armed window would otherwise let the refused request's connection
+ * through. The margin must stay far below the number of open connections the
+ * healthy pools hold.
+ */
+export const CONNECTION_LIMIT_MARGIN = 3;
 
 /**
  * Lowers `role`'s CONNECTION LIMIT so PostgreSQL refuses any new connection
@@ -163,63 +197,9 @@ export async function restrictRoleConnections(target: PostgresTarget, role: stri
   }
 }
 
-/**
- * How many sessions may close between counting them and the refused request.
- * The pools close connections when their lifetime expires (SQLAlchemy
- * `pool_recycle` and psycopg_pool `max_lifetime` are one hour); a closure in
- * the armed window would otherwise let the refused request's connection
- * through. The margin must stay far below the number of open connections the
- * healthy pools hold.
- */
-export const CONNECTION_LIMIT_MARGIN = 3;
-
 /** Lifts the role's connection limit again (unlimited). */
 export async function liftRoleConnections(target: PostgresTarget, role: string): Promise<void> {
   await restrictRoleConnections(target, role, -1);
-}
-
-/**
- * Idle connections of one connection pool, identified by its application_name
- * (the core pools name themselves in pg_stat_activity).
- *
- * The connection-limit specs pin exactly this many requests on a table lock,
- * which leaves the pool with zero idle connections - so the next request must
- * open a new connection, and that open is what the role limit refuses. The
- * pool's own connections are never terminated: a terminated session would
- * linger in the pool's internal state and stop it from serving or refusing
- * cleanly.
- */
-export async function countIdlePoolSessions(target: PostgresTarget, applicationName: string): Promise<number> {
-  const counter = new Client({ ...target, application_name: `${LOCK_APPLICATION_NAME}-counter` });
-  try {
-    await counter.connect();
-    const result = await counter.query<{ count: string }>(
-      `SELECT count(*) AS count FROM pg_stat_activity
-       WHERE datname = current_database() AND application_name = $1 AND state = 'idle'
-         AND pid <> pg_backend_pid()`,
-      [applicationName]
-    );
-    return Number(result.rows[0]?.count ?? 0);
-  } finally {
-    await counter.end().catch(() => {});
-  }
-}
-
-/** Idle connections of the assistant service (its pool sets no application_name). */
-export async function countIdleRoleSessions(target: PostgresTarget, role: string): Promise<number> {
-  const counter = new Client({ ...target, application_name: `${LOCK_APPLICATION_NAME}-counter` });
-  try {
-    await counter.connect();
-    const result = await counter.query<{ count: string }>(
-      `SELECT count(*) AS count FROM pg_stat_activity
-       WHERE datname = current_database() AND usename = $1 AND state = 'idle'
-         AND pid <> pg_backend_pid()`,
-      [role]
-    );
-    return Number(result.rows[0]?.count ?? 0);
-  } finally {
-    await counter.end().catch(() => {});
-  }
 }
 
 /**
@@ -232,19 +212,21 @@ export async function countIdleRoleSessions(target: PostgresTarget, role: string
  * connection would let the refused-overflow request check out a connection
  * and block on the table lock instead of being refused. The loop pins every
  * connection that turns idle, so the pool is guaranteed to have no idle
- * connection when the limit is set.
+ * connection when the limit is set. The pool's own connections are never
+ * terminated: a terminated session would linger in the pool's internal state
+ * and stop it from serving or refusing cleanly.
  */
 export async function pinIdleConnections(
   target: PostgresTarget,
-  pool: { applicationName?: string; role?: string },
+  pool: { applicationName: string } | { role: string },
   fire: () => Promise<unknown>,
   delay: (ms: number) => Promise<void>,
   maxRounds = 10
 ): Promise<void> {
   const countIdle = () =>
-    pool.applicationName !== undefined
+    "applicationName" in pool
       ? countIdlePoolSessions(target, pool.applicationName)
-      : countIdleRoleSessions(target, pool.role!);
+      : countIdleRoleSessions(target, pool.role);
   for (let round = 0; round < maxRounds; round++) {
     const idle = await countIdle();
     if (idle === 0) return;
@@ -276,7 +258,6 @@ export const test = base.extend<{
     // connection of the app roles). Lifting is idempotent.
     await liftRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants).catch(() => {});
     await liftRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats).catch(() => {});
-    await liftRoleConnections(CHECKPOINTS_DB, APP_ROLE.documents).catch(() => {});
   },
 });
 

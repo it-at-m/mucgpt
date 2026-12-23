@@ -563,11 +563,9 @@ export const makeApiRequest = async (
                 updateTimer = null;
             }
 
-            const combinedContent = textBuffer;
-
             const updatedResponse = {
                 ...askResponse,
-                answer: combinedContent,
+                answer: textBuffer,
                 tokens: streamed_tokens,
                 user_tokens: user_tokens,
                 activeTools: includeActiveToolsInUpdate ? activeToolStatuses : undefined,
@@ -707,14 +705,13 @@ export const makeApiRequest = async (
         updateTimer = null;
     }
 
-    const finalCombinedContent = textBuffer;
     // Cached input is excluded until its price is configured; usage totals still include it.
     // TODO: Add cache_read_tokens * cached input price when that price is available.
     const usageCost = Math.max(0, user_tokens - cache_read_tokens) * (LLM.input_cost_per_token ?? 0) + streamed_tokens * (LLM.output_cost_per_token ?? 0);
 
     const finalResponse = {
         ...askResponse,
-        answer: finalCombinedContent,
+        answer: textBuffer,
         tokens: streamed_tokens,
         user_tokens: user_tokens,
         ...(context_tokens !== undefined ? { context_tokens } : {}),

@@ -50,9 +50,7 @@ back to `"english"` if that tool has no translation for the requested
 language yet. For MCP tools it calls
 `McpLoader.load_mcp_tools` (the exact same call `get_tools` makes) and reads
 each tool's own `name`/`description`/`.metadata`. Nothing here constructs a
-local tool instance or needs a model - an earlier version did, via a
-`DummyModel` faking a `RunnableSerializable` just to read the built tool's
-`.name`.
+local tool instance or needs a model.
 
 **`mcp.py` - `McpLoader`**
 Connects to configured MCP servers per source, caches raw discovery results in

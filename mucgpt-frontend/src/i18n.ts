@@ -627,15 +627,7 @@ i18n
                             unpublish: "Nicht mehr veröffentlichen",
                             export: "Exportieren",
                             export_failed: "Der Assistent konnte nicht exportiert werden",
-                            deleted_warning: "Dieser Assistent wurde aus der Community gelöscht und ist nicht mehr verfügbar.",
-                            deleteDialog: {
-                                title: "Assistent Löschen",
-                                content: "Wollen Sie den Assistenten wirklich löschen? Dies kann nicht rückgängig gemacht werden.",
-                                unpublish: "Wollen Sie die Veröffentlichung des Assistenten wirklich aufheben? Dies macht ihn für andere nicht mehr verfügbar.",
-                                remove: "Wollen Sie den Assistenten wirklich entfernen? Dadurch werden alle Chats mit diesem Assistenten gelöscht.",
-                                confirm: "Ja",
-                                cancel: "Nein"
-                            }
+                            deleted_warning: "Dieser Assistent wurde aus der Community gelöscht und ist nicht mehr verfügbar."
                         },
                         answericon: {
                             label: "MUCGPT Nachricht"
@@ -659,8 +651,8 @@ i18n
                             options: "Chat-Optionen",
                             rename: "Chat umbenennen",
                             delete: "Chat löschen",
-                            delete_confirm_title: "Chat löschen?",
-                            delete_confirm_message: 'Möchten Sie "{{name}}" wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.',
+                            delete_confirm_title: "Chat „{{name}}“ löschen?",
+                            delete_confirm_message: "Der gesamte Verlauf wird dauerhaft entfernt. Das kann nicht rückgängig gemacht werden.",
                             delete_success_title: "Chat gelöscht",
                             delete_success_message: '"{{name}}" wurde gelöscht.',
                             delete_chats_success_title: "Chats gelöscht",
@@ -694,11 +686,11 @@ i18n
                             invalid_structure:
                                 "Die JSON-Datei ist gültig, enthält aber keinen unterstützten Assistenten-Export. Erforderliche Daten fehlen oder haben ein ungültiges Format.",
                             import_invalid_format: "Ungültiges Dateiformat. Die Datei muss einen Titel und System-Prompt enthalten.",
-                            draft_exists_title: "Entwurf bereits vorhanden",
+                            draft_exists_title: "Vorhandenen Entwurf überschreiben?",
                             draft_exists_message:
                                 "Du hast bereits einen ungespeicherten Assistenten-Entwurf. Beim Importieren wird dieser Entwurf überschrieben.",
                             draft_exists_overwrite: "Überschreiben",
-                            draft_exists_open: "Entwurf öffnen"
+                            draft_exists_open: "Vorhandenen Entwurf öffnen"
                         },
                         assistant_preview: {
                             title: "Vorschau-Chat",
@@ -893,8 +885,9 @@ i18n
 
                             // Discard confirmation
                             discard_title: "Änderungen verwerfen?",
-                            discard_message: "Sie haben ungespeicherte Änderungen. Möchten Sie wirklich abbrechen?",
-                            discard_confirm_label: "Verwerfen"
+                            discard_message: "Deine ungespeicherten Änderungen gehen verloren.",
+                            discard_confirm_label: "Verwerfen",
+                            discard_cancel_label: "Weiter bearbeiten"
                         },
                         expandable_textarea: {
                             default_title: "Bearbeiten"
@@ -1012,13 +1005,18 @@ i18n
                             owned_assistant: "Eigener Assistent",
                             subscribed_assistant: "Abonniert",
                             unsubscribe: "Abonnement entfernen",
-                            unsubscribe_confirm_title: "Abonnement entfernen?",
+                            unsubscribe_confirm_title: "Abonnement für „{{title}}“ entfernen?",
                             unsubscribe_confirm_message:
-                                "Möchtest du das Abonnement für „{{title}}“ entfernen? Deine Chats mit diesem Assistenten bleiben erhalten.",
+                                "Du kannst die Chats mit diesem Assistenten behalten oder zusammen mit dem Abonnement löschen. Gelöschte Chats können nicht wiederhergestellt werden.",
+                            unsubscribe_and_delete_chats_action: "Abonnement und Chats löschen",
                             unsubscribe_success_title: "Abonnement entfernt",
                             unsubscribe_success_message: "Das Abonnement für „{{title}}“ wurde entfernt.",
+                            unsubscribe_delete_chats_success_message: "Das Abonnement für „{{title}}“ wurde entfernt und seine Chats wurden gelöscht.",
                             unsubscribe_failed_title: "Abonnement konnte nicht entfernt werden",
                             unsubscribe_failed_message: "Beim Entfernen des Abonnements ist ein Fehler aufgetreten.",
+                            unsubscribe_delete_chats_failed_title: "Chats konnten nicht gelöscht werden",
+                            unsubscribe_delete_chats_failed_message:
+                                "Das Abonnement wurde entfernt. Die Chats findest du weiterhin in der Seitenleiste unter „Letzte Unterhaltungen“ und kannst sie dort löschen.",
                             unsubscribed_state_title: "Assistent nicht abonniert",
                             unsubscribed_state_hint:
                                 "Dein Chatverlauf bleibt erhalten und kann eingesehen werden. Abonniere den Assistenten erneut, um ihn weiterzuverwenden.",
@@ -1031,11 +1029,15 @@ i18n
                             orphaned_unsubscribed_description: "Der Assistent ist nicht mehr abonniert. Abonniere ihn erneut, um weiterzuarbeiten.",
                             orphaned_revoked_description: "Du hast keinen Zugriff mehr auf diesen Assistenten. Dein Chatverlauf bleibt erhalten.",
                             revoked_badge: "Kein Zugriff",
-                            leftover_chats_cleanup_confirm_title: "Chats löschen",
+                            leftover_chats_cleanup_confirm_title: "Chats löschen?",
                             leftover_chats_cleanup_confirm_message:
-                                "Willst du alle verbleibenden Chats dieses Assistenten löschen? Dies kann nicht rückgängig gemacht werden.",
-                            assistant_delete_chats_choice_message: "Der Assistent wird gelöscht. Was soll mit den Chats dieses Assistenten passieren?",
-                            keep_chats_action: "Seine Chats behalten",
+                                "Alle verbleibenden Chats dieses Assistenten werden dauerhaft gelöscht. Das kann nicht rückgängig gemacht werden.",
+                            leftover_chats_cleanup_confirm_action: "Chats löschen",
+                            assistant_delete_chats_choice_message:
+                                "Du kannst die Chats mit diesem Assistenten behalten oder zusammen mit ihm löschen. Das kann nicht rückgängig gemacht werden.",
+                            assistant_delete_confirm_title: "Assistent „{{title}}“ löschen?",
+                            delete_assistant_action: "Assistent löschen",
+                            delete_assistant_and_chats_action: "Assistent und Chats löschen",
                             delete_chats_action: "Seine Chats löschen",
                             more_options: "Weitere Optionen",
                             local_badge: "Lokal",
@@ -1045,9 +1047,9 @@ i18n
                             local_chat_warning:
                                 "Dieser Assistent ist nur lokal in Ihrem Browser gesichert und geht verloren, falls Sie das Gerät wechseln. Sichern Sie ihn jetzt, damit er dauerhaft erhalten bleibt.",
                             local_state_publish_action: "Sichern",
-                            local_migration_confirm_title: "Assistent sichern?",
+                            local_migration_confirm_title: "Assistent „{{title}}“ sichern?",
                             local_migration_confirm_message:
-                                "Wir sichern diesen Assistenten, damit er dauerhaft erhalten bleibt. Wenn Sie ihn später mit anderen teilen möchten, können Sie das jederzeit in den Einstellungen ändern.",
+                                "Der Assistent ist bisher nur in diesem Browser gespeichert. Beim Sichern wird er privat in deinem Konto gespeichert, damit er nicht verloren geht. Teilen kannst du ihn danach in den Einstellungen.",
                             local_migration_confirm_action: "Sichern",
                             local_migration_success_title: "Assistent gesichert",
                             local_migration_success_message: 'Der Assistent "{{title}}" wurde gesichert.',
@@ -1707,15 +1709,7 @@ i18n
                             unpublish: "Unpublish",
                             export: "Export",
                             export_failed: "Assistant could not be exported",
-                            deleted_warning: "This assistant has been deleted from the community and is no longer available.",
-                            deleteDialog: {
-                                title: "Delete Assistant",
-                                content: "Are you sure you want to delete the assistant? This action cannot be undone.",
-                                unpublish: "Are you sure you want to unpublish the assistant? This will make it unavailable to others.",
-                                remove: "Are you sure you want to remove the assistant? This will delete all chats with this assistant.",
-                                confirm: "Yes",
-                                cancel: "No"
-                            }
+                            deleted_warning: "This assistant has been deleted from the community and is no longer available."
                         },
                         answericon: {
                             label: "MUCGPT message"
@@ -1739,8 +1733,8 @@ i18n
                             options: "Chat-Options",
                             rename: "Rename chat",
                             delete: "Delete chat",
-                            delete_confirm_title: "Delete chat?",
-                            delete_confirm_message: 'Do you really want to delete "{{name}}"? This action cannot be undone.',
+                            delete_confirm_title: 'Delete chat "{{name}}"?',
+                            delete_confirm_message: "The entire chat history will be permanently deleted. This cannot be undone.",
                             delete_success_title: "Chat deleted",
                             delete_success_message: '"{{name}}" was deleted.',
                             delete_chats_success_title: "Chats deleted",
@@ -1774,10 +1768,10 @@ i18n
                             invalid_structure:
                                 "The JSON file is valid but is not a supported assistant export. Required data is missing or has an invalid format.",
                             import_invalid_format: "Invalid file format. The file must contain a title and system prompt.",
-                            draft_exists_title: "Draft already exists",
+                            draft_exists_title: "Overwrite existing draft?",
                             draft_exists_message: "You already have an unsaved assistant draft. Importing will overwrite this draft.",
                             draft_exists_overwrite: "Overwrite",
-                            draft_exists_open: "Open draft"
+                            draft_exists_open: "Open existing draft"
                         },
                         assistant_preview: {
                             title: "Preview Chat",
@@ -1967,8 +1961,9 @@ i18n
 
                             // Discard confirmation
                             discard_title: "Discard changes?",
-                            discard_message: "You have unsaved changes. Are you sure you want to cancel?",
-                            discard_confirm_label: "Discard"
+                            discard_message: "Your unsaved changes will be lost.",
+                            discard_confirm_label: "Discard",
+                            discard_cancel_label: "Keep editing"
                         },
                         expandable_textarea: {
                             default_title: "Edit"
@@ -2085,12 +2080,18 @@ i18n
                             owned_assistant: "Own Assistant",
                             subscribed_assistant: "Subscribed",
                             unsubscribe: "Remove subscription",
-                            unsubscribe_confirm_title: "Remove subscription?",
-                            unsubscribe_confirm_message: 'Do you want to remove the subscription for "{{title}}"? Your chats with this assistant will be kept.',
+                            unsubscribe_confirm_title: 'Remove subscription for "{{title}}"?',
+                            unsubscribe_confirm_message:
+                                "You can keep the chats with this assistant or delete them along with the subscription. Deleted chats cannot be restored.",
+                            unsubscribe_and_delete_chats_action: "Remove subscription and delete chats",
                             unsubscribe_success_title: "Subscription removed",
                             unsubscribe_success_message: 'The subscription for "{{title}}" was removed.',
+                            unsubscribe_delete_chats_success_message: 'The subscription for "{{title}}" was removed and its chats were deleted.',
                             unsubscribe_failed_title: "Subscription could not be removed",
                             unsubscribe_failed_message: "An error occurred while removing the subscription.",
+                            unsubscribe_delete_chats_failed_title: "Chats could not be deleted",
+                            unsubscribe_delete_chats_failed_message:
+                                'The subscription was removed. You can still find the chats in the sidebar under "Recent chats" and delete them there.',
                             unsubscribed_state_title: "Assistant not subscribed",
                             unsubscribed_state_hint:
                                 "Your chat history is preserved and can still be viewed. Subscribe to the assistant again to continue using it.",
@@ -2103,10 +2104,14 @@ i18n
                             orphaned_unsubscribed_description: "The assistant is no longer subscribed. Subscribe to it again to continue working with it.",
                             orphaned_revoked_description: "You no longer have access to this assistant. Your chat history is preserved.",
                             revoked_badge: "No access",
-                            leftover_chats_cleanup_confirm_title: "Delete chats",
-                            leftover_chats_cleanup_confirm_message: "Do you want to delete all remaining chats of this assistant? This cannot be undone.",
-                            assistant_delete_chats_choice_message: "The assistant will be deleted. What should happen to its chats?",
-                            keep_chats_action: "Keep its chats",
+                            leftover_chats_cleanup_confirm_title: "Delete chats?",
+                            leftover_chats_cleanup_confirm_message: "All remaining chats of this assistant will be permanently deleted. This cannot be undone.",
+                            leftover_chats_cleanup_confirm_action: "Delete chats",
+                            assistant_delete_chats_choice_message:
+                                "You can keep the chats with this assistant or delete them along with it. This cannot be undone.",
+                            assistant_delete_confirm_title: 'Delete assistant "{{title}}"?',
+                            delete_assistant_action: "Delete assistant",
+                            delete_assistant_and_chats_action: "Delete assistant and chats",
                             delete_chats_action: "Delete its chats",
                             more_options: "More options",
                             local_badge: "Local",
@@ -2116,9 +2121,9 @@ i18n
                             local_chat_warning:
                                 "This assistant is only saved locally in your browser and will be lost if you switch devices. Save it now so it remains available.",
                             local_state_publish_action: "Save",
-                            local_migration_confirm_title: "Save assistant?",
+                            local_migration_confirm_title: 'Save assistant "{{title}}"?',
                             local_migration_confirm_message:
-                                "We will save this assistant so it remains available. If you want to share it with others later, you can change that at any time in the assistant settings.",
+                                "This assistant is currently only stored in this browser. Saving stores it privately in your account so it is not lost. You can share it afterwards in the settings.",
                             local_migration_confirm_action: "Save",
                             local_migration_success_title: "Assistant saved",
                             local_migration_success_message: 'The assistant "{{title}}" was saved.',
@@ -2745,15 +2750,7 @@ i18n
                             unpublish: "Nimma veröffentlich'n",
                             export: "Exportier'n",
                             export_failed: "Da Assistent konnt ned exportiert werd'n",
-                            deleted_warning: "Der Assistent is aus da Community glöscht wordn und is nimma verfügbar.",
-                            deleteDialog: {
-                                title: "Assistent Löschn",
-                                content: "Wuißt du den Assistenten echt löschn? Des ko nimma rückgängig gmocht werdn.",
-                                unpublish: "Wuißt du de Veröffentlichung vom Assistenten echt aufheb'n? Dann könn'n andere den nimma nutzen.",
-                                remove: "Wuißt du den Assistenten echt entfern'n? Dadurch werdn alle Chats mit dem Assistenten glöscht.",
-                                confirm: "Ja",
-                                cancel: "Na"
-                            }
+                            deleted_warning: "Der Assistent is aus da Community glöscht wordn und is nimma verfügbar."
                         },
                         answericon: {
                             label: "MUCGPT Nochricht"
@@ -2777,8 +2774,8 @@ i18n
                             options: "Chat-Optionen",
                             rename: "Chat Umbenenna",
                             delete: "Chat Löschn",
-                            delete_confirm_title: "Chat löschen?",
-                            delete_confirm_message: 'Mogst "{{name}}" wirklich löschen? Des ko ned rückgängig gmacht werdn.',
+                            delete_confirm_title: "Chat „{{name}}“ löschen?",
+                            delete_confirm_message: "Da ganze Verlauf wird dauerhaft glöscht. Des ko ned rückgängig gmacht werdn.",
                             delete_success_title: "Chat glöscht",
                             delete_success_message: '"{{name}}" is glöscht wordn.',
                             delete_chats_success_title: "Chats san glöscht wordn",
@@ -2812,10 +2809,10 @@ i18n
                             invalid_structure:
                                 "De JSON-Datei is gültig, oba koan unterstütztn Assistentn-Export. Erforderliche Daten fehln oda ham a ungültigs Format.",
                             import_invalid_format: "Ungültigs Dateiformat. De Datei muass an Titel und System-Prompt enthoidn.",
-                            draft_exists_title: "Entwurf is scho do",
+                            draft_exists_title: "Vorhandenen Entwurf überschreibn?",
                             draft_exists_message: "Du host scho an ungspeichertn Assistentn-Entwurf. Beim Importiern wead der Entwurf überschriebn.",
                             draft_exists_overwrite: "Überschreibn",
-                            draft_exists_open: "Entwurf aufmachn"
+                            draft_exists_open: "Vorhandenen Entwurf aufmachn"
                         },
                         assistant_preview: {
                             title: "Vorschau-Chat",
@@ -3006,8 +3003,9 @@ i18n
 
                             // Discard confirmation
                             discard_title: "Änderungen verwerfn?",
-                            discard_message: "Du hosd ungespeicherte Änderungen. Wuißt du wirklich abbrechen?",
-                            discard_confirm_label: "Verwerfn"
+                            discard_message: "Dei ungspeichertn Änderungen gengan verlorn.",
+                            discard_confirm_label: "Verwerfn",
+                            discard_cancel_label: "Weida bearbeitn"
                         },
                         expandable_textarea: {
                             default_title: "Bearbeiten"
@@ -3118,12 +3116,18 @@ i18n
                             owned_assistant: "Eigener Assistent",
                             subscribed_assistant: "Abonniert",
                             unsubscribe: "Abo entfernen",
-                            unsubscribe_confirm_title: "Abo entfernen?",
-                            unsubscribe_confirm_message: "Wuißt du des Abo für „{{title}}“ entfernen? Dei Chats mit dem Assistenten bleim erhaltn.",
+                            unsubscribe_confirm_title: "Abo für „{{title}}“ entfernen?",
+                            unsubscribe_confirm_message:
+                                "Du kannst de Chats mit dem Assistentn behaltn oder mitm Abo zamm leschn. Glöschte Chats kemma ned wiederherstelln.",
+                            unsubscribe_and_delete_chats_action: "Abo und Chats leschn",
                             unsubscribe_success_title: "Abo entfernt",
                             unsubscribe_success_message: "Des Abo für „{{title}}“ is entfernt worn.",
+                            unsubscribe_delete_chats_success_message: "Des Abo für „{{title}}“ is entfernt und seine Chats san glöscht worn.",
                             unsubscribe_failed_title: "Abo konnt ned entfernt werdn",
                             unsubscribe_failed_message: "Beim Entfernen vom Abo is a Fehler aufgetreten.",
+                            unsubscribe_delete_chats_failed_title: "Chats kenntn ned glöscht werdn",
+                            unsubscribe_delete_chats_failed_message:
+                                "Des Abo is entfernt. De Chats findst weidahin in da Seitnleistn unter „Letzte Chats“ und kannst es do leschn.",
                             unsubscribed_state_title: "Assistent ned abonniert",
                             unsubscribed_state_hint: "Dei Chatverlauf bleibt erhaltn und ko ogschaut wern. Abonniere den Assistentn wieder, um weitazumacha.",
                             revoked_state_title: "Koa Zugriff mehr auf den Assistentn",
@@ -3135,11 +3139,15 @@ i18n
                             orphaned_unsubscribed_description: "Da Assistent is nimma abonniert. Abonniere ihn wieder, um weidazumacha.",
                             orphaned_revoked_description: "Du host koan Zugriff mehr auf den Assistentn. Dei Chatverlauf bleibt erhaltn.",
                             revoked_badge: "Koa Zugriff",
-                            leftover_chats_cleanup_confirm_title: "Chats leschn",
+                            leftover_chats_cleanup_confirm_title: "Chats leschn?",
                             leftover_chats_cleanup_confirm_message:
-                                "Wuißt du olle verbleibenden Chats von dem Assistenten leschn? Des ko ned rückgängig gmacht werdn.",
-                            assistant_delete_chats_choice_message: "Da Assistent wird glöscht. Wos soll mit de Chats von dem Assistentn passiern?",
-                            keep_chats_action: "Sei Chats behaltn",
+                                "Olle verbleibenden Chats von dem Assistentn werdn dauerhaft glöscht. Des ko ned rückgängig gmacht werdn.",
+                            leftover_chats_cleanup_confirm_action: "Chats leschn",
+                            assistant_delete_chats_choice_message:
+                                "Du kannst de Chats mit dem Assistentn behaltn oder mit eam zamm leschn. Des ko ned rückgängig gmacht werdn.",
+                            assistant_delete_confirm_title: "Assistent „{{title}}“ leschn?",
+                            delete_assistant_action: "Assistent leschn",
+                            delete_assistant_and_chats_action: "Assistent und Chats leschn",
                             delete_chats_action: "Sei Chats leschn",
                             more_options: "Weitere Optionen",
                             local_badge: "Lokal",
@@ -3152,9 +3160,9 @@ i18n
                             local_chat_warning:
                                 "Der Assistent is bloß lokal in deim Browser gesichert und geht verloren, wennst des Gerät wechselst. Sicher eam jetzt, damit a dauerhaft erhalten bleibt.",
                             local_state_publish_action: "Sichern",
-                            local_migration_confirm_title: "Assistent sichern?",
+                            local_migration_confirm_title: "Assistent „{{title}}“ sichern?",
                             local_migration_confirm_message:
-                                "Mir sichern den Assistenten, damit a dauerhaft erhalten bleibt. Wennst eam später für andere freigebn magst, kannst des jederzeit in de Einstellungen ändern.",
+                                "Da Assistent is bis jetzt bloß in dem Browser gspeichert. Beim Sichern wird a privat in deim Konto gspeichert, damit a ned verlorn geht. Teiln kannst eam danach in de Einstellungen.",
                             local_migration_confirm_action: "Sichern",
                             local_migration_success_title: "Assistent gesichert",
                             local_migration_success_message: 'Da Assistent "{{title}}" is gesichert worn.',
@@ -3789,15 +3797,7 @@ i18n
                             unpublish: "Dépublier",
                             export: "Exporter",
                             export_failed: "L'assistant n'a pas pu être exporté",
-                            deleted_warning: "Cet assistant a été supprimé de la communauté et n'est plus disponible.",
-                            deleteDialog: {
-                                title: "Supprimer l'Assistant",
-                                content: "Êtes-vous sûr de vouloir supprimer l'assistant ? Cette action ne peut pas être annulée.",
-                                unpublish: "Êtes-vous sûr de vouloir dépublier l'assistant ? Il ne sera plus disponible pour les autres.",
-                                remove: "Êtes-vous sûr de vouloir retirer l'assistant ? Cela supprimera toutes les conversations avec cet assistant.",
-                                confirm: "Oui",
-                                cancel: "Non"
-                            }
+                            deleted_warning: "Cet assistant a été supprimé de la communauté et n'est plus disponible."
                         },
                         answericon: {
                             label: "MUCGPT message"
@@ -3821,8 +3821,8 @@ i18n
                             options: "Options de chat",
                             rename: "Renommer le chat",
                             delete: "Supprimer le chat",
-                            delete_confirm_title: "Supprimer le chat ?",
-                            delete_confirm_message: 'Voulez-vous vraiment supprimer "{{name}}" ? Cette action est irréversible.',
+                            delete_confirm_title: "Supprimer le chat « {{name}} » ?",
+                            delete_confirm_message: "Tout l’historique du chat sera supprimé définitivement. Cette action est irréversible.",
                             delete_success_title: "Chat supprimé",
                             delete_success_message: '"{{name}}" a été supprimé.',
                             delete_chats_success_title: "Conversations supprimées",
@@ -3856,10 +3856,10 @@ i18n
                             invalid_structure:
                                 "Le fichier JSON est valide, mais il ne s’agit pas d’un export d’assistant pris en charge. Des données requises sont manquantes ou ont un format invalide.",
                             import_invalid_format: "Format de fichier invalide. Le fichier doit contenir un titre et un prompt système.",
-                            draft_exists_title: "Un brouillon existe déjà",
+                            draft_exists_title: "Écraser le brouillon existant ?",
                             draft_exists_message: "Vous avez déjà un brouillon d'assistant non enregistré. L'importation écrasera ce brouillon.",
                             draft_exists_overwrite: "Écraser",
-                            draft_exists_open: "Ouvrir le brouillon"
+                            draft_exists_open: "Ouvrir le brouillon existant"
                         },
                         assistant_preview: {
                             title: "Chat d'aperçu",
@@ -4053,9 +4053,10 @@ i18n
                             assistant_generation_failed: "Échec de la génération de la configuration de l'assistant",
 
                             // Discard confirmation
-                            discard_title: "Annuler les modifications ?",
-                            discard_message: "Vous avez des modifications non enregistrées. Voulez-vous vraiment annuler ?",
-                            discard_confirm_label: "Annuler les modifications"
+                            discard_title: "Abandonner les modifications ?",
+                            discard_message: "Vos modifications non enregistrées seront perdues.",
+                            discard_confirm_label: "Abandonner",
+                            discard_cancel_label: "Continuer la modification"
                         },
                         expandable_textarea: {
                             default_title: "Modifier"
@@ -4158,13 +4159,18 @@ i18n
                             owned_assistant: "Assistant Propre",
                             subscribed_assistant: "Abonné",
                             unsubscribe: "Supprimer l'abonnement",
-                            unsubscribe_confirm_title: "Supprimer l'abonnement ?",
+                            unsubscribe_confirm_title: "Supprimer l’abonnement à « {{title}} » ?",
                             unsubscribe_confirm_message:
-                                'Voulez-vous supprimer l’abonnement à "{{title}}" ? Vos conversations avec cet assistant seront conservées.',
+                                "Vous pouvez conserver les conversations avec cet assistant ou les supprimer avec l’abonnement. Les conversations supprimées ne peuvent pas être restaurées.",
+                            unsubscribe_and_delete_chats_action: "Supprimer l’abonnement et les conversations",
                             unsubscribe_success_title: "Abonnement supprimé",
                             unsubscribe_success_message: 'L’abonnement à "{{title}}" a été supprimé.',
+                            unsubscribe_delete_chats_success_message: "L’abonnement à « {{title}} » a été supprimé et ses conversations ont été supprimées.",
                             unsubscribe_failed_title: "L'abonnement n'a pas pu être supprimé",
                             unsubscribe_failed_message: "Une erreur est survenue lors de la suppression de l'abonnement.",
+                            unsubscribe_delete_chats_failed_title: "Les conversations n’ont pas pu être supprimées",
+                            unsubscribe_delete_chats_failed_message:
+                                "L’abonnement a été supprimé. Vous retrouverez les conversations dans la barre latérale sous « Chats récents » et pourrez les y supprimer.",
                             unsubscribed_state_title: "Assistant non abonné",
                             unsubscribed_state_hint:
                                 "Votre historique de conversation est conservé et reste consultable. Abonnez-vous à nouveau à l'assistant pour continuer à l'utiliser.",
@@ -4177,11 +4183,15 @@ i18n
                             orphaned_unsubscribed_description: "L'assistant n'est plus abonné. Abonnez-vous à nouveau pour continuer à l'utiliser.",
                             orphaned_revoked_description: "Vous n'avez plus accès à cet assistant. Votre historique de conversation est conservé.",
                             revoked_badge: "Sans accès",
-                            leftover_chats_cleanup_confirm_title: "Supprimer les conversations",
+                            leftover_chats_cleanup_confirm_title: "Supprimer les conversations ?",
                             leftover_chats_cleanup_confirm_message:
-                                "Voulez-vous supprimer toutes les conversations restantes de cet assistant ? Cette action est irréversible.",
-                            assistant_delete_chats_choice_message: "L'assistant sera supprimé. Que faire de ses conversations ?",
-                            keep_chats_action: "Garder ses conversations",
+                                "Toutes les conversations restantes de cet assistant seront supprimées définitivement. Cette action est irréversible.",
+                            leftover_chats_cleanup_confirm_action: "Supprimer les conversations",
+                            assistant_delete_chats_choice_message:
+                                "Vous pouvez conserver les conversations avec cet assistant ou les supprimer avec lui. Cette action est irréversible.",
+                            assistant_delete_confirm_title: "Supprimer l’assistant « {{title}} » ?",
+                            delete_assistant_action: "Supprimer l’assistant",
+                            delete_assistant_and_chats_action: "Supprimer l’assistant et les conversations",
                             delete_chats_action: "Supprimer ses conversations",
                             more_options: "Plus d'options",
                             local_badge: "Local",
@@ -4194,9 +4204,9 @@ i18n
                             local_chat_warning:
                                 "Cet assistant est uniquement enregistré localement dans votre navigateur et sera perdu si vous changez d'appareil. Enregistrez-le maintenant pour le conserver durablement.",
                             local_state_publish_action: "Enregistrer",
-                            local_migration_confirm_title: "Enregistrer l'assistant ?",
+                            local_migration_confirm_title: "Enregistrer l’assistant « {{title}} » ?",
                             local_migration_confirm_message:
-                                "Nous allons enregistrer cet assistant pour le conserver durablement. Si vous souhaitez plus tard le partager avec d'autres, vous pourrez le modifier à tout moment dans les paramètres de l'assistant.",
+                                "Cet assistant n’est actuellement enregistré que dans ce navigateur. En l’enregistrant, il sera conservé de manière privée dans votre compte afin de ne pas être perdu. Vous pourrez ensuite le partager dans les paramètres.",
                             local_migration_confirm_action: "Enregistrer",
                             local_migration_success_title: "Assistant enregistré",
                             local_migration_success_message: `L'assistant "{{title}}" a été enregistré.`,
@@ -4836,15 +4846,7 @@ i18n
                             unpublish: "Скасувати публікацію",
                             export: "Експортувати",
                             export_failed: "Не вдалося експортувати асистента",
-                            deleted_warning: "Цей асистент був видалений з спільноти і більше не доступний.",
-                            deleteDialog: {
-                                title: "Видалити Бота",
-                                content: "Ви впевнені, що хочете видалити бота? Цю дію не можна скасувати.",
-                                unpublish: "Ви впевнені, що хочете скасувати публікацію бота? Він стане недоступним для інших.",
-                                remove: "Ви впевнені, що хочете видалити асистента? Це видалить усі чати з цим асистентом.",
-                                confirm: "Так",
-                                cancel: "Ні"
-                            }
+                            deleted_warning: "Цей асистент був видалений з спільноти і більше не доступний."
                         },
                         answericon: {
                             label: "Повідомлення MUCGPT"
@@ -4868,8 +4870,8 @@ i18n
                             options: "Опції чату",
                             rename: "Перейменувати чат",
                             delete: "Видалити чат",
-                            delete_confirm_title: "Видалити чат?",
-                            delete_confirm_message: 'Ви дійсно хочете видалити "{{name}}"? Цю дію не можна скасувати.',
+                            delete_confirm_title: "Видалити чат «{{name}}»?",
+                            delete_confirm_message: "Усю історію чату буде видалено назавжди. Цю дію не можна скасувати.",
                             delete_success_title: "Чат видалено",
                             delete_success_message: '"{{name}}" видалено.',
                             delete_chats_success_title: "Чати видалено",
@@ -4902,10 +4904,10 @@ i18n
                             invalid_structure:
                                 "JSON-файл є дійсним, але не є підтримуваним експортом асистента. Відсутні потрібні дані або вони мають недійсний формат.",
                             import_invalid_format: "Недійсний формат файлу. Файл повинен містити назву та системний запит.",
-                            draft_exists_title: "Чернетка вже існує",
+                            draft_exists_title: "Перезаписати наявну чернетку?",
                             draft_exists_message: "У вас вже є незбережена чернетка асистента. Імпорт перезапише цю чернетку.",
                             draft_exists_overwrite: "Перезаписати",
-                            draft_exists_open: "Відкрити чернетку"
+                            draft_exists_open: "Відкрити наявну чернетку"
                         },
                         assistant_preview: {
                             title: "Чат попереднього перегляду",
@@ -5094,9 +5096,10 @@ i18n
                             assistant_generation_failed: "Не вдалося згенерувати конфігурацію асистента",
 
                             // Discard confirmation
-                            discard_title: "Скасувати зміни?",
-                            discard_message: "У вас є незбережені зміни. Ви впевнені, що хочете скасувати?",
-                            discard_confirm_label: "Скасувати зміни"
+                            discard_title: "Відхилити зміни?",
+                            discard_message: "Ваші незбережені зміни буде втрачено.",
+                            discard_confirm_label: "Відхилити",
+                            discard_cancel_label: "Продовжити редагування"
                         },
                         expandable_textarea: {
                             default_title: "Редагувати"
@@ -5208,12 +5211,18 @@ i18n
                             owned_assistant: "Власний Асистент",
                             subscribed_assistant: "Підписаний",
                             unsubscribe: "Скасувати підписку",
-                            unsubscribe_confirm_title: "Скасувати підписку?",
-                            unsubscribe_confirm_message: 'Ви хочете скасувати підписку на "{{title}}"? Ваші чати з цим асистентом залишаться збереженими.',
+                            unsubscribe_confirm_title: "Скасувати підписку на «{{title}}»?",
+                            unsubscribe_confirm_message:
+                                "Ви можете зберегти чати з цим асистентом або видалити їх разом із підпискою. Видалені чати неможливо відновити.",
+                            unsubscribe_and_delete_chats_action: "Скасувати підписку та видалити чати",
                             unsubscribe_success_title: "Підписку скасовано",
                             unsubscribe_success_message: 'Підписку на "{{title}}" було скасовано.',
+                            unsubscribe_delete_chats_success_message: "Підписку на «{{title}}» скасовано, а її чати видалено.",
                             unsubscribe_failed_title: "Не вдалося скасувати підписку",
                             unsubscribe_failed_message: "Під час скасування підписки сталася помилка.",
+                            unsubscribe_delete_chats_failed_title: "Не вдалося видалити чати",
+                            unsubscribe_delete_chats_failed_message:
+                                "Підписку скасовано. Чати й далі доступні на бічній панелі в розділі «Недавні чати», де їх можна видалити.",
                             unsubscribed_state_title: "Асистента не підписано",
                             unsubscribed_state_hint:
                                 "Вашу історію чатів збережено, її можна переглядати. Оформіть підписку на асистента знову, щоб продовжити користуватися.",
@@ -5226,10 +5235,15 @@ i18n
                             orphaned_unsubscribed_description: "Підписку на асистента скасовано. Оформіть підписку знову, щоб продовжити роботу.",
                             orphaned_revoked_description: "У вас більше немає доступу до цього асистента. Вашу історію чатів збережено.",
                             revoked_badge: "Немає доступу",
-                            leftover_chats_cleanup_confirm_title: "Видалити чати",
-                            leftover_chats_cleanup_confirm_message: "Ви хочете видалити всі чати цього асистента, що залишилися? Цю дію неможливо скасувати.",
-                            assistant_delete_chats_choice_message: "Асистента буде видалено. Що зробити з його чатами?",
-                            keep_chats_action: "Зберегти його чати",
+                            leftover_chats_cleanup_confirm_title: "Видалити чати?",
+                            leftover_chats_cleanup_confirm_message:
+                                "Усі чати цього асистента, що залишилися, буде видалено назавжди. Цю дію неможливо скасувати.",
+                            leftover_chats_cleanup_confirm_action: "Видалити чати",
+                            assistant_delete_chats_choice_message:
+                                "Ви можете зберегти чати з цим асистентом або видалити їх разом із ним. Цю дію неможливо скасувати.",
+                            assistant_delete_confirm_title: "Видалити асистента «{{title}}»?",
+                            delete_assistant_action: "Видалити асистента",
+                            delete_assistant_and_chats_action: "Видалити асистента та чати",
                             delete_chats_action: "Видалити його чати",
                             more_options: "Додаткові параметри",
                             local_badge: "Локальний",
@@ -5242,9 +5256,9 @@ i18n
                             local_chat_warning:
                                 "Цей асистент збережено лише локально у вашому браузері, і він буде втрачений, якщо ви зміните пристрій. Збережіть його зараз, щоб він залишався доступним.",
                             local_state_publish_action: "Зберегти",
-                            local_migration_confirm_title: "Зберегти асистента?",
+                            local_migration_confirm_title: "Зберегти асистента «{{title}}»?",
                             local_migration_confirm_message:
-                                "Ми збережемо цього асистента, щоб він залишався доступним. Якщо пізніше ви захочете поділитися ним з іншими, це можна буде будь-коли змінити в налаштуваннях асистента.",
+                                "Цей асистент наразі зберігається лише в цьому браузері. Під час збереження його буде приватно збережено у вашому обліковому записі, щоб він не загубився. Поділитися ним можна буде згодом у налаштуваннях.",
                             local_migration_confirm_action: "Зберегти",
                             local_migration_success_title: "Асистента збережено",
                             local_migration_success_message: 'Асистента "{{title}}" збережено.',

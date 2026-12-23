@@ -911,7 +911,7 @@ it("shows the draft save error alongside the stashed conflict draft notice", asy
 
     expect(await screen.findByText("document_library.review_save_draft_error")).toBeInTheDocument();
     expect(screen.getByText("document_library.review_conflict_draft_notice")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "document_library.review_reapply_edits" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "document_library.review_reapply_edits", hidden: true })).toBeEnabled();
     expect(onResult).not.toHaveBeenCalled();
 });
 

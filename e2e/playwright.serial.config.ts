@@ -1,11 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Config for the DB-busy lock specs (`npm run test:busy`). They hold ACCESS
+// Config for the DB-contention lock specs (`npm run test:serial`). They hold ACCESS
 // EXCLUSIVE table locks inside the Compose databases, so they must run
 // serially and never concurrently with the regular suite: a held lock would
 // fail every test touching that table, and the tiny-pool stack override
-// (e2e/stack/docker-compose.busy.yml, brought up via
-// `.worktrees/docker-compose-worktrees.sh <tree> --e2e-busy up -d --wait`)
+// (e2e/stack/docker-compose.serial.yml, brought up via
+// `.worktrees/docker-compose-worktrees.sh <tree> --e2e-serial up -d --wait`)
 // must not race normal traffic either.
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:8083/";
 
@@ -39,12 +39,12 @@ export default defineConfig({
       },
     },
   },
-  // Fail fast: the busy tests assert sub-second 429s; only explicitly marked
+  // Fail fast: the serial tests assert sub-second 429s; only explicitly marked
   // waits (e.g. recovery after releasing a lock) get larger per-call timeouts.
   expect: {
     timeout: 5_000,
   },
-  globalTeardown: "./tests/db-busy/teardown.ts",
+  globalTeardown: "./tests/serial/teardown.ts",
   projects: [
     {
       name: "setup",
@@ -52,7 +52,7 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testMatch: /db-busy\/.+\.spec\.ts/,
+      testMatch: /serial\/.+\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         storageState: ".auth/logged_in.json",

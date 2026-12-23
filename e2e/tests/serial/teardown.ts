@@ -15,14 +15,14 @@ export default async function (): Promise<void> {
     try {
       const terminated = await terminateLockSessions(target);
       if (terminated > 0) {
-        console.warn(`[db-busy teardown] terminated ${terminated} leftover lock session(s) in ${target.database}`);
+        console.warn(`[serial teardown] terminated ${terminated} leftover lock session(s) in ${target.database}`);
       }
       for (const role of rolesByDatabase.get(target.database) ?? []) {
         await liftRoleConnections(target, role);
       }
     } catch (error) {
       console.warn(
-        `[db-busy teardown] could not clean ${target.database}: ${error instanceof Error ? error.message : error}`
+        `[serial teardown] could not clean ${target.database}: ${error instanceof Error ? error.message : error}`
       );
     }
   }

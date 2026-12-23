@@ -4,13 +4,13 @@ import { Client } from "pg";
 import { test as base } from "../fixtures";
 
 /**
- * Table-lock mechanics for the DB-busy specs.
+ * Table-lock mechanics for the DB-contention specs.
  *
  * A lock session is a plain pg client that opens a transaction, takes an
  * ACCESS EXCLUSIVE table lock and stays connected (idle in transaction) while
  * the test runs. App requests touching the locked table block at the database
- * and exhaust the tiny pools of the busy stack override
- * (e2e/stack/docker-compose.busy.yml), which the services report as 429.
+ * and exhaust the small pools of the serial stack override
+ * (e2e/stack/docker-compose.serial.yml), which the services report as 429.
  *
  * Cleanup contract (learned from .worktrees/scripts/busy-test.sh): closing
  * the client releases the lock, but an interrupted run can leave sessions
@@ -55,7 +55,7 @@ const TABLE_TARGET: Record<LockableTable, PostgresTarget> = {
   store: CHECKPOINTS_DB,
 };
 
-/** The non-superuser role the app service runs as on each table's database (see e2e/stack/busy-initdb/). */
+/** The non-superuser role the app service runs as on each table's database (see e2e/stack/serial-initdb/). */
 export const APP_ROLE: Record<LockableTable, string> = {
   assistants: "assistant_e2e",
   chats: "core_e2e",

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "test:busy": "playwright test --config playwright.busy.config.ts",
+    "test:serial": "playwright test --config playwright.serial.config.ts",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
     "show-report": "playwright show-report",

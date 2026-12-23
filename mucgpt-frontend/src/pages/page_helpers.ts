@@ -5,7 +5,7 @@ import { DBObject } from "../service/storage";
 import { ChatMessage, ChatOptions } from "./chat/Chat";
 import { ChatRequest, ChatResponse, CanvasState, ChatTurn, DataSource, Model } from "../api";
 import type { PreChatDraftCapture } from "../hooks/useCanvasController";
-import { ToolStreamHandler, ToolStatus } from "../utils/ToolStreamHandler";
+import { ToolStatus } from "../utils/ToolStreamHandler";
 
 import language from "react-syntax-highlighter/dist/esm/languages/hljs/1c";
 import { AssistantStorageService } from "../service/assistantstorage";
@@ -512,8 +512,6 @@ export const makeApiRequest = async (
     let streamed_tokens = 0;
     let context_tokens: number | undefined;
 
-    // Initialize tool stream handler for processing tool calls
-    const toolStreamHandler = new ToolStreamHandler();
     const activeToolStatuses: ToolStatus[] = [];
     let runActivity: RunActivity = { ...initialRunActivity, startedAt: Date.now() };
     const activitySteps = () => (runActivity.steps.length > 0 ? runActivity.steps : undefined);
@@ -565,8 +563,7 @@ export const makeApiRequest = async (
                 updateTimer = null;
             }
 
-            const toolContent = toolStreamHandler.getFormattedContent();
-            const combinedContent = textBuffer + toolContent;
+            const combinedContent = textBuffer;
 
             const updatedResponse = {
                 ...askResponse,
@@ -710,8 +707,7 @@ export const makeApiRequest = async (
         updateTimer = null;
     }
 
-    const finalToolContent = toolStreamHandler.getFormattedContent();
-    const finalCombinedContent = textBuffer + finalToolContent;
+    const finalCombinedContent = textBuffer;
     // Cached input is excluded until its price is configured; usage totals still include it.
     // TODO: Add cache_read_tokens * cached input price when that price is available.
     const usageCost = Math.max(0, user_tokens - cache_read_tokens) * (LLM.input_cost_per_token ?? 0) + streamed_tokens * (LLM.output_cost_per_token ?? 0);

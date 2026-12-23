@@ -32,10 +32,6 @@
     flex-shrink: 0;
 }
 
-.brainstormingIcon {
-    color: var(--colorNeutralForeground1);
-}
-
 .simplifyIcon {
     color: var(--colorNeutralForeground1);
 }

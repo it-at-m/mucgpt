@@ -10,7 +10,7 @@ Tools are loaded per request for the calling user; the model only sees those ena
 
 ## Tool sources
 
-- **Local tools** (`LocalTool` spec): `brainstorm`, `simplify`, `canvas_write`, `canvas_edit`, `canvas_read`.
+- **Local tools** (`LocalTool` spec): `simplify`, `canvas_write`, `canvas_edit`, `canvas_read`.
 - **MCP tools** (`McpLoader`): metadata cached per user (with a Valkey distributed lock), connection rebuilt per request; forwards the user token only when the source enables `forward_token` (default: off). MCP servers speak SSE or streamable HTTP; the Valkey cache key is `mcp_tools_raw_v3:<user>` with a 12 h TTL (60 s on failure).
 - **Deep Agents built-ins**: `write_todos`, `ls`, `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`, `execute`, `task` — enabled per model through the harness profile.
 

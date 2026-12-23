@@ -79,7 +79,7 @@ def test_canvas_base_tools_survive_empty_allowlist() -> None:
     """Base tools are always offered, independently of the request allowlist."""
     tools = [
         SimpleNamespace(name="canvas_write"),
-        SimpleNamespace(name="Brainstorming"),
+        SimpleNamespace(name="Simplify"),
     ]
     request = _model_request(
         [HumanMessage(content="hi")],
@@ -158,7 +158,7 @@ def test_tool_call_injection_reads_canvas_from_state() -> None:
 
 def test_tool_call_injection_skips_non_canvas_tools() -> None:
     context = RequestContext(canvas=CanvasState(content="doc"))
-    request = _tool_request("Brainstorming", {"topic": "t"}, context)
+    request = _tool_request("Simplify", {"text": "t"}, context)
 
     injected = _inject_canvas_state(request)
 

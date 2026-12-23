@@ -5,7 +5,7 @@ from langchain_core.tools.base import BaseTool
 
 from agent.state_models.default_state import DefaultAgentState
 from agent.state_models.registry import registry as AGENT_STATE_SCHEMA_REGISTRY
-from agent.tools import brainstorm, canvas, simplify
+from agent.tools import canvas, simplify
 from agent.tools.mcp import McpLoader
 from agent.tools.spec import LocalTool
 from core.auth import AuthenticationResult
@@ -15,7 +15,6 @@ logger = getLogger(name="mucgpt-core-tools-schema")
 
 # Registering a new local tool: add its `TOOL = LocalTool(...)` here.
 LOCAL_TOOLS: list[LocalTool] = [
-    brainstorm.TOOL,
     simplify.TOOL,
     *canvas.TOOLS,
 ]
@@ -79,7 +78,7 @@ def select_agent_state_schema(tools: list[BaseTool]) -> type[DefaultAgentState]:
 
 
 class ToolCollection:
-    """Collection of chat tools for brainstorming and simplification."""
+    """Collection of chat tools like simplification and the canvas."""
 
     def __init__(
         self, model: RunnableSerializable, logger: logging.Logger | None = None

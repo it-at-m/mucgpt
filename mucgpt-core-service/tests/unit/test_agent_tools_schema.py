@@ -172,5 +172,5 @@ def test_local_tools_registry_contains_expected_tools() -> None:
     from agent.tools.tools import LOCAL_TOOLS
 
     ids = {tool.id for tool in LOCAL_TOOLS}
-    assert {"Brainstorming", "Vereinfachen"} <= ids
+    assert {"Vereinfachen", "canvas_write", "canvas_edit", "canvas_read"} <= ids
     assert any(tool.mcp_group == "Canvas" for tool in LOCAL_TOOLS)

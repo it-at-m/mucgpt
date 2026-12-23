@@ -148,3 +148,21 @@ Images are released per component by pushing a tag `mucgpt-{frontend,core,core-m
 ## Docs worth reading
 
 `docs/operations/getting-started.md` (config, LDAP, SSO, MCP setup), `docs/development/workflow.md` (uv workflow, release tags, MCP credential security note), `stack/README.md` (compose topology, ports — gateway :8083, Keycloak :8100 `admin/admin`, needs a `keycloak` hosts entry), `mucgpt-core-service/app/agent/tools/README.md` (tool handling), `DESIGN.md`. Note: `docs/product/features.md` is the user-facing view — the technical truth is in the sections above; `docs/development/conversation-persistence.md` covers chat persistence, deletion and the browser chat migration.
+
+## Feature documentation checklist
+
+When a big new user-facing feature is implemented, update the documentation as part of the feature work — not afterwards:
+
+**In this repository:**
+
+- `docs/product/features.md` and its German counterpart, `docs/de/product/features.md` — user-facing description; add an availability note when a feature only ships with a future release.
+- `publiccode.yml` — de/en `features` lists.
+- `README.md` — roadmap/architecture when affected.
+- Relevant pages under `docs/operations/` and `docs/de/operations/` (and service docs like `app/agent/tools/README.md`) when the feature needs configuration.
+
+**External repositories** (separate draft PRs; they merge only when the feature may be communicated publicly — see e.g. the `docs/mucgpt-2.1` branches):
+
+- `it-at-m/ki.muenchen.de` — `ki-systeme/mucgpt.md` (German public page)
+- `it-at-m/opensource.muenchen.de` — `software/mucgpt.md` (English portal page)
+
+Screenshots for new sections go into `docs/` here and the external repos' image directories (e.g. `public/img/mucgpt/`). New or refreshed screenshot/video sets follow the [media production guide](docs/development/media-production.md).

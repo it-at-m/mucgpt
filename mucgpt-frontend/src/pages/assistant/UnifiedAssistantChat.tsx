@@ -42,7 +42,7 @@ import {
     upsertCommunityAssistantSnapshot
 } from "../../utils/community-assistant-snapshots";
 import { useMigrateLocalAssistant } from "../../hooks/useMigrateLocalAssistant";
-import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../../components/ConfirmationDialog/ConfirmationDialog";
 import {
     getSelectedDocumentIds,
     isSendBlockedByDocuments,
@@ -153,6 +153,11 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const [isAssistantContentLoading, setIsAssistantContentLoading] = useState<boolean>(true);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
     const [showUnsubscribeConfirm, setShowUnsubscribeConfirm] = useState<boolean>(false);
+    const confirmationTriggerRef = useRef<HTMLButtonElement>(null);
+    const requestDeleteConfirmation = useCallback((trigger: HTMLButtonElement | null) => {
+        confirmationTriggerRef.current = trigger;
+        setShowDeleteConfirm(true);
+    }, []);
     const isDeletedAssistant = strategy instanceof DeletedCommunityAssistantStrategy;
     const isLocalAssistant = strategy instanceof LocalAssistantStrategy;
     // Missing config, lapsed subscription, or revoked access: history stays viewable, but the chat is read-only.
@@ -811,7 +816,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     t("components.assistant_chat.delete_assistant_success_message", { title: assistantConfig.title })
                 );
                 refreshUnifiedHistory();
-                navigate("/discovery");
+                await navigate("/discovery");
             } catch (err) {
                 showError(
                     t("components.assistant_chat.delete_assistant_failed"),
@@ -838,7 +843,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         );
 
         refreshUnifiedHistory();
-        navigate("/discovery");
+        await navigate("/discovery");
     }, [assistant_id, assistantConfig.title, refreshUnifiedHistory, navigate, showSuccess, showError, t]);
 
     // Re-subscribe from the unsubscribed callout (or the no-access dialog)
@@ -937,7 +942,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
         showSuccess(t("components.history.delete_chats_success_title"), t("components.history.delete_chats_success_message"));
         refreshUnifiedHistory();
-        navigate("/discovery");
+        await navigate("/discovery");
     }, [
         assistant_id,
         assistantConfig.title,
@@ -1094,7 +1099,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isAssistantMissing) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="missing" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="missing" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1102,7 +1107,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isLegacyAssistant) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="legacy" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="legacy" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1110,7 +1115,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isDeletedAssistant) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="deleted" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="deleted" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1118,7 +1123,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isAccessRevoked) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="revoked_access" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="revoked_access" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1142,9 +1147,12 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         <AssistantStateCallout
                             state="local"
                             context="chat"
-                            onMigrateLocal={() => setShowLocalMigrateConfirm(true)}
+                            onMigrateLocal={trigger => {
+                                confirmationTriggerRef.current = trigger;
+                                setShowLocalMigrateConfirm(true);
+                            }}
                             onExport={exportAssistant}
-                            onDelete={() => setShowDeleteConfirm(true)}
+                            onDelete={requestDeleteConfirmation}
                         />
                     </div>
                     <QuestionInput
@@ -1217,6 +1225,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         canEdit,
         navigate,
         setShowLocalMigrateConfirm,
+        requestDeleteConfirmation,
         performSubscribe,
         exportAssistant,
         assistant_id,
@@ -1452,18 +1461,20 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 assistantTitle={assistantConfig.title}
                 onSubscribe={performSubscribe}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showLocalMigrateConfirm}
                 onOpenChange={setShowLocalMigrateConfirm}
-                onConfirmClose={() => performMigration(assistantConfig, assistant_id, assistantConfig.title)}
+                onConfirm={() => performMigration(assistantConfig, assistant_id, assistantConfig.title)}
+                returnFocusRef={confirmationTriggerRef}
                 title={t("components.community_assistants.local_migration_confirm_title")}
                 message={t("components.community_assistants.local_migration_confirm_message")}
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showDeleteConfirm}
                 onOpenChange={setShowDeleteConfirm}
-                onConfirmClose={isAssistantMissing || isAccessRevoked ? performMissingAssistantCleanup : () => void performDeleteAssistant(true)}
+                onConfirm={isAssistantMissing || isAccessRevoked ? performMissingAssistantCleanup : () => performDeleteAssistant(true)}
+                returnFocusRef={confirmationTriggerRef}
                 title={t(
                     isAssistantMissing || isDeletedAssistant || isAccessRevoked
                         ? "components.community_assistants.leftover_chats_cleanup_confirm_title"
@@ -1479,21 +1490,22 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         ? "components.assistantsettingsdrawer.deleteDialog.confirm"
                         : "components.community_assistants.keep_chats_action"
                 )}
-                confirmIntent={isAssistantMissing || isDeletedAssistant || isAccessRevoked ? "danger" : "default"}
+                tone={isAssistantMissing || isDeletedAssistant || isAccessRevoked ? "danger" : "default"}
                 secondaryAction={
                     isAssistantMissing || isDeletedAssistant || isAccessRevoked
                         ? undefined
-                        : { label: t("components.community_assistants.delete_chats_action"), onClick: () => void performDeleteAssistant(false) }
+                        : { label: t("components.community_assistants.delete_chats_action"), onClick: () => performDeleteAssistant(false) }
                 }
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showUnsubscribeConfirm}
                 onOpenChange={setShowUnsubscribeConfirm}
-                onConfirmClose={performUnsubscribeAssistant}
+                onConfirm={performUnsubscribeAssistant}
+                returnFocusRef={confirmationTriggerRef}
                 title={t("components.community_assistants.unsubscribe_confirm_title")}
                 message={t("components.community_assistants.unsubscribe_confirm_message", { title: assistantConfig.title })}
                 confirmLabel={t("components.community_assistants.unsubscribe")}
-                confirmIntent="danger"
+                tone="danger"
             />
             {(assistantInfoData || isAssistantInfoLoading || isInfoDrawerOpen) && (
                 <div className={styles.infoDrawerContainer} data-open={isInfoDrawerOpen}>
@@ -1514,8 +1526,15 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         }}
                         onEdit={canEdit ? () => navigate("edit") : undefined}
                         onExport={exportAssistant}
-                        onDelete={strategy.isOwned ? () => setShowDeleteConfirm(true) : undefined}
-                        onUnsubscribe={!strategy.isOwned ? () => setShowUnsubscribeConfirm(true) : undefined}
+                        onDelete={strategy.isOwned ? requestDeleteConfirmation : undefined}
+                        onUnsubscribe={
+                            strategy.isOwned
+                                ? undefined
+                                : trigger => {
+                                      confirmationTriggerRef.current = trigger;
+                                      setShowUnsubscribeConfirm(true);
+                                  }
+                        }
                     />
                 </div>
             )}

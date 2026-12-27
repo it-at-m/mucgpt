@@ -1,4 +1,5 @@
 import { type ReactElement, type TransitionEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Title2, Text, Button, Spinner, Tab, TabList, makeStyles, mergeClasses } from "@fluentui/react-components";
 import type { SearchBoxChangeEvent, InputOnChangeData, SelectionEvents, OptionOnSelectData, SelectTabData, SelectTabEvent } from "@fluentui/react-components";
@@ -15,7 +16,7 @@ import { useGlobalToastContext } from "../../components/GlobalToastHandler/Globa
 import { DiscoveryCard, DiscoveryCardSkeleton } from "../../components/DiscoveryCard";
 import { OwnerMetadataLink, getPrimaryOwnerDetails } from "../../components/OwnerMetadataLink/OwnerMetadataLink";
 import { AssistantDetailsSidebar, AssistantCardData } from "../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
-import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../../components/ConfirmationDialog/ConfirmationDialog";
 import { PendingCreateDraftConfirmDialog } from "../../components/AssistantDialogs/shared/PendingCreateDraftConfirmDialog";
 import { useUnifiedHistory } from "../../components/UnifiedHistory";
 import { useDiscoveryAssistantLists } from "./hooks/useDiscoveryAssistantLists";
@@ -90,6 +91,13 @@ const Discovery = () => {
     const [showUnsubscribeConfirm, setShowUnsubscribeConfirm] = useState(false);
     const [pendingImportDraft, setPendingImportDraft] = useState<CreateAssistantDraftValues | null>(null);
     const [showResetMockConfirm, setShowResetMockConfirm] = useState(false);
+    const confirmationTriggerRef = useRef<HTMLButtonElement>(null);
+    const importButtonRef = useRef<HTMLButtonElement>(null);
+    const resetButtonRef = useRef<HTMLButtonElement>(null);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const cardActionsRef = useRef(new Map<string, HTMLButtonElement>());
+    const focusAfterRemovalRef = useRef<HTMLElement | null>(null);
+    const detailsSlotRef = useRef<HTMLDivElement>(null);
     const assistantToOpenId = searchParams.get("openAssistant");
     const [reloadNonce, setReloadNonce] = useState(0);
     const {
@@ -150,6 +158,23 @@ const Discovery = () => {
         latestRequestRef.current++;
         setIsDrawerOpen(false);
     }, []);
+
+    const closeDrawerAfterConfirmation = (focusTarget: HTMLElement | null = searchRef.current) => {
+        if (detailsSlotRef.current?.contains(document.activeElement)) {
+            focusTarget?.focus();
+        }
+        closeDrawer();
+    };
+
+    // The removed card cannot take focus back, so keep the user's place in the grid instead.
+    const removeAssistantCard = (assistantId: string, remove: (assistantId: string) => void) => {
+        const index = filteredMyAssistants.findIndex(assistant => assistant.id === assistantId);
+        const neighbourId = index < 0 ? undefined : (filteredMyAssistants[index + 1] ?? filteredMyAssistants[index - 1])?.id;
+        // Render synchronously so a card that moves into the preview can already receive focus.
+        flushSync(() => remove(assistantId));
+        focusAfterRemovalRef.current = (neighbourId && cardActionsRef.current.get(neighbourId)) || searchRef.current;
+        return focusAfterRemovalRef.current;
+    };
 
     // The selection is kept until the slot has finished collapsing so the drawer
     // content stays visible during the close animation.
@@ -231,7 +256,7 @@ const Discovery = () => {
                 showError(t("components.import_assistant.import_error"), t("components.import_assistant.import_failed"));
                 return;
             }
-            navigate(isComplianceCheckEnabled ? "/assistant/create#compliance-review" : "/assistant/create");
+            return navigate(isComplianceCheckEnabled ? "/assistant/create#compliance-review" : "/assistant/create");
         },
         [navigate, isComplianceCheckEnabled, showError, t]
     );
@@ -269,7 +294,7 @@ const Discovery = () => {
                 if (hasCreateAssistantDraft()) {
                     setPendingImportDraft(draft);
                 } else {
-                    openImportedDraft(draft);
+                    await openImportedDraft(draft);
                 }
             } catch (error) {
                 console.error("Failed to import assistant", error);
@@ -409,14 +434,16 @@ const Discovery = () => {
         }
     };
 
-    const deleteAssistant = () => {
+    const deleteAssistant = (trigger: HTMLButtonElement | null) => {
         if (selectedAssistant) {
+            confirmationTriggerRef.current = trigger;
             setShowDeleteConfirm(true);
         }
     };
 
-    const unsubscribeAssistant = () => {
+    const unsubscribeAssistant = (trigger: HTMLButtonElement | null) => {
         if (selectedAssistant) {
+            confirmationTriggerRef.current = trigger;
             setShowUnsubscribeConfirm(true);
         }
     };
@@ -425,7 +452,7 @@ const Discovery = () => {
         if (!selectedAssistant?.isLocalAssistant) return;
         await performMigration(selectedAssistant.rawData as Assistant, selectedAssistant.id, selectedAssistant.title, () => {
             removeYoursAssistant(selectedAssistant.id);
-            closeDrawer();
+            closeDrawerAfterConfirmation();
         });
     };
 
@@ -449,9 +476,9 @@ const Discovery = () => {
                     selectedAssistant.isDeletedSnapshot ? undefined : { title: selectedAssistant.title }
                 )
             );
-            removeAssistantFromLists(selectedAssistant.id);
+            const focusTarget = removeAssistantCard(selectedAssistant.id, removeAssistantFromLists);
             refreshUnifiedHistory();
-            closeDrawer();
+            closeDrawerAfterConfirmation(focusTarget);
         } catch (err) {
             showError(
                 t("components.assistant_chat.delete_assistant_failed"),
@@ -470,9 +497,9 @@ const Discovery = () => {
                 t("components.community_assistants.unsubscribe_success_title"),
                 t("components.community_assistants.unsubscribe_success_message", { title: selectedAssistant.title })
             );
-            removeSubscribedAssistant(selectedAssistant.id);
+            const focusTarget = removeAssistantCard(selectedAssistant.id, removeSubscribedAssistant);
             refreshUnifiedHistory();
-            closeDrawer();
+            closeDrawerAfterConfirmation(focusTarget);
         } catch (err) {
             console.error("Failed to unsubscribe from assistant:", err);
             showError(t("components.community_assistants.unsubscribe_failed_title"), t("components.community_assistants.unsubscribe_failed_message"));
@@ -492,6 +519,13 @@ const Discovery = () => {
             isPrivate={isAssistantPrivate(assistant)}
             privateLabel={t("components.community_assistants.private_label", "Privat")}
             onActivate={() => handleAssistantClick(assistant)}
+            actionRef={element => {
+                if (!element) return;
+                cardActionsRef.current.set(assistant.id, element);
+                return () => {
+                    cardActionsRef.current.delete(assistant.id);
+                };
+            }}
             isSelected={selectedAssistant?.id === assistant.id}
             ariaControls="assistant-details-drawer"
             activateHintLabel={t("components.community_assistants.show_details", "Details anzeigen")}
@@ -596,11 +630,17 @@ const Discovery = () => {
                                     </Text>
                                     <div className={styles.headerActions}>
                                         {isMockMode && (
-                                            <Button appearance="transparent" icon={<ArrowResetRegular />} onClick={() => setShowResetMockConfirm(true)}>
+                                            <Button
+                                                ref={resetButtonRef}
+                                                appearance="transparent"
+                                                icon={<ArrowResetRegular />}
+                                                onClick={() => setShowResetMockConfirm(true)}
+                                            >
                                                 {t("discovery.reset_mock_data")}
                                             </Button>
                                         )}
                                         <Button
+                                            ref={importButtonRef}
                                             appearance="transparent"
                                             icon={<DocumentArrowUpRegular />}
                                             onClick={importAssistant}
@@ -622,6 +662,7 @@ const Discovery = () => {
                         </div>
 
                         <SearchBox
+                            ref={searchRef}
                             appearance="subtle"
                             placeholder={t("components.community_assistants.search", "Search assistants by title or description.")}
                             value={searchText}
@@ -815,7 +856,13 @@ const Discovery = () => {
                     </div>
                 </div>
 
-                <div className={styles.detailsSidebarSlot} data-open={isDrawerOpen} onTransitionEnd={handleDetailsSidebarSlotTransitionEnd}>
+                <div
+                    ref={detailsSlotRef}
+                    className={styles.detailsSidebarSlot}
+                    data-open={isDrawerOpen}
+                    inert={!isDrawerOpen}
+                    onTransitionEnd={handleDetailsSidebarSlotTransitionEnd}
+                >
                     <AssistantDetailsSidebar
                         isOpen={isDrawerOpen}
                         onClose={closeDrawer}
@@ -827,23 +874,35 @@ const Discovery = () => {
                         onExport={exportAssistant}
                         onDelete={deleteAssistant}
                         onUnsubscribe={unsubscribeAssistant}
-                        onMigrateLocal={selectedAssistant?.isLocalAssistant ? () => setShowLocalMigrateConfirm(true) : undefined}
+                        onMigrateLocal={
+                            selectedAssistant?.isLocalAssistant
+                                ? trigger => {
+                                      confirmationTriggerRef.current = trigger;
+                                      setShowLocalMigrateConfirm(true);
+                                  }
+                                : undefined
+                        }
                     />
                 </div>
             </div>
 
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showLocalMigrateConfirm}
                 onOpenChange={setShowLocalMigrateConfirm}
-                onConfirmClose={performLocalMigration}
+                onConfirm={performLocalMigration}
+                returnFocusRef={confirmationTriggerRef}
+                fallbackFocusRef={searchRef}
                 title={t("components.community_assistants.local_migration_confirm_title")}
                 message={t("components.community_assistants.local_migration_confirm_message")}
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showDeleteConfirm}
                 onOpenChange={setShowDeleteConfirm}
-                onConfirmClose={() => void performDelete(true)}
+                onConfirm={() => performDelete(true)}
+                returnFocusRef={confirmationTriggerRef}
+                fallbackFocusRef={focusAfterRemovalRef}
+                tone="danger"
                 title={t(
                     selectedAssistant?.isDeletedSnapshot
                         ? "components.community_assistants.leftover_chats_cleanup_confirm_title"
@@ -862,37 +921,41 @@ const Discovery = () => {
                 secondaryAction={
                     selectedAssistant?.isDeletedSnapshot
                         ? undefined
-                        : { label: t("components.community_assistants.delete_chats_action"), onClick: () => void performDelete(false) }
+                        : { label: t("components.community_assistants.delete_chats_action"), onClick: () => performDelete(false) }
                 }
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showUnsubscribeConfirm}
                 onOpenChange={setShowUnsubscribeConfirm}
-                onConfirmClose={performUnsubscribe}
+                onConfirm={performUnsubscribe}
+                returnFocusRef={confirmationTriggerRef}
+                fallbackFocusRef={focusAfterRemovalRef}
                 title={t("components.community_assistants.unsubscribe_confirm_title")}
                 message={t("components.community_assistants.unsubscribe_confirm_message", { title: selectedAssistant?.title ?? "" })}
                 confirmLabel={t("components.community_assistants.unsubscribe")}
-                confirmIntent="danger"
+                tone="danger"
             />
             <PendingCreateDraftConfirmDialog
                 open={pendingImportDraft !== null}
+                returnFocusRef={importButtonRef}
+                fallbackFocusRef={searchRef}
                 onOpenChange={open => {
                     if (!open) setPendingImportDraft(null);
                 }}
-                onOverwrite={() => {
-                    if (pendingImportDraft) openImportedDraft(pendingImportDraft);
-                }}
+                onOverwrite={() => (pendingImportDraft ? openImportedDraft(pendingImportDraft) : undefined)}
                 onOpenExistingDraft={() => navigate("/assistant/create")}
             />
             {isMockMode && (
-                <CloseConfirmationDialog
+                <ConfirmationDialog
                     open={showResetMockConfirm}
                     onOpenChange={setShowResetMockConfirm}
-                    onConfirmClose={resetMockData}
+                    onConfirm={resetMockData}
+                    returnFocusRef={resetButtonRef}
+                    fallbackFocusRef={searchRef}
                     title={t("discovery.reset_mock_data_confirm_title")}
                     message={t("discovery.reset_mock_data_confirm_message")}
                     confirmLabel={t("discovery.reset_mock_data")}
-                    confirmIntent="danger"
+                    tone="danger"
                 />
             )}
         </div>

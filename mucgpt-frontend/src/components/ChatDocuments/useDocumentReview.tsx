@@ -53,7 +53,7 @@ import type {
 import { useConfigContext } from "../../context/ConfigContext";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { CloseConfirmationDialog } from "../AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../ConfirmationDialog/ConfirmationDialog";
 import { SearchBox } from "../../ui/SearchBox";
 import { classificationLevels, findClassificationLevel } from "../../utils/classification";
 import { EdelweissSpinner } from "../EdelweissSpinner";
@@ -311,7 +311,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
     const [searchFocusRequest, setSearchFocusRequest] = useState(0);
     const findingListRegion = useRef<HTMLDivElement>(null);
     const cancelButton = useRef<HTMLButtonElement>(null);
-    const hadCancelConfirmation = useRef(false);
 
     const dirty = Boolean(active) && textDraft !== active!.snapshot.text;
     const hasUnsubmittedDecisions = Boolean(active) && Object.keys(decisions).length > 0 && submittedRevision !== active!.snapshot.revision;
@@ -393,11 +392,6 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
             setActiveOccurrenceIndices(new Set(active.snapshot.occurrences.map((_, index) => index)));
         }
     }, [active, editorSeedForActive, textDraft]);
-
-    useEffect(() => {
-        if (!unsavedDeferConfirmOpen && hadCancelConfirmation.current) cancelButton.current?.focus();
-        hadCancelConfirmation.current = unsavedDeferConfirmOpen;
-    }, [unsavedDeferConfirmOpen]);
 
     useEffect(() => {
         if (!hasUnsavedWork) return;
@@ -2039,36 +2033,36 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                                     </div>
                                 </footer>
 
-                                <CloseConfirmationDialog
+                                <ConfirmationDialog
                                     open={blocker?.state === "blocked"}
                                     onOpenChange={() => undefined}
                                     onCancel={() => {
                                         if (blocker?.state !== "blocked") return;
                                         blocker.reset();
-                                        textRegion.current?.focus();
                                     }}
-                                    onConfirmClose={() => {
+                                    onConfirm={() => {
                                         if (blocker?.state === "blocked") blocker.proceed();
                                     }}
                                     title={t("document_library.review_leave_title")}
                                     message={t("document_library.review_discard_message")}
                                     cancelLabel={t("document_library.review_keep_reviewing")}
                                     confirmLabel={t("document_library.review_leave_confirm")}
-                                    confirmIntent="danger"
+                                    tone="danger"
                                     confirmDisabled={busy}
-                                    initialFocus="cancel"
+                                    fallbackFocusRef={textRegion}
                                 />
-                                <CloseConfirmationDialog
+                                <ConfirmationDialog
                                     open={unsavedDeferConfirmOpen}
                                     onOpenChange={setUnsavedDeferConfirmOpen}
-                                    onConfirmClose={deferReview}
+                                    onConfirm={deferReview}
                                     title={t("document_library.review_discard_title")}
                                     message={t("document_library.review_discard_message")}
                                     cancelLabel={t("document_library.review_keep_reviewing")}
                                     confirmLabel={t("document_library.review_discard_confirm")}
-                                    confirmIntent="danger"
+                                    tone="danger"
                                     confirmDisabled={busy}
-                                    initialFocus="cancel"
+                                    returnFocusRef={cancelButton}
+                                    fallbackFocusRef={textRegion}
                                 />
                             </DialogBody>
                         </DialogSurface>

@@ -44,15 +44,8 @@ import { FollowUpActionModel } from "../../FollowUpAction";
 import { useToolsContext } from "../../ToolsProvider";
 import { useAssistantState } from "../shared/hooks/useAssistantState";
 import { useCreateAssistantState } from "../shared/hooks/useCreateAssistantState";
-import {
-    ToolsSection,
-    ConversationOptionsSection,
-    AdvancedSettingsSection,
-    VisibilitySection,
-    ReviewSection,
-    ExpandableTextarea,
-    CloseConfirmationDialog
-} from "../shared";
+import { ToolsSection, ConversationOptionsSection, AdvancedSettingsSection, VisibilitySection, ReviewSection, ExpandableTextarea } from "../shared";
+import { ConfirmationDialog } from "../../ConfirmationDialog/ConfirmationDialog";
 import { AssistantStrategy } from "../../../pages/assistant/AssistantStrategy";
 import { CREATIVITY_LOW } from "../../../constants";
 import { isValidInfoLink, normalizeInfoLink } from "../../../utils/infoLink";
@@ -371,6 +364,7 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
 
     const [loading, setLoading] = useState(false);
     const [discardOpen, setDiscardOpen] = useState(false);
+    const discardTriggerRef = useRef<HTMLButtonElement>(null);
     const [discardTarget, setDiscardTarget] = useState<DiscardTarget>("back");
     // A restored edit draft can already carry an unsaved system prompt change. It never passed through the
     // change handler, so the review has to start out invalidated just like after a live edit. Only the value
@@ -425,10 +419,9 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
             editState.resetToOriginal();
         }
         if (discardTarget === "discovery") {
-            navigate("/discovery");
-            return;
+            return navigate("/discovery");
         }
-        navigate(-1);
+        return navigate(-1);
     }, [discardTarget, isCreate, createState.resetAll, editState.resetToOriginal, navigate]);
 
     const handleSave = useCallback(async () => {
@@ -754,7 +747,7 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
                             </div>
                         )}
                         <div className={styles.actionButtonGroup}>
-                            <Button appearance="subtle" onClick={handleCancel} disabled={loading}>
+                            <Button ref={discardTriggerRef} appearance="subtle" onClick={handleCancel} disabled={loading}>
                                 {t("common.cancel")}
                             </Button>
                             <Button
@@ -818,10 +811,13 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
                 formPane
             )}
 
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={discardOpen}
                 onOpenChange={setDiscardOpen}
-                onConfirmClose={handleDiscardConfirm}
+                onConfirm={handleDiscardConfirm}
+                returnFocusRef={discardTriggerRef}
+                title={t("components.assistant_editor.discard_title")}
+                message={t("components.assistant_editor.discard_message")}
                 confirmLabel={t("components.assistant_editor.discard_confirm_label")}
             />
         </div>

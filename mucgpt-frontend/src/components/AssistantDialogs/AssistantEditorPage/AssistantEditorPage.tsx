@@ -818,7 +818,9 @@ export const AssistantEditorPage = (props: AssistantEditorPageProps) => {
                 returnFocusRef={discardTriggerRef}
                 title={t("components.assistant_editor.discard_title")}
                 message={t("components.assistant_editor.discard_message")}
+                cancelLabel={t("components.assistant_editor.discard_cancel_label")}
                 confirmLabel={t("components.assistant_editor.discard_confirm_label")}
+                tone="danger"
             />
         </div>
     );

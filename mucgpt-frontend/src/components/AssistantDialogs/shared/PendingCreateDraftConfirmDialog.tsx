@@ -12,8 +12,6 @@ interface PendingCreateDraftConfirmDialogProps {
     onOpenExistingDraft: () => void | Promise<void>;
     returnFocusRef?: RefObject<HTMLElement | null>;
     fallbackFocusRef?: RefObject<HTMLElement | null>;
-    /** Optional context-specific message; defaults to the generic draft-exists message. */
-    message?: string;
 }
 
 /** Warns that prefilled assistant data would replace an existing unfinished create-assistant draft. */
@@ -23,8 +21,7 @@ export const PendingCreateDraftConfirmDialog = ({
     onOverwrite,
     onOpenExistingDraft,
     returnFocusRef,
-    fallbackFocusRef,
-    message
+    fallbackFocusRef
 }: PendingCreateDraftConfirmDialogProps) => {
     const { t } = useTranslation();
 
@@ -36,7 +33,7 @@ export const PendingCreateDraftConfirmDialog = ({
             returnFocusRef={returnFocusRef}
             fallbackFocusRef={fallbackFocusRef}
             title={t("components.import_assistant.draft_exists_title")}
-            message={message ?? t("components.import_assistant.draft_exists_message")}
+            message={t("components.import_assistant.draft_exists_message")}
             confirmLabel={t("components.import_assistant.draft_exists_overwrite")}
             tone="danger"
             secondaryAction={{ label: t("components.import_assistant.draft_exists_open"), onClick: onOpenExistingDraft }}

@@ -487,23 +487,41 @@ const Discovery = () => {
         }
     };
 
-    const performUnsubscribe = async () => {
+    const performUnsubscribe = async (deleteChats: boolean) => {
         if (!selectedAssistant) return;
 
         try {
             await unsubscribeFromAssistantApi(selectedAssistant.id);
+        } catch (err) {
+            console.error("Failed to unsubscribe from assistant:", err);
+            showError(t("components.community_assistants.unsubscribe_failed_title"), t("components.community_assistants.unsubscribe_failed_message"));
+            return;
+        }
 
+        const focusTarget = removeAssistantCard(selectedAssistant.id, removeSubscribedAssistant);
+        if (!deleteChats) {
             showSuccess(
                 t("components.community_assistants.unsubscribe_success_title"),
                 t("components.community_assistants.unsubscribe_success_message", { title: selectedAssistant.title })
             );
-            const focusTarget = removeAssistantCard(selectedAssistant.id, removeSubscribedAssistant);
-            refreshUnifiedHistory();
-            closeDrawerAfterConfirmation(focusTarget);
-        } catch (err) {
-            console.error("Failed to unsubscribe from assistant:", err);
-            showError(t("components.community_assistants.unsubscribe_failed_title"), t("components.community_assistants.unsubscribe_failed_message"));
+        } else {
+            try {
+                await assistantStorageService.deleteChatsForAssistant(selectedAssistant.id);
+                await communityAssistantStorageService.deleteConfigForAssistant(selectedAssistant.id);
+                showSuccess(
+                    t("components.community_assistants.unsubscribe_success_title"),
+                    t("components.community_assistants.unsubscribe_delete_chats_success_message", { title: selectedAssistant.title })
+                );
+            } catch (err) {
+                console.error("Failed to delete chats after unsubscribing:", err);
+                showError(
+                    t("components.community_assistants.unsubscribe_delete_chats_failed_title"),
+                    t("components.community_assistants.unsubscribe_delete_chats_failed_message")
+                );
+            }
         }
+        refreshUnifiedHistory();
+        closeDrawerAfterConfirmation(focusTarget);
     };
 
     const renderAssistantCard = (assistant: AssistantCardData) => (
@@ -892,7 +910,7 @@ const Discovery = () => {
                 onConfirm={performLocalMigration}
                 returnFocusRef={confirmationTriggerRef}
                 fallbackFocusRef={searchRef}
-                title={t("components.community_assistants.local_migration_confirm_title")}
+                title={t("components.community_assistants.local_migration_confirm_title", { title: selectedAssistant?.title ?? "" })}
                 message={t("components.community_assistants.local_migration_confirm_message")}
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
@@ -902,12 +920,11 @@ const Discovery = () => {
                 onConfirm={() => performDelete(true)}
                 returnFocusRef={confirmationTriggerRef}
                 fallbackFocusRef={focusAfterRemovalRef}
-                tone="danger"
-                title={t(
+                title={
                     selectedAssistant?.isDeletedSnapshot
-                        ? "components.community_assistants.leftover_chats_cleanup_confirm_title"
-                        : "components.assistantsettingsdrawer.deleteDialog.title"
-                )}
+                        ? t("components.community_assistants.leftover_chats_cleanup_confirm_title")
+                        : t("components.community_assistants.assistant_delete_confirm_title", { title: selectedAssistant?.title ?? "" })
+                }
                 message={t(
                     selectedAssistant?.isDeletedSnapshot
                         ? "components.community_assistants.leftover_chats_cleanup_confirm_message"
@@ -915,25 +932,34 @@ const Discovery = () => {
                 )}
                 confirmLabel={t(
                     selectedAssistant?.isDeletedSnapshot
-                        ? "components.assistantsettingsdrawer.deleteDialog.confirm"
-                        : "components.community_assistants.keep_chats_action"
+                        ? "components.community_assistants.leftover_chats_cleanup_confirm_action"
+                        : "components.community_assistants.delete_assistant_action"
                 )}
+                tone="danger"
                 secondaryAction={
                     selectedAssistant?.isDeletedSnapshot
                         ? undefined
-                        : { label: t("components.community_assistants.delete_chats_action"), onClick: () => performDelete(false) }
+                        : {
+                              label: t("components.community_assistants.delete_assistant_and_chats_action"),
+                              onClick: () => performDelete(false),
+                              tone: "danger"
+                          }
                 }
             />
             <ConfirmationDialog
                 open={showUnsubscribeConfirm}
                 onOpenChange={setShowUnsubscribeConfirm}
-                onConfirm={performUnsubscribe}
+                onConfirm={() => performUnsubscribe(false)}
                 returnFocusRef={confirmationTriggerRef}
                 fallbackFocusRef={focusAfterRemovalRef}
-                title={t("components.community_assistants.unsubscribe_confirm_title")}
-                message={t("components.community_assistants.unsubscribe_confirm_message", { title: selectedAssistant?.title ?? "" })}
+                title={t("components.community_assistants.unsubscribe_confirm_title", { title: selectedAssistant?.title ?? "" })}
+                message={t("components.community_assistants.unsubscribe_confirm_message")}
                 confirmLabel={t("components.community_assistants.unsubscribe")}
-                tone="danger"
+                secondaryAction={{
+                    label: t("components.community_assistants.unsubscribe_and_delete_chats_action"),
+                    onClick: () => performUnsubscribe(true),
+                    tone: "danger"
+                }}
             />
             <PendingCreateDraftConfirmDialog
                 open={pendingImportDraft !== null}

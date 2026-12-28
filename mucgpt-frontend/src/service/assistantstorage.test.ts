@@ -12,13 +12,16 @@ describe("assistant cleanup", () => {
     const chatId = "CHAT_assistant_with_underscores_thread";
     const assistantId = "assistant_with_underscores";
     const fetchMock = vi.fn<typeof fetch>();
+    const listMock = vi.fn<() => Promise<Response>>();
     const record = (id: string) => ({ id, config: {}, messages: [] });
 
     beforeEach(() => {
         vi.restoreAllMocks();
-        vi.stubGlobal("fetch", fetchMock);
+        vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (url === "/api/backend/v1/conversations" ? listMock() : fetchMock(url, init)));
         vi.stubGlobal("document", { cookie: "" });
         fetchMock.mockReset();
+        listMock.mockReset();
+        listMock.mockImplementation(async () => Response.json([]));
         vi.spyOn(StorageService.prototype, "getAll").mockResolvedValue([record(configId), record(chatId), record("CHAT_other_thread")]);
         vi.spyOn(StorageService.prototype, "delete").mockResolvedValue(true);
     });
@@ -33,6 +36,32 @@ describe("assistant cleanup", () => {
         expect(StorageService.prototype.delete).toHaveBeenNthCalledWith(1, chatId);
         expect(StorageService.prototype.delete).toHaveBeenNthCalledWith(2, configId);
         expect(StorageService.prototype.delete).toHaveBeenCalledTimes(2);
+    });
+
+    it("also removes server conversations that are not cached in this browser", async () => {
+        listMock.mockImplementation(async () =>
+            Response.json([
+                { conversation_id: "thread", assistant_id: assistantId },
+                { conversation_id: "other-device", assistant_id: assistantId },
+                { conversation_id: "foreign", assistant_id: "other" },
+                { conversation_id: "plain", assistant_id: null }
+            ])
+        );
+        fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+
+        await service.deleteConfigAndChatsForAssistant(assistantId);
+
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/backend/v1/conversations/thread", "/api/backend/v1/conversations/other-device"]);
+        expect(StorageService.prototype.delete).toHaveBeenLastCalledWith(configId);
+    });
+
+    it("retains chats and configuration when server conversations cannot be listed", async () => {
+        listMock.mockImplementation(async () => new Response(null, { status: 503 }));
+
+        await expect(service.deleteConfigAndChatsForAssistant(assistantId)).rejects.toMatchObject({ status: 503 });
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(StorageService.prototype.delete).not.toHaveBeenCalled();
     });
 
     it("waits for server completion before touching local records", async () => {
@@ -87,7 +116,7 @@ describe("assistant cleanup", () => {
         ]);
     });
 
-    it("deletes configuration-only records without calling the conversation endpoint", async () => {
+    it("deletes configuration-only records without deleting a conversation", async () => {
         vi.mocked(StorageService.prototype.getAll).mockResolvedValue([record(configId)]);
         await service.deleteConfigAndChatsForAssistant(assistantId);
         await AssistantStorageService.deleteChatOnServer(assistantId, configId);

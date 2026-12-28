@@ -35,7 +35,7 @@ Der Core-Service erstellt oder aktualisiert sein Datenbankschema nicht beim Star
 - [Sprachmodelle](./models.md) — Provider, Modelleinträge und die Metadaten der Modellauswahl.
 - [Prompts](./prompts.md) — System- und Generierungs-Prompts, mit eingecheckten Fallbacks je Bereitstellung.
 - [MCP & Tool-Budgets](./mcp.md) — MCP-Server anbinden, Freigaben und Limits pro Nutzeranfrage.
-- [Modelle im Browser](./transcription.md) — Sprache-zu-Text im Browser und die Modellauswahl.
+- [Modelle im Browser](./transcription.md) — Diktierfunktion im Browser und die Modellauswahl.
 
 ## Funktionskonfiguration
 

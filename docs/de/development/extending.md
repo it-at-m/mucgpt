@@ -26,7 +26,7 @@ in `app/agent/tools/` beschrieben werden:
 
 `LocalTool.build()` ruft bei `needs_model=True` `factory(model, logger)` auf und
 bei `needs_model=False` `factory(logger)`. Modellabhängige Factories erhalten
-das ungebundene Modell; verwenden Sie das Muster aus `brainstorm.py` oder
+das ungebundene Modell; verwenden Sie das Muster aus
 `simplify.py`, um das Modell der aktuellen Anfrage über `ToolRuntime.context`
 aufzulösen. Beachten Sie `LocalTool.run_limit`. `ToolStatusMiddleware` in
 `mucgpt-core-service/app/agent/middleware.py` ergänzt das für das Modell sichtbare

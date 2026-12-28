@@ -119,10 +119,7 @@ export function buildAssistant(): AssistantCreateResponse {
             creativity: randomOf([CREATIVITY_LOW, CREATIVITY_MEDIUM, CREATIVITY_HIGH]),
             default_model: undefined,
             is_visible: true,
-            tools: [
-                { id: "brainstorm", config: { enabled: Math.random() > 0.3 } },
-                { id: "simplify", config: { enabled: Math.random() > 0.5 } }
-            ],
+            tools: [{ id: "simplify", config: { enabled: Math.random() > 0.5 } }],
             owner_ids: ownerIds,
             owners_detailed: buildOwnersDetailedFromOwnerIds(ownerIds),
             examples: [
@@ -262,10 +259,7 @@ export function buildAssistantCreateResponse(overrides: Partial<AssistantCreateR
             creativity: overrides.latest_version?.creativity ?? randomOf([CREATIVITY_LOW, CREATIVITY_MEDIUM, CREATIVITY_HIGH]),
             default_model: overrides.latest_version?.default_model,
             is_visible: overrides.latest_version?.is_visible !== undefined ? overrides.latest_version.is_visible : true,
-            tools: overrides.latest_version?.tools || [
-                { id: "Brainstorming", config: { enabled: Math.random() > 0.4 } },
-                { id: "Vereinfachen", config: { enabled: Math.random() > 0.6 } }
-            ],
+            tools: overrides.latest_version?.tools || [{ id: "Vereinfachen", config: { enabled: Math.random() > 0.6 } }],
             owner_ids: versionOwnerIds,
             owners_detailed: overrides.latest_version?.owners_detailed || buildOwnersDetailedFromOwnerIds(versionOwnerIds),
             examples: overrides.latest_version?.examples || [
@@ -337,110 +331,6 @@ export function generateChatStreamChunks(finalMessage: string, forcedContextToke
         })()
     });
     return base;
-}
-
-export function generateMindmapStreamChunks(topic: string, forcedContextTokens?: number) {
-    const t = topic || "Artificial Intelligence";
-    const chunks: any[] = [];
-
-    const humorousAside = [
-        "(Rendering conceptual nodes in glorious plain text)",
-        "(Mindmap mode engaged. Virtual markers uncapped.)",
-        "(Warming up structural circuits…)",
-        "(Untangling thought threads 🧠)",
-        "(Evicting redundant buzzwords)",
-        "(Simulating neurons responsibly)",
-        "(Root node stabilized)",
-        "(ASCII arborist operational)"
-    ];
-
-    const layerPool = {
-        high: ["Foundations", "Concepts", "Applications", "Trends", "Opportunities", "Risks"],
-        mid: ["Models", "Algorithms", "Architectures", "Evaluation", "Optimization"],
-        low: ["Regularization", "Hyperparameters", "Data Quality", "Scalability", "Deployment"],
-        apps: ["Image Analysis", "NLP", "Recommendations", "Anomaly Detection", "Forecasting", "Agents", "Automation"],
-        fun: ["Snack Break Optimization", "Coffee Consistency", "Meeting Deduplicator", "Bug Oracle", "Documentation Whisperer"]
-    };
-
-    function pickSome(arr: string[], min: number, max: number) {
-        const count = Math.min(arr.length, Math.max(min, Math.floor(Math.random() * (max - min + 1)) + min));
-        const clone = [...arr];
-        const out: string[] = [];
-        while (out.length < count && clone.length) {
-            out.push(clone.splice(Math.floor(Math.random() * clone.length), 1)[0]);
-        }
-        return out;
-    }
-
-    const high = pickSome(layerPool.high, 3, 5);
-    const mid = pickSome(layerPool.mid, 3, 5);
-    const low = pickSome(layerPool.low, 3, 5);
-    const apps = pickSome(layerPool.apps, 3, 6);
-    const fun = Math.random() > 0.6 ? pickSome(layerPool.fun, 1, 2) : [];
-
-    const pushTool = (state: string, content: string, metadata: any = {}) => {
-        chunks.push({
-            id: `chatcmpl-mindmap-${Math.random().toString(36).slice(2, 8)}`,
-            object: "chat.completion.chunk",
-            created: Math.floor(Date.now() / 1000),
-            model: "example-model",
-            choices: [{ index: 0, delta: { tool_calls: [{ name: "Brainstorming", state, content, metadata }] }, finish_reason: null }]
-        });
-    };
-
-    pushTool("STARTED", `Initializing mindmap for '${t}' ${randomOf(humorousAside)}`);
-    pushTool("APPEND", `# ${t}\n\n`);
-    high.forEach(h => pushTool("APPEND", `## ${h} \n\n`));
-    mid.forEach(m => pushTool("APPEND", `### ${m} \n\n`));
-    low.forEach(l => pushTool("APPEND", `- ${l} \n`));
-    pushTool("APPEND", `\n## Use Cases \n\n`);
-    apps.forEach(a => pushTool("APPEND", `- ${a} \n`));
-    if (fun.length) {
-        pushTool("APPEND", `\n## Fun / Meta \n\n`);
-        fun.forEach(f => pushTool("APPEND", `- ${f} \n`));
-    }
-
-    const consolidated =
-        `# ${t}\n\n` +
-        high
-            .map(
-                h =>
-                    `## ${h}\n` +
-                    (Math.random() > 0.5
-                        ? mid
-                              .slice(0, 2)
-                              .map(m => `- ${m}`)
-                              .join("\n") + "\n"
-                        : "")
-            )
-            .join("\n") +
-        `\n## Use Cases\n` +
-        apps.map(a => `- ${a}`).join("\n") +
-        (fun.length ? `\n\n## Fun / Meta\n` + fun.map(f => `- ${f}`).join("\n") : "") +
-        `\n\n(Consolidated view – structure stabilized.)`;
-    pushTool("UPDATE", consolidated);
-    pushTool("ENDED", `Mindmap for '${t}' completed – no colored markers required.`);
-
-    chunks.push({
-        id: `chatcmpl-mindmap-${Math.random().toString(36).slice(2, 8)}`,
-        object: "chat.completion.chunk",
-        created: Math.floor(Date.now() / 1000),
-        model: "example-model",
-        choices: [{ index: 0, delta: { content: "Your mindmap is ready! (Adaptive ASCII edition)" }, finish_reason: null }]
-    });
-    chunks.push({
-        id: `chatcmpl-mindmap-${Math.random().toString(36).slice(2, 8)}`,
-        object: "chat.completion.chunk",
-        created: Math.floor(Date.now() / 1000),
-        model: "example-model",
-        choices: [{ index: 0, delta: { content: "" }, finish_reason: "stop" as any }],
-        usage: (() => {
-            const completion_tokens = Math.round(consolidated.length / 4);
-            const prompt_tokens = forcedContextTokens ?? 400 + Math.floor(Math.random() * 2000);
-            return { prompt_tokens, completion_tokens, total_tokens: prompt_tokens + completion_tokens };
-        })()
-    });
-    return chunks;
 }
 
 export function generateSimplifyStreamChunks(forcedContextTokens?: number) {

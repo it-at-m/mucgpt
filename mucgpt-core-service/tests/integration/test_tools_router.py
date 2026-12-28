@@ -627,6 +627,67 @@ def test_admin_mcp_inventory_reports_persisted_and_effective_policy(
 
 
 @pytest.mark.integration
+def test_admin_mcp_inventory_reports_empty_policy_as_deny_all(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(
+        url="http://mcp.example/sse",
+        transport=MCPTransport.SSE,
+        allowed_tools=["search"],
+    )
+    monkeypatch.setattr(
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"documents": source}),
+    )
+    monkeypatch.setattr(
+        "mcp_service.admin.discover_raw_tools",
+        AsyncMock(
+            return_value={
+                "documents": [
+                    CachedMCPTool(
+                        tool=MCPTool(name="search", input_schema={}),
+                        server_info=None,
+                    )
+                ]
+            }
+        ),
+    )
+    policy = MCPToolPolicy(
+        source_id="documents", allowed_tools=[], updated_by="policy-admin"
+    )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    monkeypatch.setattr(
+        MCPPolicyRepository,
+        "get_policies",
+        AsyncMock(return_value={"documents": policy}),
+    )
+
+    response = test_client.get("/v1/admin/mcp/sources", headers=headers)
+
+    assert response.status_code == 200
+    source_info = response.json()["sources"][0]
+    assert source_info["admin_policy_configured"] is True
+    assert source_info["admin_allowed_tools"] == []
+    assert source_info["missing_admin_allowed_tools"] == []
+    assert source_info["tools"] == [
+        {
+            "name": "search",
+            "group": "documents",
+            "description": "",
+            "deployment_permitted": True,
+            "admin_permitted": False,
+            "permitted": False,
+        }
+    ]
+
+
+@pytest.mark.integration
 def test_admin_mcp_inventory_reports_the_groups_users_see(
     test_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

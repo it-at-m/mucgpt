@@ -5,7 +5,8 @@ uses to let a user pick which tools are enabled. There are two kinds of tools:
 
 - **Local tools** - defined in this repo (`brainstorm.py`, `simplify.py`).
   Adding one is a code change.
-- **MCP tools** - loaded at runtime from configured MCP servers (`mcp.py`).
+- **MCP tools** - loaded at runtime from configured MCP servers by the
+  `mcp_service` feature package.
   Adding a server is a config change (`config.yaml` / `MUCGPT_CORE_MCP__...`),
   not a code change. Administrators can further restrict each configured source
   with a persisted tool allowlist. Internet search is provided through an MCP
@@ -26,9 +27,13 @@ be reported without constructing the tool - see "State schema" below).
 `LOCAL_TOOLS` is the list of all local tools (`[brainstorm.TOOL, simplify.TOOL]`).
 `ToolCollection` is a thin, per-request object:
 `ToolCollection(model).get_tools(user_info, enabled_tools=None)` builds every
-configured local tool plus whatever `McpLoader` returns for this user, and
-filters by `enabled_tools` if given. It's constructed fresh per request in
+configured local tool plus whatever `mcp_service.tools.get_tools` returns for
+this user, and filters by `enabled_tools` if given. It's constructed fresh per request in
 `init_app.py::init_agent`.
+
+The local registry remains MCP-agnostic: `ToolCollection` composes local tools
+with the MCP feature area's executable tools. See `app/mcp_service/README.md`
+for MCP ownership, policy, cache, and rollout behavior.
 
 The factories receive the unbound model. When a tool runs, `model.py` uses
 `ToolRuntime.context` to select the current request's model and bind its user,
@@ -50,19 +55,18 @@ Powers `GET /v1/tools`. For local tools this is pure data lookup -
 `LocalTool.display(lang)` returns the metadata dict for a language, falling
 back to `"english"` if that tool has no translation for the requested
 language yet. For MCP tools it calls
-`McpLoader.load_mcp_tools` (the exact same call `get_tools` makes) and reads
-each tool's own `name`/`description`/`.metadata`. Nothing here constructs a
+`mcp_service.tools.get_tools` (the same operation used for agent composition)
+and reads each tool's own `name`/`description`/`.metadata`. Nothing here constructs a
 local tool instance or needs a model - the old version did, via a `DummyModel`
 that faked being a `RunnableSerializable` purely so `make_brainstorm_tool`
 etc. could be called just to read the resulting object's `.name`.
 
-**`mcp.py` - `McpLoader`**
-Connects to configured MCP servers per source, caches raw discovery results in
-Redis with distributed-lock handling, and applies both deployment and persisted
-administrative allowlists before wrapping tools. Administrative policy is read
-on every tool load, so a policy update applies to cached discovery without a
-rediscovery. Discovery caching and distributed locking avoid hammering MCP
-servers on every chat request; don't simplify this load-bearing behavior away.
+**MCP feature package - `app/mcp_service/`**
+Owns MCP configuration, connections, discovery/cache coordination, persisted
+policy, admin inventory, and construction of executable tools. Agent tool
+composition consumes its documented operations; MCP behavior does not belong
+in the local tool registry. See `app/mcp_service/README.md` for the module
+contract and rollout invariants.
 
 **State schema (`select_agent_state_schema`, `state_models/registry.py`)**
 The agent picks a LangGraph state schema based on which `mcp_group` the
@@ -84,9 +88,9 @@ pick it up automatically.
 ## Tool groups
 
 Users only see and select tool groups, never single MCP tools. Every MCP tool
-gets an `mcp_group` from `McpLoader._resolve_group`: a matching per-tool
-`overrides` entry's `group`, else the source's `group`, else the source id.
-Local tools have no group and stay individual entries.
+gets an `mcp_group` from `mcp_service.tools.resolve_mcp_tool_group`: a matching
+per-tool `overrides` entry's `group`, else the source's `group`, else the source
+id. Local tools have no group and stay individual entries.
 
 Requests still carry single tool ids in `enabled_tools`. The tool filter in
 `middleware.py` (`_filter_request_tools`) enables the whole group as soon as one

@@ -21,13 +21,14 @@ from agent.tools.approval import (
     data_classification,
     requires_approval,
 )
-from agent.tools.mcp import CachedMCPTool, McpLoader
 from agent.tools.spec import LocalTool
 from api.api_models import CanvasState, ToolApprovalResumeEntry
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import ResolvedPrompt
 from mcp_service.auth import McpBearerAuthProvider
 from mcp_service.config import MCPConfig, MCPSourceConfig, MCPToolOverride
+from mcp_service.models import CachedMCPTool
+from mcp_service.tools import resolve_approval_metadata, warn_about_unknown_overrides
 
 
 def make_source(**kwargs: Any) -> MCPSourceConfig:
@@ -36,14 +37,14 @@ def make_source(**kwargs: Any) -> MCPSourceConfig:
 
 class TestApprovalConfig:
     def test_defaults_need_no_approval_and_allow_only_public_data(self):
-        assert McpLoader._resolve_approval(make_source(), None) == approval_metadata(
+        assert resolve_approval_metadata(make_source(), None) == approval_metadata(
             False, "public"
         )
 
     def test_source_settings_apply_to_every_tool(self):
         source = make_source(require_approval=True, data_classification="internal")
 
-        assert McpLoader._resolve_approval(source, None) == approval_metadata(
+        assert resolve_approval_metadata(source, None) == approval_metadata(
             True, "internal"
         )
 
@@ -54,10 +55,10 @@ class TestApprovalConfig:
         )
         unset = MCPToolOverride(name="other", description="Only a description")
 
-        assert McpLoader._resolve_approval(source, stricter) == approval_metadata(
+        assert resolve_approval_metadata(source, stricter) == approval_metadata(
             False, "confidential"
         )
-        assert McpLoader._resolve_approval(source, unset) == approval_metadata(
+        assert resolve_approval_metadata(source, unset) == approval_metadata(
             True, "internal"
         )
 
@@ -77,7 +78,7 @@ class TestApprovalConfig:
         ]
 
         with caplog.at_level(logging.WARNING):
-            McpLoader._warn_about_unknown_overrides("search", source, raw_tools)
+            warn_about_unknown_overrides("search", source, raw_tools)
 
         assert "web_serch" in caplog.text
 

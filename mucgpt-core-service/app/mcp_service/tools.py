@@ -231,7 +231,7 @@ async def _get_tools(
     connection_builder: ConnectionBuilder,
     policy_loader: PolicyLoader,
 ) -> list[BaseTool]:
-    """Shared implementation with dependencies injectable for compatibility tests."""
+    """Shared implementation with injectable discovery and policy dependencies."""
     sources = settings.sources or {}
     _logger.debug("Configured MCP sources: %s", list(sources))
     if not sources:

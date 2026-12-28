@@ -7,8 +7,9 @@ const WCAG_21_AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 // jsdom has no layout and no computed colours, so contrast cannot be judged here.
 const RULES_NEEDING_A_BROWSER = { "color-contrast": { enabled: false } };
 
-export async function runAxe(container: Element): Promise<AxeResults> {
-    return axe.run(container, {
+// Pass Testing Library's baseElement, not container: Fluent renders popovers, tooltips and dialogs in a portal outside container.
+export async function runAxe(root: Element): Promise<AxeResults> {
+    return axe.run(root, {
         runOnly: { type: "tag", values: WCAG_21_AA_TAGS },
         rules: RULES_NEEDING_A_BROWSER,
         resultTypes: ["violations"]
@@ -24,7 +25,7 @@ export function formatViolations(violations: Result[]): string {
         .join("\n");
 }
 
-export async function expectNoAxeViolations(container: Element): Promise<void> {
-    const { violations } = await runAxe(container);
+export async function expectNoAxeViolations(root: Element): Promise<void> {
+    const { violations } = await runAxe(root);
     expect(formatViolations(violations)).toBe("");
 }

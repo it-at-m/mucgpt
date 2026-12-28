@@ -11,8 +11,7 @@ import {
 
 // The discovery page's and the assistant picker's busy handling - busy
 // (429/503) vs generic failure titles, the auto-retry budget, and the error
-// callout's retry button. All failure conditions are network mocks; the real
-// 429 chain is covered in tests/serial.
+// callout's retry button. All failure conditions are network mocks.
 
 test.describe("discovery busy handling", () => {
   test("shows the busy callout after the auto-retries are exhausted", async ({ page }) => {

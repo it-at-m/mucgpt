@@ -70,8 +70,7 @@ test.describe("core service connection limit", () => {
     expect((await page.request.get(CONVERSATIONS_URL)).status()).toBe(200);
 
     const lock = await tableLock("chats");
-    await pinIdleConnections(CHECKPOINTS_DB, { applicationName: "mucgpt-conversations" }, deleteConversation, ms =>
-      page.waitForTimeout(ms)
+    await pinIdleConnections(CHECKPOINTS_DB, { applicationName: "mucgpt-conversations" }, deleteConversation,
     );
 
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.chats);
@@ -120,8 +119,7 @@ test.describe("core service connection limit", () => {
         const request = page.request.get(CONVERSATIONS_URL, { timeout: 0 });
         pinned.push(request);
         return request;
-      },
-      ms => page.waitForTimeout(ms)
+      }
     );
 
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.chats);

@@ -104,7 +104,19 @@ def test_is_database_busy_covers_only_contention_signals():
 
 
 @pytest.mark.asyncio
+async def test_raw_too_many_connections_error_is_reported_as_busy():
+    """Raw psycopg errors (no SQLAlchemy wrapper) carry the sqlstate too: the
+    document work-lock connects outside the pools."""
+    raw = _FakeAsyncpgTooManyConnections('too many connections for role "core_e2e"')
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
 async def test_all_database_busy_errors_are_registered():
+    from psycopg import OperationalError as PsycopgOperationalError
+
     assert api_app.exception_handlers[PoolTimeout] is database_busy_exception_handler
     assert (
         api_app.exception_handlers[TooManyRequests] is database_busy_exception_handler
@@ -114,6 +126,12 @@ async def test_all_database_busy_errors_are_registered():
         is database_busy_exception_handler
     )
     assert api_app.exception_handlers[DBAPIError] is database_busy_exception_handler
+    # Raw psycopg errors surface on paths outside SQLAlchemy (for example the
+    # document work-lock's dedicated connect).
+    assert (
+        api_app.exception_handlers[PsycopgOperationalError]
+        is database_busy_exception_handler
+    )
 
 
 @pytest.mark.asyncio

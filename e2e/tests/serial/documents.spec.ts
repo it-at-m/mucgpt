@@ -26,6 +26,10 @@ test.describe("core service database busy", () => {
     expect(first.status()).toBe(429);
     expect(first.headers()["retry-after"]).toBe("5");
     await lock.release();
+    // Drain the hung requests so none of them outlives the test.
+    const statuses = (await Promise.all(wave)).map(response => response.status());
+    expect(statuses.filter(status => status === 200).length).toBe(4);
+    expect(statuses.filter(status => status === 429).length).toBe(1);
   });
 });
 
@@ -48,8 +52,7 @@ test.describe("core service connection limit", () => {
         const request = page.request.get(DOCUMENTS_URL, { timeout: 0 });
         pinned.push(request);
         return request;
-      },
-      ms => page.waitForTimeout(ms)
+      }
     );
 
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.chats);
@@ -110,18 +113,17 @@ test.describe("core service connection limit", () => {
 
     const lock = await tableLock("store");
     // Upload body writes pin the pool's idle connections on the store-table
-    // lock; the next upload's connection attempt is refused and its pool
-    // checkout times out as 429.
-    await pinIdleConnections(CHECKPOINTS_DB, { applicationName: "mucgpt-document-store" }, upload, ms =>
-      page.waitForTimeout(ms)
+    // lock; the next upload's connection attempt is refused and surfaces as
+    // 429.
+    await pinIdleConnections(CHECKPOINTS_DB, { applicationName: "mucgpt-document-store" }, upload,
     );
 
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.store);
-    // One slot of slack for the overflow upload's dedicated advisory work-lock
-    // connection: the upload must reach the document store pool's checkout,
-    // so the refusal there is the one under test.
-    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.store, sessions + 1);
+    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.store, sessions - CONNECTION_LIMIT_MARGIN);
 
+    // The overflow upload's connection attempt is refused on its dedicated
+    // advisory work-lock connect (ingestion connects outside the pools before
+    // its body write), which the busy handler reports as 429.
     const overflow = await upload();
     expect(overflow.status()).toBe(429);
     expect(overflow.headers()["retry-after"]).toBe("5");
@@ -135,11 +137,12 @@ test.describe("core service connection limit", () => {
     const pinnedStatuses = pinnedResponses.map(response => response.status());
     // Uploads that were refused while the pool converged answer 429; every
     // upload that held a document store connection completes with 202 after
-    // the release.
+    // the release - and at least one must have pinned the pool on the lock.
     expect(
       pinnedStatuses,
       `expected 202s and 429s, got ${JSON.stringify(pinnedStatuses)}`
     ).toEqual(pinnedStatuses.map(status => (status === 429 ? 429 : 202)));
+    expect(pinnedStatuses).toContain(202);
 
     // Uploads answer 202 while the document waits for review; delete them so
     // the ten library slots never fill up.

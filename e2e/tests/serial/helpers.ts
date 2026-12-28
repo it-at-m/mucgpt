@@ -86,7 +86,7 @@ export async function terminateLockSessions(target: PostgresTarget): Promise<num
   }
 }
 
-export class TableLock {
+class TableLock {
   private constructor(private target: PostgresTarget) {}
 
   static async acquire(table: LockableTable): Promise<TableLock> {
@@ -221,7 +221,9 @@ export async function createConversation(llm: FakeLLM, page: Page): Promise<stri
     if (request.url().includes("/v1/chat/v2/completions")) {
       try {
         const threadId = (JSON.parse(request.postData() ?? "{}") as { threadId?: string }).threadId;
-        if (threadId && /^[0-9a-f-]{36}$/.test(threadId)) conversationIds.push(threadId);
+        if (threadId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(threadId)) {
+          conversationIds.push(threadId);
+        }
       } catch {
         // the request listener must never break the turn
       }
@@ -239,34 +241,29 @@ export async function createConversation(llm: FakeLLM, page: Page): Promise<stri
 
 /**
  * Fires `fire()` once for every idle connection of the pool, re-measuring
- * until the pool has zero idle connections left.
+ * until none are left.
  *
  * One measurement is not enough: background work (for example the chat-title
- * generation following a test's chat turn) can hold a pool connection while
- * it is measured and release it into idle afterwards - that released
- * connection would let the refused-overflow request check out a connection
- * and block on the table lock instead of being refused. The loop pins every
- * connection that turns idle, so the pool is guaranteed to have no idle
- * connection when the limit is set. The pool's own connections are never
- * terminated: a terminated session would linger in the pool's internal state
- * and stop it from serving or refusing cleanly.
+ * generation after a test's chat turn) releases connections into idle after
+ * the fact, and the refused-overflow request must not find an idle one to
+ * check out. The pool's connections are never terminated - a terminated
+ * session lingers in the pool's internal state and stops it from serving or
+ * refusing cleanly.
  */
 export async function pinIdleConnections(
   target: PostgresTarget,
   pool: { applicationName: string } | { role: string },
-  fire: () => Promise<unknown>,
-  delay: (ms: number) => Promise<void>,
-  maxRounds = 10
+  fire: () => Promise<unknown>
 ): Promise<void> {
   const countIdle = () =>
     "applicationName" in pool
       ? countIdlePoolSessions(target, pool.applicationName)
       : countIdleRoleSessions(target, pool.role);
-  for (let round = 0; round < maxRounds; round++) {
+  for (let round = 0; round < 10; round++) {
     const idle = await countIdle();
     if (idle === 0) return;
     for (let i = 0; i < idle; i++) void fire();
-    await delay(400);
+    await new Promise(resolve => setTimeout(resolve, 400));
   }
   const remaining = await countIdle();
   if (remaining > 0) {

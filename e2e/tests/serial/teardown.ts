@@ -9,7 +9,7 @@ import { APP_ROLE, ASSISTANTS_DB, CHECKPOINTS_DB, liftRoleConnections, terminate
 export default async function (): Promise<void> {
   const rolesByDatabase = new Map<string, string[]>([
     [ASSISTANTS_DB.database, [APP_ROLE.assistants]],
-    [CHECKPOINTS_DB.database, [APP_ROLE.chats, APP_ROLE.documents]]
+    [CHECKPOINTS_DB.database, [APP_ROLE.chats]]
   ]);
   for (const target of [ASSISTANTS_DB, CHECKPOINTS_DB]) {
     try {

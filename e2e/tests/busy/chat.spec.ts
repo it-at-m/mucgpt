@@ -12,13 +12,15 @@ test.describe("chat turn busy handling", () => {
 
     // A busy database during the turn makes the AG-UI POST fail with 429; the
     // turn POST is deliberately not auto-retried by the frontend.
-    await page.route("**/api/backend/v1/chat/v2/completions", route =>
-      route.fulfill({
+    let turnPosts = 0;
+    await page.route("**/api/backend/v1/chat/v2/completions", route => {
+      turnPosts++;
+      return route.fulfill({
         status: 429,
         contentType: "application/json",
         body: JSON.stringify({ detail: "The database is currently busy. Please try again shortly." })
-      })
-    );
+      });
+    });
     await page.goto("/");
     await llm.send(page, QUESTION);
 
@@ -31,6 +33,8 @@ test.describe("chat turn busy handling", () => {
     await expect(
       page.getByText("Regenerieren und Wiederholen sind in gespeicherten Chats nicht verfügbar. Sie können eine neue Frage stellen.")
     ).toBeVisible();
+    // The turn POST is deliberately not auto-retried by the frontend.
+    expect(turnPosts).toBe(1);
 
     // Removing the busy condition lets the follow-up question run normally.
     await page.unrouteAll();

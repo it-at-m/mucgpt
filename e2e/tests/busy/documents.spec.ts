@@ -4,8 +4,7 @@ import { busyResponse, instantBusyRetries } from "./helpers";
 
 // The document library's busy handling - the listing auto-retries (initial +
 // 2 attempts) and fails into a MessageBar with a manual refresh, while
-// uploads are deliberately not auto-retried. The real-backend 429 chain is
-// covered in tests/serial.
+// uploads are deliberately not auto-retried.
 
 const DOCUMENTS_URL = "**/api/backend/v1/documents";
 

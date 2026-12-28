@@ -16,9 +16,10 @@
 # MUCGPT_CORE_PROVIDERS / MUCGPT_CORE_MODELS from stack/.env would otherwise
 # route E2E chats to a real provider through env_file.
 #
-# The database pools run with production-like base connections but trimmed
-# caps and a 0.5s checkout timeout, so the pool-saturation specs reach the
-# caps with small waves and 429 fast; and the app services run as dedicated
+# The database pools run with production-like base connections, trimmed caps
+# where the production default is larger, and a 0.5s checkout timeout, so the
+# pool-saturation specs reach the caps with small waves and 429 fast; and the
+# app services run as dedicated
 # non-superuser roles (created by the initdb scripts in serial-initdb/)
 # because PostgreSQL ignores CONNECTION LIMIT for superusers, which the
 # connection-limit specs need. The trimmed caps and the 0.5s timeout govern
@@ -67,13 +68,14 @@ services:
       - MUCGPT_CORE_DB__PASSWORD=admin
       # Production-like pool bases, trimmed caps; the checkout timeout keeps
       # saturation 429s fast, the statement timeout must exceed a lock-hold so
-      # a blocked statement pins its connection for the whole spec. The large
-      # max_idle disables the time-based closing of excess idle connections,
-      # so session counts stay stable while a connection-limit spec sets its
-      # limit (a shrink between counting and the refused request would let it
-      # through).
+      # a blocked statement pins its connection for the whole spec (a
+      # cancelation late in a spec would turn a pinned request into a 429).
+      # The large max_idle disables the time-based closing of excess idle
+      # connections, so session counts stay stable while a connection-limit
+      # spec sets its limit (a shrink between counting and the refused request
+      # would let it through).
       - MUCGPT_CORE_DB__POOL_TIMEOUT=0.5
-      - MUCGPT_CORE_DB__STATEMENT_TIMEOUT=15
+      - MUCGPT_CORE_DB__STATEMENT_TIMEOUT=30
       - MUCGPT_CORE_DB__POOL_MAX_IDLE=3600
       - MUCGPT_CORE_DB__CONVERSATION_POOL__MIN_SIZE=4
       - MUCGPT_CORE_DB__CONVERSATION_POOL__MAX_SIZE=8

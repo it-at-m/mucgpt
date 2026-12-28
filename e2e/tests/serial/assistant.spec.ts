@@ -28,6 +28,10 @@ test.describe("assistant service database busy", () => {
     expect(first.status()).toBe(429);
     expect(first.headers()["retry-after"]).toBe("5");
     await lock.release();
+    // Drain the hung requests so none of them outlives the test.
+    const statuses = (await Promise.all(wave)).map(response => response.status());
+    expect(statuses.filter(status => status === 200).length).toBe(10);
+    expect(statuses.filter(status => status === 429).length).toBe(1);
   });
 });
 
@@ -57,8 +61,7 @@ test.describe("assistant service connection limit", () => {
         const request = page.request.get(ASSISTANT_LIST_URL, { timeout: 0 });
         pinned.push(request);
         return request;
-      },
-      ms => page.waitForTimeout(ms)
+      }
     );
 
     const sessions = await countRoleSessions(ASSISTANTS_DB, APP_ROLE.assistants);

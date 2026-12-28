@@ -285,15 +285,20 @@ export async function pinIdleConnections(
     for (let i = 0; i < idle; i++) void fire();
     // The fired requests travel through the gateway before they check their
     // connections out; re-firing while they are still traveling would
-    // overshoot the pool. Wait until the idle connections are depleted.
+    // overshoot the pool. Fail when they do not deplete the idle connections
+    // in time - a delayed environment must fail loudly instead of silently
+    // testing a checkout timeout instead of the role-limit refusal.
     const deadline = Date.now() + 3000;
-    while ((await countIdle()) > 0 && Date.now() < deadline) {
+    let remaining = idle;
+    while (remaining > 0 && Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 100));
+      remaining = await countIdle();
     }
-  }
-  const remaining = await countIdle();
-  if (remaining > 0) {
-    throw new Error(`pool ${JSON.stringify(pool)} still has ${remaining} idle connections after pinning`);
+    if (remaining > 0) {
+      throw new Error(
+        `the ${idle} fired requests did not acquire the pool's idle connections within 3s (${remaining} left)`
+      );
+    }
   }
 }
 

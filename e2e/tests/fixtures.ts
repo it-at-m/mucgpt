@@ -61,9 +61,18 @@ function buildTitle(shortId: string, title: string): StructuredDecision {
  * no registration; chat titles are keyed to the chat turn's token via
  * expectChatTurn or expectChatTitle.
  */
+export type RecordedMessage = { role: string; content: unknown };
+export type RecordedRequest = { messages: RecordedMessage[]; tools: Array<{ function?: { name?: string } }> };
+
 export class FakeLLM {
   readonly #tokens = new Map<string, string>();
   readonly #registeredTokens = new Set<string>();
+
+  #tokenFor(question: string): string {
+    const token = this.#tokens.get(question);
+    if (!token) throw new Error(`no chat turn registered for question: ${question} (call expectReply first)`);
+    return token;
+  }
 
   async #register(body: object): Promise<void> {
     const response = await fetch(`${FAKE_LLM_URL}/admin/scenarios`, {
@@ -105,8 +114,7 @@ export class FakeLLM {
   }
 
   async expectChatTitle(question: string, title: string): Promise<string> {
-    const token = this.#tokens.get(question);
-    if (!token) throw new Error(`no chat turn registered for question: ${question} (call expectReply first)`);
+    const token = this.#tokenFor(question);
     await this.#register({ token, structured: buildTitle(token.slice(0, 8), title) });
     return token.slice(0, 8);
   }
@@ -137,9 +145,27 @@ export class FakeLLM {
     return `${description} (mock: ${token})`;
   }
 
+  /**
+   * Requests the fake LLM recorded for the registered turn's token (one entry
+   * per model call: the received messages and tool definitions), so tests can
+   * assert what the model actually saw. Polls briefly in case delivery lags
+   * behind the UI turn.
+   */
+  async requestFor(question: string): Promise<RecordedRequest[]> {
+    const token = this.#tokenFor(question);
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      const response = await fetch(`${FAKE_LLM_URL}/admin/requests/${token}`);
+      expect(response.ok, `fake-llm request fetch failed: ${response.status}`).toBe(true);
+      const body = (await response.json()) as { requests: RecordedRequest[] };
+      if (body.requests.length > 0) return body.requests;
+      if (Date.now() > deadline) throw new Error(`no recorded request for token ${token.slice(0, 8)}`);
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
+
   async send(target: SendTarget, question: string): Promise<void> {
-    const token = this.#tokens.get(question);
-    if (!token) throw new Error(`no answer registered for question: ${question}`);
+    const token = this.#tokenFor(question);
     const composer = resolveComposer(target);
     const page = "goto" in target ? target : target.page();
     // The token goes first: the title prompt truncates the question after

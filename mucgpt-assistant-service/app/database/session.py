@@ -200,7 +200,11 @@ async def get_db_session(
         )
 
         error_msg = str(e).lower()
-        if _has_sqlstate(e, "53300") or "too many connections" in error_msg:
+        if (
+            _has_sqlstate(e, "53300")
+            or "too many connections" in error_msg
+            or "too many clients already" in error_msg
+        ):
             # PostgreSQL refused the connection (role or server limit): like a
             # pool timeout this is contention a client can retry, and a 5xx
             # would be rewritten by the gateway and lose the busy semantics.

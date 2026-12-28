@@ -12,16 +12,17 @@ class DocumentOperationTimeoutError(RuntimeError):
     """A bounded document operation did not complete in time."""
 
 
-def _has_sqlstate(exc: BaseException | None, sqlstate: str) -> bool:
-    """True when the DBAPI error chain carries the given SQLSTATE.
-
-    asyncpg reports server-side errors with a sqlstate on the wrapped error;
-    SQLAlchemy wraps it into a DBAPIError, so the sqlstate lives on the
-    wrapped ``orig`` error or further down the exception chain.
-    """
+def _chain_matches(
+    exc: BaseException | None, sqlstate: str, messages: tuple[str, ...] = ()
+) -> bool:
+    """True when the DBAPI error chain carries the given SQLSTATE or one of the
+    message fragments (raw psycopg connect errors embed the server's FATAL
+    text in the message without a sqlstate)."""
     seen = 0
     while exc is not None and seen < 5:
         if getattr(exc, "sqlstate", None) == sqlstate:
+            return True
+        if messages and any(fragment in str(exc).lower() for fragment in messages):
             return True
         if getattr(getattr(exc, "orig", None), "sqlstate", None) == sqlstate:
             return True
@@ -38,7 +39,7 @@ def is_statement_timeout(exc: BaseException | None) -> bool:
     sqlstate lives on the wrapped ``orig`` error or further down the
     exception chain.
     """
-    return _has_sqlstate(exc, _STATEMENT_TIMEOUT_SQLSTATE)
+    return _chain_matches(exc, _STATEMENT_TIMEOUT_SQLSTATE)
 
 
 def is_too_many_connections(exc: BaseException | None) -> bool:
@@ -46,6 +47,12 @@ def is_too_many_connections(exc: BaseException | None) -> bool:
 
     PostgreSQL refuses a connection when the role's or the server's connection
     limit is exhausted; like a statement timeout, that is database contention
-    a client can retry, not an internal error.
+    a client can retry, not an internal error. The refused-connect errors of
+    raw psycopg connections carry no sqlstate (the server's FATAL text is
+    embedded in the message), so the canonical message texts are matched too.
     """
-    return _has_sqlstate(exc, _TOO_MANY_CONNECTIONS_SQLSTATE)
+    return _chain_matches(
+        exc,
+        _TOO_MANY_CONNECTIONS_SQLSTATE,
+        ("too many connections", "too many clients already"),
+    )

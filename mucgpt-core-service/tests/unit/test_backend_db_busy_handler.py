@@ -105,9 +105,18 @@ def test_is_database_busy_covers_only_contention_signals():
 
 @pytest.mark.asyncio
 async def test_raw_too_many_connections_error_is_reported_as_busy():
-    """Raw psycopg errors (no SQLAlchemy wrapper) carry the sqlstate too: the
-    document work-lock connects outside the pools."""
+    """Raw psycopg connect errors carry no sqlstate (the FATAL text is embedded
+    in the message): the document work-lock connects outside the pools."""
     raw = _FakeAsyncpgTooManyConnections('too many connections for role "core_e2e"')
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_raw_too_many_clients_message_is_reported_as_busy():
+    """The server-wide limit's message differs from the role-limit one."""
+    raw = Exception("connection failed: FATAL: sorry, too many clients already")
     response = await database_busy_exception_handler(_request(), raw)
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "5"

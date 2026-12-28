@@ -14,6 +14,8 @@ on:
 jobs:
   playwright:
     name: Playwright E2E against the Compose stack (mock LLM)
+    # ubuntu-22.04's runner image is near EOL; 24.04 also ships a Compose
+    # version that supports the !override tag used by docker-compose.ci.yml.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -31,7 +33,7 @@ jobs:
       - name: Install e2e dependencies and Chromium
         run: |
           cd ./e2e
-          npm ci
+          npm ci --ignore-scripts
           npx playwright install chromium --with-deps
 
       - name: Create required stack configuration files
@@ -51,11 +53,17 @@ jobs:
         working-directory: e2e
         run: npm test
 
+      # Explicit false (dispatch checkbox) skips the serial suite; every other
+      # event runs it.
       - name: Run serial DB-contention suite
-        if: inputs.run_serial_suite
+        if: github.event_name != 'workflow_dispatch' || inputs.run_serial_suite != false
         working-directory: e2e
         run: npm run test:serial
 
+      # Single upload after both suites: Playwright wipes test-results/ and
+      # regenerates the report on every run, and the serial suite only runs
+      # after a passing main suite — so this always holds the last run's
+      # report plus the failed suite's traces.
       - name: Upload Playwright report and traces
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

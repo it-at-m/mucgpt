@@ -146,8 +146,8 @@ against the same stack on GitHub-hosted runners. It is triggered manually
 (`workflow_dispatch`), with an input to skip the serial suite. Because the
 runners use Docker instead of Podman, the bring-up adds
 `e2e/stack/docker-compose.ci.yml` as a third override file: it redefines the
-stack's Postgres volumes without their Podman-only `driver_opts` (requires
-Compose >= 2.24). Everything else matches the local commands above; the stack
+stack's Postgres volumes without their Podman-only `driver_opts`. Everything
+else matches the local commands above; the stack
 configuration files are created from the examples and no API key is needed.
 
 ## Artifacts

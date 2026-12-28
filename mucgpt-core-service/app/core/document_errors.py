@@ -54,5 +54,9 @@ def is_too_many_connections(exc: BaseException | None) -> bool:
     return _chain_matches(
         exc,
         _TOO_MANY_CONNECTIONS_SQLSTATE,
-        ("too many connections", "too many clients already"),
+        (
+            "too many connections",
+            "too many clients already",
+            "remaining connection slots are reserved",
+        ),
     )

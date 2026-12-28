@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from psycopg import OperationalError as PsycopgOperationalError
 from psycopg_pool import PoolTimeout, TooManyRequests
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
@@ -108,6 +109,20 @@ async def test_raw_too_many_connections_error_is_reported_as_busy():
     """Raw psycopg connect errors carry no sqlstate (the FATAL text is embedded
     in the message): the document work-lock connects outside the pools."""
     raw = _FakeAsyncpgTooManyConnections('too many connections for role "core_e2e"')
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_raw_reserved_slots_message_is_reported_as_busy():
+    """The superuser-reserved refusal has its own message and no sqlstate on
+    raw psycopg connect errors."""
+    raw = PsycopgOperationalError(
+        "connection failed: FATAL: remaining connection slots are reserved "
+        "for roles with the SUPERUSER attribute"
+    )
+    assert getattr(raw, "sqlstate", None) is None
     response = await database_busy_exception_handler(_request(), raw)
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "5"

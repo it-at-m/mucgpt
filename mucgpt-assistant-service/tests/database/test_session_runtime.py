@@ -221,6 +221,29 @@ class TestGetDbSession:
         await agen.aclose()
 
     @pytest.mark.asyncio
+    async def test_search_text_with_fragment_does_not_report_busy(self, monkeypatch):
+        """A non-busy failure whose bound parameters contain a fragment must
+        not be classified as busy: the fallback matches the driver error only."""
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "SELECT * FROM assistants WHERE name = %(name)s",
+                {"name": "the too many connections club"},
+                Exception("permission denied for table assistants"),
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(exc.SQLAlchemyError):
+            await agen.__anext__()
+        await agen.aclose()
+
+    @pytest.mark.asyncio
     async def test_pool_timeout_is_reported_as_429_with_retry_after(self, monkeypatch):
         factory = MagicMock()
         factory.return_value.__aenter__ = AsyncMock(side_effect=exc.TimeoutError())

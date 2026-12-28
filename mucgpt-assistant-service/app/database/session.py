@@ -199,11 +199,16 @@ async def get_db_session(
             f"SQLAlchemy error during session creation: {type(e).__name__}: {e}"
         )
 
+        # The busy fallback must match the driver error only: str(e) embeds
+        # the SQL statement and its bound parameters, so user-provided search
+        # text containing a fragment would misclassify an unrelated failure.
+        driver_error = getattr(e, "orig", None) or e
+        driver_msg = str(driver_error).lower()
         error_msg = str(e).lower()
         if (
             _has_sqlstate(e, "53300")
-            or "too many connections" in error_msg
-            or "too many clients already" in error_msg
+            or "too many connections" in driver_msg
+            or "too many clients already" in driver_msg
         ):
             # PostgreSQL refused the connection (role or server limit): like a
             # pool timeout this is contention a client can retry, and a 5xx

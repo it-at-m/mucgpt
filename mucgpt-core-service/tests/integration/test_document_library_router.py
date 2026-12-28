@@ -13,11 +13,15 @@ from deepagents.backends.utils import create_file_data
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langgraph.store.memory import InMemoryStore
+from psycopg_pool import PoolTimeout
 from sqlalchemy import Table, create_engine, select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from api.routers import document_router
+from backend import database_busy_exception_handler
 from config.settings import Settings
 from core import document_service as services
 from core import virtual_file_system_helper
@@ -350,6 +354,67 @@ def test_listing_failure_closes_session_and_hides_internal_details(library_api):
     assert response.json() == {"detail": "Document library could not be loaded."}
     assert closed == [True]
     assert store.mock_calls == []
+
+
+def _saturated_session_factory(service, error):
+    @asynccontextmanager
+    async def saturated_session():
+        raise error
+        yield
+
+    service.session_factory.side_effect = saturated_session
+
+
+class _FakeAsyncpgCanceled(Exception):
+    """Stands in for asyncpg's QueryCanceledError, which carries the sqlstate."""
+
+    sqlstate = "57014"
+
+
+def _statement_timeout_error() -> DBAPIError:
+    """Mirrors the asyncpg chain: asyncpg error -> adapted DBAPI error -> DBAPIError."""
+    try:
+        try:
+            raise _FakeAsyncpgCanceled("canceling statement due to statement timeout")
+        except _FakeAsyncpgCanceled as orig:
+            raise DBAPIError("SELECT 1", {}, orig) from orig
+    except DBAPIError as exc:
+        return exc
+
+
+def test_listing_reports_pool_saturation_as_busy_429(library_api):
+    client, api, service, _, _, _, _ = library_api
+    api.add_exception_handler(PoolTimeout, database_busy_exception_handler)
+    api.add_exception_handler(
+        SQLAlchemyPoolTimeoutError, database_busy_exception_handler
+    )
+    _saturated_session_factory(service, SQLAlchemyPoolTimeoutError())
+
+    response = client.get("/api/v1/documents")
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+def test_listing_reports_statement_timeout_as_busy_429(library_api):
+    client, api, service, _, _, _, _ = library_api
+    api.add_exception_handler(DBAPIError, database_busy_exception_handler)
+    _saturated_session_factory(service, _statement_timeout_error())
+
+    response = client.get("/api/v1/documents")
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+def test_listing_keeps_clean_500_for_other_database_errors(library_api):
+    client, _, service, _, _, _, _ = library_api
+    _saturated_session_factory(service, DBAPIError("SELECT 1", {}, Exception("boom")))
+
+    response = client.get("/api/v1/documents")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Document library could not be loaded."}
 
 
 def test_library_openapi_exposes_only_public_metadata(library_api):

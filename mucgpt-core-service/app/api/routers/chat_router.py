@@ -35,6 +35,7 @@ from api.api_models import (
     ConversationRenameRequest,
     ToolApprovalResumeEntry,
 )
+from api.exception import reraise_if_database_busy
 from config.model_provider import ModelRegistry, ModelsConfigurationException
 from config.settings import get_settings
 from core.auth import authenticate_user
@@ -320,6 +321,7 @@ async def delete_conversation(
             conversation_id, user_info.user_id
         )
     except Exception as e:
+        reraise_if_database_busy(e)
         logger.exception(
             "Failed to delete checkpoint state for conversation %s", conversation_id
         )

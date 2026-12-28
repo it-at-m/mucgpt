@@ -22,7 +22,7 @@ from database.canvas_repo import CanvasRepository
 from database.conversation_repo import ConversationRepository
 from database.database_models import CanvasDocument
 from database.fenced_checkpointer import FencedPostgresSaver
-from database.session import create_engine_and_session_factory
+from database.session import create_engine_and_session_factory, psycopg_pool_kwargs
 
 logger = getLogger()
 
@@ -134,15 +134,19 @@ class PersistanceHelpers:
             return
         pool = AsyncConnectionPool[AsyncConnection[dict[str, Any]]](
             conninfo="",
-            min_size=settings.db.pool_min_size,
-            max_size=settings.db.pool_max_size,
-            timeout=settings.db.pool_timeout,
+            **psycopg_pool_kwargs(
+                settings,
+                settings.db.resolved_pool(settings.db.conversation_pool),
+            ),
             open=False,
             check=AsyncConnectionPool[AsyncConnection[dict[str, Any]]].check_connection,
             kwargs=_create_connection_args(settings, "mucgpt-conversations"),
         )
         engine, session_factory = create_engine_and_session_factory(
-            settings, application_name="mucgpt-chats"
+            settings,
+            application_name="mucgpt-chats",
+            pool_size=settings.db.chats_engine.pool_size,
+            max_overflow=settings.db.chats_engine.max_overflow,
         )
         try:
             await pool.open()

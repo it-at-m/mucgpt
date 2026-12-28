@@ -1,7 +1,8 @@
+import logging
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
-from deepagents.backends import CompositeBackend, StateBackend
+from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
 from deepagents.backends.utils import create_file_data
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from langchain.agents import create_agent
@@ -15,7 +16,10 @@ from tests.fakes.scripted_chat_model import (
     text as scripted_text,
 )
 
+from agent.deep_agent import _ConfiguredLangChainDeepAgentGraph
+from agent.middleware import RequestContext
 from core.document_backend import DocumentBackend
+from core.lf_prompts import ResolvedPrompt
 
 NAMESPACE = ("user_documents", "owner")
 SELECTED_KEY = "/12345678-1234-4234-8234-123456789abc.txt"
@@ -31,6 +35,74 @@ def tool_response(name, args, tool_call_id):
             {"name": name, "args": args, "id": tool_call_id, "type": "tool_call"}
         ],
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_document_read_defaults_at_agent_tool_boundary(monkeypatch, asynchronous):
+    lines = "".join(f"source line {number}\n" for number in range(1, 211))
+    store = InMemoryStore()
+    store.put(NAMESPACE, SELECTED_KEY, create_file_data(lines))
+    store.put(NAMESPACE, "/scratch.txt", create_file_data(lines))
+    backend = CompositeBackend(
+        default=StoreBackend(store=store, namespace=lambda _: NAMESPACE),
+        routes={
+            "/documents/": DocumentBackend(
+                store=store, namespace=lambda _: NAMESPACE, allowed_paths=[SELECTED_KEY]
+            )
+        },
+    )
+    calls = [
+        ("default", {"file_path": SELECTED_PATH}),
+        ("next", {"file_path": SELECTED_PATH, "offset": 100}),
+        ("explicit", {"file_path": SELECTED_PATH, "limit": 150}),
+        ("explicit-upstream-default", {"file_path": SELECTED_PATH, "limit": 1000}),
+        ("zero", {"file_path": SELECTED_PATH, "limit": 0}),
+        ("alias", {"file_path": "/./documents/" + SELECTED_KEY.lstrip("/")}),
+        ("scratch", {"file_path": "/scratch.txt"}),
+        ("unattached", {"file_path": OTHER_PATH}),
+    ]
+    model = ScriptedChatModel(
+        script=[
+            message(
+                tool_response("read_file", {**args, "status_message": "Reading"}, id)
+            )
+            for id, args in calls
+        ]
+        + [scripted_text("done")]
+    )
+    monkeypatch.setattr("agent.middleware.ModelRegistry.get_model", lambda *_: model)
+    monkeypatch.setattr(
+        "agent.middleware.ModelRegistry.normalize_model_settings", lambda _m, s: s
+    )
+    monkeypatch.setattr(
+        "agent.deep_agent.PromptPool.get_resolved_prompt",
+        lambda *_: ResolvedPrompt(content="instructions"),
+    )
+    graph = _ConfiguredLangChainDeepAgentGraph(
+        llm=model, tools=[], logger=logging.getLogger(), backend=backend, debug=False
+    )
+    inputs = {"messages": [("user", "Read the document.")]}
+    result = (
+        await graph.agent.ainvoke(inputs, context=RequestContext())
+        if asynchronous
+        else graph.agent.invoke(inputs, context=RequestContext())
+    )
+    results = {
+        item.tool_call_id: item
+        for item in result["messages"]
+        if isinstance(item, ToolMessage)
+    }
+    assert "@@ lines 1-100 of 210 | next offset 100 @@" in results["default"].content
+    assert "@@ lines 101-200 of 210 | next offset 200 @@" in results["next"].content
+    assert "@@ lines 1-150 of 210 | next offset 150 @@" in results["explicit"].content
+    assert "@@ lines 1-210 of 210 @@" in results["explicit-upstream-default"].content
+    assert results["zero"].status == "success"
+    assert "source line 1" not in results["zero"].content
+    assert "@@ lines 1-100 of 210 | next offset 100 @@" in results["alias"].content
+    assert "@@ lines 1-210 of 210 @@" in results["scratch"].content
+    assert results["unattached"].status == "error"
+    assert "permission denied" in results["unattached"].content
 
 
 @pytest.mark.asyncio

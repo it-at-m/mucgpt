@@ -3,6 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistantResponse, CommunityAssistant } from "../api/models";
+import { ApiError } from "../api/fetch-utils";
 import { useAssistantPickerData } from "./useAssistantPickerData";
 
 vi.mock("react-i18next", () => {
@@ -98,5 +99,16 @@ describe("useAssistantPickerData", () => {
 
         await waitFor(() => expect(result.current.status).toBe("error"));
         expect(result.current.own).toEqual([]);
+        expect(result.current.busy).toBe(false);
+    });
+
+    it("flags a busy backend when the load fails with 429/503", async () => {
+        api.getOwnedCommunityAssistants.mockRejectedValue(new ApiError("busy", 503));
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+        const { result } = renderHook(() => useAssistantPickerData());
+
+        await waitFor(() => expect(result.current.status).toBe("error"));
+        expect(result.current.busy).toBe(true);
     });
 });

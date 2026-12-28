@@ -111,9 +111,16 @@ von Migrationen eine frische Datenbanksicherung an.
 
 - Dimensionieren Sie Datenbankverbindungen für alle Dienste, die denselben
   PostgreSQL-Server nutzen. Der Core-Service hält zwei psycopg-Pools sowie zwei
-  SQLAlchemy-Engines mit eigenen Pool- und Overflow-Verbindungen; der
-  Assistant-Dienst und weitere Nutzer kommen hinzu. Halten Sie die Summe unter
-  PostgreSQLs `max_connections`. Siehe
+  SQLAlchemy-Engines, der Assistant-Dienst einen Pool; alle Pool- und
+  Engine-Größen sind pro Komponente konfigurierbar und die Vorgabewerte bleiben
+  klein. Halten Sie die Summe unter PostgreSQLs `max_connections`. Kann ein
+  Dienst rechtzeitig keine Verbindung erhalten, antwortet er mit `429` und
+  einem `Retry-After`-Header statt zu hängen (Gateways der RefArch-Familie
+  schreiben 5xx-Antworten des Backends um, daher muss das Auslastungssignal
+  ein 4xx-Status sein); Dokumentvorgänge, die ihre konfigurierte Frist
+  überschreiten, werden ebenso gemeldet. Das Frontend wiederholt
+  Assistentenlisten und den Dokumentenbibliothek-Abruf transparent und zeigt
+  andernfalls eine Meldung an, es kurz erneut zu versuchen. Siehe
   [Dokumente](./documents.md) und
   [Dienste & Speicher](./services.md).
 - Jede Nutzerin und jeder Nutzer hat zehn Plätze in der Dokumentenbibliothek.

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/fetch-utils";
 import type { Assistant, AssistantResponse, CommunityAssistant, CommunityAssistantSnapshot } from "../../../api/models";
 import type { AssistantCardData } from "../../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
 import type { AssistantStorageService } from "../../../service/assistantstorage";
@@ -66,8 +67,10 @@ const subscription = (id: string, title: string, infoLink?: string | null): Comm
         updated_at: "2026-02-01T00:00:00Z"
     }) as CommunityAssistant;
 
-function setup() {
-    return renderHook(() => useDiscoveryAssistantLists({ assistantStorageService, communityAssistantStorageService }));
+function setup(params?: { reloadNonce?: number }) {
+    return renderHook(props => useDiscoveryAssistantLists({ assistantStorageService, communityAssistantStorageService, ...props }), {
+        initialProps: params
+    });
 }
 
 beforeEach(() => {
@@ -221,6 +224,83 @@ describe("useDiscoveryAssistantLists initial load", () => {
         expect(result.current.communityAssistants).toEqual([]);
         expect(result.current.filteredMyAssistants).toEqual([]);
         expect(errorSpy).toHaveBeenCalled();
+        errorSpy.mockRestore();
+    });
+
+    it("exposes the load error, shows retry progress and clears on a successful retry", async () => {
+        vi.mocked(getAllCommunityAssistantsApi).mockRejectedValue(new Error("boom"));
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result, rerender } = setup();
+        await waitFor(() => expect(result.current.loadError).toBeInstanceOf(Error));
+
+        expect(result.current.loadBusy).toBe(false);
+
+        let settle: (value: AssistantResponse[]) => void;
+        vi.mocked(getAllCommunityAssistantsApi).mockImplementation(
+            () =>
+                new Promise(resolve => {
+                    settle = resolve;
+                })
+        );
+        rerender({ reloadNonce: 1 });
+        await waitFor(() => expect(result.current.isRefreshing).toBe(true));
+
+        settle!([]);
+        await waitFor(() => expect(result.current.loadError).toBeNull());
+        expect(result.current.isRefreshing).toBe(false);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        errorSpy.mockRestore();
+    });
+
+    it("does not let a superseded successful load replace a newer error", async () => {
+        let resolveOld!: (value: Assistant[]) => void;
+        vi.mocked(assistantStorageService.getAllAssistantConfigs).mockImplementationOnce(() => new Promise(resolve => (resolveOld = resolve)));
+        vi.mocked(getAllCommunityAssistantsApi)
+            .mockResolvedValueOnce([serverAssistant("old", "Old result")])
+            .mockRejectedValueOnce(new ApiError("busy", 429));
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result, rerender } = setup();
+        rerender({ reloadNonce: 1 });
+        await waitFor(() => expect(result.current.loadBusy).toBe(true));
+
+        await act(async () => resolveOld([localAssistant("old-local", "Old local")]));
+        expect(result.current.loadError).toBeInstanceOf(ApiError);
+        expect(result.current.loadBusy).toBe(true);
+        expect(result.current.communityAssistants).toEqual([]);
+        expect(result.current.filteredMyAssistants).toEqual([]);
+        expect(result.current.hasLoadedSuccessfully).toBe(false);
+        errorSpy.mockRestore();
+    });
+
+    it("ignores a storage failure from a superseded load", async () => {
+        let rejectOld!: (reason: Error) => void;
+        vi.mocked(assistantStorageService.getAllAssistantConfigs).mockImplementationOnce(() => new Promise((_resolve, reject) => (rejectOld = reject)));
+        vi.mocked(getAllCommunityAssistantsApi)
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([serverAssistant("new", "New result")]);
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result, rerender } = setup();
+        rerender({ reloadNonce: 1 });
+        await waitFor(() => expect(result.current.communityAssistants.map(a => a.id)).toEqual(["new"]));
+
+        await act(async () => rejectOld(new Error("old storage failure")));
+        expect(result.current.loadError).toBeNull();
+        expect(result.current.communityAssistants.map(a => a.id)).toEqual(["new"]);
+        expect(errorSpy).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
+    });
+
+    it("marks a load failure as busy when the backend answered 429", async () => {
+        vi.mocked(getAllCommunityAssistantsApi).mockRejectedValue(new ApiError("busy", 429));
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        const { result } = setup();
+        await waitFor(() => expect(result.current.loadError).toBeInstanceOf(ApiError));
+
+        expect(result.current.loadBusy).toBe(true);
         errorSpy.mockRestore();
     });
 });

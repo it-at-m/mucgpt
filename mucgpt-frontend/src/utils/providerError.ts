@@ -74,6 +74,9 @@ function codeFromHttpFallback(code: ProviderErrorCode, status_code: number | nul
     if (status_code === 401) return "authentication";
     if (status_code === 403) return "permission_denied";
     if (status_code === 429) return "rate_limited";
+    // 429 is the backend's "database busy" bouncer (also 503 from deployments
+    // whose gateway does not rewrite 5xx); the rate_limited copy fits.
+    if (status_code === 503) return "rate_limited";
     return code;
 }
 

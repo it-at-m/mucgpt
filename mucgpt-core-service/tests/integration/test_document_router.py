@@ -1165,7 +1165,7 @@ def test_parser_failures_compensate_and_hide_internals(upload_api, error, expect
     assert store.search(get_document_namespace(owner.user_id)) == []
 
 
-def test_document_operation_timeout_returns_a_sanitized_gateway_timeout(upload_api):
+def test_document_operation_timeout_is_reported_as_retryable_429(upload_api):
     client, service, parser, engine, store, owner, _ = upload_api
     service.settings = DocumentConfig(ingestion_timeout=0.05, cleanup_timeout=1)
 
@@ -1178,10 +1178,11 @@ def test_document_operation_timeout_returns_a_sanitized_gateway_timeout(upload_a
     parser.parse.side_effect = parse
     response = post_document(client)
     # Without this the deadline could expire before parsing and the test would
-    # still see the expected 504.
+    # still see the expected 429.
     assert reached_parser.is_set()
-    assert response.status_code == 504
-    assert response.json() == {"detail": "Document processing timed out."}
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+    assert response.json() == {"detail": "Document ingestion timed out."}
     assert rows(engine) == []
     assert store.search(get_document_namespace(owner.user_id)) == []
 

@@ -6,7 +6,8 @@ import {
   DOCUMENTS_URL,
   APP_ROLE,
   CHECKPOINTS_DB,
-  CONNECTION_LIMIT_MARGIN,
+  countPoolSessions,
+  refusalConnectionLimit,
   countRoleSessions,
   createConversation,
   liftRoleConnections,
@@ -16,34 +17,7 @@ import {
   expect
 } from "./helpers";
 
-
-test.describe("conversation deletion database busy", () => {
-  test("reports busy deletion as 429 and succeeds after the lock is released", async ({ page, llm, tableLock }) => {
-    const conversationId = await createConversation(llm, page);
-    const xsrfToken = (await page.context().cookies()).find(cookie => cookie.name === "XSRF-TOKEN")?.value;
-
-    const lock = await tableLock("chats");
-    // erase_conversation runs on the conversation pool (min 4, max 8): the
-    // first eight deletes hold the pool's connections on the chats lock, and
-    // the ninth fails the pool checkout within the pool timeout. Releasing
-    // the lock lets the blocked deletes commit with 204 (the erasure is
-    // idempotent for an already-deleted conversation), proving the
-    // retry-after-release contract.
-    const wave = Array.from({ length: 9 }, () =>
-      page.request.delete(`${CONVERSATIONS_URL}/${conversationId}`, {
-        headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
-      })
-    );
-    const first = await Promise.any(wave);
-    expect(first.status()).toBe(429);
-    expect(first.headers()["retry-after"]).toBe("5");
-
-    await lock.release();
-    const statuses = (await Promise.all(wave)).map(response => response.status()).sort();
-    expect(statuses).toEqual([204, 204, 204, 204, 204, 204, 204, 204, 429]);
-  });
-});
-
+// Runs before the deletion-busy spec: that wave inflates the conversation pool to its cap, and a pinned pool at its cap would turn the refused connection into a checkout timeout instead of a role-limit refusal.
 test.describe("core service connection limit", () => {
   test("conversation pool: refused overflow connection surfaces as 429 while every other service keeps working", async ({
     page,
@@ -73,8 +47,11 @@ test.describe("core service connection limit", () => {
     await pinIdleConnections(CHECKPOINTS_DB, { applicationName: "mucgpt-conversations" }, deleteConversation,
     );
 
+    // Headroom guard: the conversation pool must sit below its cap (8), or
+    // the refused connection degrades into a checkout timeout.
+    expect(await countPoolSessions(CHECKPOINTS_DB, "mucgpt-conversations")).toBeLessThan(8);
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.chats);
-    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, sessions - CONNECTION_LIMIT_MARGIN);
+    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, refusalConnectionLimit(sessions));
 
     // A wave instead of a single request: if background work releases a pool
     // connection in the window between pinning and the limit, one wave
@@ -122,8 +99,10 @@ test.describe("core service connection limit", () => {
       }
     );
 
+    // Headroom guard: the chats engine must sit below its cap (10).
+    expect(await countPoolSessions(CHECKPOINTS_DB, "mucgpt-chats")).toBeLessThan(10);
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.chats);
-    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, sessions - CONNECTION_LIMIT_MARGIN);
+    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, refusalConnectionLimit(sessions));
 
     const overflow = await page.request.get(CONVERSATIONS_URL);
     expect(overflow.status()).toBe(429);
@@ -136,5 +115,32 @@ test.describe("core service connection limit", () => {
     await lock.release();
     const pinnedStatuses = (await Promise.all(pinned)).map(response => response.status());
     expect(pinnedStatuses.every(status => status === 200)).toBe(true);
+  });
+});
+
+test.describe("conversation deletion database busy", () => {
+  test("reports busy deletion as 429 and succeeds after the lock is released", async ({ page, llm, tableLock }) => {
+    const conversationId = await createConversation(llm, page);
+    const xsrfToken = (await page.context().cookies()).find(cookie => cookie.name === "XSRF-TOKEN")?.value;
+
+    const lock = await tableLock("chats");
+    // erase_conversation runs on the conversation pool (min 4, max 8): the
+    // first eight deletes hold the pool's connections on the chats lock, and
+    // the ninth fails the pool checkout within the pool timeout. Releasing
+    // the lock lets the blocked deletes commit with 204 (the erasure is
+    // idempotent for an already-deleted conversation), proving the
+    // retry-after-release contract.
+    const wave = Array.from({ length: 9 }, () =>
+      page.request.delete(`${CONVERSATIONS_URL}/${conversationId}`, {
+        headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
+      })
+    );
+    const first = await Promise.any(wave);
+    expect(first.status()).toBe(429);
+    expect(first.headers()["retry-after"]).toBe("5");
+
+    await lock.release();
+    const statuses = (await Promise.all(wave)).map(response => response.status()).sort();
+    expect(statuses).toEqual([204, 204, 204, 204, 204, 204, 204, 204, 429]);
   });
 });

@@ -6,7 +6,8 @@ import {
   DOCUMENTS_URL,
   APP_ROLE,
   CHECKPOINTS_DB,
-  CONNECTION_LIMIT_MARGIN,
+  countPoolSessions,
+  refusalConnectionLimit,
   countRoleSessions,
   liftRoleConnections,
   pinIdleConnections,
@@ -15,24 +16,7 @@ import {
   expect
 } from "./helpers";
 
-
-test.describe("core service database busy", () => {
-  test("surfaces document catalog contention as 429 with Retry-After through the gateway", async ({ page, tableLock }) => {
-    const lock = await tableLock("documents");
-    // The catalog engine caps at four connections (2 base + 2 overflow): four
-    // requests hold them on the lock, the fifth fails the pool checkout.
-    const wave = Array.from({ length: 5 }, () => page.request.get(DOCUMENTS_URL));
-    const first = await Promise.any(wave);
-    expect(first.status()).toBe(429);
-    expect(first.headers()["retry-after"]).toBe("5");
-    await lock.release();
-    // Drain the hung requests so none of them outlives the test.
-    const statuses = (await Promise.all(wave)).map(response => response.status());
-    expect(statuses.filter(status => status === 200).length).toBe(4);
-    expect(statuses.filter(status => status === 429).length).toBe(1);
-  });
-});
-
+// Runs before the saturation spec: the saturation wave inflates the catalog pool to its cap, and a pinned pool at its cap would turn the refused connection into a checkout timeout instead of a role-limit refusal.
 test.describe("core service connection limit", () => {
   test("catalog engine: refused overflow connection surfaces as 429 while every other service keeps working", async ({
     page,
@@ -55,8 +39,10 @@ test.describe("core service connection limit", () => {
       }
     );
 
+    // Headroom guard: the catalog engine must sit below its cap (4).
+    expect(await countPoolSessions(CHECKPOINTS_DB, "mucgpt-catalog")).toBeLessThan(4);
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.chats);
-    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, sessions - CONNECTION_LIMIT_MARGIN);
+    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.chats, refusalConnectionLimit(sessions));
 
     const overflow = await page.request.get(DOCUMENTS_URL);
     expect(overflow.status()).toBe(429);
@@ -118,8 +104,10 @@ test.describe("core service connection limit", () => {
     await pinIdleConnections(CHECKPOINTS_DB, { applicationName: "mucgpt-document-store" }, upload,
     );
 
+    // Headroom guard: the document store pool must sit below its cap (8).
+    expect(await countPoolSessions(CHECKPOINTS_DB, "mucgpt-document-store")).toBeLessThan(8);
     const sessions = await countRoleSessions(CHECKPOINTS_DB, APP_ROLE.store);
-    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.store, sessions - CONNECTION_LIMIT_MARGIN);
+    await restrictRoleConnections(CHECKPOINTS_DB, APP_ROLE.store, refusalConnectionLimit(sessions));
 
     // The overflow upload's connection attempt is refused on its dedicated
     // advisory work-lock connect (ingestion connects outside the pools before
@@ -157,5 +145,22 @@ test.describe("core service connection limit", () => {
       });
       expect(deleted.status()).toBe(204);
     }
+  });
+});
+
+test.describe("core service database busy", () => {
+  test("surfaces document catalog contention as 429 with Retry-After through the gateway", async ({ page, tableLock }) => {
+    const lock = await tableLock("documents");
+    // The catalog engine caps at four connections (2 base + 2 overflow): four
+    // requests hold them on the lock, the fifth fails the pool checkout.
+    const wave = Array.from({ length: 5 }, () => page.request.get(DOCUMENTS_URL));
+    const first = await Promise.any(wave);
+    expect(first.status()).toBe(429);
+    expect(first.headers()["retry-after"]).toBe("5");
+    await lock.release();
+    // Drain the hung requests so none of them outlives the test.
+    const statuses = (await Promise.all(wave)).map(response => response.status());
+    expect(statuses.filter(status => status === 200).length).toBe(4);
+    expect(statuses.filter(status => status === 429).length).toBe(1);
   });
 });

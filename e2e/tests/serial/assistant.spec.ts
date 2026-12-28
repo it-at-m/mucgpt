@@ -6,7 +6,8 @@ import {
   DOCUMENTS_URL,
   APP_ROLE,
   ASSISTANTS_DB,
-  CONNECTION_LIMIT_MARGIN,
+  countPoolSessions,
+  refusalConnectionLimit,
   countRoleSessions,
   liftRoleConnections,
   pinIdleConnections,
@@ -15,26 +16,7 @@ import {
   expect
 } from "./helpers";
 
-
-test.describe("assistant service database busy", () => {
-  test("surfaces pool saturation as 429 with Retry-After through the gateway", async ({ page, tableLock }) => {
-    const lock = await tableLock("assistants");
-    // The E2E stack override caps the pool at ten connections (5 base + 5
-    // overflow): ten requests hold them on the lock while the eleventh times
-    // out on the checkout within ~0.5s. Promise.any returns the first
-    // completed response, so the hung requests never delay the assertion.
-    const wave = Array.from({ length: 11 }, () => page.request.get(ASSISTANT_LIST_URL));
-    const first = await Promise.any(wave);
-    expect(first.status()).toBe(429);
-    expect(first.headers()["retry-after"]).toBe("5");
-    await lock.release();
-    // Drain the hung requests so none of them outlives the test.
-    const statuses = (await Promise.all(wave)).map(response => response.status());
-    expect(statuses.filter(status => status === 200).length).toBe(10);
-    expect(statuses.filter(status => status === 429).length).toBe(1);
-  });
-});
-
+// Runs before the saturation spec: the saturation wave inflates the pool to its cap, and a pinned pool at its cap would turn the refused connection into a checkout timeout instead of a role-limit refusal.
 test.describe("assistant service connection limit", () => {
   test("refused overflow connection surfaces as 429 while every other service keeps working", async ({
     page,
@@ -64,8 +46,11 @@ test.describe("assistant service connection limit", () => {
       }
     );
 
+    // Headroom guard: a pool pinned up to its cap would degrade the refused
+    // connection into a checkout timeout.
+    expect(await countRoleSessions(ASSISTANTS_DB, APP_ROLE.assistants)).toBeLessThan(10);
     const sessions = await countRoleSessions(ASSISTANTS_DB, APP_ROLE.assistants);
-    await restrictRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants, sessions - CONNECTION_LIMIT_MARGIN);
+    await restrictRoleConnections(ASSISTANTS_DB, APP_ROLE.assistants, refusalConnectionLimit(sessions));
 
     const overflow = await page.request.get(ASSISTANT_LIST_URL);
     expect(overflow.status()).toBe(429);
@@ -79,5 +64,24 @@ test.describe("assistant service connection limit", () => {
     await lock.release();
     const pinnedStatuses = (await Promise.all(pinned)).map(response => response.status());
     expect(pinnedStatuses.every(status => status === 200)).toBe(true);
+  });
+});
+
+test.describe("assistant service database busy", () => {
+  test("surfaces pool saturation as 429 with Retry-After through the gateway", async ({ page, tableLock }) => {
+    const lock = await tableLock("assistants");
+    // The E2E stack override caps the pool at ten connections (5 base + 5
+    // overflow): ten requests hold them on the lock while the eleventh times
+    // out on the checkout within ~0.5s. Promise.any returns the first
+    // completed response, so the hung requests never delay the assertion.
+    const wave = Array.from({ length: 11 }, () => page.request.get(ASSISTANT_LIST_URL));
+    const first = await Promise.any(wave);
+    expect(first.status()).toBe(429);
+    expect(first.headers()["retry-after"]).toBe("5");
+    await lock.release();
+    // Drain the hung requests so none of them outlives the test.
+    const statuses = (await Promise.all(wave)).map(response => response.status());
+    expect(statuses.filter(status => status === 200).length).toBe(10);
+    expect(statuses.filter(status => status === 429).length).toBe(1);
   });
 });

@@ -54,10 +54,12 @@ test("authenticate and store browser state", async ({ page }: { page: Page }) =>
     await closeButton.click();
     await expect(whatsNewHeading).toBeHidden();
   }
-  if (await switcherHint.isVisible()) {
-    await switcherHint.getByRole("button", { name: "Verstanden" }).click();
-    await expect(switcherHint).toBeHidden();
-  }
+  // The hint appears once the assistant picker finished loading; the greeting
+  // does not wait for it, so an immediate visibility snapshot can miss it. A
+  // fresh browser profile always shows the hint exactly once.
+  await expect(switcherHint).toBeVisible();
+  await switcherHint.getByRole("button", { name: "Verstanden" }).click();
+  await expect(switcherHint).toBeHidden();
 
   // 7) Verify the logged-in MUCGPT start page is shown
   await expect(greeting).toBeVisible();

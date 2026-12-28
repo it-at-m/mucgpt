@@ -144,6 +144,16 @@ export function countRoleSessions(target: PostgresTarget, role: string): Promise
   );
 }
 
+/** Open sessions of one pool, identified by its application_name (the core pools name themselves). */
+export function countPoolSessions(target: PostgresTarget, applicationName: string): Promise<number> {
+  return queryDatabase(
+    target,
+    `SELECT count(*) AS count FROM pg_stat_activity
+     WHERE datname = current_database() AND application_name = $1 AND pid <> pg_backend_pid()`,
+    [applicationName]
+  );
+}
+
 /** Idle sessions of one pool, identified by its application_name (the core pools name themselves). */
 function countIdlePoolSessions(target: PostgresTarget, applicationName: string): Promise<number> {
   return queryDatabase(
@@ -164,6 +174,16 @@ function countIdleRoleSessions(target: PostgresTarget, role: string): Promise<nu
        AND pid <> pg_backend_pid()`,
     [role]
   );
+}
+
+/**
+ * The CONNECTION LIMIT to set while `sessions` are open: it refuses every new
+ * connect of the role, and the margin absorbs connections the pools close
+ * when their lifetime expires. The floor keeps the limit valid (and refusing)
+ * even when a pool holds fewer sessions than the margin.
+ */
+export function refusalConnectionLimit(sessions: number): number {
+  return Math.max(sessions - CONNECTION_LIMIT_MARGIN, 1);
 }
 
 /**
@@ -263,7 +283,13 @@ export async function pinIdleConnections(
     const idle = await countIdle();
     if (idle === 0) return;
     for (let i = 0; i < idle; i++) void fire();
-    await new Promise(resolve => setTimeout(resolve, 400));
+    // The fired requests travel through the gateway before they check their
+    // connections out; re-firing while they are still traveling would
+    // overshoot the pool. Wait until the idle connections are depleted.
+    const deadline = Date.now() + 3000;
+    while ((await countIdle()) > 0 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
   }
   const remaining = await countIdle();
   if (remaining > 0) {

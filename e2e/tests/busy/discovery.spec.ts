@@ -27,8 +27,10 @@ test.describe("discovery busy handling", () => {
     // The busy title (common.errors.assistants_busy), not the generic one.
     await expect(page.getByText(BUSY_TEXT_SUBSTRING)).toBeVisible();
     await expect(page.getByText(GENERIC_LOAD_ERROR)).toBeHidden();
-    // Initial load + the two transparent auto-retries (fetch-utils).
-    expect(communityListRequests).toBe(3);
+    // Initial load + the two transparent auto-retries (fetch-utils). The
+    // lists settle via Promise.all: the callout can appear while one endpoint
+    // is still retrying, so poll for the completed budget.
+    await expect.poll(() => communityListRequests).toBe(3);
   });
 
   test("shows the generic load error when the backend is not busy", async ({ page }) => {
@@ -56,7 +58,9 @@ test.describe("discovery busy handling", () => {
     await retryButton.click();
     await expect(retryButton).toBeDisabled();
 
-    // Failing the refetch re-enables the button and keeps the callout.
+    // Failing the refetch re-enables the button and keeps the callout. The
+    // disabled state can appear before all three list routes are captured.
+    await expect.poll(() => pending.length).toBeGreaterThanOrEqual(3);
     for (const route of pending.splice(0)) await route.abort();
     await expect(retryButton).toBeEnabled();
     await expect(page.getByText(GENERIC_LOAD_ERROR)).toBeVisible();

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from agent.tools.mcp import McpLoader, McpToolsRefreshUnavailableError
+from agent.tools.mcp_adapter import resolve_mcp_tool_group
 from agent.tools.tool_metadata import list_tool_metadata
 from api.api_models import (
     AdminMCPSourceInfo,
@@ -106,7 +107,7 @@ async def list_admin_mcp_sources(
         inventory.append(
             AdminMCPSourceInfo(
                 id=source_id,
-                group=McpLoader._resolve_group(source_id, source_config, None),
+                group=resolve_mcp_tool_group(source_id, source_config, None),
                 display_name=display_name,
                 discovery_status="available" if available else "unavailable",
                 allowlist_configured=allowed_names is not None,
@@ -119,7 +120,7 @@ async def list_admin_mcp_sources(
                 tools=[
                     AdminMCPToolInfo(
                         name=cached_tool.tool.name,
-                        group=McpLoader._resolve_group(
+                        group=resolve_mcp_tool_group(
                             source_id,
                             source_config,
                             overrides.get(cached_tool.tool.name),

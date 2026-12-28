@@ -264,7 +264,7 @@ async def test_mcp_loader_reuses_cached_metadata_from_real_valkey(
         return _mcp_tool(raw_tool.name)
 
     monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
-    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap_tool)
     monkeypatch.setattr(
         "mcp_service.discovery.MCPAdapter",
         lambda _client: _FakeMcpAdapter([_mcp_tool("search")]),
@@ -312,7 +312,7 @@ async def test_mcp_loader_ignores_legacy_payload_namespace(
     async def wrap_tool(raw_tool, _client: _FakeMcpClient) -> StructuredTool:
         return _mcp_tool(raw_tool.name)
 
-    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap_tool)
     monkeypatch.setattr(
         "mcp_service.discovery.MCPAdapter",
         lambda _client: _FakeMcpAdapter([_mcp_tool("rediscovered")]),
@@ -399,7 +399,7 @@ async def test_mcp_loader_force_reload_replaces_real_valkey_cache(
     async def wrap_tool(raw_tool, _client: _FakeMcpClient) -> StructuredTool:
         return _mcp_tool(raw_tool.name)
 
-    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap_tool)
     user = _mcp_user("valkey-force-reload")
     cache_key = f"{McpLoader._CACHE_PREFIX}:{user.user_id}"
     await RedisCache.set_object(
@@ -452,7 +452,7 @@ async def test_mcp_loader_cache_hit_uses_current_forwarded_token(
         return _mcp_tool(raw_tool.name)
 
     monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter_factory)
-    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap_tool)
     user_id = "valkey-forward-token"
     old_token = "old-token-must-not-be-cached"
     new_token = "new-token-after-rotation"

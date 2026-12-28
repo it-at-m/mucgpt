@@ -171,7 +171,7 @@ def fake_tool_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
     async def wrap(raw_tool: MCPTool, _client: Any) -> StructuredTool:
         return make_tool(raw_tool.name)
 
-    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap)
 
 
 class TestBuildConnection:
@@ -519,7 +519,7 @@ class TestWrapRawTools:
             wrapped_names.append(raw_tool.name)
             return make_tool(raw_tool.name)
 
-        monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+        monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap)
 
         tools = await McpLoader._wrap_raw_tools(raw, make_user(), {"src": source})
 
@@ -613,7 +613,7 @@ class TestWrapRawTools:
         async def wrap(raw_tool: MCPTool, _client: FakeClient) -> StructuredTool:
             return make_tool(raw_tool.name)
 
-        monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+        monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap)
         tools = await McpLoader._wrap_raw_tools(raw, make_user(), {"src": source})
 
         assert len(tools) == 1
@@ -667,7 +667,7 @@ class TestWrapRawTools:
                 raise ValueError("invalid cached metadata")
             return make_tool(raw_tool.name)
 
-        monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+        monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap)
 
         tools = await McpLoader._wrap_raw_tools(raw, make_user(), {"src": source})
 
@@ -1303,7 +1303,9 @@ class TestLoadMcpTools:
             monkeypatch.setattr(
                 McpLoader, "_build_connection", lambda *_args: FakeClient()
             )
-            monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", fail_tool_wrap)
+            monkeypatch.setattr(
+                "agent.tools.mcp_adapter.as_langchain_tool", fail_tool_wrap
+            )
             await McpLoader._wrap_raw_tools(
                 {"src": [make_cached_tool()]}, user, {"src": source}
             )

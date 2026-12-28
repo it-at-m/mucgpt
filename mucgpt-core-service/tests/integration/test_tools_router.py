@@ -144,7 +144,7 @@ def test_tools_list_obeys_source_allowlist_on_cached_tools(
             coroutine=AsyncMock(),
         )
 
-    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap_tool)
 
     response = test_client.get("/v1/tools", headers=headers)
 

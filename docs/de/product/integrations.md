@@ -59,7 +59,7 @@ Datenschutzstufen für Dokumente werden von Betreibenden konfiguriert.
 Eine optionale **Langfuse**-Anbindung unterstützt sowohl das Tracing von
 Agentenläufen als auch die Prompt-Verwaltung aus einem Langfuse-Ordner. Das
 Tracing ist standardmäßig deaktiviert und kann auf eine selbst betriebene
-Langfuse-Instanz gerichtet werden. Sprache-zu-Text für das Diktieren läuft
+Langfuse-Instanz gerichtet werden. Die Diktierfunktion läuft
 vollständig im Browser der Nutzerin oder des Nutzers.
 
 - Betreiberleitfaden: [Tracing & Observability](../operations/observability.md), [Modelle im Browser](../operations/transcription.md)

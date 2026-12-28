@@ -27,7 +27,7 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | `models[].model_info` (Temperatur, Reasoning, Vision, …) | core   | modellabhängig                                      | Verhalten je Modell und Metadaten in der Modellauswahl      | [Sprachmodelle](./models.md)             |
 | `fallback_reasoning_effort`                              | core   | `low`                                               | Reasoning-Aufwand, wenn eine Anfrage keinen setzt           | [Sprachmodelle](./models.md)             |
 | `prompts`                                                | core   | eingecheckte Fallbacks; Langfuse falls konfiguriert | Systemanweisungen und Generierungs-Prompts                  | [Prompts](./prompts.md)                  |
-| `transcription_enabled`, `transcription_model`           | core   | `false` / nicht gesetzt                             | Diktat per Speech-to-Text im Browser                        | [Modelle im Browser](./transcription.md) |
+| `transcription_enabled`, `transcription_model`           | core   | `false` / nicht gesetzt                             | Diktierfunktion im Browser                                  | [Modelle im Browser](./transcription.md) |
 
 ## Identität & Zugriff
 
@@ -77,4 +77,4 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 
 ## Funktionen im Browser
 
-Einige Funktionen laufen im Browser der Nutzenden. Das gilt derzeit für Speech-to-Text-Diktat: Mikrofon-Audiodaten werden lokal verarbeitet und nicht an MUCGPT hochgeladen; das Transkript wird nur dann an den Server übertragen, wenn Nutzende es als Chat-Anfrage absenden. Modellauswahl, Hardware-Anforderungen und der Schalter stehen unter [Modelle im Browser](./transcription.md).
+Einige Funktionen laufen direkt im Browser. Dazu gehört die Diktierfunktion: Mikrofon-Audiodaten werden lokal verarbeitet und nicht an MUCGPT übertragen. Der erkannte Text wird erst dann an den Server gesendet, wenn Sie ihn als Chat-Nachricht abschicken. Informationen zur Modellauswahl, zu den Hardwareanforderungen und zur Aktivierung finden Sie unter [Modelle im Browser](./transcription.md).

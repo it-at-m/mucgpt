@@ -1,0 +1,44 @@
+[
+    {
+        "input": "architecture.excalidraw",
+        "output": "architecture.png",
+        "dark": false,
+        "sourceSha256": "0f8ff17ee769f7d1de95c891c6595f9546a7f8105c97200bb754af26ca133edf",
+        "imageSha256": "61f9346711a97b50379a57e318b31d40881326e57fff7abeb3c3ce8a30d2f1ae"
+    },
+    {
+        "input": "architecture.excalidraw",
+        "output": "architecture-dark.png",
+        "dark": true,
+        "sourceSha256": "0f8ff17ee769f7d1de95c891c6595f9546a7f8105c97200bb754af26ca133edf",
+        "imageSha256": "b132cf3fcff39ec9df049238bedb2dc39f033310392abe5dc227b5d9b143aed4"
+    },
+    {
+        "input": "roadmap.en.excalidraw",
+        "output": "roadmap.en.png",
+        "dark": false,
+        "sourceSha256": "e42916c4321e82e1f5ec9e83db1ae8d824dde4e4e9f2d8f5d6c2fe74a0553894",
+        "imageSha256": "5bc94221ddc96aed33921fae3d5ca65acd0b7cf4ce581940715f05ca4931ef46"
+    },
+    {
+        "input": "roadmap.en.excalidraw",
+        "output": "roadmap.en-dark.png",
+        "dark": true,
+        "sourceSha256": "e42916c4321e82e1f5ec9e83db1ae8d824dde4e4e9f2d8f5d6c2fe74a0553894",
+        "imageSha256": "5531c5ecc9c09cc7daf0d72e4ddcf0d0bf9c95604c6ff3f59b6dbfde21c2e769"
+    },
+    {
+        "input": "roadmap.de.excalidraw",
+        "output": "roadmap.de.png",
+        "dark": false,
+        "sourceSha256": "6cdf2c53bdfbbb377fffa4d43e2845835a413f9a35a45144e0d463b0545f0496",
+        "imageSha256": "8391410b4db4656c09bba674403bc4b79870e4deb631e4ce187f0886a1d81d7e"
+    },
+    {
+        "input": "roadmap.de.excalidraw",
+        "output": "roadmap.de-dark.png",
+        "dark": true,
+        "sourceSha256": "6cdf2c53bdfbbb377fffa4d43e2845835a413f9a35a45144e0d463b0545f0496",
+        "imageSha256": "a39767fbffeaa92a0f55a9d9a951b6d1348edea7153152c3b5596ddf4ad883d5"
+    }
+]

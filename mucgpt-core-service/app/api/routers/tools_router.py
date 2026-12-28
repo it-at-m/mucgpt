@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from agent.tools.mcp import McpLoader, McpToolsRefreshUnavailableError
-from agent.tools.mcp_adapter import resolve_mcp_tool_group
 from agent.tools.tool_metadata import list_tool_metadata
 from api.api_models import (
     AdminMCPSourceInfo,
@@ -16,6 +15,7 @@ from core.auth_models import AuthenticationResult
 from core.logtools import getLogger
 from core.persistance_helpers import PersistanceHelpers
 from mcp_service.policy_repository import MCPPolicyRepository
+from mcp_service.tools import resolve_mcp_tool_group
 
 router = APIRouter(prefix="/v1")
 

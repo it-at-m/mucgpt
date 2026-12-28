@@ -82,8 +82,8 @@ async def test_list_tool_metadata_includes_local_and_mcp_tools() -> None:
     )
     with (
         patch.object(
-            tool_metadata.McpLoader,
-            "load_mcp_tools",
+            tool_metadata,
+            "get_mcp_tools",
             new=AsyncMock(return_value=[mcp_tool]),
         ),
         patch.object(
@@ -113,7 +113,7 @@ async def test_list_tool_metadata_includes_local_and_mcp_tools() -> None:
 @pytest.mark.asyncio
 async def test_list_tool_metadata_local_tool_display_uses_language() -> None:
     with (
-        patch.object(tool_metadata.McpLoader, "load_mcp_tools", new=AsyncMock([])),
+        patch.object(tool_metadata, "get_mcp_tools", new=AsyncMock([])),
     ):
         response = await list_tool_metadata(
             AuthenticationResult(user_id="u", token="t", department="d"),
@@ -129,7 +129,7 @@ async def test_list_tool_metadata_local_tool_display_uses_language() -> None:
 @pytest.mark.asyncio
 async def test_list_tool_metadata_force_reload_is_forwarded() -> None:
     loader = AsyncMock(return_value=[])
-    with patch.object(tool_metadata.McpLoader, "load_mcp_tools", new=loader):
+    with patch.object(tool_metadata, "get_mcp_tools", new=loader):
         await list_tool_metadata(
             AuthenticationResult(user_id="u", token="t", department="d"),
             force_reload=True,

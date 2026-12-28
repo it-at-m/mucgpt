@@ -78,7 +78,7 @@ def test_tools_list_includes_loaded_mcp_tool(
             )
         ]
     )
-    monkeypatch.setattr(tool_metadata.McpLoader, "load_mcp_tools", loader)
+    monkeypatch.setattr(tool_metadata, "get_mcp_tools", loader)
 
     response = test_client.get(
         "/v1/tools?lang=english&force_reload=true", headers=headers
@@ -110,15 +110,14 @@ def test_tools_list_obeys_source_allowlist_on_cached_tools(
         allowed_tools=["permitted"],
     )
     monkeypatch.setattr(
-        McpLoader,
-        "_mcp_settings",
-        MCPConfig(sources={"documents": source}),
+        "mcp_service.tools.get_mcp_settings",
+        lambda: MCPConfig(sources={"documents": source}),
     )
     monkeypatch.setattr(
-        McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
+        "mcp_service.tools.load_admin_policy_names", AsyncMock(return_value={})
     )
     monkeypatch.setattr(
-        "agent.tools.mcp.RedisCache.get_object",
+        "mcp_service.tools.discover_raw_tools",
         AsyncMock(
             return_value={
                 "documents": [
@@ -134,7 +133,9 @@ def test_tools_list_obeys_source_allowlist_on_cached_tools(
             }
         ),
     )
-    monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: object())
+    monkeypatch.setattr(
+        "mcp_service.tools.build_mcp_connection", lambda *_args: object()
+    )
 
     async def wrap_tool(raw_tool: MCPTool, _client: object) -> StructuredTool:
         return StructuredTool(
@@ -144,7 +145,7 @@ def test_tools_list_obeys_source_allowlist_on_cached_tools(
             coroutine=AsyncMock(),
         )
 
-    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("mcp_service.tools.as_langchain_tool", wrap_tool)
 
     response = test_client.get("/v1/tools", headers=headers)
 

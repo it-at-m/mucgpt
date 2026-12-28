@@ -1,19 +1,25 @@
-"""Adapt discovered MCP metadata into policy-aware agent tools."""
+"""Build policy-aware LangChain tools from discovered MCP metadata."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain.mcp import as_langchain_tool
 from langchain_core.tools import BaseTool
 
 from agent.tools.approval import approval_metadata
+from config.settings import get_mcp_settings
 from core.auth_models import AuthenticationResult
 from core.logtools import getLogger
-from mcp_service.config import MCPSourceConfig, MCPToolOverride
+from core.persistance_helpers import PersistanceHelpers
+from mcp_service.config import MCPConfig, MCPSourceConfig, MCPToolOverride
+from mcp_service.connections import build_mcp_connection
+from mcp_service.discovery import discover_raw_tools
 from mcp_service.models import CachedMCPTool
+from mcp_service.policy_repository import MCPPolicyRepository
 
-_logger = getLogger(name="mucgpt-core-mcp-adapter")
+_logger = getLogger(name="mucgpt-core-mcp-tools")
 ConnectionBuilder = Callable[[str, MCPSourceConfig, AuthenticationResult], Any | None]
+PolicyLoader = Callable[[dict[str, MCPSourceConfig]], Awaitable[dict[str, set[str]]]]
 
 
 def resolve_mcp_tool_group(
@@ -30,7 +36,7 @@ def resolve_approval_metadata(
     source_config: MCPSourceConfig,
     tool_override: MCPToolOverride | None,
 ) -> dict[str, object]:
-    """Resolve approval and data classification from the tool override or source."""
+    """Resolve approval and data classification from tool or source settings."""
     require_approval = (
         tool_override.require_approval
         if tool_override is not None and tool_override.require_approval is not None
@@ -122,20 +128,20 @@ def warn_about_unknown_overrides(
 
 async def wrap_raw_tools(
     raw_by_source: dict[str, list[CachedMCPTool]],
-    user_info: AuthenticationResult,
+    user_context: AuthenticationResult,
     sources: dict[str, MCPSourceConfig],
     *,
-    connection_builder: ConnectionBuilder,
+    connection_builder: ConnectionBuilder = build_mcp_connection,
     admin_policies: dict[str, set[str]] | None = None,
 ) -> list[BaseTool]:
-    """Build live agent tools from cached metadata and apply all configured policies.
+    """Build live tools and apply deployment and persisted admin policies.
 
-    Connections are rebuilt from the current user and source configuration on each
-    call; only secret-free tool metadata is retained in the discovery cache.
+    Connections are rebuilt from current configuration and user context on each
+    call. Only secret-free tool metadata is retained in the discovery cache.
     """
     tools: list[BaseTool] = []
 
-    for source_id, raw_tools in raw_by_source.items():
+    for source_id, source_tools in raw_by_source.items():
         source_config = sources.get(source_id)
         if source_config is None:
             _logger.warning(
@@ -143,30 +149,28 @@ async def wrap_raw_tools(
             )
             continue
 
-        warn_about_unknown_overrides(source_id, source_config, raw_tools)
-
-        if source_config.allowed_tools is not None:
-            allowed_tools = set(source_config.allowed_tools)
-            raw_tools = [
+        warn_about_unknown_overrides(source_id, source_config, source_tools)
+        allowed_tools = source_config.allowed_tools
+        if allowed_tools is not None:
+            allowed_names = set(allowed_tools)
+            source_tools = [
                 cached_tool
-                for cached_tool in raw_tools
-                if cached_tool.tool.name in allowed_tools
+                for cached_tool in source_tools
+                if cached_tool.tool.name in allowed_names
             ]
-            if not raw_tools:
-                continue
 
-        admin_allowed_tools = (admin_policies or {}).get(source_id)
-        if admin_allowed_tools is not None:
-            raw_tools = [
+        admin_allowed_names = (admin_policies or {}).get(source_id)
+        if admin_allowed_names is not None:
+            source_tools = [
                 cached_tool
-                for cached_tool in raw_tools
-                if cached_tool.tool.name in admin_allowed_tools
+                for cached_tool in source_tools
+                if cached_tool.tool.name in admin_allowed_names
             ]
-            if not raw_tools:
-                continue
+        if not source_tools:
+            continue
 
         try:
-            client = connection_builder(source_id, source_config, user_info)
+            client = connection_builder(source_id, source_config, user_context)
             if client is None:
                 continue
         except Exception as exc:
@@ -177,7 +181,7 @@ async def wrap_raw_tools(
             )
             continue
 
-        for cached_tool in raw_tools:
+        for cached_tool in source_tools:
             try:
                 wrapped_tool = await as_langchain_tool(cached_tool.tool, client)
                 restore_server_metadata(wrapped_tool, cached_tool.server_info)
@@ -190,3 +194,62 @@ async def wrap_raw_tools(
                 )
 
     return tools
+
+
+async def load_admin_policy_names(
+    sources: dict[str, MCPSourceConfig],
+) -> dict[str, set[str]]:
+    """Load current saved allowlists; propagate database failures to fail closed."""
+    factory = PersistanceHelpers._get_session_factory()
+    async with factory() as session:
+        policies = await MCPPolicyRepository(session).get_policies(list(sources))
+    return {
+        source_id: set(policy.allowed_tools) for source_id, policy in policies.items()
+    }
+
+
+async def get_tools(
+    user_context: AuthenticationResult,
+    force_reload: bool | None = None,
+) -> list[BaseTool]:
+    """Return executable MCP tools with current configuration and policy applied."""
+    settings = get_mcp_settings()
+    return await _get_tools(
+        user_context,
+        settings=settings,
+        force_reload=force_reload,
+        connection_builder=build_mcp_connection,
+        policy_loader=load_admin_policy_names,
+    )
+
+
+async def _get_tools(
+    user_context: AuthenticationResult,
+    *,
+    settings: MCPConfig,
+    force_reload: bool | None,
+    connection_builder: ConnectionBuilder,
+    policy_loader: PolicyLoader,
+) -> list[BaseTool]:
+    """Shared implementation with dependencies injectable for compatibility tests."""
+    sources = settings.sources or {}
+    _logger.debug("Configured MCP sources: %s", list(sources))
+    if not sources:
+        return []
+
+    raw_by_source = await discover_raw_tools(
+        user_info=user_context,
+        settings=settings,
+        connection_builder=connection_builder,
+        force_reload=force_reload,
+    )
+    # Read policy on every request, including cache hits, so changes take effect
+    # without waiting for the discovery cache to expire.
+    admin_policies = await policy_loader(sources)
+    return await wrap_raw_tools(
+        raw_by_source,
+        user_context,
+        sources,
+        connection_builder=connection_builder,
+        admin_policies=admin_policies,
+    )

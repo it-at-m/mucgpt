@@ -5,10 +5,10 @@ import pytest
 from langchain_core.tools import StructuredTool
 from mcp.types import Tool as MCPTool
 
-from agent.tools.mcp_adapter import resolve_mcp_tool_group, wrap_raw_tools
 from core.auth_models import AuthenticationResult
 from mcp_service.config import MCPSourceConfig, MCPToolOverride, MCPTransport
 from mcp_service.models import CachedMCPTool
+from mcp_service.tools import resolve_mcp_tool_group, wrap_raw_tools
 
 
 def test_resolve_mcp_tool_group_prefers_tool_override_then_source_then_source_id():
@@ -79,7 +79,7 @@ async def test_wrap_raw_tools_applies_policies_customization_and_live_connection
             coroutine=AsyncMock(),
         )
 
-    monkeypatch.setattr("agent.tools.mcp_adapter.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("mcp_service.tools.as_langchain_tool", wrap_tool)
     raw = {
         "docs": [
             CachedMCPTool(

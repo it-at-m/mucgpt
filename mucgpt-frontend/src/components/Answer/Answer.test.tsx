@@ -30,9 +30,7 @@ describe("answer replacement controls", () => {
     });
 
     it("keeps actions hidden while streaming", () => {
-        const html = renderToStaticMarkup(
-            <Answer answer={answer} isLatest isStreaming onRegenerateResponseClicked={vi.fn()} onFollowUpActionSend={vi.fn()} />
-        );
+        const html = renderToStaticMarkup(<Answer answer={answer} isLatest isStreaming onRegenerateResponseClicked={vi.fn()} onFollowUpActionSend={vi.fn()} />);
         expect(html).not.toContain('aria-label="components.answer.regenerate"');
         expect(html).not.toContain("Follow-up question");
     });

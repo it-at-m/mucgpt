@@ -1298,11 +1298,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                     onRegenerateResponseClicked={
                                         conversationActions.canRegenerate && !historyReadOnly ? onRegenerateResponseClicked : undefined
                                     }
-                                    regenerationUnavailableReason={
-                                        !conversationActions.canRegenerate && !historyReadOnly
-                                            ? t("components.answer.persisted_actions_unavailable")
-                                            : undefined
-                                    }
                                     onFollowUpActionSend={historyReadOnly ? undefined : prompt => void callApi(prompt)}
                                 />
                             )}
@@ -1323,7 +1318,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     callApi(lastQuestion);
                 }}
                 canRetry={conversationActions.canRetry && !historyReadOnly}
-                retryUnavailableReason={!conversationActions.canRetry && !historyReadOnly ? t("components.answer.persisted_actions_unavailable") : undefined}
                 chatMessageStreamEnd={chatMessageStreamEnd}
                 lastQuestionRef={lastQuestionRef}
                 onRollbackError={() => {

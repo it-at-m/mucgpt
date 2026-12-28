@@ -441,7 +441,10 @@ const buildLifecycleAssistant = ({ id, name, description, ownerId, state, stateC
             system_prompt: `Du bist ${name}. Unterstütze Menschen mit klaren, nachvollziehbaren Antworten.`,
             hierarchical_access: ["TEAM-A"],
             creativity: CREATIVITY_MEDIUM,
-            tools: [{ id: "Vereinfachen", config: { enabled: false } }],
+            tools: [
+                { id: "Brainstorming", config: { enabled: true } },
+                { id: "Vereinfachen", config: { enabled: false } }
+            ],
             owner_ids: ownerIds,
             owners_detailed: ownersDetailed,
             state,
@@ -493,7 +496,10 @@ MOCK_ASSISTANT_SEED.push(
             creativity: "low",
             default_model: "example-model",
             is_visible: true,
-            tools: [{ id: "Vereinfachen", config: { enabled: false } }],
+            tools: [
+                { id: "Brainstorming", config: { enabled: true } },
+                { id: "Vereinfachen", config: { enabled: false } }
+            ],
             owner_ids: ["user-mock-123"],
             examples: [
                 {
@@ -525,7 +531,10 @@ MOCK_ASSISTANT_SEED.push(
             creativity: CREATIVITY_HIGH,
             default_model: "gpt-3.5-turbo",
             is_visible: true,
-            tools: [{ id: "Vereinfachen", config: { enabled: true } }],
+            tools: [
+                { id: "Brainstorming", config: { enabled: false } },
+                { id: "Vereinfachen", config: { enabled: true } }
+            ],
             owner_ids: ["user-mock-456"],
             examples: [
                 {
@@ -558,7 +567,10 @@ MOCK_ASSISTANT_SEED.push(
             hierarchical_access: ["TEAM-B-DATA-1"],
             creativity: "medium",
             is_visible: true,
-            tools: [{ id: "Vereinfachen", config: { enabled: true } }],
+            tools: [
+                { id: "Brainstorming", config: { enabled: false } },
+                { id: "Vereinfachen", config: { enabled: true } }
+            ],
             owner_ids: [MOCK_CURRENT_OWNER_ID],
             examples: [
                 {
@@ -594,7 +606,10 @@ MOCK_ASSISTANT_SEED.push(
             hierarchical_access: ["POR-O"],
             creativity: "low",
             is_visible: true,
-            tools: [{ id: "Vereinfachen", config: { enabled: false } }],
+            tools: [
+                { id: "Brainstorming", config: { enabled: false } },
+                { id: "Vereinfachen", config: { enabled: false } }
+            ],
             owner_ids: ["user-mock-002"],
             examples: [{ text: "Here are my rough notes from today's standup…", value: "I'll organize these into clean meeting minutes with action items." }],
             quick_prompts: [
@@ -621,7 +636,10 @@ MOCK_ASSISTANT_SEED.push(
             hierarchical_access: ["POR-P", "BAU"],
             creativity: "low",
             is_visible: true,
-            tools: [{ id: "Vereinfachen", config: { enabled: true } }],
+            tools: [
+                { id: "Brainstorming", config: { enabled: false } },
+                { id: "Vereinfachen", config: { enabled: true } }
+            ],
             owner_ids: ["user-mock-003"],
             examples: [
                 { text: "Explain the new travel expense policy in simple terms", value: "I'll break it down into the key points that affect your daily work." },
@@ -673,7 +691,10 @@ You are a **structured assistant**.
             hierarchical_access: ["RIT-AI"],
             creativity: "medium",
             is_visible: true,
-            tools: [{ id: "Vereinfachen", config: { enabled: false } }],
+            tools: [
+                { id: "Brainstorming", config: { enabled: true } },
+                { id: "Vereinfachen", config: { enabled: false } }
+            ],
             owner_ids: ["user-mock-777"],
             tags: []
         }
@@ -1538,6 +1559,14 @@ export const handlers = [
                 },
                 // ── Allgemeine Tools (ohne Gruppe) ────────────────────────────
                 {
+                    id: "Brainstorming",
+                    name: "Brainstorming",
+                    long_description: "Generiert schrittweise eine strukturierte Mindmap mit Hierarchieebenen (Markdown).",
+                    lang: "deutsch",
+                    config: { enabled: true },
+                    mcp_group: null
+                },
+                {
                     id: "Vereinfachen",
                     name: "Vereinfachen",
                     long_description: "Analysiert juristische / komplexe Texte und überführt sie in eine leicht verständliche Version.",
@@ -1590,6 +1619,14 @@ export const handlers = [
                     mcp_group: "Raumbuchung"
                 },
                 // ── General tools (ungrouped) ─────────────────────────────────
+                {
+                    id: "Brainstorming",
+                    name: "Brainstorming",
+                    long_description: "Creates a hierarchical mind map representation with sections and subtopics.",
+                    lang: "english",
+                    config: { enabled: true },
+                    mcp_group: null
+                },
                 {
                     id: "Vereinfachen",
                     name: "Simplify",
@@ -1644,6 +1681,14 @@ export const handlers = [
                 },
                 // ── Outils généraux (sans groupe) ─────────────────────────────
                 {
+                    id: "Brainstorming",
+                    name: "Remue-méninges",
+                    long_description: "Construit une carte mentale hiérarchique en plusieurs segments.",
+                    lang: "français",
+                    config: { enabled: true },
+                    mcp_group: null
+                },
+                {
                     id: "Vereinfachen",
                     name: "Simplifier",
                     long_description: "Réécrit des textes complexes en allemand dans une forme plus accessible.",
@@ -1697,6 +1742,14 @@ export const handlers = [
                 },
                 // ── Allgmeine Werkzeig (ohne Grupp) ──────────────────────────
                 {
+                    id: "Brainstorming",
+                    name: "Brainstorming",
+                    long_description: "Baut a hierarchische Mindmap Stufe für Stufe auf.",
+                    lang: "bairisch",
+                    config: { enabled: true },
+                    mcp_group: null
+                },
+                {
                     id: "Vereinfachen",
                     name: "Eifacher machen",
                     long_description: "Wandelt formelle oder schwierige Text grob in eifache Sprache um.",
@@ -1749,6 +1802,14 @@ export const handlers = [
                     mcp_group: "Raumbuchung"
                 },
                 // ── Загальні інструменти (без групи) ─────────────────────────
+                {
+                    id: "Brainstorming",
+                    name: "Мозковий штурм",
+                    long_description: "Генерує ієрархічну структуру теми по частинах.",
+                    lang: "українська",
+                    config: { enabled: true },
+                    mcp_group: null
+                },
                 {
                     id: "Vereinfachen",
                     name: "Спростити",
@@ -1816,9 +1877,10 @@ export const handlers = [
             resume?: { interruptId: string; status: string; payload?: { decision?: string } }[];
         };
         const enabledTools = raw.forwardedProps?.mucgpt?.enabled_tools ?? raw.enabled_tools;
-        // Canvas tool ids are base tools, not a user selection; the generic
-        // demo tool call must not fire from those.
-        const mockToolName = enabledTools?.find(id => !(CANVAS_TOOL_IDS as readonly string[]).includes(id));
+        // Canvas tool ids are base tools, not a user selection, and skill ids
+        // are prompt-only; the backend never emits tool calls for either, so
+        // the generic demo tool call must not fire from those.
+        const mockToolName = enabledTools?.find(id => !(CANVAS_TOOL_IDS as readonly string[]).includes(id) && id !== "Brainstorming");
         const latestUserMessage =
             raw.messages
                 ?.slice()

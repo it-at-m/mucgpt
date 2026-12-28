@@ -28,7 +28,9 @@ async function deleteViaSidebar(page: Page, shortId: string): Promise<void> {
   await entryItem.hover();
   await entryItem.getByRole("button", { name: "Chat-Optionen" }).click();
   await page.getByRole("menuitem", { name: "Chat löschen" }).click();
-  await page.getByRole("dialog", { name: "Chat löschen?" }).getByRole("button", { name: "Chat löschen" }).click();
+  // The danger confirmation renders as an alertdialog; its accessible name
+  // interpolates the entry title.
+  await page.getByRole("alertdialog", { name: shortId }).getByRole("button", { name: "Chat löschen" }).click();
 }
 
 test.describe("history sidebar busy handling", () => {

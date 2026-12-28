@@ -1,0 +1,84 @@
+"""Tests for the skill mechanism: registry, tool exclusion, prompt injection."""
+
+from typing import Any, cast
+
+from langchain.agents.middleware import AgentState, ModelRequest
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.runtime import Runtime
+
+from agent.middleware import (
+    RequestContext,
+    _apply_request_system_prompt,
+    _inject_skill_prompts,
+)
+from agent.tools.skills import BRAINSTORMING_METADATA, BRAINSTORMING_SKILL, SKILL_TOOLS
+from agent.tools.tools import ToolCollection
+from core.auth import AuthenticationResult
+
+
+def _request(
+    enabled: list[str] | None, system_prompt: str | None = None
+) -> ModelRequest[Any]:
+    context = RequestContext(enabled_tools=enabled, system_prompt=system_prompt)
+    return ModelRequest(
+        model=FakeListChatModel(responses=["ok"]),
+        messages=[SystemMessage(content="system prompt"), HumanMessage(content="hi")],
+        tools=[],
+        state=cast("AgentState[Any]", {}),
+        runtime=Runtime(context=context),
+    )
+
+
+def test_registry_contains_brainstorming_skill() -> None:
+    assert BRAINSTORMING_SKILL in SKILL_TOOLS
+    assert BRAINSTORMING_SKILL.display("deutsch") == BRAINSTORMING_METADATA["deutsch"]
+    # unknown languages fall back to english
+    assert BRAINSTORMING_SKILL.display("spanish") == BRAINSTORMING_METADATA["english"]
+
+
+def test_skills_are_never_built_as_callable_tools() -> None:
+    collection = ToolCollection(FakeListChatModel(responses=["ok"]))
+    tools = collection._build_tools()
+    assert BRAINSTORMING_SKILL.id not in [tool.name for tool in tools]
+
+    import asyncio
+
+    user = AuthenticationResult(user_id="u", token="t", department="d")
+    resolved = asyncio.run(
+        collection.get_tools(user, enabled_tools=[BRAINSTORMING_SKILL.id])
+    )
+    assert BRAINSTORMING_SKILL.id not in [tool.name for tool in resolved]
+
+
+def test_inject_skill_prompts_adds_enabled_skill_after_system_prompt() -> None:
+    request = _apply_request_system_prompt(_request(["Brainstorming"]))
+    patched = _inject_skill_prompts(request)
+
+    messages = patched.messages
+    assert messages[0] == SystemMessage(content="system prompt")
+    assert isinstance(messages[1], SystemMessage)
+    assert "mucgptbrainstorming" in messages[1].content
+    # the user message stays behind the injections
+    assert messages[2] == HumanMessage(content="hi")
+
+
+def test_inject_skill_prompts_skips_disabled_and_unknown() -> None:
+    for enabled in (None, [], ["Vereinfachen"], ["Unknown"]):
+        patched = _inject_skill_prompts(_apply_request_system_prompt(_request(enabled)))
+        assert [type(m) for m in patched.messages] == [SystemMessage, HumanMessage]
+
+
+def test_repeated_cycles_do_not_accumulate() -> None:
+    # the real flow re-applies the request system prompt on every model call,
+    # which strips leading system messages (including a previous injection)
+    request = _request(["Brainstorming"], system_prompt="system prompt")
+    for _ in range(3):
+        request = _apply_request_system_prompt(request)
+        request = _inject_skill_prompts(request)
+    skill_messages = [
+        m
+        for m in request.messages
+        if isinstance(m, SystemMessage) and "mucgptbrainstorming" in str(m.content)
+    ]
+    assert len(skill_messages) == 1

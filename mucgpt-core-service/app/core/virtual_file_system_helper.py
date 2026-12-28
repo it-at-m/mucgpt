@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import AsyncGenerator, Iterable
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from time import monotonic
@@ -27,7 +27,6 @@ from config.settings import Settings, get_settings
 from core.document_backend import DOCUMENTS_ROUTE, DocumentBackend
 from core.logtools import getLogger
 from core.persistance_helpers import _create_connection_args
-from database.document_lock import document_work_lock
 from database.session import psycopg_pool_kwargs
 
 # These imports are only for type checkers. Deferred annotations avoid needing
@@ -346,6 +345,7 @@ async def get_documents_for_agent(
 
     # The service and repository import filesystem helpers themselves.
     from core.document_service import (
+        DocumentSelection,
         DocumentService,
         DocumentUnavailableError,
         InvalidDocumentSelectionError,
@@ -355,36 +355,45 @@ async def get_documents_for_agent(
 
     session_factory = DocumentCatalogManager.get_session_factory()
     try:
-        # Resolve first to canonicalize IDs and avoid locking foreign/missing
-        # documents. Re-resolve while holding their locks before reading bodies,
-        # so a publication or deletion cannot race the in-memory run snapshot.
-        async with session_factory() as session:
-            selection = await DocumentService(
-                DocumentRepository(session)
-            ).resolve_selected_documents(user_info, request.document_ids)
-        async with AsyncExitStack() as stack:
-            for document_id in sorted(selection.document_ids):
-                acquired = await stack.enter_async_context(
-                    document_work_lock(session_factory, document_id, shared=True)
-                )
-                if not acquired:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="A selected document is being updated. Retry the request.",
-                    )
+        # A published body never changes under its storage key, so reading first and
+        # confirming the keys afterwards yields a consistent snapshot without
+        # holding a database session per attached document.
+        async def resolve() -> DocumentSelection:
             async with session_factory() as session:
-                selection = await DocumentService(
+                return await DocumentService(
                     DocumentRepository(session)
                 ).resolve_selected_documents(user_info, request.document_ids)
+
+        selection = await resolve()
+        # A document republished while it is read is read once more.
+        for _ in range(2):
             snapshots = []
+            read_error: ValueError | None = None
             for document in selection.documents:
                 if document.storage_key is None:
                     raise ValueError("Document storage metadata is unavailable")
-                text = await read_document_storage_text(
-                    user_info.user_id, document.storage_key
-                )
+                try:
+                    text = await read_document_storage_text(
+                        user_info.user_id, document.storage_key
+                    )
+                except ValueError as exc:
+                    # A concurrent deletion or republication removes the old body.
+                    read_error = exc
+                    break
                 snapshots.append(replace(document, text_snapshot=text))
-            return snapshots
+
+            current = await resolve()
+            if [(doc.id, doc.storage_key) for doc in current.documents] == [
+                (doc.id, doc.storage_key) for doc in selection.documents
+            ]:
+                if read_error is not None:
+                    raise read_error
+                return snapshots
+            selection = current
+        raise HTTPException(
+            status_code=409,
+            detail="A selected document is being updated. Retry the request.",
+        )
     except InvalidDocumentSelectionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DocumentUnavailableError as exc:

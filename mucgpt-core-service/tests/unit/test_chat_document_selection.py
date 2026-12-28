@@ -1,5 +1,4 @@
 import json
-from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -99,11 +98,6 @@ async def test_selection_uses_authenticated_service_and_closes_session(
     document_id = str(uuid4())
     monkeypatch.setattr(
         virtual_file_system_helper,
-        "document_work_lock",
-        lambda *_args, **_kwargs: _successful_work_lock(),
-    )
-    monkeypatch.setattr(
-        virtual_file_system_helper,
         "read_document_storage_text",
         AsyncMock(return_value="x"),
     )
@@ -154,9 +148,63 @@ async def test_selection_uses_authenticated_service_and_closes_session(
     assert session_context.__aexit__.await_count == (1 if error else 2)
 
 
-@asynccontextmanager
-async def _successful_work_lock():
-    yield True
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body_removed", [False, True])
+@pytest.mark.parametrize("change", ["republished", "republished_twice", "deleted"])
+async def test_old_text_of_a_document_changed_while_reading_is_never_returned(
+    monkeypatch, user_info, body_removed, change
+):
+    monkeypatch.setattr(
+        document_catalog.DocumentCatalogManager, "get_session_factory", MagicMock()
+    )
+    old_body = ValueError("Document body is unavailable") if body_removed else "old"
+    monkeypatch.setattr(
+        virtual_file_system_helper,
+        "read_document_storage_text",
+        AsyncMock(side_effect=[old_body, "new"]),
+    )
+    document_id = str(uuid4())
+    document = SelectedDocument(
+        id=document_id,
+        filename="a.txt",
+        mime_type="text/plain",
+        original_size=1,
+        text_length=1,
+        preview="x",
+        preview_kind="text",
+        path="/documents/a.txt",
+        created_at=datetime.now(UTC),
+        storage_key="/old.txt",
+    )
+    first = DocumentSelection(documents=(document,), unavailable_ids=())
+    new_document = replace(document, storage_key="/new.txt")
+    second = DocumentSelection(documents=(new_document,), unavailable_ids=())
+    third = DocumentSelection(
+        documents=(replace(document, storage_key="/newer.txt"),), unavailable_ids=()
+    )
+    selections = {
+        "republished": [first, second, second],
+        "republished_twice": [first, second, third],
+        "deleted": [first, DocumentUnavailableError("Documents unavailable")],
+    }[change]
+    monkeypatch.setattr(
+        document_service.DocumentService,
+        "resolve_selected_documents",
+        AsyncMock(side_effect=selections),
+    )
+
+    request = completion_request(document_ids=[document_id])
+    if change == "republished":
+        assert await virtual_file_system_helper.get_documents_for_agent(
+            request, user_info
+        ) == [replace(new_document, text_snapshot="new")]
+        return
+
+    expected = ChatDocumentUnavailableError if change == "deleted" else HTTPException
+    with pytest.raises(expected) as exc:
+        await virtual_file_system_helper.get_documents_for_agent(request, user_info)
+    if isinstance(exc.value, HTTPException):
+        assert exc.value.status_code == 409
 
 
 @pytest.mark.asyncio

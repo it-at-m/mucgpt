@@ -1855,6 +1855,27 @@ async def test_review_hides_lock_state_from_non_owners(ingestion):
 
 
 @pytest.mark.asyncio
+async def test_every_released_version_gets_its_own_storage_key(ingestion):
+    """Chats read without a lock and detect a new version only by its new key."""
+    service, sessions, store, _ = ingestion
+    pending = await service.ingest_document(user(), upload())
+    released = [await confirm_pending(sessions, service.settings, pending)]
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions), service.settings
+    )
+    for text in ("Second version.", "Third version."):
+        snapshot = await review.start_or_resume(user(), pending.id)
+        edited = await review.save_text(user(), pending.id, snapshot.revision, text)
+        released.append(await review.confirm(user(), pending.id, edited.revision))
+        body = store.get(
+            get_document_namespace(user().user_id), released[-1].storage_key
+        )
+        assert body.value["content"] == text
+
+    assert len({document.storage_key for document in released}) == 3
+
+
+@pytest.mark.asyncio
 async def test_cancelling_manual_review_restores_previous_ready_document(ingestion):
     service, sessions, store, parser = ingestion
     parser.parse.return_value = "Plain extracted text"

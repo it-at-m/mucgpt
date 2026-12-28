@@ -22,7 +22,7 @@ describe("ErrorDetails copy status", () => {
     };
 
     const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
-        await user.click(screen.getByRole("button", { name: "common.errors.provider.details" }));
+        await user.click(await screen.findByRole("button", { name: "common.errors.provider.details" }));
         const dialog = await screen.findByRole("dialog");
         expect(within(dialog).getByText(/something failed/)).toBeInTheDocument();
         return dialog;

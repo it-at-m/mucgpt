@@ -49,14 +49,16 @@ def is_too_many_connections(exc: BaseException | None) -> bool:
     limit is exhausted; like a statement timeout, that is database contention
     a client can retry, not an internal error. The refused-connect errors of
     raw psycopg connections carry no sqlstate (the server's FATAL text is
-    embedded in the message), so the canonical message texts are matched too.
+    embedded in the message), so the server's full distinguishing texts are
+    matched - fragments like "too many connections" would also occur in
+    unrelated failures for a database role named accordingly.
     """
     return _chain_matches(
         exc,
         _TOO_MANY_CONNECTIONS_SQLSTATE,
         (
-            "too many connections",
-            "too many clients already",
-            "remaining connection slots are reserved",
+            "too many connections for role",
+            "sorry, too many clients already",
+            "remaining connection slots are reserved for roles with the superuser attribute",
         ),
     )

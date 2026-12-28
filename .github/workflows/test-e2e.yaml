@@ -1,0 +1,72 @@
+name: E2E tests
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_serial_suite:
+        description: Run the serial DB-contention suite (tests/serial/) after the main suite
+        type: boolean
+        default: true
+
+jobs:
+  playwright:
+    name: Playwright E2E against the Compose stack (mock LLM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.18.1"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install e2e dependencies and Chromium
+        run: |
+          cd ./e2e
+          npm ci
+          npx playwright install chromium --with-deps
+
+      - name: Create required stack configuration files
+        run: |
+          cp stack/.env.example stack/.env
+          cp stack/assistant.config.yaml.example stack/assistant.config.yaml
+
+      - name: Bring up the E2E stack
+        working-directory: stack
+        run: |
+          docker compose version
+          docker compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml -f ../e2e/stack/docker-compose.ci.yml \
+            up -d --wait --build --force-recreate --renew-anon-volumes \
+            --scale pg-admin=0 --scale mcpdoc-server=0
+
+      - name: Run main suite
+        working-directory: e2e
+        run: npm test
+
+      - name: Run serial DB-contention suite
+        if: inputs.run_serial_suite
+        working-directory: e2e
+        run: npm run test:serial
+
+      - name: Upload Playwright report and traces
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-playwright-artifacts
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: ignore
+
+      - name: Tear down the stack
+        if: always()
+        working-directory: stack
+        run: docker compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml -f ../e2e/stack/docker-compose.ci.yml down

@@ -1,0 +1,13 @@
+# Docker compatibility for E2E CI runs (GitHub-hosted runners use Docker, not
+# Podman). The stack declares its Postgres volumes with Podman-only driver_opts
+# (o: uid=999), which Docker rejects at up time; redeclare them without it. E2E
+# runs never mount these volumes (the E2E override shadows them with disposable
+# anonymous volumes), but compose still creates them.
+#
+# Usage: add as a third -f file to the documented E2E bring-up command
+# (requires Compose >= 2.24 for the !override tag).
+volumes:
+  postgres-data: !override
+    driver: local
+  checkpoint-postgres-data: !override
+    driver: local

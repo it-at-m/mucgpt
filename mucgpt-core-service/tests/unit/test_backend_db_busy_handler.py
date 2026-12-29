@@ -177,6 +177,40 @@ async def test_raw_database_connection_limit_message_is_reported_as_busy():
 
 
 @pytest.mark.asyncio
+async def test_raw_psycopg_address_wrapped_refusal_is_reported_as_busy():
+    """psycopg embeds the server address between its wrapper and the FATAL
+    text (observed on the document work-lock's refused connect)."""
+    raw = PsycopgOperationalError(
+        'connection failed: connection to server at "172.18.0.5", port 5432 '
+        'failed: FATAL:  too many connections for role "core_e2e"'
+    )
+    assert getattr(raw, "sqlstate", None) is None
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_raw_multi_host_refusal_is_reported_as_busy():
+    raw = PsycopgOperationalError(
+        'connection failed: connection to server at "10.0.0.1", port 5432 '
+        'failed: connection to server at "10.0.0.2", port 5432 failed: '
+        'FATAL:  too many connections for role "core_e2e"'
+    )
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_raw_bare_server_fatal_is_reported_as_busy():
+    raw = PsycopgOperationalError('FATAL:  too many connections for role "core_e2e"')
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
 async def test_authentication_error_with_connection_like_role_name_is_not_busy():
     raw = PsycopgOperationalError(
         "connection failed: FATAL: password authentication failed for user "

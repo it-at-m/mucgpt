@@ -11,7 +11,7 @@ import {
 
 const USERS = ["demo-admin", "demo-team-a-user", "demo-team-b-user"];
 
-test("overlapping chats read only each user's attached documents", async ({ browser, llm }) => {
+test("concurrent chat requests read only each user's attached documents", async ({ browser, llm }) => {
   const contexts: Array<{ page: import("@playwright/test").Page; documents: string[]; conversationId: string }> = [];
   try {
     for (const username of USERS) {
@@ -56,11 +56,20 @@ test("overlapping chats read only each user's attached documents", async ({ brow
 
     const modelRequests = await Promise.all(questions.map(question => llm.requestFor(question)));
     for (const [userIndex, requests] of modelRequests.entries()) {
-      const recordedMessages = JSON.stringify(requests.flatMap(request => request.messages));
-      for (const ownText of documentTexts[userIndex]) expect(recordedMessages).toContain(ownText);
+      const recordedMessages = requests.flatMap(request => request.messages);
+      const serializedMessages = JSON.stringify(recordedMessages);
+      for (const ownText of documentTexts[userIndex]) {
+        expect(
+          recordedMessages.some(
+            message =>
+              message.role === "tool" && (JSON.stringify(message.content ?? "") ?? "").includes(ownText)
+          ),
+          `Expected a tool result containing this user's document text: ${ownText}`
+        ).toBe(true);
+      }
       for (const [otherIndex, otherTexts] of documentTexts.entries()) {
         if (otherIndex === userIndex) continue;
-        for (const otherText of otherTexts) expect(recordedMessages).not.toContain(otherText);
+        for (const otherText of otherTexts) expect(serializedMessages).not.toContain(otherText);
       }
     }
   } finally {

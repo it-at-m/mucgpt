@@ -37,18 +37,28 @@ export async function uploadAndConfirmDocument(page: Page, filename: string, tex
   await expectApiStatus(upload, 202);
   const pending = (await upload.json()) as { id: string };
 
-  const review = await page.request.post(`${DOCUMENTS_URL}/${pending.id}/review`, {
-    headers: jsonHeaders(xsrfToken)
-  });
-  await expectApiStatus(review, 200);
-  const snapshot = (await review.json()) as { revision: string };
+  try {
+    const review = await page.request.post(`${DOCUMENTS_URL}/${pending.id}/review`, {
+      headers: jsonHeaders(xsrfToken)
+    });
+    await expectApiStatus(review, 200);
+    const snapshot = (await review.json()) as { revision: string };
 
-  const confirmed = await page.request.post(`${DOCUMENTS_URL}/${pending.id}/review/confirm`, {
-    data: JSON.stringify({ revision: snapshot.revision }),
-    headers: jsonHeaders(xsrfToken)
-  });
-  await expectApiStatus(confirmed, 200);
-  return pending.id;
+    const confirmed = await page.request.post(`${DOCUMENTS_URL}/${pending.id}/review/confirm`, {
+      data: JSON.stringify({ revision: snapshot.revision }),
+      headers: jsonHeaders(xsrfToken)
+    });
+    await expectApiStatus(confirmed, 200);
+    return pending.id;
+  } catch (error) {
+    try {
+      await deleteDocument(page, pending.id);
+    } catch (cleanupError) {
+      const detail = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+      console.warn(`[document-cleanup] failed to delete pending document ${pending.id}: ${detail}`);
+    }
+    throw error;
+  }
 }
 
 export async function sendDocumentChat(

@@ -10,16 +10,19 @@ export async function loginAs(page: Page, username: string): Promise<void> {
   await page.getByRole("button", { name: "Sign In", exact: true }).click();
 
   const consent = page.getByRole("button", { name: "Zustimmen", exact: true });
-  if (await consent.isVisible().catch(() => false)) await consent.click();
+  await consent.click();
 
   const whatsNew = page.getByRole("heading", { name: "Was gibt's Neues?" });
-  if (await whatsNew.isVisible().catch(() => false)) {
+  const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
+  const switcherHint = page.getByRole("dialog", { name: "Neu: Assistent direkt hier wählen" });
+  await expect(whatsNew.or(greeting).or(switcherHint).first()).toBeVisible();
+  if (await whatsNew.isVisible()) {
     await page.getByRole("button", { name: "Schließen", exact: true }).click();
   }
-  const switcherHint = page.getByRole("dialog", { name: "Neu: Assistent direkt hier wählen" });
-  if (await switcherHint.isVisible().catch(() => false)) {
-    await switcherHint.getByRole("button", { name: "Verstanden" }).click();
-  }
+  await expect(switcherHint).toBeVisible();
+  await switcherHint.getByRole("button", { name: "Verstanden" }).click();
+  await expect(switcherHint).toBeHidden();
+  await expect(greeting).toBeVisible();
   await expect(page.getByRole("button", { name: "Neuen Chat starten" })).toBeVisible();
 }
 
@@ -31,20 +34,20 @@ export async function uploadAndConfirmDocument(page: Page, filename: string, tex
     },
     headers: xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : undefined
   });
-  expect(upload.status(), await upload.text()).toBe(202);
+  await expectApiStatus(upload, 202);
   const pending = (await upload.json()) as { id: string };
 
   const review = await page.request.post(`${DOCUMENTS_URL}/${pending.id}/review`, {
     headers: jsonHeaders(xsrfToken)
   });
-  expect(review.status(), await review.text()).toBe(200);
+  await expectApiStatus(review, 200);
   const snapshot = (await review.json()) as { revision: string };
 
   const confirmed = await page.request.post(`${DOCUMENTS_URL}/${pending.id}/review/confirm`, {
     data: JSON.stringify({ revision: snapshot.revision }),
     headers: jsonHeaders(xsrfToken)
   });
-  expect(confirmed.status(), await confirmed.text()).toBe(200);
+  await expectApiStatus(confirmed, 200);
   return pending.id;
 }
 
@@ -94,4 +97,10 @@ function jsonHeaders(xsrfToken: string | undefined): Record<string, string> {
     "content-type": "application/json",
     ...(xsrfToken ? { "X-XSRF-TOKEN": xsrfToken } : {})
   };
+}
+
+async function expectApiStatus(response: import("@playwright/test").APIResponse, status: number): Promise<void> {
+  if (response.status() !== status) {
+    throw new Error(`Expected API status ${status}, got ${response.status()}: ${await response.text()}`);
+  }
 }

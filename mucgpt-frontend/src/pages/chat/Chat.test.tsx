@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HashRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { uploadDocumentApi, listDocumentsApi } from "../../api/documents-client";
+import type { DocumentMetadata } from "../../api/models";
 import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
+import { DEFAULT_APP_CONFIG } from "../../constants";
+import { ConfigContext } from "../../context/ConfigContext";
 import { loadConversation } from "../../service/conversationHistory";
 import { StorageService } from "../../service/storage";
+import { makeApiRequest } from "../page_helpers";
 import Chat from "./Chat";
 
 vi.mock("react-i18next", () => {
@@ -19,6 +24,23 @@ vi.mock("../../service/conversationHistory", async importOriginal => ({
     loadConversation: vi.fn()
 }));
 
+vi.mock("../page_helpers", async importOriginal => ({
+    ...(await importOriginal<typeof import("../page_helpers")>()),
+    makeApiRequest: vi.fn()
+}));
+
+vi.mock("../../api/documents-client", () => ({
+    listDocumentsApi: vi.fn(),
+    deleteDocumentApi: vi.fn(),
+    uploadDocumentApi: vi.fn(),
+    isPendingDocumentReviewReference: (result: { status?: string }) => result.status === "pending_review",
+    startDocumentReviewApi: vi.fn(),
+    saveDocumentReviewTextApi: vi.fn(),
+    submitDocumentReviewDecisionsApi: vi.fn(),
+    confirmDocumentReviewApi: vi.fn(),
+    cancelDocumentReviewApi: vi.fn()
+}));
+
 const DRAFT_KEY = "question-input-draft:chat-main";
 const answerOf = (chatId: string) => `Antwort in ${chatId}`;
 
@@ -29,26 +51,36 @@ const NavigateCapture = () => {
 };
 
 // The chat page reads its navigation parameters from window.location, like the app's hash router.
-const renderChat = (entry: string) => {
+const renderChat = (entry: string, documentProcessingEnabled = false) => {
     window.location.hash = entry;
     return render(
-        <HashRouter>
-            <GlobalToastProvider>
-                <UnifiedHistoryProvider>
-                    <Chat />
-                    <NavigateCapture />
-                </UnifiedHistoryProvider>
-            </GlobalToastProvider>
-        </HashRouter>
+        <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, document_processing_enabled: documentProcessingEnabled }}>
+            <HashRouter>
+                <GlobalToastProvider>
+                    <UnifiedHistoryProvider>
+                        <Chat />
+                        <NavigateCapture />
+                    </UnifiedHistoryProvider>
+                </GlobalToastProvider>
+            </HashRouter>
+        </ConfigContext.Provider>
     );
 };
 
 const questionInput = () => screen.getByRole<HTMLTextAreaElement>("textbox");
 
+const submitFirstQuestion = () => {
+    const input = questionInput();
+    input.focus();
+    fireEvent.change(input, { target: { value: "Erste Frage" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+};
+
 beforeEach(() => {
     sessionStorage.clear();
     localStorage.setItem("ASSISTANT_SWITCHER_HINT_SEEN", "true");
     vi.spyOn(StorageService.prototype, "getAll").mockResolvedValue([]);
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
     vi.mocked(loadConversation).mockImplementation(async (_storage, id) => ({
         chat: {
             id,
@@ -61,6 +93,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    // Ends a pending composer focus request so it cannot leak into the next test.
+    fireEvent.keyDown(document.body, { key: "Tab" });
     vi.useRealTimers();
     vi.restoreAllMocks();
 });
@@ -100,4 +134,51 @@ it.each([
     act(() => navigateTo("/chat?new=1"));
 
     expect(await screen.findByText("greetings.afternoon.nameless.0")).toBeInTheDocument();
+});
+
+it("keeps the composer focused when the first message swaps the empty-state composer", async () => {
+    vi.mocked(makeApiRequest).mockResolvedValue(undefined);
+    renderChat("/chat");
+
+    submitFirstQuestion();
+
+    await waitFor(() => expect(screen.getByText("Erste Frage")).toBeInTheDocument());
+    expect(questionInput()).toHaveFocus();
+});
+
+it("keeps a pending attachment when the first send adopts the chat id", async () => {
+    let finishUpload!: (metadata: DocumentMetadata) => void;
+    vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(resolve => (finishUpload = resolve)));
+    let dispatchFromPage: Parameters<typeof makeApiRequest>[2] | undefined;
+    let finishTurn!: () => void;
+    vi.mocked(makeApiRequest).mockImplementation(async (_answers, _question, dispatch) => {
+        dispatchFromPage = dispatch;
+        await new Promise<void>(resolve => (finishTurn = resolve));
+    });
+    renderChat("/chat", true);
+
+    submitFirstQuestion();
+    await waitFor(() => expect(makeApiRequest).toHaveBeenCalled());
+
+    fireEvent.drop(questionInput(), { dataTransfer: { files: [new File(["text"], "Doku.txt", { type: "text/plain" })], types: ["Files"] } });
+    await waitFor(() => expect(uploadDocumentApi).toHaveBeenCalled());
+
+    act(() => dispatchFromPage!({ type: "SET_ACTIVE_CHAT", payload: "adopted-chat-id" }));
+    const metadata: DocumentMetadata = {
+        id: "doc-1",
+        filename: "Doku.txt",
+        mime_type: "text/plain",
+        original_size: 4,
+        text_length: 4,
+        preview: "text",
+        preview_kind: "initial_excerpt",
+        path: "/documents/doc-1.txt",
+        created_at: "2026-12-29",
+        guardrails: { sensitive_content: { findings: [], occurrences: [], confirmed_at: null } }
+    };
+    await act(async () => finishUpload(metadata));
+
+    await waitFor(() => expect(screen.queryByText("document_library.chip_processing")).not.toBeInTheDocument());
+    expect(screen.getByText("Doku.txt")).toBeInTheDocument();
+    await act(async () => finishTurn());
 });

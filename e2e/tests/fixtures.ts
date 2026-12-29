@@ -175,17 +175,22 @@ export class FakeLLM {
     const text = `(mock: ${token}) ${question}`;
     // The chat input component remounts while a settling page loads its
     // settings; a fill racing that remount is silently lost and Enter would
-    // submit an empty composer. Retry the fill+Enter only while the submit
-    // has not been accepted. Acceptance is the chat request carrying this
-    // turn's token: a lost fill or a lost Enter never issues it, so a retry
-    // stays safe, and once it is seen the run may only be awaited - never
-    // resubmitted, the mock would replay its last step as a second turn.
-    // The listener is registered across all attempts, so a submit accepted
-    // between two attempts is never mistaken for a lost one. The echo
-    // matches on the embedded token instead of the full text: markdown
-    // messages (images, links) are serialized across rendered elements, so
-    // no single element carries the whole string.
+    // submit an empty composer. Acceptance is the chat request carrying this
+    // turn's token: a lost fill or a lost Enter never issues it, and once it
+    // is seen the run may only be awaited - never resubmitted, the mock would
+    // replay its last step as a second turn. The listener is registered across
+    // all attempts, so a submit accepted between two attempts is never
+    // mistaken for a lost one. The echo matches on the embedded token instead
+    // of the full text: markdown messages (images, links) are serialized
+    // across rendered elements, so no single element carries the whole string.
     const echo = page.getByText(`(mock: ${token})`).first();
+    const waitForEcho = async (failure: string) => {
+      try {
+        await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
+      } catch (error) {
+        throw new Error(`${failure}: ${error instanceof Error ? error.message : error}`);
+      }
+    };
 
     let requestSeen = false;
     let seeRequest!: () => void;
@@ -208,25 +213,28 @@ export class FakeLLM {
           await expect(composer).toHaveValue(text, { timeout: 2_000 });
           await composer.press("Enter");
         } catch (error) {
-          // a lost fill or Enter means the message never went out; the chat
-          // request listener still decides whether the run took it
+          // the chat request listener still decides whether the run took the message
           lastError = error;
         }
-        // a real submit issues the chat request immediately; wait briefly so
-        // the retry loop cannot overtake an accepted submit
+        // the chat request follows the composer's pre-request awaits, so give a
+        // real submit time to surface before treating the attempt as lost
         const accepted = await Promise.race([
           requestSeenPromise.then(() => true),
           new Promise<boolean>(resolve => setTimeout(() => resolve(false), 3_000))
         ]);
         if (accepted || requestSeen) {
-          try {
-            await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
-            return;
-          } catch (error) {
-            // once the run accepted the submit, a late timeout must fail the
-            // test, never retry: the mock would replay its last step as a second turn
-            throw new Error(`chat turn accepted, but its content never appeared: ${error instanceof Error ? error.message : error}`);
-          }
+          await waitForEcho("chat turn accepted, but its content never appeared");
+          return;
+        }
+        // An accepting Enter clears the composer synchronously, so a composer
+        // still holding the text proves no turn started and refilling is safe.
+        const value = await composer.inputValue().catch(() => null);
+        if (value !== text) {
+          // Cleared or gone: either the submit was accepted and its request is
+          // still pending behind the pre-request awaits, or the fill was lost.
+          // Never refill here, a duplicate would replay the mock's last step.
+          await waitForEcho("chat composer was cleared, but no reply appeared");
+          return;
         }
       }
     } finally {

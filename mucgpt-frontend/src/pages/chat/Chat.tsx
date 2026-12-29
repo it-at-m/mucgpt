@@ -3,6 +3,7 @@ import { useRef, useState, useEffect, useContext, useCallback, useMemo, useReduc
 import { AskResponse, ChatResponse } from "../../api";
 import { Answer } from "../../components/Answer";
 import { QuestionInput } from "../../components/QuestionInput";
+import { requestComposerFocus } from "../../components/QuestionInput/composerFocus";
 import { LanguageContext } from "../../components/LanguageSelector/LanguageContextProvider";
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
@@ -101,6 +102,10 @@ const Chat = () => {
     const [toolStatuses, setToolStatuses] = useState<ToolStatus[]>([]);
     const [runActivity, setRunActivity] = useState<RunActivity>(initialRunActivity);
     const [chatDocuments, setChatDocuments] = useState<ChatDocument[]>([]);
+    // Identity of the conversation the composer works on. Adopting the
+    // placeholder chat id after the first send keeps this scope; a chat switch
+    // or new chat replaces it.
+    const [conversationScope, setConversationScope] = useState<string>(() => `new:${crypto.randomUUID()}`);
     const [isLoading, setIsLoading] = useState<boolean>(false);
     // True from the moment a request is sent until the answer has fully finished streaming.
     // Unlike `isLoading` (which only covers the wait for the first token), this stays true for the
@@ -227,6 +232,7 @@ const Chat = () => {
                     dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
                     dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
                     dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
+                    setConversationScope(id);
                     setChatDocuments(selection);
                     lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
 
@@ -256,6 +262,7 @@ const Chat = () => {
         // them to the previously opened conversation.
         configureImageApprovals(null, []);
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
+        setConversationScope(`new:${crypto.randomUUID()}`);
         dispatch({ type: "CLEAR_ANSWERS" });
         refreshGreeting();
     }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting]);
@@ -362,6 +369,9 @@ const Chat = () => {
             if (!ensureDocumentsSendable()) return false;
             // The first message fixes the chat to free chat, so the hint about switching no longer applies.
             if (!lastQuestionRef.current) dismissAssistantSwitcherHint();
+            // The first message swaps the empty-state composer for the transcript
+            // composer; carry the focus along unless the user takes over.
+            if (answers.length === 0) requestComposerFocus();
             lastQuestionRef.current = question;
             setError(undefined);
             setLoadingState(true);
@@ -919,7 +929,7 @@ const Chat = () => {
                 setDocuments={setChatDocuments}
                 usage={usageSummary}
                 onStartNewChat={startNewChatFromUsage}
-                usageConversationKey={`chat:${active_chat ?? "new"}`}
+                usageConversationKey={`chat:${conversationScope}`}
                 hideDisclaimer
                 llmOptions={availableLLMs}
                 selectedLLM={LLM.id}
@@ -927,7 +937,7 @@ const Chat = () => {
             />
         );
     }, [
-        active_chat,
+        conversationScope,
         callApi,
         systemPrompt,
         question,

@@ -2,6 +2,7 @@ import { useRef, useState, useEffect, useContext, useCallback, useReducer, useMe
 import { AskResponse, Assistant, ChatResponse } from "../../api";
 import { Answer } from "../../components/Answer";
 import { QuestionInput } from "../../components/QuestionInput";
+import { requestComposerFocus } from "../../components/QuestionInput/composerFocus";
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
@@ -141,6 +142,10 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const [isAssistantMissing, setIsAssistantMissing] = useState<boolean>(false);
     const [isAccessRevoked, setIsAccessRevoked] = useState<boolean>(false);
     const [chatDocuments, setChatDocuments] = useState<ChatDocument[]>([]);
+    // Identity of the conversation the composer works on. Adopting the
+    // placeholder chat id after the first send keeps this scope; a chat switch
+    // or new chat replaces it.
+    const [conversationScope, setConversationScope] = useState<string>(() => `new:${crypto.randomUUID()}`);
     const [isInfoDrawerOpen, setIsInfoDrawerOpen] = useState<boolean>(false);
     const [assistantInfoData, setAssistantInfoData] = useState<AssistantCardData | null>(null);
     const [isAssistantInfoLoading, setIsAssistantInfoLoading] = useState<boolean>(false);
@@ -347,6 +352,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         configureImageApprovals(null, []);
         // A new or reset chat must not inherit the previous chat's documents.
         setChatDocuments([]);
+        setConversationScope(`new:${crypto.randomUUID()}`);
         activeChatRef.current = undefined;
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
@@ -640,6 +646,9 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
             setLastQuestionValue(question);
             if (error) setError(undefined);
+            // The first message swaps the empty-state composer for the transcript
+            // composer; carry the focus along unless the user takes over.
+            if (answers.length === 0) requestComposerFocus();
             setIsLoadingValue(true);
             setIsStreaming(true);
 
@@ -743,6 +752,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             dispatch({ type: "SET_ANSWERS", payload: chat.messages });
             setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");
             dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
+            setConversationScope(id);
             setChatDocuments(selection);
 
             setTimeout(() => {
@@ -1205,7 +1215,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         setDocuments={setChatDocuments}
                         usage={usageSummary}
                         onStartNewChat={startNewChatFromUsage}
-                        usageConversationKey={`assistant:${assistant_id}:${active_chat ?? "new"}`}
+                        usageConversationKey={`assistant:${assistant_id}:${conversationScope}`}
                         hideDisclaimer
                         llmOptions={availableLLMs}
                         selectedLLM={LLM.id}
@@ -1240,7 +1250,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     setDocuments={setChatDocuments}
                     usage={usageSummary}
                     onStartNewChat={startNewChatFromUsage}
-                    usageConversationKey={`assistant:${assistant_id}:${active_chat ?? "new"}`}
+                    usageConversationKey={`assistant:${assistant_id}:${conversationScope}`}
                     hideDisclaimer
                     llmOptions={availableLLMs}
                     selectedLLM={LLM.id}
@@ -1275,7 +1285,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         draftCacheKey,
         chatDocuments,
         usageSummary,
-        active_chat,
+        conversationScope,
         startNewChatFromUsage,
         availableLLMs,
         isLLMLocked,

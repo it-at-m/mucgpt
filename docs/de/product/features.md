@@ -44,7 +44,7 @@ Teilen Sie Assistenten mit ausgewählten Teams oder einem breiteren Publikum. MU
 Assistenten können eingebaute und erweiterbare Werkzeuge nutzen. Beispiele:
 
 - Zusammenfassung, um lange Texte zu kondensieren.
-- Brainstorming, um Mindmaps zu erzeugen, die exportiert und verfeinert werden können.
+- Brainstorming, um Ideen als exportierbare und verfeinerbare Mindmaps zu strukturieren.
 - Leichte Sprache, um komplexe Texte in einfachere Sprache zu übersetzen.
 
 Diese Beispiele sind illustrativ — die Plattform ist darauf ausgelegt, mit weiteren Werkzeugen zu wachsen, wenn sich organisatorische Anforderungen weiterentwickeln.

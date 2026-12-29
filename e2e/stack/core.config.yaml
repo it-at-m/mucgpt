@@ -32,7 +32,7 @@ db:
   host: "checkpoint-postgres"
   port: 5432
   name: "checkpoints"
-  user: "admin"
+  user: "core_e2e"
   password: "admin"
 
 parser_backend: "xberg"

@@ -20,7 +20,7 @@ import redis.asyncio as redis_asyncio
 from langchain_core.tools import StructuredTool
 from tests import container_runtime
 
-from agent.tools.mcp import McpBearerAuthProvider, McpLoader
+from agent.tools.mcp import McpLoader
 from chat_migration import router as chat_migration_router
 from config.settings import (
     RedisConfig,
@@ -28,6 +28,7 @@ from config.settings import (
 )
 from core.auth_models import AuthenticationResult
 from core.cache import RedisCache
+from mcp_service.auth import McpBearerAuthProvider
 from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
 
 # Captured at import time, before the session-wide held_run_locks fixture

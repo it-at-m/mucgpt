@@ -15,8 +15,10 @@ import psycopg
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.tools import StructuredTool
+from mcp.types import Tool as MCPTool
 from psycopg.conninfo import make_conninfo
 from tests.fakes.scripted_chat_model import (
+    answer_from_tool,
     malformed_tool_call,
     message,
     raise_error,
@@ -35,7 +37,10 @@ from agent.tools.approval import approval_metadata
 from api.routers.chat_router import CONVERSATION_RUN_LOCK_PREFIX
 from core.persistance_helpers import PersistanceHelpers
 from init_app import init_agent as production_init_agent
-from mcp_service.config import MCPConfig, MCPSourceConfig
+from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
+from mcp_service.models import CachedMCPTool
+from mcp_service.policy_repository import MCPPolicyRepository
+from mcp_service.tools import get_tools as get_mcp_service_tools
 
 pytestmark = [
     pytest.mark.integration,
@@ -47,6 +52,7 @@ pytestmark = [
 
 _TERMINAL_EVENTS = {"RUN_FINISHED", "RUN_ERROR"}
 _TEST_TIMEOUT_SECONDS = 10
+_CHAT_MCP_SOURCE_ID = "chat-test-source"
 
 
 def _terminal_events(events: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -187,6 +193,66 @@ def _install_approval_tool(
         "agent.tools.tools.get_mcp_tools",
         AsyncMock(return_value=[tool]),
     )
+
+
+def _install_mcp_service_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    tool: StructuredTool,
+    *,
+    require_approval: bool = False,
+) -> AsyncMock:
+    """Exercise real MCP tool selection/wrapping while faking server discovery."""
+    source_id = _CHAT_MCP_SOURCE_ID
+    source = MCPSourceConfig(
+        url="https://mcp.example.org/mcp",
+        transport=MCPTransport.STREAMABLE_HTTP,
+        allowed_tools=[tool.name],
+        require_approval=require_approval,
+    )
+    raw_tools = {
+        source_id: [
+            CachedMCPTool(
+                tool=MCPTool(
+                    name=tool.name,
+                    description=tool.description,
+                    input_schema={
+                        "type": "object",
+                        "properties": {"value": {"type": "string"}},
+                        "required": ["value"],
+                    },
+                ),
+                server_info={"name": "Chat test MCP"},
+            )
+        ]
+    }
+    discovery = AsyncMock(return_value=raw_tools)
+    mcp_settings = MCPConfig(sources={source_id: source})
+    monkeypatch.setattr(
+        "mcp_service.tools.get_mcp_settings",
+        lambda: mcp_settings,
+    )
+    monkeypatch.setattr(
+        "agent.tools.approval_provenance.get_mcp_settings", lambda: mcp_settings
+    )
+    monkeypatch.setattr("mcp_service.tools.discover_raw_tools", discovery)
+    monkeypatch.setattr(
+        "mcp_service.tools.build_mcp_connection", lambda *_args: object()
+    )
+
+    async def wrap_tool(_raw_tool: MCPTool, _client: object) -> StructuredTool:
+        return tool
+
+    monkeypatch.setattr("mcp_service.tools.as_langchain_tool", wrap_tool)
+    monkeypatch.setattr("agent.tools.tools.get_mcp_tools", get_mcp_service_tools)
+    return discovery
+
+
+async def _save_admin_mcp_policy(source_id: str, allowed_tools: list[str]) -> None:
+    factory = PersistanceHelpers._get_session_factory()
+    async with factory.begin() as session:
+        await MCPPolicyRepository(session).set_policy(
+            source_id, allowed_tools, "test-admin"
+        )
 
 
 @pytest.mark.asyncio
@@ -553,6 +619,160 @@ async def test_postgres_approval_pause_survives_agent_recreation_and_resumes(
             "Perform the protected action",
             "The approval decision has been handled.",
         ]
+        await _assert_run_lock_released(held_run_locks, conversation_id)
+
+
+@pytest.mark.asyncio
+async def test_chat_invokes_allowed_tool_from_mcp_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        executed: list[str] = []
+
+        async def mcp_action(value: str) -> str:
+            executed.append(value)
+            return f"MCP action completed: {value}"
+
+        tool = StructuredTool.from_function(
+            coroutine=mcp_action,
+            name="mcp_chat_action",
+            description="Run the test MCP action.",
+        )
+        discovery = _install_mcp_service_tool(monkeypatch, tool)
+        harness.set_model_script(
+            [
+                tool_call(
+                    "mcp_chat_action",
+                    {"value": "allowed", "status_message": "Running MCP action"},
+                    id="mcp-allowed-call",
+                ),
+                answer_from_tool(tool_call_id="mcp-allowed-call"),
+            ]
+        )
+
+        events = await harness.chat_events(
+            _chat_body(
+                harness,
+                f"mcp-allowed-{uuid4()}",
+                "Run the configured MCP action",
+                enabled_tools=["mcp_chat_action"],
+            )
+        )
+
+        assert final_text(events) == "MCP action completed: allowed"
+        assert executed == ["allowed"]
+        assert _terminal_events(events)[0]["type"] == "RUN_FINISHED"
+        assert "mcp_chat_action" in {
+            schema["name"] for schema in harness.model.bound_tool_schemas[0]
+        }
+        discovery.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_chat_does_not_offer_cached_mcp_tool_denied_by_saved_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        executed: list[str] = []
+
+        async def mcp_action(value: str) -> str:
+            executed.append(value)
+            return value
+
+        tool = StructuredTool.from_function(
+            coroutine=mcp_action,
+            name="mcp_chat_action",
+            description="Run the test MCP action.",
+        )
+        # Discovery supplies pre-cached raw metadata; the real persisted policy
+        # lookup must still remove the tool before it reaches the model.
+        discovery = _install_mcp_service_tool(monkeypatch, tool)
+        await _save_admin_mcp_policy(_CHAT_MCP_SOURCE_ID, [])
+        harness.set_model_script([text("No permitted MCP tool is available.")])
+
+        events = await harness.chat_events(
+            _chat_body(
+                harness,
+                f"mcp-denied-{uuid4()}",
+                "Try the denied MCP action",
+                enabled_tools=["mcp_chat_action"],
+            )
+        )
+
+        assert final_text(events) == "No permitted MCP tool is available."
+        assert executed == []
+        assert all(
+            "mcp_chat_action" not in {schema["name"] for schema in bound_tools}
+            for bound_tools in harness.model.bound_tool_schemas
+        )
+        discovery.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_mcp_service_tool_pauses_and_resumes_through_chat(
+    monkeypatch: pytest.MonkeyPatch,
+    held_run_locks: set[str],
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        executed: list[str] = []
+
+        async def mcp_action(value: str) -> str:
+            executed.append(value)
+            return f"MCP action completed: {value}"
+
+        tool = StructuredTool.from_function(
+            coroutine=mcp_action,
+            name="mcp_chat_action",
+            description="Run the approval-bound test MCP action.",
+        )
+        discovery = _install_mcp_service_tool(monkeypatch, tool, require_approval=True)
+        conversation_id = f"mcp-approval-{uuid4()}"
+        harness.set_model_script(
+            [
+                tool_call(
+                    "mcp_chat_action",
+                    {"value": "approved", "status_message": "Running MCP action"},
+                    id="mcp-approval-call",
+                ),
+                answer_from_tool(tool_call_id="mcp-approval-call"),
+            ]
+        )
+
+        paused_events = await harness.chat_events(
+            _chat_body(
+                harness,
+                conversation_id,
+                "Run the protected MCP action",
+                enabled_tools=["mcp_chat_action"],
+            )
+        )
+        outcome = _terminal_events(paused_events)[0]["outcome"]
+        assert outcome["type"] == "interrupt"
+        assert outcome["interrupts"][0]["reason"] == "tool_approval"
+        assert (
+            outcome["interrupts"][0]["metadata"]["mucgpt"]["toolName"]
+            == "mcp_chat_action"
+        )
+        assert executed == []
+        assert await _checkpoint_exists(conversation_id)
+
+        resume_body = _chat_body(
+            harness, conversation_id, "", enabled_tools=["mcp_chat_action"]
+        )
+        resume_body["messages"] = []
+        resume_body["resume"] = [
+            {
+                "interruptId": outcome["interrupts"][0]["id"],
+                "status": "resolved",
+                "payload": {"decision": "approve"},
+            }
+        ]
+        resumed_events = await harness.chat_events(resume_body)
+
+        assert final_text(resumed_events) == "MCP action completed: approved"
+        assert _terminal_events(resumed_events)[0]["type"] == "RUN_FINISHED"
+        assert executed == ["approved"]
+        assert discovery.await_count == 2
         await _assert_run_lock_released(held_run_locks, conversation_id)
 
 

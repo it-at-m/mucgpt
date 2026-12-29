@@ -29,18 +29,8 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
-from config import classification as classification_config
 from guardrails.sensitive_content.models import SensitiveContentCategory
-from mcp_service import config as mcp_config
-
-# Keep historical settings-module imports working while their definitions live
-# in the shared classification module and MCP feature area.
-DEFAULT_DATA_CLASSIFICATION = classification_config.DEFAULT_DATA_CLASSIFICATION
-DataClassification = classification_config.DataClassification
-MCPConfig = mcp_config.MCPConfig
-MCPSourceConfig = mcp_config.MCPSourceConfig
-MCPToolOverride = mcp_config.MCPToolOverride
-MCPTransport = mcp_config.MCPTransport
+from mcp_service.config import MCPConfig
 
 MODEL_INFO_TIMEOUT_SECONDS = 8.0
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]

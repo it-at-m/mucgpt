@@ -221,6 +221,16 @@ async def test_authentication_error_with_connection_like_role_name_is_not_busy()
 
 
 @pytest.mark.asyncio
+async def test_authentication_error_with_wrapped_refusal_in_user_name_is_not_busy():
+    raw = PsycopgOperationalError(
+        "connection failed: FATAL: password authentication failed for user "
+        '"failed: FATAL: sorry, too many clients already"'
+    )
+    with pytest.raises(PsycopgOperationalError):
+        await database_busy_exception_handler(_request(), raw)
+
+
+@pytest.mark.asyncio
 async def test_raw_too_many_clients_message_is_reported_as_busy():
     """The server-wide limit's message differs from the role-limit one."""
     raw = Exception("connection failed: FATAL: sorry, too many clients already")

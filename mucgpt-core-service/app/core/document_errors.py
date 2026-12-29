@@ -17,14 +17,17 @@ _CONNECTION_REFUSAL_PHRASES = (
     "remaining connection slots are reserved for non-replication superuser connections",
 )
 
-# psycopg wraps the server's FATAL text in driver prose whose shape varies with
-# the failure (for example 'connection failed: connection to server at "host",
-# port 5432 failed: FATAL: ...'). Match the refusal at its FATAL boundary
-# instead of chasing wrapper forms; the boundary keeps driver messages that
-# merely embed a refusal phrase (for example inside a quoted user name) from
-# classifying as busy.
+# psycopg wraps the server's FATAL text in driver prose whose shape varies
+# with the failure (for example 'connection failed: connection to server at
+# "host", port 5432 failed: FATAL: ...'). Consume that wrapper from the
+# message start and match the refusal at its FATAL boundary: quoted server
+# prose inside an unrelated error (for example a refusal phrase within a
+# quoted user name) never matches, because the driver wrapper never embeds
+# user content.
 _CONNECTION_REFUSAL_PATTERN = re.compile(
-    r"(?:\A|failed:\s*)fatal:\s*("
+    r"(?:connection failed:\s*)?"
+    r"(?:(?:or\s+)?connection to server at \"[^\"]*\", port \d+ failed:\s*)*"
+    r"fatal:\s*("
     + "|".join(re.escape(phrase) for phrase in _CONNECTION_REFUSAL_PHRASES)
     + r")",
     re.IGNORECASE,
@@ -37,7 +40,7 @@ class DocumentOperationTimeoutError(RuntimeError):
 
 def _is_connection_refusal_message(message: str) -> bool:
     """True when the message quotes a PostgreSQL connection refusal."""
-    return _CONNECTION_REFUSAL_PATTERN.search(message) is not None
+    return _CONNECTION_REFUSAL_PATTERN.match(message) is not None
 
 
 def _chain_matches(

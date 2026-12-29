@@ -5,7 +5,7 @@
 # anonymous volumes), but compose still creates them.
 #
 # Usage: add as a third -f file to the documented E2E bring-up command
-# (requires Compose >= 2.24 for the !override tag).
+# (requires Compose >= 2.24.4 for the !override tag).
 volumes:
   postgres-data: !override
     driver: local

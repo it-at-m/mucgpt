@@ -77,14 +77,15 @@ services:
       - MUCGPT_CORE_DB__POOL_TIMEOUT=0.5
       - MUCGPT_CORE_DB__STATEMENT_TIMEOUT=30
       - MUCGPT_CORE_DB__POOL_MAX_IDLE=3600
-      # The conversation pool's short max_idle re-drains it to min_size after
-      # the deletion-saturation wave inflated it to its cap, so the
-      # connection-limit specs find headroom again on the next run; the drain
-      # never lands inside an armed window (the margin absorbs closures in
-      # the count-to-refusal race).
+      # The conversation pool's 1s max_idle makes psycopg_pool's shrink task
+      # (one connection per interval, vetoed while the pool is fully used)
+      # drain a pool inflated by the deletion-busy saturation wave back to
+      # min_size within a few quiet seconds, so the connection-limit specs
+      # find headroom again on the next run. The veto keeps the armed windows
+      # shrink-free; the margin absorbs any residual closure.
       - MUCGPT_CORE_DB__CONVERSATION_POOL__MIN_SIZE=4
       - MUCGPT_CORE_DB__CONVERSATION_POOL__MAX_SIZE=8
-      - MUCGPT_CORE_DB__CONVERSATION_POOL__MAX_IDLE=45
+      - MUCGPT_CORE_DB__CONVERSATION_POOL__MAX_IDLE=1
       - MUCGPT_CORE_DB__DOCUMENT_POOL__MIN_SIZE=4
       - MUCGPT_CORE_DB__DOCUMENT_POOL__MAX_SIZE=8
       - MUCGPT_CORE_DB__CHATS_ENGINE__POOL_SIZE=5

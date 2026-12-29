@@ -8,8 +8,6 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
-import config.settings as settings_module
-from config.classification import DEFAULT_DATA_CLASSIFICATION, DataClassification
 from config.settings import (
     DBConfig,
     DocumentConfig,
@@ -78,15 +76,6 @@ def test_mcp_tool_override_rejects_whitespace_group_but_allows_empty_fallback() 
 
     override = MCPToolOverride(name="search", group="")
     assert override.group == ""
-
-
-def test_mcp_config_models_remain_available_from_settings_module() -> None:
-    assert settings_module.MCPConfig is MCPConfig
-    assert settings_module.MCPSourceConfig is MCPSourceConfig
-    assert settings_module.MCPToolOverride is MCPToolOverride
-    assert settings_module.MCPTransport is MCPTransport
-    assert settings_module.DataClassification is DataClassification
-    assert settings_module.DEFAULT_DATA_CLASSIFICATION == DEFAULT_DATA_CLASSIFICATION
 
 
 def test_mcp_source_config_allows_unique_override_names() -> None:

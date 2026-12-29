@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from database.database_models import MCPToolPolicy
-from database.mcp_policy_repo import MCPPolicyRepository
+from mcp_service.policy_repository import MCPPolicyRepository
 
 
 @pytest.mark.unit

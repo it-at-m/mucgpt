@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
+import httpx2
 import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -20,12 +21,14 @@ from agent.tools.approval import (
     data_classification,
     requires_approval,
 )
-from agent.tools.mcp import CachedMCPTool, McpLoader
 from agent.tools.spec import LocalTool
 from api.api_models import CanvasState, ToolApprovalResumeEntry
-from config.settings import MCPConfig, MCPSourceConfig, MCPToolOverride
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import ResolvedPrompt
+from mcp_service.auth import McpBearerAuthProvider
+from mcp_service.config import MCPConfig, MCPSourceConfig, MCPToolOverride
+from mcp_service.models import CachedMCPTool
+from mcp_service.tools import resolve_approval_metadata, warn_about_unknown_overrides
 
 
 def make_source(**kwargs: Any) -> MCPSourceConfig:
@@ -34,14 +37,14 @@ def make_source(**kwargs: Any) -> MCPSourceConfig:
 
 class TestApprovalConfig:
     def test_defaults_need_no_approval_and_allow_only_public_data(self):
-        assert McpLoader._resolve_approval(make_source(), None) == approval_metadata(
+        assert resolve_approval_metadata(make_source(), None) == approval_metadata(
             False, "public"
         )
 
     def test_source_settings_apply_to_every_tool(self):
         source = make_source(require_approval=True, data_classification="internal")
 
-        assert McpLoader._resolve_approval(source, None) == approval_metadata(
+        assert resolve_approval_metadata(source, None) == approval_metadata(
             True, "internal"
         )
 
@@ -52,10 +55,10 @@ class TestApprovalConfig:
         )
         unset = MCPToolOverride(name="other", description="Only a description")
 
-        assert McpLoader._resolve_approval(source, stricter) == approval_metadata(
+        assert resolve_approval_metadata(source, stricter) == approval_metadata(
             False, "confidential"
         )
-        assert McpLoader._resolve_approval(source, unset) == approval_metadata(
+        assert resolve_approval_metadata(source, unset) == approval_metadata(
             True, "internal"
         )
 
@@ -75,7 +78,7 @@ class TestApprovalConfig:
         ]
 
         with caplog.at_level(logging.WARNING):
-            McpLoader._warn_about_unknown_overrides("search", source, raw_tools)
+            warn_about_unknown_overrides("search", source, raw_tools)
 
         assert "web_serch" in caplog.text
 
@@ -453,6 +456,40 @@ class TestPausedRun:
 
         assert searched == ["Kita"]
         assert await graph.get_pending_approvals(config) == []
+
+    @pytest.mark.asyncio
+    async def test_forwarded_token_refreshes_on_turn_and_approval_resume(
+        self,
+        graph,
+        config,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setattr(McpBearerAuthProvider, "_tokens", {})
+        user_info = config["configurable"]["user_info"]
+        auth = McpBearerAuthProvider(user_info.user_id, "construction-token")
+
+        config["configurable"]["user_info"] = user_info.model_copy(
+            update={"token": "new-turn-token"}
+        )
+        await self.run(
+            graph, config, {"messages": [("user", "Wie teuer ist die Kita?")]}
+        )
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(auth.auth_flow(request))
+        assert request.headers["Authorization"] == "Bearer new-turn-token"
+
+        config["configurable"]["user_info"] = user_info.model_copy(
+            update={"token": "resume-token"}
+        )
+        await self.run(
+            graph,
+            config,
+            {"messages": []},
+            resume_decisions=[{"type": "approve"}],
+        )
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(auth.auth_flow(request))
+        assert request.headers["Authorization"] == "Bearer resume-token"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("stored_prompt", [None, "role v1"])

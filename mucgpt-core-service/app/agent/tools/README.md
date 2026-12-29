@@ -1,11 +1,14 @@
 # Tool handling
 
 This folder builds the tools the agent can call and the metadata the frontend
-uses to let a user pick which tools are enabled. There are two kinds of tools:
+uses to let a user pick which tools are enabled. There are three kinds:
 
 - **Local tools** - defined in this repo (`simplify.py`, `canvas.py`).
   Adding one is a code change.
-- **MCP tools** - loaded at runtime from configured MCP servers (`mcp.py`).
+- **Skills** - defined in this repo (`skills.py`): picker entries that never
+  reach the model as callable tools; enabling one injects its prompt.
+- **MCP tools** - loaded at runtime from configured MCP servers by the
+  `mcp_service` feature package.
   Adding a server is a config change (`config.yaml` / `MUCGPT_CORE_MCP__...`),
   not a code change. Administrators can further restrict each configured source
   with a persisted tool allowlist. Internet search is provided through an MCP
@@ -26,9 +29,13 @@ be reported without constructing the tool - see "State schema" below).
 `LOCAL_TOOLS` is the list of all local tools (`[simplify.TOOL, *canvas.TOOLS]`).
 `ToolCollection` is a thin, per-request object:
 `ToolCollection(model).get_tools(user_info, enabled_tools=None)` builds every
-configured local tool plus whatever `McpLoader` returns for this user, and
-filters by `enabled_tools` if given. It's constructed fresh per request in
-`init_app.py::init_agent`.
+configured local tool plus whatever `mcp_service.tools.get_tools` returns for
+this user, and filters by `enabled_tools` if given. It's constructed fresh per
+request in `init_app.py::init_agent`.
+
+The local registry remains MCP-agnostic: `ToolCollection` composes local tools
+with the MCP feature area's executable tools. See `app/mcp_service/README.md`
+for MCP ownership, policy, cache, and rollout behavior.
 
 The factories receive the unbound model. When a tool runs, `model.py` uses
 `ToolRuntime.context` to select the current request's model and bind its user,
@@ -44,21 +51,34 @@ one generation, one quality check, and at most one refinement (two or three
 model calls).
 
 **`tool_metadata.py` - `list_tool_metadata`**
-Powers `GET /v1/tools`. For local tools this is pure data lookup -
-`LocalTool.display(lang)` returns the metadata dict for a language, falling
-back to `"english"` if that tool has no translation for the requested
-language yet. For MCP tools it calls
-`McpLoader.load_mcp_tools` (the exact same call `get_tools` makes) and reads
-each tool's own `name`/`description`/`.metadata`. Nothing here constructs a
-local tool instance or needs a model.
+Powers `GET /v1/tools`. For local tools and skills this is pure data lookup -
+`LocalTool.display(lang)`/`SkillTool.display(lang)` returns the metadata dict
+for a language, falling back to `"english"` if that entry has no translation
+for the requested language yet. For MCP tools it calls
+`mcp_service.tools.get_tools` (the same operation `ToolCollection.get_tools`
+uses) and reads each tool's own `name`/`description`/`.metadata`. Nothing here
+constructs a local tool instance or needs a model.
 
-**`mcp.py` - `McpLoader`**
-Connects to configured MCP servers per source, caches raw discovery results in
-Redis with distributed-lock handling, and applies both deployment and persisted
-administrative allowlists before wrapping tools. Administrative policy is read
-on every tool load, so a policy update applies to cached discovery without a
-rediscovery. Discovery caching and distributed locking avoid hammering MCP
-servers on every chat request; don't simplify this load-bearing behavior away.
+**`skills.py` - `SkillTool` and `SKILL_TOOLS`**
+Skills are picker entries for prompt-only capabilities: same localized
+metadata as tools, but no factory and no `BaseTool` - `ToolCollection` never
+builds them. When a skill id is in the request's `enabled_tools`,
+`ContextMiddleware` (`middleware.py::_inject_skill_prompts`) resolves its
+prompt from the prompt pool (`prompt_folder`/`prompt_name`, local fallback in
+`agent/prompt_pool/skills/`, Langfuse override via the `skills` folder in the
+prompt config) and inserts it as a system message right after the request
+system prompt on every model call.
+
+**MCP feature package - `app/mcp_service/`**
+Owns MCP configuration, authentication and connections, discovery/cache
+coordination, persisted policy, admin inventory, and construction of executable
+tools. Agent composition and metadata lookup use the package's documented
+operations; MCP behavior does not belong in the local tool registry.
+
+Discovery caches raw, secret-free tool schemas and uses distributed locks.
+Persisted policy is applied on every executable-tool load, including cache hits;
+policy read failures fail closed. See `app/mcp_service/README.md` for ownership,
+policy, cache, failure, and rollout invariants.
 
 **State schema (`select_agent_state_schema`, `state_models/registry.py`)**
 The agent picks a LangGraph state schema based on which `mcp_group` the
@@ -80,9 +100,9 @@ pick it up automatically.
 ## Tool groups
 
 Users only see and select tool groups, never single MCP tools. Every MCP tool
-gets an `mcp_group` from `McpLoader._resolve_group`: a matching per-tool
-`overrides` entry's `group`, else the source's `group`, else the source id.
-Local tools have no group and stay individual entries.
+gets an `mcp_group` from `mcp_service.tools.resolve_mcp_tool_group`: a matching
+per-tool `overrides` entry's `group`, else the source's `group`, else the source
+id. Local tools have no group and stay individual entries.
 
 Requests still carry single tool ids in `enabled_tools`. The tool filter in
 `middleware.py` (`_filter_request_tools`) enables the whole group as soon as one

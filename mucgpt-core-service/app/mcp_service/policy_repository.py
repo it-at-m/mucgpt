@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database_models import MCPToolPolicy
+from database.database_models import MCPToolPolicy
 
 
 class MCPPolicyRepository:

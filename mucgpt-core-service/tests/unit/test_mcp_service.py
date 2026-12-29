@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -13,19 +14,25 @@ from mcp.types import Tool as MCPTool
 from pydantic import ValidationError
 from redis.exceptions import LockError, LockNotOwnedError
 
-from agent.tools.mcp import (
-    CachedMCPTool,
-    McpBearerAuthProvider,
-    McpLoader,
-    McpToolsRefreshUnavailableError,
-    _decline_elicitation,
-)
-from config.settings import MCPConfig, MCPSourceConfig, MCPTransport
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
-from database.mcp_policy_repo import MCPPolicyRepository
-
-_load_admin_policy_names = McpLoader._load_admin_policy_names
+from mcp_service import tools as mcp_tools
+from mcp_service.auth import McpBearerAuthProvider, refresh_user_token
+from mcp_service.cache import (
+    ADMIN_CACHE_PREFIX,
+    ADMIN_LOCK_PREFIX,
+    ORDINARY_LOCK_PREFIX,
+)
+from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
+from mcp_service.connections import build_mcp_connection, decline_elicitation
+from mcp_service.discovery import (
+    McpToolsRefreshUnavailableError,
+    discover_raw_tools,
+    to_cached_tool,
+)
+from mcp_service.models import CachedMCPTool
+from mcp_service.policy_repository import MCPPolicyRepository
+from mcp_service.tools import load_admin_policy_names
 
 SECRET_HEADER_VALUE = "supersecretheadervalue123"
 SECRET_OVERRIDE_VALUE = "supersecretoverridevalue456"
@@ -75,6 +82,37 @@ def make_cached_tool(name: str = "search_docs") -> CachedMCPTool:
     return CachedMCPTool(
         tool=MCPTool(name=name, input_schema={"type": "object"}),
         server_info=None,
+    )
+
+
+async def _discover_raw_tools(
+    user_info: AuthenticationResult,
+    force_reload: bool | None = None,
+    isolated_auth: bool = False,
+) -> dict[str, list[CachedMCPTool]]:
+    """Call feature-owned discovery with the current test dependencies."""
+    return await discover_raw_tools(
+        user_info=user_info,
+        settings=mcp_tools.get_mcp_settings(),
+        connection_builder=mcp_tools.build_mcp_connection,
+        admin=isolated_auth,
+        force_reload=force_reload,
+    )
+
+
+async def _wrap_raw_tools(
+    raw_by_source: dict[str, list[CachedMCPTool]],
+    user_info: AuthenticationResult,
+    sources: dict[str, MCPSourceConfig],
+    admin_policies: dict[str, set[str]] | None = None,
+) -> list[Any]:
+    """Bind the feature operation's injectable connection factory for tests."""
+    return await mcp_tools.wrap_raw_tools(
+        raw_by_source,
+        user_info,
+        sources,
+        connection_builder=mcp_tools.build_mcp_connection,
+        admin_policies=admin_policies,
     )
 
 
@@ -169,12 +207,12 @@ def fake_tool_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
     async def wrap(raw_tool: MCPTool, _client: Any) -> StructuredTool:
         return make_tool(raw_tool.name)
 
-    monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+    monkeypatch.setattr("mcp_service.tools.as_langchain_tool", wrap)
 
 
 class TestBuildConnection:
     def test_sse_with_static_headers_and_forwarded_token(self) -> None:
-        client = McpLoader._build_connection(
+        client = build_mcp_connection(
             "src",
             make_source(
                 "http://mcp.example/sse",
@@ -187,27 +225,94 @@ class TestBuildConnection:
         assert client is not None
         assert client.transport.headers == {"X-Api-Key": SECRET_HEADER_VALUE}
         assert isinstance(client.transport.auth, McpBearerAuthProvider)
-        assert client._elicitation_callback is not None
 
     def test_isolated_forwarded_token_does_not_update_shared_token_store(self) -> None:
-        user = make_user(uid="same-user", token="admin-token")
-
-        client = McpLoader._build_connection(
+        ordinary_user = make_user(uid="same-user", token="ordinary-token")
+        ordinary_client = build_mcp_connection(
             "src",
             make_source("http://mcp.example/sse", forward_token=True),
-            user,
+            ordinary_user,
+        )
+        assert ordinary_client is not None
+        ordinary_auth = ordinary_client.transport.auth
+        assert isinstance(ordinary_auth, McpBearerAuthProvider)
+
+        admin_user = ordinary_user.model_copy(update={"token": "admin-token"})
+        client = build_mcp_connection(
+            "src",
+            make_source("http://mcp.example/sse", forward_token=True),
+            admin_user,
             isolated_auth=True,
         )
 
         assert client is not None
         auth = client.transport.auth
         assert isinstance(auth, McpBearerAuthProvider)
-        assert "same-user" not in McpBearerAuthProvider._tokens
-        McpBearerAuthProvider.set_token("same-user", "ordinary-token")
+        assert McpBearerAuthProvider._tokens["same-user"] == "ordinary-token"
         request = httpx2.Request("GET", "https://mcp.example/tools")
         next(auth.auth_flow(request))
         assert request.headers["Authorization"] == "Bearer admin-token"
         assert McpBearerAuthProvider._tokens["same-user"] == "ordinary-token"
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(ordinary_auth.auth_flow(request))
+        assert request.headers["Authorization"] == "Bearer ordinary-token"
+
+    @pytest.mark.parametrize(
+        ("token", "expected"),
+        [
+            ("plain-token", "Bearer plain-token"),
+            ("  bEaReR existing-token  ", "bEaReR existing-token"),
+            ("Basic encoded-credentials", "Basic encoded-credentials"),
+        ],
+    )
+    def test_forwarded_token_normalization(self, token: str, expected: str) -> None:
+        auth = McpBearerAuthProvider("user", token)
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+
+        next(auth.auth_flow(request))
+
+        assert request.headers["Authorization"] == expected
+
+    def test_auth_override_takes_precedence_over_forwarded_token(self) -> None:
+        client = build_mcp_connection(
+            "src",
+            make_source(
+                "http://mcp.example/sse",
+                forward_token=True,
+                forward_auth_override="Basic configured-credentials",
+                headers={"Authorization": "ignored", "X-Api-Key": "header-value"},
+            ),
+            make_user(),
+        )
+
+        assert client is not None
+        assert client.transport.headers == {"X-Api-Key": "header-value"}
+        auth = client.transport.auth
+        assert isinstance(auth, McpBearerAuthProvider)
+        request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(auth.auth_flow(request))
+
+        assert request.headers["Authorization"] == "Basic configured-credentials"
+
+    def test_refreshing_one_user_does_not_change_another_users_token(self) -> None:
+        first_auth = McpBearerAuthProvider("user-a", "first-token")
+        second_auth = McpBearerAuthProvider("user-b", "second-token")
+        refresh_user_token("user-a", "rotated-first-token")
+
+        first_request = httpx2.Request("GET", "https://mcp.example/tools")
+        second_request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(first_auth.auth_flow(first_request))
+        next(second_auth.auth_flow(second_request))
+
+        assert first_request.headers["Authorization"] == "Bearer rotated-first-token"
+        assert second_request.headers["Authorization"] == "Bearer second-token"
+
+    def test_missing_refreshed_token_fails_closed(self) -> None:
+        auth = McpBearerAuthProvider("missing", "initial-token")
+        McpBearerAuthProvider._tokens.pop("missing")
+
+        with pytest.raises(ValueError, match="Token is None but needed"):
+            next(auth.auth_flow(httpx2.Request("GET", "https://mcp.example/tools")))
 
     @pytest.mark.asyncio
     async def test_forwarded_auth_is_accepted_when_transport_opens(self) -> None:
@@ -223,7 +328,7 @@ class TestBuildConnection:
                 await send.aclose()
                 await receive.aclose()
 
-        client = McpLoader._build_connection(
+        client = build_mcp_connection(
             "src",
             make_source("http://mcp.example/sse", forward_token=True),
             make_user(),
@@ -238,12 +343,72 @@ class TestBuildConnection:
         assert isinstance(captured["auth"], httpx2.Auth)
 
     @pytest.mark.asyncio
-    async def test_elicitation_is_declined_until_chat_ui_supports_it(self) -> None:
-        result = await _decline_elicitation()
+    async def test_client_is_configured_to_decline_elicitation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured: dict[str, Any] = {}
+
+        def fake_client(_transport: Any, **kwargs: Any) -> object:
+            captured.update(kwargs)
+            return object()
+
+        monkeypatch.setattr("mcp_service.connections.Client", fake_client)
+        client = build_mcp_connection(
+            "src", make_source("http://mcp.example/sse"), make_user()
+        )
+
+        assert client is not None
+        handler = captured["elicitation_handler"]
+        assert handler is decline_elicitation
+        result = await handler()
         assert result.action == "decline"
 
+    @pytest.mark.parametrize(
+        ("transport", "constructor_name"),
+        [
+            (MCPTransport.SSE, "SSETransport"),
+            (MCPTransport.STREAMABLE_HTTP, "StreamableHttpTransport"),
+        ],
+    )
+    def test_transport_receives_configured_url(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        transport: MCPTransport,
+        constructor_name: str,
+    ) -> None:
+        source_url = "https://mcp.example/custom-endpoint"
+        transport_instance = object()
+        transport_constructor = MagicMock(return_value=transport_instance)
+        other_constructor = MagicMock()
+        client_constructor = MagicMock(return_value=object())
+        if constructor_name == "SSETransport":
+            monkeypatch.setattr(
+                "mcp_service.connections.SSETransport", transport_constructor
+            )
+            monkeypatch.setattr(
+                "mcp_service.connections.StreamableHttpTransport", other_constructor
+            )
+        else:
+            monkeypatch.setattr(
+                "mcp_service.connections.StreamableHttpTransport",
+                transport_constructor,
+            )
+            monkeypatch.setattr(
+                "mcp_service.connections.SSETransport", other_constructor
+            )
+        monkeypatch.setattr("mcp_service.connections.Client", client_constructor)
+
+        client = build_mcp_connection(
+            "src", make_source(source_url, transport=transport), make_user()
+        )
+
+        assert client is client_constructor.return_value
+        transport_constructor.assert_called_once_with(source_url, headers={})
+        other_constructor.assert_not_called()
+        assert client_constructor.call_args.args[0] is transport_instance
+
     def test_authorization_header_key_is_dropped(self) -> None:
-        client = McpLoader._build_connection(
+        client = build_mcp_connection(
             "src",
             make_source("http://mcp.example/sse", headers={"Authorization": "ignored"}),
             make_user(),
@@ -254,7 +419,7 @@ class TestBuildConnection:
         assert client.transport.auth is None
 
     def test_streamable_http_uses_fastmcp_transport(self) -> None:
-        client = McpLoader._build_connection(
+        client = build_mcp_connection(
             "src",
             make_source(
                 "http://mcp.example/mcp", transport=MCPTransport.STREAMABLE_HTTP
@@ -268,7 +433,7 @@ class TestBuildConnection:
     def test_unsupported_transport_returns_none(self) -> None:
         source = make_source("http://mcp.example/sse")
         object.__setattr__(source, "transport", "stdio")
-        assert McpLoader._build_connection("src", source, make_user()) is None
+        assert build_mcp_connection("src", source, make_user()) is None
 
 
 class TestApplyToolCustomizations:
@@ -282,7 +447,7 @@ class TestApplyToolCustomizations:
             metadata={"run_limit": 999},
         )
 
-        McpLoader._apply_tool_customizations(tool, "src", source)
+        mcp_tools.apply_tool_customizations(tool, "src", source)
 
         assert tool.metadata is not None
         assert "run_limit" not in tool.metadata
@@ -314,7 +479,7 @@ class TestApplyToolCustomizations:
             metadata={"run_limit": 999},
         )
 
-        McpLoader._apply_tool_customizations(tool, "src", source)
+        mcp_tools.apply_tool_customizations(tool, "src", source)
 
         assert tool.metadata is not None
         assert tool.metadata["run_limit"] == expected
@@ -351,7 +516,7 @@ class TestApplyToolCustomizations:
         tool = make_tool()
         tool.metadata = {"mcp": {"server_name": "upstream"}}
 
-        McpLoader._apply_tool_customizations(tool, "src", source)
+        mcp_tools.apply_tool_customizations(tool, "src", source)
 
         assert tool.description == "Custom enriched description"
         assert tool.metadata["mcp"] == {"server_name": "upstream"}
@@ -384,15 +549,17 @@ class TestWrapRawTools:
         raw = {"src": [make_cached_tool("search_docs"), make_cached_tool("read_doc")]}
         wrapped_names: list[str] = []
 
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
 
         async def wrap(raw_tool: MCPTool, _client: FakeClient) -> StructuredTool:
             wrapped_names.append(raw_tool.name)
             return make_tool(raw_tool.name)
 
-        monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+        monkeypatch.setattr("mcp_service.tools.as_langchain_tool", wrap)
 
-        tools = await McpLoader._wrap_raw_tools(raw, make_user(), {"src": source})
+        tools = await _wrap_raw_tools(raw, make_user(), {"src": source})
 
         assert [tool.name for tool in tools] == expected
         assert wrapped_names == expected
@@ -408,9 +575,11 @@ class TestWrapRawTools:
             "denied-source": make_source("http://denied/sse", allowed_tools=[]),
         }
         raw = {source_id: [make_cached_tool("shared")] for source_id in sources}
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
 
-        tools = await McpLoader._wrap_raw_tools(raw, make_user(), sources)
+        tools = await _wrap_raw_tools(raw, make_user(), sources)
 
         assert len(tools) == 1
         assert tools[0].name == "shared"
@@ -431,9 +600,11 @@ class TestWrapRawTools:
             source_id: [make_cached_tool("permitted"), make_cached_tool("other")]
             for source_id in sources
         }
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
 
-        tools = await McpLoader._wrap_raw_tools(
+        tools = await _wrap_raw_tools(
             raw,
             make_user(),
             sources,
@@ -451,7 +622,7 @@ class TestWrapRawTools:
             "version": "2.0",
         }
 
-        cached_tool = McpLoader._to_cached_tool(make_tool(), server_info)
+        cached_tool = to_cached_tool(make_tool(), server_info)
 
         assert cached_tool.tool.name == "search_docs"
         assert cached_tool.tool.description == "Search documents"
@@ -479,13 +650,15 @@ class TestWrapRawTools:
             ]
         }
         client = FakeClient()
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: client)
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: client
+        )
 
         async def wrap(raw_tool: MCPTool, _client: FakeClient) -> StructuredTool:
             return make_tool(raw_tool.name)
 
-        monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
-        tools = await McpLoader._wrap_raw_tools(raw, make_user(), {"src": source})
+        monkeypatch.setattr("mcp_service.tools.as_langchain_tool", wrap)
+        tools = await _wrap_raw_tools(raw, make_user(), {"src": source})
 
         assert len(tools) == 1
         assert tools[0].metadata is not None
@@ -499,7 +672,7 @@ class TestWrapRawTools:
     @pytest.mark.asyncio
     async def test_skips_source_no_longer_configured(self) -> None:
         raw = {"stale_source": [make_cached_tool("a")]}
-        assert await McpLoader._wrap_raw_tools(raw, make_user(), {}) == []
+        assert await _wrap_raw_tools(raw, make_user(), {}) == []
 
     @pytest.mark.asyncio
     async def test_continues_wrapping_when_one_source_cannot_open(
@@ -519,9 +692,9 @@ class TestWrapRawTools:
                 raise RuntimeError("connection failed")
             return FakeClient()
 
-        monkeypatch.setattr(McpLoader, "_build_connection", build)
+        monkeypatch.setattr("mcp_service.tools.build_mcp_connection", build)
 
-        tools = await McpLoader._wrap_raw_tools(raw, make_user(), sources)
+        tools = await _wrap_raw_tools(raw, make_user(), sources)
 
         assert [tool.name for tool in tools] == ["good_tool"]
 
@@ -531,26 +704,83 @@ class TestWrapRawTools:
     ) -> None:
         source = make_source("http://mcp.example/sse")
         raw = {"src": [make_cached_tool("invalid"), make_cached_tool("available")]}
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
 
         async def wrap(raw_tool: MCPTool, _client: FakeClient) -> StructuredTool:
             if raw_tool.name == "invalid":
                 raise ValueError("invalid cached metadata")
             return make_tool(raw_tool.name)
 
-        monkeypatch.setattr("agent.tools.mcp.as_langchain_tool", wrap)
+        monkeypatch.setattr("mcp_service.tools.as_langchain_tool", wrap)
 
-        tools = await McpLoader._wrap_raw_tools(raw, make_user(), {"src": source})
+        tools = await _wrap_raw_tools(raw, make_user(), {"src": source})
 
         assert [tool.name for tool in tools] == ["available"]
 
 
-class TestLoadMcpTools:
+class TestMCPService:
     @pytest.fixture(autouse=True)
     def mock_persisted_policies(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            McpLoader, "_load_admin_policy_names", AsyncMock(return_value={})
+            "mcp_service.tools.load_admin_policy_names", AsyncMock(return_value={})
         )
+
+    @pytest.mark.asyncio
+    async def test_versioned_payload_namespaces_keep_rollout_lock_names(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}),
+        )
+        lock_names: list[str] = []
+
+        class RecordingRedis:
+            def lock(
+                self,
+                name: str,
+                timeout: int,
+                blocking_timeout: int,
+                **_kwargs: Any,
+            ) -> FakeLock:
+                lock_names.append(name)
+                return FakeLock()
+
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_object", AsyncMock(return_value=None)
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=RecordingRedis()),
+        )
+        set_object = AsyncMock()
+        monkeypatch.setattr("mcp_service.discovery.RedisCache.set_object", set_object)
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection",
+            lambda *_args, **_kwargs: FakeClient(),
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.MCPAdapter", lambda _client: fake_adapter([])
+        )
+        user = make_user(uid="rolling-deploy-user")
+
+        await mcp_tools.get_tools(user, force_reload=True)
+        await _discover_raw_tools(user, force_reload=True, isolated_auth=True)
+
+        assert [call.kwargs["key"] for call in set_object.await_args_list] == [
+            f"mcp_tools_raw_v4:{user.user_id}",
+            f"mcp_admin_tools_raw_v2:{user.user_id}",
+        ]
+        assert lock_names == [
+            f"{ORDINARY_LOCK_PREFIX}:{user.user_id}:lock",
+            f"{ADMIN_LOCK_PREFIX}:{user.user_id}:lock",
+        ]
+        assert ORDINARY_LOCK_PREFIX == "mcp_tools_raw_v3"
+        assert ADMIN_LOCK_PREFIX == "mcp_admin_tools_raw_v1"
+        assert CachedMCPTool.__module__ == "mcp_service.models"
 
     @pytest.mark.asyncio
     async def test_admin_discovery_does_not_block_ordinary_cache_miss(
@@ -558,9 +788,8 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://mcp.example/sse")
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
         user = make_user(uid="concurrent-cache-user")
         admin_started = asyncio.Event()
@@ -603,25 +832,24 @@ class TestLoadMcpTools:
             return FakeClient("admin" if isolated_auth else "ordinary")
 
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_object", AsyncMock(return_value=None)
+            "mcp_service.discovery.RedisCache.get_object", AsyncMock(return_value=None)
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis",
+            "mcp_service.discovery.RedisCache.get_redis",
             AsyncMock(return_value=ConcurrentRedis()),
         )
-        monkeypatch.setattr("agent.tools.mcp.RedisCache.set_object", AsyncMock())
-        monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
+        monkeypatch.setattr("mcp_service.discovery.RedisCache.set_object", AsyncMock())
+        monkeypatch.setattr("mcp_service.tools.build_mcp_connection", build_connection)
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda client: DiscoveryAdapter(client.discovery_type),
         )
 
-        admin_task = asyncio.create_task(McpLoader.load_admin_raw_tools(user))
+        admin_task = asyncio.create_task(_discover_raw_tools(user, isolated_auth=True))
         await asyncio.wait_for(admin_started.wait(), timeout=1)
         ordinary_task = asyncio.create_task(
-            McpLoader._load_raw_tools(
+            _discover_raw_tools(
                 user_info=user,
-                cache_prefix=McpLoader._CACHE_PREFIX,
             )
         )
 
@@ -637,40 +865,120 @@ class TestLoadMcpTools:
         assert [tool.tool.name for tool in ordinary_tools["src"]] == ["search"]
 
     @pytest.mark.asyncio
+    async def test_ordinary_lock_contention_uses_cache_warmed_by_other_worker(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}),
+        )
+        warmed_cache = {"src": [make_cached_tool("warm")]}
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_object",
+            AsyncMock(side_effect=[None, warmed_cache]),
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis(raise_on_enter=LockError("busy"))),
+        )
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
+        adapter = MagicMock(side_effect=AssertionError("warm cache should be used"))
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter)
+
+        tools = await mcp_tools.get_tools(make_user())
+
+        assert [tool.name for tool in tools] == ["warm"]
+        adapter.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_ordinary_lock_contention_falls_back_to_uncached_discovery(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}),
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_object", AsyncMock(return_value=None)
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis(raise_on_enter=LockError("busy"))),
+        )
+        set_object = AsyncMock()
+        monkeypatch.setattr("mcp_service.discovery.RedisCache.set_object", set_object)
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
+        sleep = AsyncMock()
+        monkeypatch.setattr("mcp_service.discovery.asyncio.sleep", sleep)
+        monkeypatch.setattr(
+            "mcp_service.discovery.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("uncached")]),
+        )
+
+        tools = await mcp_tools.get_tools(make_user())
+
+        assert [tool.name for tool in tools] == ["uncached"]
+        assert sleep.await_count == 15
+        set_object.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_admin_discovery_uses_separate_cache_and_isolated_auth(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         source = make_source("http://mcp.example/sse", forward_token=True)
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
-        user = make_user(uid="admin-cache-user")
+        ordinary_user = make_user(uid="admin-cache-user", token="ordinary-token")
+        admin_user = ordinary_user.model_copy(update={"token": "admin-token"})
+        ordinary_client = build_mcp_connection("src", source, ordinary_user)
+        assert ordinary_client is not None
+        ordinary_auth = ordinary_client.transport.auth
+        assert isinstance(ordinary_auth, McpBearerAuthProvider)
         redis_get = AsyncMock(return_value=None)
-        monkeypatch.setattr("agent.tools.mcp.RedisCache.get_object", redis_get)
+        monkeypatch.setattr("mcp_service.discovery.RedisCache.get_object", redis_get)
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
         )
+        discovered_auth: list[McpBearerAuthProvider] = []
+
+        @asynccontextmanager
+        async def adapter_for_admin(client: Any) -> AsyncGenerator[FakeAdapter]:
+            auth = client.transport.auth
+            assert isinstance(auth, McpBearerAuthProvider)
+            discovered_auth.append(auth)
+            yield FakeAdapter(FakeClient(), [make_tool("search")])
+
         monkeypatch.setattr(
-            McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
+            "mcp_service.discovery.MCPAdapter",
+            lambda client: adapter_for_admin(client),
         )
-        monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
-            lambda _client: fake_adapter([make_tool("search")]),
-        )
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            discovered = await McpLoader.load_admin_raw_tools(user)
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            discovered = await _discover_raw_tools(admin_user, isolated_auth=True)
 
         assert [tool.tool.name for tool in discovered["src"]] == ["search"]
         assert redis_get.await_args is not None
         assert redis_get.await_args.args[0] == (
-            f"{McpLoader._ADMIN_CACHE_PREFIX}:{user.user_id}"
+            f"{ADMIN_CACHE_PREFIX}:{admin_user.user_id}"
         )
-        assert set_object.call_args.kwargs["key"].startswith(
-            McpLoader._ADMIN_CACHE_PREFIX
-        )
-        assert McpBearerAuthProvider._tokens.get(user.user_id) is None
+        assert set_object.call_args.kwargs["key"].startswith(ADMIN_CACHE_PREFIX)
+        assert len(discovered_auth) == 1
+        admin_request = httpx2.Request("GET", "https://mcp.example/tools")
+        ordinary_request = httpx2.Request("GET", "https://mcp.example/tools")
+        next(discovered_auth[0].auth_flow(admin_request))
+        next(ordinary_auth.auth_flow(ordinary_request))
+        assert admin_request.headers["Authorization"] == "Bearer admin-token"
+        assert ordinary_request.headers["Authorization"] == "Bearer ordinary-token"
 
     @pytest.mark.asyncio
     async def test_forced_admin_discovery_replaces_only_the_admin_cache(
@@ -678,36 +986,41 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://mcp.example/sse")
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
         user = make_user(uid="admin-cache-user")
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_object",
+            "mcp_service.discovery.RedisCache.get_object",
             AsyncMock(return_value={"src": [make_cached_tool("stale")]}),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
         )
         monkeypatch.setattr(
-            McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
+            "mcp_service.tools.build_mcp_connection",
+            lambda *_args, **_kwargs: FakeClient(),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("fresh")]),
         )
 
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            cached = await McpLoader.load_admin_raw_tools(user)
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            cached = await _discover_raw_tools(user, isolated_auth=True)
             set_object.assert_not_awaited()
-            forced = await McpLoader.load_admin_raw_tools(user, force_reload=True)
+            forced = await _discover_raw_tools(
+                user, force_reload=True, isolated_auth=True
+            )
 
         assert [tool.tool.name for tool in cached["src"]] == ["stale"]
         assert [tool.tool.name for tool in forced["src"]] == ["fresh"]
         set_object.assert_awaited_once()
         assert set_object.call_args.kwargs["key"] == (
-            f"{McpLoader._ADMIN_CACHE_PREFIX}:{user.user_id}"
+            f"{ADMIN_CACHE_PREFIX}:{user.user_id}"
         )
 
     @pytest.mark.asyncio
@@ -720,7 +1033,8 @@ class TestLoadMcpTools:
             "second": make_source("http://second.example/sse"),
         }
         monkeypatch.setattr(
-            McpLoader, "_mcp_settings", MCPConfig(sources=sources, cache_ttl=100)
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources=sources, cache_ttl=100),
         )
         user = make_user(uid="admin-cache-user")
         warm_cache = {
@@ -730,9 +1044,10 @@ class TestLoadMcpTools:
         cache_reader = AsyncMock(return_value=warm_cache)
         if cache_read_fails:
             cache_reader.side_effect = RuntimeError("cache unavailable")
-        monkeypatch.setattr("agent.tools.mcp.RedisCache.get_object", cache_reader)
+        monkeypatch.setattr("mcp_service.discovery.RedisCache.get_object", cache_reader)
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
         )
 
         def build_connection(
@@ -740,14 +1055,18 @@ class TestLoadMcpTools:
         ) -> FakeClient | None:
             return None if source_id == "second" else FakeClient()
 
-        monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
+        monkeypatch.setattr("mcp_service.tools.build_mcp_connection", build_connection)
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("fresh-first")]),
         )
 
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            refreshed = await McpLoader.load_admin_raw_tools(user, force_reload=True)
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            refreshed = await _discover_raw_tools(
+                user, force_reload=True, isolated_auth=True
+            )
 
         assert [tool.tool.name for tool in refreshed["first"]] == ["fresh-first"]
         assert "second" not in refreshed
@@ -759,25 +1078,29 @@ class TestLoadMcpTools:
     ) -> None:
         redis = FakeRedis(raise_on_exit=LockNotOwnedError("expired"))
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": make_source("http://mcp.example/sse")}),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": make_source("http://mcp.example/sse")}),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis",
+            "mcp_service.discovery.RedisCache.get_redis",
             AsyncMock(return_value=redis),
         )
         monkeypatch.setattr(
-            McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
+            "mcp_service.tools.build_mcp_connection",
+            lambda *_args, **_kwargs: FakeClient(),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("fresh")]),
         )
 
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            refreshed = await McpLoader.load_admin_raw_tools(
-                make_user(uid="admin-cache-user"), force_reload=True
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            refreshed = await _discover_raw_tools(
+                make_user(uid="admin-cache-user"),
+                force_reload=True,
+                isolated_auth=True,
             )
 
         assert [tool.tool.name for tool in refreshed["src"]] == ["fresh"]
@@ -790,23 +1113,24 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://mcp.example/sse")
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis",
+            "mcp_service.discovery.RedisCache.get_redis",
             AsyncMock(return_value=FakeRedis(LockError("lock timeout"))),
         )
         sleep = AsyncMock()
-        monkeypatch.setattr("agent.tools.mcp.asyncio.sleep", sleep)
+        monkeypatch.setattr("mcp_service.discovery.asyncio.sleep", sleep)
         adapter_factory = MagicMock(return_value=fake_adapter([make_tool("fresh")]))
-        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter_factory)
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter_factory)
         user = make_user(uid="admin-cache-user")
 
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
             with pytest.raises(McpToolsRefreshUnavailableError):
-                await McpLoader.load_admin_raw_tools(user, force_reload=True)
+                await _discover_raw_tools(user, force_reload=True, isolated_auth=True)
 
         adapter_factory.assert_not_called()
         set_object.assert_not_awaited()
@@ -818,21 +1142,25 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://mcp.example/sse", allowed_tools=["allowed"])
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("allowed"), make_tool("new-tool")]),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
         )
 
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            tools = await McpLoader.load_mcp_tools(make_user(), force_reload=True)
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            tools = await mcp_tools.get_tools(make_user(), force_reload=True)
 
         cached = set_object.call_args.kwargs["obj"]
         assert [tool.name for tool in tools] == ["allowed"]
@@ -844,21 +1172,23 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://mcp.example/sse", allowed_tools=["newly-allowed"])
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
         cached = {
             "src": [make_cached_tool("newly-allowed"), make_cached_tool("denied")]
         }
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_object", AsyncMock(return_value=cached)
+            "mcp_service.discovery.RedisCache.get_object",
+            AsyncMock(return_value=cached),
         )
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
         adapter = MagicMock(side_effect=AssertionError("cache hit rediscovered tools"))
-        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter)
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter)
 
-        tools = await McpLoader.load_mcp_tools(make_user())
+        tools = await mcp_tools.get_tools(make_user())
 
         assert [tool.name for tool in tools] == ["newly-allowed"]
         adapter.assert_not_called()
@@ -869,29 +1199,56 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://mcp.example/sse")
         monkeypatch.setattr(
-            McpLoader, "_mcp_settings", MCPConfig(sources={"src": source})
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_object",
+            "mcp_service.discovery.RedisCache.get_object",
             AsyncMock(
                 return_value={
                     "src": [make_cached_tool("search"), make_cached_tool("read")]
                 }
             ),
         )
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        monkeypatch.setattr(
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+        )
         adapter = MagicMock(side_effect=AssertionError("cache hit rediscovered tools"))
-        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter)
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter)
         saved_policy = AsyncMock(side_effect=[{"src": {"search"}}, {"src": set()}])
-        monkeypatch.setattr(McpLoader, "_load_admin_policy_names", saved_policy)
+        monkeypatch.setattr("mcp_service.tools.load_admin_policy_names", saved_policy)
 
-        first = await McpLoader.load_mcp_tools(make_user())
-        second = await McpLoader.load_mcp_tools(make_user())
+        first = await mcp_tools.get_tools(make_user())
+        second = await mcp_tools.get_tools(make_user())
 
         assert [tool.name for tool in first] == ["search"]
         assert second == []
         assert saved_policy.await_count == 2
         adapter.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_policy_lookup_failure_prevents_cached_tools_from_being_wrapped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}),
+        )
+        cached_tools = {"src": [make_cached_tool("search")]}
+        discovery = AsyncMock(return_value=cached_tools)
+        monkeypatch.setattr("mcp_service.tools.discover_raw_tools", discovery)
+        policy_loader = AsyncMock(side_effect=RuntimeError("database unavailable"))
+        monkeypatch.setattr("mcp_service.tools.load_admin_policy_names", policy_loader)
+        wrap_tools = AsyncMock(return_value=[])
+        monkeypatch.setattr("mcp_service.tools.wrap_raw_tools", wrap_tools)
+
+        with pytest.raises(RuntimeError, match="database unavailable"):
+            await mcp_tools.get_tools(make_user())
+
+        discovery.assert_awaited_once()
+        policy_loader.assert_awaited_once_with({"src": source})
+        wrap_tools.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_policy_database_failure_propagates_instead_of_failing_open(
@@ -916,7 +1273,7 @@ class TestLoadMcpTools:
         )
 
         with pytest.raises(RuntimeError, match="database unavailable"):
-            await _load_admin_policy_names(
+            await load_admin_policy_names(
                 {"src": make_source("http://mcp.example/sse")}
             )
 
@@ -941,7 +1298,7 @@ class TestLoadMcpTools:
         )
         monkeypatch.setattr(MCPPolicyRepository, "get_policies", get_policies)
 
-        policies = await _load_admin_policy_names(
+        policies = await load_admin_policy_names(
             {"src": make_source("http://mcp.example/sse")}
         )
 
@@ -959,19 +1316,24 @@ class TestLoadMcpTools:
             headers={"X-Api-Key": SECRET_HEADER_VALUE},
         )
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
-        )
-        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
-        monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter", lambda _client: fake_adapter([make_tool("a")])
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+            "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
         )
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            await McpLoader.load_mcp_tools(
+        monkeypatch.setattr(
+            "mcp_service.discovery.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("a")]),
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
+        )
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            await mcp_tools.get_tools(
                 make_user(token=FORWARDED_TOKEN_VALUE), force_reload=True
             )
 
@@ -982,15 +1344,90 @@ class TestLoadMcpTools:
         assert FORWARDED_TOKEN_VALUE.encode() not in dumped
 
     @pytest.mark.asyncio
+    async def test_discovery_failure_logs_do_not_expose_mcp_secrets(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        url_secret = "supersecreturlquery987"
+        source_url = f"https://mcp.example/sse?api_key={url_secret}"
+        source = make_source(
+            source_url,
+            forward_token=True,
+            forward_auth_override=SECRET_OVERRIDE_VALUE,
+            headers={"X-Api-Key": SECRET_HEADER_VALUE},
+        )
+        monkeypatch.setattr(
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
+        )
+        monkeypatch.setattr("mcp_service.discovery.RedisCache.set_object", AsyncMock())
+        sensitive_error = (
+            f"Request failed for {source_url}: {SECRET_HEADER_VALUE}, "
+            f"{SECRET_OVERRIDE_VALUE}, {FORWARDED_TOKEN_VALUE}"
+        )
+
+        @asynccontextmanager
+        async def failing_adapter(_client: Any) -> AsyncGenerator[Any]:
+            class Adapter:
+                async def __aenter__(self) -> "Adapter":
+                    return self
+
+                async def __aexit__(self, *_args: Any) -> None:
+                    return None
+
+                async def list_tools(self) -> list[StructuredTool]:
+                    raise RuntimeError(sensitive_error)
+
+            yield Adapter()
+
+        monkeypatch.setattr(
+            "mcp_service.discovery.MCPAdapter", lambda _client: failing_adapter(_client)
+        )
+
+        user = make_user(token=FORWARDED_TOKEN_VALUE)
+        with caplog.at_level(logging.DEBUG):
+            await mcp_tools.get_tools(user, force_reload=True)
+
+            def fail_connection(*_args: Any, **_kwargs: Any) -> None:
+                raise RuntimeError(sensitive_error)
+
+            monkeypatch.setattr(
+                "mcp_service.tools.build_mcp_connection", fail_connection
+            )
+            await _wrap_raw_tools({"src": [make_cached_tool()]}, user, {"src": source})
+
+            async def fail_tool_wrap(*_args: Any, **_kwargs: Any) -> None:
+                raise RuntimeError(sensitive_error)
+
+            monkeypatch.setattr(
+                "mcp_service.tools.build_mcp_connection", lambda *_args: FakeClient()
+            )
+            monkeypatch.setattr("mcp_service.tools.as_langchain_tool", fail_tool_wrap)
+            await _wrap_raw_tools({"src": [make_cached_tool()]}, user, {"src": source})
+
+        for secret in (
+            source_url,
+            url_secret,
+            SECRET_HEADER_VALUE,
+            SECRET_OVERRIDE_VALUE,
+            FORWARDED_TOKEN_VALUE,
+        ):
+            assert secret not in caplog.text
+
+    @pytest.mark.asyncio
     async def test_partial_failure_uses_short_ttl(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         good = make_source("http://good/sse")
         bad = make_source("http://bad/sse")
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"good": good, "bad": bad}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"good": good, "bad": bad}, cache_ttl=100),
         )
 
         def build(source_id: str, *_args: Any) -> FakeClient:
@@ -998,15 +1435,19 @@ class TestLoadMcpTools:
                 raise RuntimeError("failed")
             return FakeClient()
 
-        monkeypatch.setattr(McpLoader, "_build_connection", build)
+        monkeypatch.setattr("mcp_service.tools.build_mcp_connection", build)
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter", lambda _client: fake_adapter([make_tool("a")])
+            "mcp_service.discovery.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("a")]),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
         )
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            tools = await McpLoader.load_mcp_tools(make_user(), force_reload=True)
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            tools = await mcp_tools.get_tools(make_user(), force_reload=True)
 
         assert len(tools) == 1
         assert set_object.call_args.kwargs["ttl"] == 60
@@ -1018,20 +1459,21 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://bad/sse")
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"bad": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"bad": source}, cache_ttl=100),
         )
         monkeypatch.setattr(
-            McpLoader,
-            "_build_connection",
+            "mcp_service.tools.build_mcp_connection",
             lambda *_args: (_ for _ in ()).throw(RuntimeError("failed")),
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
+            "mcp_service.discovery.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis()),
         )
-        with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
-            assert await McpLoader.load_mcp_tools(make_user(), force_reload=True) == []
+        with patch(
+            "mcp_service.discovery.RedisCache.set_object", AsyncMock()
+        ) as set_object:
+            assert await mcp_tools.get_tools(make_user(), force_reload=True) == []
         set_object.assert_not_called()
 
     @pytest.mark.asyncio
@@ -1040,19 +1482,21 @@ class TestLoadMcpTools:
     ) -> None:
         source = make_source("http://mcp.example/sse", forward_token=True)
         monkeypatch.setattr(
-            McpLoader,
-            "_mcp_settings",
-            MCPConfig(sources={"src": source}, cache_ttl=100),
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}, cache_ttl=100),
         )
         cached = {"src": [make_cached_tool("a")]}
-        build = patch.object(McpLoader, "_build_connection", return_value=FakeClient())
+        build = patch(
+            "mcp_service.tools.build_mcp_connection", return_value=FakeClient()
+        )
         with (
             build as build_connection,
             patch(
-                "agent.tools.mcp.RedisCache.get_object", AsyncMock(return_value=cached)
+                "mcp_service.discovery.RedisCache.get_object",
+                AsyncMock(return_value=cached),
             ),
         ):
-            tools = await McpLoader.load_mcp_tools(make_user())
+            tools = await mcp_tools.get_tools(make_user())
 
         assert len(tools) == 1
         build_connection.assert_called_once()

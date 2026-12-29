@@ -6,10 +6,10 @@ from langchain_core.tools.base import BaseTool
 from agent.state_models.default_state import DefaultAgentState
 from agent.state_models.registry import registry as AGENT_STATE_SCHEMA_REGISTRY
 from agent.tools import canvas, simplify
-from agent.tools.mcp import McpLoader
 from agent.tools.spec import LocalTool
 from core.auth import AuthenticationResult
 from core.logtools import getLogger
+from mcp_service.tools import get_tools as get_mcp_tools
 
 logger = getLogger(name="mucgpt-core-tools-schema")
 
@@ -97,9 +97,7 @@ class ToolCollection:
         enabled_tools: list[str] | None = None,
     ) -> list[BaseTool]:
         """Return the tools available for this request, filtered by enabled_tools if given."""
-        tools = self._build_tools() + await McpLoader.load_mcp_tools(
-            user_info=user_info
-        )
+        tools = self._build_tools() + await get_mcp_tools(user_info)
         if enabled_tools:
             return [tool for tool in tools if tool.name in enabled_tools]
         return tools

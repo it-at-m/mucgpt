@@ -130,6 +130,44 @@ def get_engine_and_factory_direct(settings: Settings):
         raise
 
 
+def _has_sqlstate(exc: BaseException | None, sqlstate: str) -> bool:
+    """True when the DBAPI error chain carries the given SQLSTATE.
+
+    asyncpg reports server-side errors with a sqlstate on the wrapped error;
+    SQLAlchemy wraps it into its own exception, so the sqlstate lives on the
+    wrapped ``orig`` error or further down the exception chain.
+    """
+    seen = 0
+    while exc is not None and seen < 5:
+        if getattr(exc, "sqlstate", None) == sqlstate:
+            return True
+        if getattr(getattr(exc, "orig", None), "sqlstate", None) == sqlstate:
+            return True
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return False
+
+
+_CONNECTION_REFUSAL_PREFIXES = (
+    'too many connections for role "',
+    'too many connections for database "',
+    "sorry, too many clients already",
+    "remaining connection slots are reserved for roles with the superuser attribute",
+    'remaining connection slots are reserved for roles with privileges of the "pg_use_reserved_connections" role',
+    "remaining connection slots are reserved for non-replication superuser connections",
+)
+
+
+def _is_connection_refusal_message(message: str) -> bool:
+    """Match PostgreSQL's refusal text without matching SQL parameters or role names."""
+    normalized = message.lower().strip()
+    if normalized.startswith("connection failed:"):
+        normalized = normalized.removeprefix("connection failed:").strip()
+    if normalized.startswith("fatal:"):
+        normalized = normalized.removeprefix("fatal:").strip()
+    return normalized.startswith(_CONNECTION_REFUSAL_PREFIXES)
+
+
 async def get_db_session(
     settings: Settings = Depends(get_settings),
 ) -> AsyncGenerator[AsyncSession]:
@@ -181,7 +219,22 @@ async def get_db_session(
             f"SQLAlchemy error during session creation: {type(e).__name__}: {e}"
         )
 
+        # The busy fallback must match the driver error only: str(e) embeds
+        # the SQL statement and its bound parameters, so user-provided search
+        # text containing a fragment would misclassify an unrelated failure.
+        driver_error = getattr(e, "orig", None)
+        driver_msg = str(driver_error).lower() if driver_error is not None else ""
         error_msg = str(e).lower()
+        if _has_sqlstate(e, "53300") or _is_connection_refusal_message(driver_msg):
+            # PostgreSQL refused the connection (role or server limit): like a
+            # pool timeout this is contention a client can retry, and a 5xx
+            # would be rewritten by the gateway and lose the busy semantics.
+            logger.warning("Database connection limit exhausted, returning 429: %s", e)
+            raise HTTPException(
+                status_code=429,
+                headers={"Retry-After": "5"},
+                detail="The assistant service is currently busy. Please try again shortly.",
+            ) from e
         if "password authentication failed" in error_msg:
             logger.error("🔐 Password authentication failed - please check:")
             logger.error("   1. db.user is correct (current: %s)", settings.db.user)

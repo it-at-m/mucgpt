@@ -1,6 +1,7 @@
 .chatMessageStream {
     display: flex;
     flex-direction: column;
+    gap: var(--spacingVerticalXL);
     list-style: none;
     width: var(--chatContentWidth, min(60%, 1000px));
     margin: 0 auto 0;

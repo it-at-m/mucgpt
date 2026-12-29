@@ -78,7 +78,7 @@
     {
       "id": "pick",
       "type": "rectangle",
-      "x": 820,
+      "x": 1280,
       "y": 120,
       "width": 380,
       "height": 90,
@@ -116,9 +116,9 @@
     {
       "id": "pick-t",
       "type": "text",
-      "x": 851.6,
-      "y": 145.0,
-      "width": 316.8,
+      "x": 1298,
+      "y": 145,
+      "width": 343,
       "height": 40.0,
       "angle": 0,
       "strokeColor": "#1e1e1e",
@@ -139,8 +139,8 @@
       "updated": 1,
       "link": null,
       "locked": false,
-      "text": "Frontend tool picker\nGET /v1/tools (local + MCP metadata)",
-      "originalText": "Frontend tool picker\nGET /v1/tools (local + MCP metadata)",
+      "text": "Frontend tool picker\nGET /v1/tools (tools + skills metadata)",
+      "originalText": "Frontend tool picker\nGET /v1/tools (tools + skills metadata)",
       "fontSize": 16,
       "fontFamily": 2,
       "textAlign": "center",
@@ -361,8 +361,8 @@
       "updated": 1,
       "link": null,
       "locked": false,
-      "text": "Local tools (LocalTool spec)\nbrainstorm · simplify\ncanvas_write · canvas_edit · canvas_read",
-      "originalText": "Local tools (LocalTool spec)\nbrainstorm · simplify\ncanvas_write · canvas_edit · canvas_read",
+      "text": "Local tools (LocalTool spec)\nsimplify\ncanvas_write · canvas_edit · canvas_read",
+      "originalText": "Local tools (LocalTool spec)\nsimplify\ncanvas_write · canvas_edit · canvas_read",
       "fontSize": 15,
       "fontFamily": 2,
       "textAlign": "center",
@@ -653,6 +653,10 @@
         {
           "type": "arrow",
           "id": "a10"
+        },
+        {
+          "type": "arrow",
+          "id": "a11"
         }
       ],
       "updated": 1,
@@ -766,6 +770,80 @@
       "textAlign": "center",
       "verticalAlign": "middle",
       "containerId": "hitl",
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "skills",
+      "type": "rectangle",
+      "x": 820,
+      "y": 120,
+      "width": 380,
+      "height": 90,
+      "angle": 0,
+      "strokeColor": "#2f9e44",
+      "backgroundColor": "#b2f2bb",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 42424242,
+      "version": 1,
+      "versionNonce": 42424243,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "type": "text",
+          "id": "skills-t"
+        },
+        {
+          "type": "arrow",
+          "id": "a11"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "skills-t",
+      "type": "text",
+      "x": 905,
+      "y": 147.5,
+      "width": 210,
+      "height": 35,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 42424244,
+      "version": 1,
+      "versionNonce": 42424245,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "Skills (SkillTool spec)\nBrainstorming",
+      "originalText": "Skills (SkillTool spec)\nBrainstorming",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "skills",
       "lineHeight": 1.25,
       "autoResize": true
     },
@@ -1246,10 +1324,10 @@
     {
       "id": "a9",
       "type": "arrow",
-      "x": 1200,
-      "y": 165.0,
-      "width": 270,
-      "height": 135.0,
+      "x": 1470,
+      "y": 210,
+      "width": 0,
+      "height": 90,
       "angle": 0,
       "strokeColor": "#495057",
       "backgroundColor": "transparent",
@@ -1277,15 +1355,11 @@
       "points": [
         [
           0,
-          0.0
+          0
         ],
         [
-          270,
-          0.0
-        ],
-        [
-          270.0,
-          135.0
+          0,
+          90
         ]
       ],
       "lastCommittedPoint": null,
@@ -1306,8 +1380,8 @@
     {
       "id": "a9-t",
       "type": "text",
-      "x": 1281.1,
-      "y": 147.5,
+      "x": 1490,
+      "y": 235,
       "width": 107.80000000000001,
       "height": 35.0,
       "angle": 0,
@@ -1389,6 +1463,98 @@
       "startArrowhead": null,
       "endArrowhead": "arrow",
       "elbowed": false
+    },
+    {
+      "id": "a11",
+      "type": "arrow",
+      "x": 1200,
+      "y": 165,
+      "width": 150,
+      "height": 135,
+      "angle": 0,
+      "strokeColor": "#495057",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 42424246,
+      "version": 1,
+      "versionNonce": 42424247,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "type": "text",
+          "id": "a11-t"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          135
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "skills",
+        "focus": 0,
+        "gap": 4
+      },
+      "endBinding": {
+        "elementId": "agent",
+        "focus": -0.63,
+        "gap": 4
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "a11-t",
+      "type": "text",
+      "x": 1060,
+      "y": 250,
+      "width": 190,
+      "height": 17.5,
+      "angle": 0,
+      "strokeColor": "#495057",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 42424248,
+      "version": 1,
+      "versionNonce": 42424249,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "prompt injection (if enabled)",
+      "originalText": "prompt injection (if enabled)",
+      "fontSize": 14,
+      "fontFamily": 2,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "a11",
+      "lineHeight": 1.25,
+      "autoResize": true
     }
   ],
   "appState": {

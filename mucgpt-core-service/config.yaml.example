@@ -359,6 +359,11 @@ sso:
 #         # Screens for high-risk education and vocational-training use cases.
 #         - name: "education"
 #           label: "production"
+#     - name: "skills"
+#       prompts:
+#         # Injected when a user enables the Brainstorming skill in the tool picker.
+#         - name: "brainstorming"
+#           label: "production"
 
 # MCP Settings (optional - nested under mcp key)
 mcp:

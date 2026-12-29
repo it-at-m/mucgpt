@@ -12,6 +12,7 @@ from app import (
     KEEP_TITLE_ARGS,
     REGENERATION_MARKER,
     app,
+    requests_by_token,
     scenarios,
     structured_by_name,
     structured_by_token,
@@ -27,11 +28,13 @@ def client() -> Iterator[TestClient]:
     """Give each test isolated scenario registries and an app client."""
     scenarios.clear()
     structured_by_token.clear()
+    requests_by_token.clear()
     structured_by_name.clear()
     with TestClient(app) as test_client:
         yield test_client
     scenarios.clear()
     structured_by_token.clear()
+    requests_by_token.clear()
     structured_by_name.clear()
 
 
@@ -493,3 +496,60 @@ def test_title_regeneration_marker_matches_core_prompt_builder() -> None:
         "generation_router.py no longer defines _build_chat_title_user_content; "
         "the mock's title-regeneration handling needs re-adaptation."
     )
+
+
+def test_chat_requests_are_recorded_per_token(client: TestClient) -> None:
+    """Chat completions record messages and tools under the turn's token."""
+    token = "test-request-recording"
+    other_token = "test-request-recording-other"
+    register(client, {"token": token, "steps": [{"text": "Antwort"}]})
+    register(client, {"token": other_token, "steps": [{"text": "Andere"}]})
+    messages = [{"role": "user", "content": f"Frage (mock: {token})"}]
+    tools = [{"type": "function", "function": {"name": "Vereinfachen"}}]
+
+    post_chat(client, {"model": "mock-model", "messages": messages})
+    streamed = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "mock-model",
+            "messages": messages,
+            "tools": tools,
+            "stream": True,
+        },
+    )
+    assert streamed.status_code == 200
+
+    response = client.get(f"/admin/requests/{token}")
+    assert response.status_code == 200
+    recorded = response.json()["requests"]
+    assert len(recorded) == 2
+    assert recorded[0] == {"messages": messages, "tools": []}
+    assert recorded[1] == {"messages": messages, "tools": tools}
+
+    # structured-output and function-calling protocol requests are not chat
+    # turns and stay unrecorded
+    structured = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "mock-model",
+            "messages": messages,
+            "response_format": {"json_schema": {"name": "_ChatTitleDecision"}},
+        },
+    )
+    assert structured.status_code == 200
+    protocol = client.post(
+        "/v1/chat/completions",
+        json={"model": "mock-model", "messages": messages, "tools": tools},
+    )
+    assert protocol.status_code == 200
+    assert len(client.get(f"/admin/requests/{token}").json()["requests"]) == 2
+
+    # recordings are per token
+    assert client.get(f"/admin/requests/{other_token}").json() == {"requests": []}
+
+    # unregistered tokens expose no recordings, and deleting the scenario
+    # drops its recordings with it
+    assert client.get("/admin/requests/unknown").json() == {"requests": []}
+    delete = client.delete(f"/admin/scenarios/{token}")
+    assert delete.status_code == 200
+    assert client.get(f"/admin/requests/{token}").json() == {"requests": []}

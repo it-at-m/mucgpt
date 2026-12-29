@@ -149,9 +149,11 @@ it("starts a new chat with the current assistant while it can still be used", as
 
 it("invalidates pending first-chat creation when starting a new assistant chat", async () => {
     let isRequestCurrent: Parameters<typeof makeApiRequest>[22];
-    vi.mocked(makeApiRequest).mockReset().mockImplementation(async (...args) => {
-        isRequestCurrent = args[22];
-    });
+    vi.mocked(makeApiRequest)
+        .mockReset()
+        .mockImplementation(async (...args) => {
+            isRequestCurrent = args[22];
+        });
     renderAssistantChat(strategyLoading(ASSISTANT));
     expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
 

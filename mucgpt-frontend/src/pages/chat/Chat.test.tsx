@@ -186,10 +186,12 @@ it("keeps a pending attachment when the first send adopts the chat id", async ()
 it("invalidates pending first-chat creation when starting a new chat", async () => {
     let isRequestCurrent: Parameters<typeof makeApiRequest>[22];
     let finishRequest!: () => void;
-    vi.mocked(makeApiRequest).mockReset().mockImplementation(async (...args) => {
-        isRequestCurrent = args[22];
-        await new Promise<void>(resolve => (finishRequest = resolve));
-    });
+    vi.mocked(makeApiRequest)
+        .mockReset()
+        .mockImplementation(async (...args) => {
+            isRequestCurrent = args[22];
+            await new Promise<void>(resolve => (finishRequest = resolve));
+        });
     renderChat("/chat");
 
     submitFirstQuestion();

@@ -309,7 +309,7 @@ async def postgres_http_harness(
         monkeypatch.setattr(ModelRegistry, "get_model", staticmethod(scripted_model))
         monkeypatch.setattr("core.document_service.get_parser", lambda: parser)
         monkeypatch.setattr(
-            "agent.tools.mcp.McpLoader.load_mcp_tools", AsyncMock(return_value=[])
+            "agent.tools.tools.get_mcp_tools", AsyncMock(return_value=[])
         )
 
         # The production stream creates a trace around every agent run.  Replace

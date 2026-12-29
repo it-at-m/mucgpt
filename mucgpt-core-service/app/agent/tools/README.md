@@ -28,9 +28,9 @@ be reported without constructing the tool - see "State schema" below).
 `LOCAL_TOOLS` is the list of all local tools (`[simplify.TOOL, *canvas.TOOLS]`).
 `ToolCollection` is a thin, per-request object:
 `ToolCollection(model).get_tools(user_info, enabled_tools=None)` builds every
-configured local tool plus whatever `McpLoader` returns for this user, and
-filters by `enabled_tools` if given. It's constructed fresh per request in
-`init_app.py::init_agent`.
+configured local tool plus whatever `mcp_service.tools.get_tools` returns for
+this user, and filters by `enabled_tools` if given. It's constructed fresh per
+request in `init_app.py::init_agent`.
 
 The factories receive the unbound model. When a tool runs, `model.py` uses
 `ToolRuntime.context` to select the current request's model and bind its user,
@@ -50,9 +50,9 @@ Powers `GET /v1/tools`. For local tools and skills this is pure data lookup -
 `LocalTool.display(lang)`/`SkillTool.display(lang)` returns the metadata dict
 for a language, falling back to `"english"` if that entry has no translation
 for the requested language yet. For MCP tools it calls
-`McpLoader.load_mcp_tools` (the exact same call `get_tools` makes) and reads
-each tool's own `name`/`description`/`.metadata`. Nothing here constructs a
-local tool instance or needs a model.
+`mcp_service.tools.get_tools` (the same operation `ToolCollection.get_tools`
+uses) and reads each tool's own `name`/`description`/`.metadata`. Nothing here
+constructs a local tool instance or needs a model.
 
 **`skills.py` - `SkillTool` and `SKILL_TOOLS`**
 Skills are picker entries for prompt-only capabilities: same localized
@@ -64,13 +64,15 @@ prompt from the prompt pool (`prompt_folder`/`prompt_name`, local fallback in
 prompt config) and inserts it as a system message right after the request
 system prompt on every model call.
 
-**`mcp.py` - `McpLoader`**
+**`mcp_service/` - MCP operations**
 Connects to configured MCP servers per source, caches raw discovery results in
 Redis with distributed-lock handling, and applies both deployment and persisted
 administrative allowlists before wrapping tools. Administrative policy is read
 on every tool load, so a policy update applies to cached discovery without a
 rediscovery. Discovery caching and distributed locking avoid hammering MCP
 servers on every chat request; don't simplify this load-bearing behavior away.
+`agent/tools/mcp.py` remains a compatibility facade for admin routes and legacy
+callers.
 
 **State schema (`select_agent_state_schema`, `state_models/registry.py`)**
 The agent picks a LangGraph state schema based on which `mcp_group` the

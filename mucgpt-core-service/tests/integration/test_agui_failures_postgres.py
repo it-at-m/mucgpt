@@ -184,7 +184,7 @@ def _install_approval_tool(
         **({"mcp_source": mcp_source} if mcp_source is not None else {}),
     }
     monkeypatch.setattr(
-        "agent.tools.mcp.McpLoader.load_mcp_tools",
+        "agent.tools.tools.get_mcp_tools",
         AsyncMock(return_value=[tool]),
     )
 
@@ -335,7 +335,7 @@ async def test_filtered_partial_tool_call_is_never_executed(
             "data_classification": "public",
         }
         monkeypatch.setattr(
-            "agent.tools.mcp.McpLoader.load_mcp_tools",
+            "agent.tools.tools.get_mcp_tools",
             AsyncMock(return_value=[tracked_tool]),
         )
 

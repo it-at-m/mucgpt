@@ -15,6 +15,7 @@ from core.auth_models import AuthenticationResult
 from core.logtools import getLogger
 from core.persistance_helpers import PersistanceHelpers
 from mcp_service.policy_repository import MCPPolicyRepository
+from mcp_service.tools import resolve_mcp_tool_group
 
 router = APIRouter(prefix="/v1")
 
@@ -106,7 +107,7 @@ async def list_admin_mcp_sources(
         inventory.append(
             AdminMCPSourceInfo(
                 id=source_id,
-                group=McpLoader._resolve_group(source_id, source_config, None),
+                group=resolve_mcp_tool_group(source_id, source_config, None),
                 display_name=display_name,
                 discovery_status="available" if available else "unavailable",
                 allowlist_configured=allowed_names is not None,
@@ -119,7 +120,7 @@ async def list_admin_mcp_sources(
                 tools=[
                     AdminMCPToolInfo(
                         name=cached_tool.tool.name,
-                        group=McpLoader._resolve_group(
+                        group=resolve_mcp_tool_group(
                             source_id,
                             source_config,
                             overrides.get(cached_tool.tool.name),

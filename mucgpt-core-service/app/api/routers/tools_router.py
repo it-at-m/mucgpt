@@ -4,14 +4,12 @@ from agent.tools.tool_metadata import list_tool_metadata
 from api.api_models import (
     AdminMCPSourceInfo,
     AdminMCPSourceListResponse,
-    AdminMCPToolInfo,
     AdminMCPToolPolicyRequest,
     ToolListResponse,
 )
 from core.auth import authenticate_user, require_admin
 from core.auth_models import AuthenticationResult
 from mcp_service.admin import (
-    AdminMCPSourceInventory,
     McpAdminIdentityRequiredError,
     McpAdminSourceNotFoundError,
     list_admin_mcp_inventory,
@@ -72,35 +70,10 @@ async def list_admin_mcp_sources(
             detail="MCP tool inventory refresh is temporarily unavailable; retry the request.",
         ) from exc
     return AdminMCPSourceListResponse(
-        sources=[_serialize_admin_source(source) for source in inventory]
-    )
-
-
-def _serialize_admin_source(source: AdminMCPSourceInventory) -> AdminMCPSourceInfo:
-    """Translate MCP service inventory into the HTTP response model."""
-    return AdminMCPSourceInfo(
-        id=source.id,
-        group=source.group,
-        display_name=source.display_name,
-        discovery_status=source.discovery_status,
-        allowlist_configured=source.allowlist_configured,
-        admin_policy_configured=source.admin_policy_configured,
-        admin_allowed_tools=source.admin_allowed_tools,
-        policy_updated_at=source.policy_updated_at,
-        policy_updated_by=source.policy_updated_by,
-        tools=[
-            AdminMCPToolInfo(
-                name=tool.name,
-                group=tool.group,
-                description=tool.description,
-                deployment_permitted=tool.deployment_permitted,
-                admin_permitted=tool.admin_permitted,
-                permitted=tool.permitted,
-            )
-            for tool in source.tools
-        ],
-        missing_allowed_tools=source.missing_allowed_tools,
-        missing_admin_allowed_tools=source.missing_admin_allowed_tools,
+        sources=[
+            AdminMCPSourceInfo.model_validate(source, from_attributes=True)
+            for source in inventory
+        ]
     )
 
 

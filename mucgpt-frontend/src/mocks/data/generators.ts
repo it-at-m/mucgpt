@@ -119,7 +119,7 @@ export function buildAssistant(): AssistantCreateResponse {
             creativity: randomOf([CREATIVITY_LOW, CREATIVITY_MEDIUM, CREATIVITY_HIGH]),
             default_model: undefined,
             is_visible: true,
-            tools: [{ id: "simplify", config: { enabled: Math.random() > 0.5 } }],
+            tools: [...(Math.random() > 0.3 ? [{ id: "Brainstorming" }] : []), { id: "simplify", config: { enabled: Math.random() > 0.5 } }],
             owner_ids: ownerIds,
             owners_detailed: buildOwnersDetailedFromOwnerIds(ownerIds),
             examples: [
@@ -259,7 +259,10 @@ export function buildAssistantCreateResponse(overrides: Partial<AssistantCreateR
             creativity: overrides.latest_version?.creativity ?? randomOf([CREATIVITY_LOW, CREATIVITY_MEDIUM, CREATIVITY_HIGH]),
             default_model: overrides.latest_version?.default_model,
             is_visible: overrides.latest_version?.is_visible !== undefined ? overrides.latest_version.is_visible : true,
-            tools: overrides.latest_version?.tools || [{ id: "Vereinfachen", config: { enabled: Math.random() > 0.6 } }],
+            tools: overrides.latest_version?.tools || [
+                ...(Math.random() > 0.4 ? [{ id: "Brainstorming" }] : []),
+                { id: "Vereinfachen", config: { enabled: Math.random() > 0.6 } }
+            ],
             owner_ids: versionOwnerIds,
             owners_detailed: overrides.latest_version?.owners_detailed || buildOwnersDetailedFromOwnerIds(versionOwnerIds),
             examples: overrides.latest_version?.examples || [

@@ -12,11 +12,11 @@ interface AssistantStateCalloutProps {
     /** The details sidebar stacks its actions; the chat shows them inline above the composer. */
     context: "details" | "chat";
     onSubscribe?: () => void;
-    onMigrateLocal?: () => void;
+    onMigrateLocal?: (trigger: HTMLButtonElement) => void;
     onOpenChatHistory?: () => void;
     onEdit?: () => void;
     onExport?: () => void;
-    onDelete?: () => void;
+    onDelete?: (trigger: HTMLButtonElement) => void;
 }
 
 export const AssistantStateCallout = ({
@@ -88,7 +88,7 @@ export const AssistantStateCallout = ({
             </Button>
         ),
         state === "local" && onMigrateLocal && (
-            <Button key="migrate" appearance="primary" icon={<ArrowExportUp20Regular />} onClick={onMigrateLocal}>
+            <Button key="migrate" appearance="primary" icon={<ArrowExportUp20Regular />} onClick={event => onMigrateLocal(event.currentTarget)}>
                 {t("components.community_assistants.local_state_publish_action")}
             </Button>
         )
@@ -112,7 +112,7 @@ export const AssistantStateCallout = ({
             </Button>
         ),
         offersChatCleanup && onDelete && (
-            <Button key="delete" appearance="outline" tone="danger" icon={<Delete20Regular />} onClick={onDelete}>
+            <Button key="delete" appearance="outline" tone="danger" icon={<Delete20Regular />} onClick={event => onDelete(event.currentTarget)}>
                 {t(state === "deleted" || state === "missing" || isRevoked ? "components.community_assistants.delete_chats_action" : "common.delete")}
             </Button>
         )

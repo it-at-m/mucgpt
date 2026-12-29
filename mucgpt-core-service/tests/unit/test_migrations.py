@@ -16,14 +16,14 @@ def clear_migration_settings_cache():
     get_migration_settings.cache_clear()
 
 
-def test_mcp_policy_migration_follows_main_and_is_the_only_head() -> None:
+def test_chat_user_index_migration_follows_main_and_is_the_only_head() -> None:
     config = Config(str(Path(__file__).parents[2] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["0014_mcp_tool_policy"]
-    mcp_policy_revision = script.get_revision("0014_mcp_tool_policy")
-    assert mcp_policy_revision is not None
-    assert mcp_policy_revision.down_revision == "0013_doc_source_dim_refs"
+    assert script.get_heads() == ["0015_chat_user_index"]
+    chat_user_index_revision = script.get_revision("0015_chat_user_index")
+    assert chat_user_index_revision is not None
+    assert chat_user_index_revision.down_revision == "0014_mcp_tool_policy"
 
 
 def test_migration_settings_require_only_database_configuration(monkeypatch) -> None:

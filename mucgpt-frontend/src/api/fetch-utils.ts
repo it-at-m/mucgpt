@@ -224,3 +224,38 @@ export function getXSRFToken(): string {
     const help = document.cookie.match("(^|;)\\s*" + "XSRF-TOKEN" + "\\s*=\\s*([^;]+)");
     return (help ? help.pop() : "") as string;
 }
+
+// 429 (rate limit) and 503 (service busy, e.g. saturated DB pools) are worth a
+// transparent retry for read-only requests; the server tells us how long to wait.
+const RETRYABLE_STATUSES = [429, 503];
+const GET_RETRY_ATTEMPTS = 2;
+const DEFAULT_RETRY_DELAY_MS = 2_000;
+// a proxy may send a huge Retry-After, never sleep longer than this per retry
+const MAX_RETRY_DELAY_MS = 10_000;
+// random extra wait so parallel requests don't retry in lockstep
+const RETRY_JITTER_MS = 2_000;
+
+function delay(milliseconds: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, milliseconds));
+}
+
+/**
+ * Executes a read-only GET request and transparently retries 429/503 responses
+ * (respecting Retry-After, with jitter). Never use this for requests with side
+ * effects - those must fail visibly instead of being replayed.
+ */
+export async function handleApiRequestWithRetry<T>(request: () => Promise<Response>, defaultErrorMessage: string): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await handleApiRequest<T>(request, defaultErrorMessage);
+        } catch (error) {
+            if (!(error instanceof ApiError) || !RETRYABLE_STATUSES.includes(error.status) || attempt >= GET_RETRY_ATTEMPTS) {
+                throw error;
+            }
+            const waitMs =
+                Math.min(error.retryAfter !== undefined ? error.retryAfter * 1_000 : DEFAULT_RETRY_DELAY_MS, MAX_RETRY_DELAY_MS) +
+                Math.random() * RETRY_JITTER_MS;
+            await delay(waitMs);
+        }
+    }
+}

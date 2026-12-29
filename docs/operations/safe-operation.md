@@ -100,9 +100,16 @@ before running migrations.
 
 - Size database connections for the combined services sharing a PostgreSQL
   server. The core service keeps two psycopg pools plus two SQLAlchemy engines
-  with their own pooled and overflow connections; the assistant service and
-  other consumers add more. Keep the total below PostgreSQL’s
-  `max_connections`. See [Documents](./documents.md#postgresql-pool-sizing-and-diagnostics)
+  and the assistant service one pool; all pool and engine sizes are configurable
+  per component, and their defaults stay modest. Keep the total below
+  PostgreSQL's `max_connections`. When a service cannot obtain a connection in
+  time it answers with `429` and a `Retry-After` header instead of hanging
+  (RefArch-family gateways rewrite backend 5xx responses, so the busy signal
+  must be a 4xx status); document operations that outlive their configured
+  deadline are reported the same way. The frontend retries assistant listings
+  and the document library listing transparently and shows a "try again
+  shortly" message otherwise. See
+  [Documents](./documents.md#postgresql-pool-sizing-and-diagnostics)
   and [Services & storage](./services.md).
 - Every user has ten document library slots. Rows in `processing` or `deleting`
   keep their slot until cleanup succeeds, and the recovery sweeper reclaims

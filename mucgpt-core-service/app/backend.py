@@ -4,10 +4,15 @@ from contextlib import asynccontextmanager
 from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout, TooManyRequests
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 
 from api.exception import (
     ChatDocumentUnavailableError,
     chat_document_unavailable_handler,
+    document_operation_timeout_handler,
+    is_database_busy,
 )
 from api.routers import (
     chat_router,
@@ -24,6 +29,7 @@ from config.settings import (
     get_settings,
 )
 from core.auth_models import AuthError, AuthErrorResponse
+from core.document_errors import DocumentOperationTimeoutError
 from core.logtools import getLogger
 from init_app import destroy_app, warmup_app
 
@@ -106,6 +112,35 @@ api_app.include_router(chat_migration_router.router, tags=["Chat migration"])
 api_app.add_exception_handler(
     ChatDocumentUnavailableError, chat_document_unavailable_handler
 )
+api_app.add_exception_handler(
+    DocumentOperationTimeoutError, document_operation_timeout_handler
+)
+
+
+@api_app.exception_handler(PoolTimeout)
+@api_app.exception_handler(TooManyRequests)
+@api_app.exception_handler(SQLAlchemyPoolTimeoutError)
+@api_app.exception_handler(DBAPIError)
+async def database_busy_exception_handler(request: Request, exc: Exception):
+    """Report database contention as 429 instead of a hanging 500.
+
+    The pools queue requests up to their caps; these errors mean the queue or
+    the checkout wait was exhausted, or a statement was canceled by the
+    statement_timeout while it waited on a lock. The response must be 4xx:
+    RefArch-family gateways rewrite backend 5xx responses to a generic
+    400/500, which would hide the busy signal and its Retry-After from
+    clients.
+    """
+    if is_database_busy(exc):
+        logger.warning("Database busy at %s: %s", request.url.path, exc)
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "5"},
+            content={
+                "detail": "The database is currently busy. Please try again shortly."
+            },
+        )
+    raise exc
 
 
 @api_app.exception_handler(AuthError)

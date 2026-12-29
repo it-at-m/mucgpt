@@ -285,7 +285,12 @@ async def test_catalog_initialization_publishes_database_resources(monkeypatch):
     settings = MagicMock()
     await manager.init(settings)
     # Operators filter pg_stat_activity by this label, so it must be explicit.
-    created.assert_called_once_with(settings, application_name="mucgpt-catalog")
+    created.assert_called_once_with(
+        settings,
+        application_name="mucgpt-catalog",
+        pool_size=settings.db.catalog_engine.pool_size,
+        max_overflow=settings.db.catalog_engine.max_overflow,
+    )
     assert manager.get_session_factory() is factory
     await manager.close()
     with pytest.raises(RuntimeError, match="not initialized"):

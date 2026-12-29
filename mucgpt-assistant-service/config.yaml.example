@@ -28,6 +28,14 @@ db:
   user: "admin"
   # Provide via environment variable MUCGPT_ASSISTANT_DB__PASSWORD instead of storing it here.
   # password: "admin"
+  # Single pool for all assistant-service requests. pool_size connections stay
+  # open after use; max_overflow extra connections are opened on demand and
+  # closed after use. Keep the sum across replicas below the server's
+  # max_connections.
+  pool_size: 5
+  max_overflow: 5
+  # Seconds to wait for a pooled connection; exhausted waits return 429.
+  pool_timeout: 30.0
   # schema: "myschema"  # Optional: restrict to a specific PostgreSQL schema (sets search_path)
 
 # Backend settings

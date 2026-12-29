@@ -1,4 +1,14 @@
-import { ApiError, deleteConfig, getConfig, handleApiRequest, handleRedirect, postConfig, postFormDataConfig, putConfig } from "./fetch-utils";
+import {
+    ApiError,
+    deleteConfig,
+    getConfig,
+    handleApiRequest,
+    handleApiRequestWithRetry,
+    handleRedirect,
+    postConfig,
+    postFormDataConfig,
+    putConfig
+} from "./fetch-utils";
 import type {
     DocumentClassifications,
     DocumentLibraryEntry,
@@ -11,7 +21,7 @@ import type {
 const DOCUMENTS_URL = "/api/backend/v1/documents";
 
 export function listDocumentsApi(): Promise<DocumentLibraryEntry[]> {
-    return handleApiRequest(() => fetch(DOCUMENTS_URL, getConfig()), "Failed to load documents");
+    return handleApiRequestWithRetry(() => fetch(DOCUMENTS_URL, getConfig()), "Failed to load documents");
 }
 
 export function isPendingDocumentReviewReference(result: DocumentMetadata | PendingDocumentReviewReference): result is PendingDocumentReviewReference {

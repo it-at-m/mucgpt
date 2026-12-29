@@ -141,6 +141,24 @@ it("starts a new chat with the current assistant while it can still be used", as
     expect(visitedLocations.every(location => location.startsWith("/assistant/a1"))).toBe(true);
 });
 
+it("updates the greeting when a new chat is started later that day", async () => {
+    sessionStorage.clear();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 9, 0) });
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+        renderAssistantChat(strategyLoading(ASSISTANT));
+        expect(await screen.findByText("greetings.morning.nameless.0")).toBeInTheDocument();
+
+        vi.setSystemTime(new Date(2026, 4, 12, 15, 0));
+        await clickNewChat();
+
+        expect(await screen.findByText("greetings.afternoon.nameless.0")).toBeInTheDocument();
+    } finally {
+        random.mockRestore();
+        vi.useRealTimers();
+    }
+});
+
 it.each(["inactive", "pending_legal_review"] as const)(
     "starts a chat with the new assistant while loading, then respects its resolved %s state",
     async state => {

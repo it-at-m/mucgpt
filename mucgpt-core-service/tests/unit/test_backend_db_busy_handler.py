@@ -1,0 +1,106 @@
+import json
+
+import pytest
+from psycopg_pool import PoolTimeout, TooManyRequests
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
+from starlette.requests import Request
+
+from api.exception import document_operation_timeout_handler
+from backend import api_app, database_busy_exception_handler
+from core.document_service import DocumentOperationTimeoutError
+
+
+def _request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/v1/conversations",
+            "headers": [],
+            "query_string": b"",
+        }
+    )
+
+
+class _FakeAsyncpgCanceled(Exception):
+    """Stands in for asyncpg's QueryCanceledError, which carries the sqlstate."""
+
+    sqlstate = "57014"
+
+
+def _statement_timeout_dbapi_error() -> DBAPIError:
+    """Mirrors the asyncpg chain: asyncpg error -> adapted DBAPI error -> DBAPIError."""
+    try:
+        try:
+            raise _FakeAsyncpgCanceled("canceling statement due to statement timeout")
+        except _FakeAsyncpgCanceled as orig:
+            raise DBAPIError("SELECT 1", {}, orig) from orig
+    except DBAPIError as exc:
+        return exc
+
+
+@pytest.mark.asyncio
+async def test_pool_timeout_is_reported_as_429_with_retry_after():
+    response = await database_busy_exception_handler(_request(), PoolTimeout())
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_statement_timeout_is_reported_as_busy():
+    response = await database_busy_exception_handler(
+        _request(), _statement_timeout_dbapi_error()
+    )
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_other_dbapi_errors_are_not_reported_as_busy():
+    error = DBAPIError("INSERT INTO t VALUES (1)", {}, Exception("unique violation"))
+    with pytest.raises(DBAPIError):
+        await database_busy_exception_handler(_request(), error)
+
+
+def test_is_database_busy_covers_only_contention_signals():
+    from api.exception import is_database_busy
+
+    assert is_database_busy(PoolTimeout())
+    assert is_database_busy(_statement_timeout_dbapi_error())
+    assert not is_database_busy(
+        DBAPIError("INSERT INTO t VALUES (1)", {}, Exception("unique violation"))
+    )
+    assert not is_database_busy(Exception("unrelated failure"))
+
+
+@pytest.mark.asyncio
+async def test_all_database_busy_errors_are_registered():
+    assert api_app.exception_handlers[PoolTimeout] is database_busy_exception_handler
+    assert (
+        api_app.exception_handlers[TooManyRequests] is database_busy_exception_handler
+    )
+    assert (
+        api_app.exception_handlers[SQLAlchemyPoolTimeoutError]
+        is database_busy_exception_handler
+    )
+    assert api_app.exception_handlers[DBAPIError] is database_busy_exception_handler
+
+
+@pytest.mark.asyncio
+async def test_document_operation_timeout_is_reported_as_429_with_retry_after():
+    response = await document_operation_timeout_handler(
+        _request(), DocumentOperationTimeoutError("Document ingestion timed out.")
+    )
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+    assert json.loads(bytes(response.body)) == {
+        "detail": "Document ingestion timed out."
+    }
+
+
+def test_document_operation_timeout_handler_is_registered():
+    assert (
+        api_app.exception_handlers[DocumentOperationTimeoutError]
+        is document_operation_timeout_handler
+    )

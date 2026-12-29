@@ -15,7 +15,10 @@ class DocumentCatalogManager:
         if DocumentCatalogManager._engine is not None:
             return
         engine, factory = create_engine_and_session_factory(
-            settings, application_name="mucgpt-catalog"
+            settings,
+            application_name="mucgpt-catalog",
+            pool_size=settings.db.catalog_engine.pool_size,
+            max_overflow=settings.db.catalog_engine.max_overflow,
         )
         DocumentCatalogManager._engine = engine
         DocumentCatalogManager._session_factory = factory

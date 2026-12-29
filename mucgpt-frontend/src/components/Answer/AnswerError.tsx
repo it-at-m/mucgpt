@@ -11,10 +11,9 @@ import { Button } from "../../ui/Button";
 interface Props {
     error: ChatProviderError;
     onRetry?: () => void;
-    retryUnavailableReason?: string;
 }
 
-export const AnswerError = ({ error, onRetry, retryUnavailableReason }: Props) => {
+export const AnswerError = ({ error, onRetry }: Props) => {
     const { t } = useTranslation();
     const [detailsOpen, setDetailsOpen] = useState(false);
     const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
@@ -110,12 +109,10 @@ export const AnswerError = ({ error, onRetry, retryUnavailableReason }: Props) =
                 </Dialog>
             )}
 
-            {onRetry ? (
+            {onRetry && (
                 <Button appearance="primary" onClick={onRetry}>
                     {t("components.answererror.retry")}
                 </Button>
-            ) : (
-                retryUnavailableReason && <p className={styles.answerText}>{retryUnavailableReason}</p>
             )}
         </div>
     );

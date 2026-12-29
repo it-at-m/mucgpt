@@ -58,6 +58,11 @@ structured_by_token: dict[str, dict[str, Any]] = {}
 # response_format.json_schema.name
 structured_by_name: dict[str, dict[str, Any]] = {}
 
+# token -> recorded chat completions for that turn (one entry per model call:
+# {"messages": ..., "tools": [...]}); lets e2e tests assert what the model
+# actually saw, e.g. that a skill prompt was injected
+requests_by_token: dict[str, list[dict[str, Any]]] = {}
+
 # Defaults for unregistered structured title requests, by phase:
 # first title generation gets the canned rename (a test that never registers
 # notices the miss); a regeneration request (it embeds "Current chat title:")
@@ -336,6 +341,9 @@ async def chat_completions(request: Request) -> Response:
     #    _find_chat_token for the multi-turn rationale)
     token = _find_chat_token(messages)
     if token is not None:
+        requests_by_token.setdefault(token, []).append(
+            {"messages": messages, "tools": tools}
+        )
         step = _next_step(token)
         logger.info("scenario %s (stream=%s)", token[:8], stream)
         tool_call = step.get("toolCall")
@@ -416,7 +424,13 @@ async def register_scenario(body: dict[str, Any]) -> dict[str, bool]:
 async def delete_scenario(token: str) -> dict[str, bool]:
     scenarios.pop(token, None)
     structured_by_token.pop(token, None)
+    requests_by_token.pop(token, None)
     return {"ok": True}
+
+
+@app.get("/admin/requests/{token}")
+async def get_recorded_requests(token: str) -> dict[str, Any]:
+    return {"requests": requests_by_token.get(token, [])}
 
 
 @app.get("/admin/scenarios")

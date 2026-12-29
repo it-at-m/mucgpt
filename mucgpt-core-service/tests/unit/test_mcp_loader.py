@@ -22,6 +22,7 @@ from agent.tools.mcp import (
 from core.auth_models import AuthenticationResult
 from core.persistance_helpers import PersistanceHelpers
 from mcp_service.auth import McpBearerAuthProvider, refresh_user_token
+from mcp_service.cache import ADMIN_LOCK_PREFIX, ORDINARY_LOCK_PREFIX
 from mcp_service.config import MCPConfig, MCPSourceConfig, MCPTransport
 from mcp_service.connections import decline_elicitation
 from mcp_service.policy_repository import MCPPolicyRepository
@@ -681,6 +682,61 @@ class TestLoadMcpTools:
         )
 
     @pytest.mark.asyncio
+    async def test_versioned_payload_namespaces_keep_rollout_lock_names(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            McpLoader, "_mcp_settings", MCPConfig(sources={"src": source})
+        )
+        lock_names: list[str] = []
+
+        class RecordingRedis:
+            def lock(
+                self,
+                name: str,
+                timeout: int,
+                blocking_timeout: int,
+                **_kwargs: Any,
+            ) -> FakeLock:
+                lock_names.append(name)
+                return FakeLock()
+
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_object", AsyncMock(return_value=None)
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis",
+            AsyncMock(return_value=RecordingRedis()),
+        )
+        set_object = AsyncMock()
+        monkeypatch.setattr("agent.tools.mcp.RedisCache.set_object", set_object)
+        monkeypatch.setattr(
+            McpLoader,
+            "_build_connection",
+            lambda *_args, **_kwargs: FakeClient(),
+        )
+        monkeypatch.setattr(
+            "mcp_service.discovery.MCPAdapter", lambda _client: fake_adapter([])
+        )
+        user = make_user(uid="rolling-deploy-user")
+
+        await McpLoader.load_mcp_tools(user, force_reload=True)
+        await McpLoader.load_admin_raw_tools(user, force_reload=True)
+
+        assert [call.kwargs["key"] for call in set_object.await_args_list] == [
+            f"mcp_tools_raw_v4:{user.user_id}",
+            f"mcp_admin_tools_raw_v2:{user.user_id}",
+        ]
+        assert lock_names == [
+            f"{ORDINARY_LOCK_PREFIX}:{user.user_id}:lock",
+            f"{ADMIN_LOCK_PREFIX}:{user.user_id}:lock",
+        ]
+        assert ORDINARY_LOCK_PREFIX == "mcp_tools_raw_v3"
+        assert ADMIN_LOCK_PREFIX == "mcp_admin_tools_raw_v1"
+        assert CachedMCPTool.__module__ == "mcp_service.models"
+
+    @pytest.mark.asyncio
     async def test_admin_discovery_does_not_block_ordinary_cache_miss(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -740,7 +796,7 @@ class TestLoadMcpTools:
         monkeypatch.setattr("agent.tools.mcp.RedisCache.set_object", AsyncMock())
         monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda client: DiscoveryAdapter(client.discovery_type),
         )
 
@@ -749,7 +805,6 @@ class TestLoadMcpTools:
         ordinary_task = asyncio.create_task(
             McpLoader._load_raw_tools(
                 user_info=user,
-                cache_prefix=McpLoader._CACHE_PREFIX,
             )
         )
 
@@ -763,6 +818,63 @@ class TestLoadMcpTools:
 
         assert [tool.tool.name for tool in admin_tools["src"]] == ["search"]
         assert [tool.tool.name for tool in ordinary_tools["src"]] == ["search"]
+
+    @pytest.mark.asyncio
+    async def test_ordinary_lock_contention_uses_cache_warmed_by_other_worker(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            McpLoader, "_mcp_settings", MCPConfig(sources={"src": source})
+        )
+        warmed_cache = {"src": [make_cached_tool("warm")]}
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_object",
+            AsyncMock(side_effect=[None, warmed_cache]),
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis(raise_on_enter=LockError("busy"))),
+        )
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        adapter = MagicMock(side_effect=AssertionError("warm cache should be used"))
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter)
+
+        tools = await McpLoader.load_mcp_tools(make_user())
+
+        assert [tool.name for tool in tools] == ["warm"]
+        adapter.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_ordinary_lock_contention_falls_back_to_uncached_discovery(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            McpLoader, "_mcp_settings", MCPConfig(sources={"src": source})
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_object", AsyncMock(return_value=None)
+        )
+        monkeypatch.setattr(
+            "agent.tools.mcp.RedisCache.get_redis",
+            AsyncMock(return_value=FakeRedis(raise_on_enter=LockError("busy"))),
+        )
+        set_object = AsyncMock()
+        monkeypatch.setattr("agent.tools.mcp.RedisCache.set_object", set_object)
+        monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
+        sleep = AsyncMock()
+        monkeypatch.setattr("mcp_service.discovery.asyncio.sleep", sleep)
+        monkeypatch.setattr(
+            "mcp_service.discovery.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("uncached")]),
+        )
+
+        tools = await McpLoader.load_mcp_tools(make_user())
+
+        assert [tool.name for tool in tools] == ["uncached"]
+        assert sleep.await_count == 15
+        set_object.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_admin_discovery_uses_separate_cache_and_isolated_auth(
@@ -795,7 +907,7 @@ class TestLoadMcpTools:
             yield FakeAdapter(FakeClient(), [make_tool("search")])
 
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda client: adapter_for_admin(client),
         )
         with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
@@ -839,7 +951,7 @@ class TestLoadMcpTools:
             McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("fresh")]),
         )
 
@@ -887,7 +999,7 @@ class TestLoadMcpTools:
 
         monkeypatch.setattr(McpLoader, "_build_connection", build_connection)
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("fresh-first")]),
         )
 
@@ -916,7 +1028,7 @@ class TestLoadMcpTools:
             McpLoader, "_build_connection", lambda *_args, **_kwargs: FakeClient()
         )
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("fresh")]),
         )
 
@@ -944,9 +1056,9 @@ class TestLoadMcpTools:
             AsyncMock(return_value=FakeRedis(LockError("lock timeout"))),
         )
         sleep = AsyncMock()
-        monkeypatch.setattr("agent.tools.mcp.asyncio.sleep", sleep)
+        monkeypatch.setattr("mcp_service.discovery.asyncio.sleep", sleep)
         adapter_factory = MagicMock(return_value=fake_adapter([make_tool("fresh")]))
-        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter_factory)
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter_factory)
         user = make_user(uid="admin-cache-user")
 
         with patch("agent.tools.mcp.RedisCache.set_object", AsyncMock()) as set_object:
@@ -969,7 +1081,7 @@ class TestLoadMcpTools:
         )
         monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter",
+            "mcp_service.discovery.MCPAdapter",
             lambda _client: fake_adapter([make_tool("allowed"), make_tool("new-tool")]),
         )
         monkeypatch.setattr(
@@ -1001,7 +1113,7 @@ class TestLoadMcpTools:
         )
         monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
         adapter = MagicMock(side_effect=AssertionError("cache hit rediscovered tools"))
-        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter)
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter)
 
         tools = await McpLoader.load_mcp_tools(make_user())
 
@@ -1026,7 +1138,7 @@ class TestLoadMcpTools:
         )
         monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
         adapter = MagicMock(side_effect=AssertionError("cache hit rediscovered tools"))
-        monkeypatch.setattr("agent.tools.mcp.MCPAdapter", adapter)
+        monkeypatch.setattr("mcp_service.discovery.MCPAdapter", adapter)
         saved_policy = AsyncMock(side_effect=[{"src": {"search"}}, {"src": set()}])
         monkeypatch.setattr(McpLoader, "_load_admin_policy_names", saved_policy)
 
@@ -1110,7 +1222,8 @@ class TestLoadMcpTools:
         )
         monkeypatch.setattr(McpLoader, "_build_connection", lambda *_args: FakeClient())
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter", lambda _client: fake_adapter([make_tool("a")])
+            "mcp_service.discovery.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("a")]),
         )
         monkeypatch.setattr(
             "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())
@@ -1169,7 +1282,7 @@ class TestLoadMcpTools:
             yield Adapter()
 
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter", lambda _client: failing_adapter(_client)
+            "mcp_service.discovery.MCPAdapter", lambda _client: failing_adapter(_client)
         )
 
         user = make_user(token=FORWARDED_TOKEN_VALUE)
@@ -1223,7 +1336,8 @@ class TestLoadMcpTools:
 
         monkeypatch.setattr(McpLoader, "_build_connection", build)
         monkeypatch.setattr(
-            "agent.tools.mcp.MCPAdapter", lambda _client: fake_adapter([make_tool("a")])
+            "mcp_service.discovery.MCPAdapter",
+            lambda _client: fake_adapter([make_tool("a")]),
         )
         monkeypatch.setattr(
             "agent.tools.mcp.RedisCache.get_redis", AsyncMock(return_value=FakeRedis())

@@ -14,8 +14,6 @@ import { copyRichText, serializeForClipboard } from "../../utils/clipboard";
 interface Props {
     answer: ChatResponse;
     onRegenerateResponseClicked?: () => void;
-    /** Accessible explanation when regeneration is unavailable for this request mode. */
-    regenerationUnavailableReason?: string;
     onFollowUpActionSend?: (prompt: string) => void;
     /** Whether this is the newest answer in the chat. Latest answers keep their actions permanently visible; older ones reveal them on hover. */
     isLatest?: boolean;
@@ -28,7 +26,6 @@ interface Props {
 export const Answer = ({
     answer,
     onRegenerateResponseClicked,
-    regenerationUnavailableReason,
     onFollowUpActionSend,
     isLatest = false,
     isStreaming = false,
@@ -113,14 +110,12 @@ export const Answer = ({
                         ></Button>
                     </Tooltip>
 
-                    {(onRegenerateResponseClicked || regenerationUnavailableReason) && (
-                        <Tooltip content={regenerationUnavailableReason ?? t("components.answer.regenerate")} relationship="description" positioning="above">
+                    {onRegenerateResponseClicked && (
+                        <Tooltip content={t("components.answer.regenerate")} relationship="description" positioning="above">
                             <Button
                                 appearance="subtle"
                                 aria-label={t("components.answer.regenerate")}
                                 icon={<ArrowSync24Regular />}
-                                disabled={!onRegenerateResponseClicked || Boolean(regenerationUnavailableReason)}
-                                aria-description={regenerationUnavailableReason}
                                 onClick={onRegenerateResponseClicked}
                                 size="small"
                             ></Button>

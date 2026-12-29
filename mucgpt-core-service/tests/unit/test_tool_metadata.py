@@ -127,6 +127,32 @@ async def test_list_tool_metadata_local_tool_display_uses_language() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("lang", "name", "description_fragment"),
+    [
+        ("deutsch", "Brainstorming", "Erstellt oder verbessert"),
+        ("english", "Brainstorming", "Generates or refines"),
+        ("français", "Remue-méninges", "Génère ou améliore"),
+        ("bairisch", "Brainstorming", "Macht a genaue Mindmap"),
+        ("ukrainisch", "Мозковий штурм", "Створює або вдосконалює"),
+    ],
+)
+async def test_list_tool_metadata_includes_localized_skill(
+    lang: str, name: str, description_fragment: str
+) -> None:
+    with patch.object(tool_metadata, "get_mcp_tools", new=AsyncMock([])):
+        response = await list_tool_metadata(
+            AuthenticationResult(user_id="u", token="t", department="d"), lang=lang
+        )
+
+    skill_entry = next(info for info in response.tools if info.id == "Brainstorming")
+    assert skill_entry.name == name
+    assert description_fragment in skill_entry.description
+    assert skill_entry.mcp_group is None
+    assert skill_entry.mcp_source is None
+
+
+@pytest.mark.asyncio
 async def test_list_tool_metadata_force_reload_is_forwarded() -> None:
     loader = AsyncMock(return_value=[])
     with patch.object(tool_metadata, "get_mcp_tools", new=loader):

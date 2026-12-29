@@ -644,7 +644,7 @@ class CanvasCustomGraph:
         yield (
             "custom",
             ToolStreamChunk(
-                state=ToolStreamState.APPEND, content="x", tool_name="Brainstorming"
+                state=ToolStreamState.APPEND, content="x", tool_name="Simplify"
             ).model_dump_json(),
         )
 
@@ -684,7 +684,7 @@ async def test_run_agui_streams_canvas_chunks_as_custom_events(monkeypatch):
     assert canvas_values[1]["content"] == CANVAS_DOC
     assert canvas_values[1]["metadata"] == {"canvas_revision": 1}
     # non-canvas custom chunks stay internal (traced only, not streamed)
-    assert not any(getattr(e, "name", None) == "Brainstorming" for e in events)
+    assert not any(getattr(e, "name", None) == "Simplify" for e in events)
 
     # traces summarize canvas chunks: present, but never the full document
     traced = langfuse_client.spans[-1].updates[0]["output"]["events"]

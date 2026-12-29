@@ -11,7 +11,6 @@ from pydantic import Field
 
 from agent.agent_executor import _is_internal_chunk
 from agent.middleware import RequestContext
-from agent.tools.brainstorm import make_brainstorm_tool
 from agent.tools.simplify import make_simplify_tool
 from agent.tools.tool_chunk import ToolStreamChunk, ToolStreamState
 from config.model_provider import ModelRegistry
@@ -49,7 +48,10 @@ class AsyncOnlyChatModel(BaseChatModel):
 async def _run_tool(tool, args, context=None):
     # ty cannot verify that TypedDicts satisfy langgraph's StateLike bound
     # (same stub limitation as in app/agent/tools/simplify_agent.py).
-    workflow = StateGraph(MessagesState, context_schema=RequestContext)  # ty: ignore[invalid-argument-type]
+    workflow = StateGraph(
+        MessagesState,  # ty: ignore[invalid-argument-type]
+        context_schema=RequestContext,
+    )
     workflow.add_node("tools", ToolNode([tool]))
     workflow.add_edge(START, "tools")
     workflow.add_edge("tools", END)
@@ -88,29 +90,6 @@ async def _run_tool(tool, args, context=None):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("refine", [False, True])
-async def test_brainstorm_streams_markdown_and_supports_refinement(refine):
-    model = AsyncOnlyChatModel(responses=["# Mobilität\n**Mobilität**\n## Fahrrad"])
-    tool = make_brainstorm_tool(model, logging.getLogger("test"))
-    args = {"topic": "Mobilität", "context": "Mehr Radwege"}
-    if refine:
-        args.update(existing_mindmap="# Mobilität", feedback="Fahrräder ergänzen")
-
-    result, events = await _run_tool(tool, args)
-
-    assert result == model.responses[0]
-    assert len(model.calls) == 1
-    assert all(event.state != ToolStreamState.APPEND for event in events)
-    prompt = model.calls[0]["messages"][1].content
-    assert f"MODE: {'REFINE' if refine else 'CREATE'}" in prompt
-    assert "Mehr Radwege" in prompt
-    assert any(
-        event.state == ToolStreamState.UPDATE and event.content == result
-        for event in events
-    )
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("critique", ["No issues found.", "Use shorter sentences."])
 async def test_simplify_checks_quality_and_refines_at_most_once(critique):
     model = AsyncOnlyChatModel(
@@ -137,7 +116,6 @@ async def test_simplify_checks_quality_and_refines_at_most_once(critique):
 @pytest.mark.parametrize(
     "factory,args",
     [
-        (make_brainstorm_tool, {"topic": "Mobilität"}),
         (make_simplify_tool, {"text": "Ein Antrag ist erforderlich."}),
     ],
 )
@@ -198,7 +176,6 @@ async def test_tools_apply_current_request_model_and_supported_settings(
 @pytest.mark.parametrize(
     "factory,args",
     [
-        (make_brainstorm_tool, {"topic": "Mobilität"}),
         (make_simplify_tool, {"text": "Ein Antrag ist erforderlich."}),
     ],
 )

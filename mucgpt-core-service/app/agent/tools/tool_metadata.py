@@ -1,5 +1,6 @@
 import re
 
+from agent.tools.skills import SKILL_TOOLS
 from agent.tools.tools import LOCAL_TOOLS
 from api.api_models import ToolInfo, ToolListResponse
 from config.harness_profiles import DEEP_AGENT_INTERNAL_TOOLS
@@ -65,7 +66,7 @@ async def list_tool_metadata(
             mcp_scope=t.mcp_group,
             mcp_group=t.mcp_group,
         )
-        for t in LOCAL_TOOLS
+        for t in (*LOCAL_TOOLS, *SKILL_TOOLS)
         if t.is_configured()
     ]
 

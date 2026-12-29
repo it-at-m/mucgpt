@@ -24,7 +24,7 @@ Local tools are code changes described by a `LocalTool` spec in
 
 `LocalTool.build()` calls `factory(model, logger)` when `needs_model=True` and
 `factory(logger)` when `needs_model=False`. Model-dependent factories receive
-the unbound model; follow the pattern in `brainstorm.py` or `simplify.py` to
+the unbound model; follow the pattern in `simplify.py` to
 resolve the current request’s model through `ToolRuntime.context`. Respect
 `LocalTool.run_limit`. `ToolStatusMiddleware` in
 `mucgpt-core-service/app/agent/middleware.py` adds the required `status_message`
@@ -33,6 +33,23 @@ execution. A new deployment-specific switch should go through settings and
 `is_configured()` rather than hard-coded environment checks.
 
 Operator view: [Tools & MCP configuration](../operations/mcp.md).
+
+## Add a skill
+
+Skills are picker entries that inject a prompt instead of providing a callable
+tool. They are described by a `SkillTool` spec in `app/agent/tools/skills.py`:
+
+1. Add a `SkillTool(...)` instance with an `id` matching the picker entry,
+   per-language `metadata`, and a `prompt_name` (folder defaults to `skills`).
+2. Add the prompt text as `app/agent/prompt_pool/skills/<prompt_name>.md`. A
+   Langfuse mapping under the `skills` folder overrides it (see
+   `config.yaml.example`).
+3. Register the spec in `SKILL_TOOLS` in `skills.py` and add tests for the
+   metadata listing and the prompt injection.
+
+`ContextMiddleware` inserts the resolved prompt after the system prompt on
+every model call of requests that enable the skill. Skills are never handed
+to the model as callable tools.
 
 ## Add an MCP server
 

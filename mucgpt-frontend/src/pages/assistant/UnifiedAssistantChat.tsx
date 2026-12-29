@@ -92,6 +92,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
     // References
     const activeChatRef = useRef(active_chat);
+    const conversationRequestGenerationRef = useRef(0);
     const lastQuestionRef = useRef<string>("");
     const chatMessageStreamEnd = useRef<HTMLDivElement | null>(null);
     const lastAnswerRef = useRef<HTMLDivElement | null>(null);
@@ -344,6 +345,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         [t]
     );
     const resetActiveChatState = useCallback(() => {
+        conversationRequestGenerationRef.current += 1;
         cancelToolApproval();
         setLastQuestionValue("");
         setError(undefined);
@@ -644,6 +646,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             }
             if (!ensureDocumentsSendable()) return;
 
+            const requestGeneration = conversationRequestGenerationRef.current;
             setLastQuestionValue(question);
             if (error) setError(undefined);
             // The first message swaps the empty-state composer for the transcript
@@ -681,7 +684,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     undefined, // onAgUiEvent — event log is only wired up in the main chat
                     setRunActivity,
                     canvasWiring,
-                    requestToolApproval
+                    requestToolApproval,
+                    () => conversationRequestGenerationRef.current === requestGeneration
                 );
             } catch (e) {
                 setError(e);
@@ -728,6 +732,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 return false;
             }
 
+            conversationRequestGenerationRef.current += 1;
             const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
             const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
             const chat = loaded.chat;

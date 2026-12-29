@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -15,6 +15,7 @@ import type { AssistantPickerData, PickerAssistant } from "../../hooks/useAssist
 import { AssistantStorageService } from "../../service/assistantstorage";
 import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
 import { loadConversation } from "../../service/conversationHistory";
+import { makeApiRequest } from "../page_helpers";
 import { AssistantStrategy, CommunityAssistantStrategy } from "./AssistantStrategy";
 import UnifiedAssistantChat from "./UnifiedAssistantChat";
 
@@ -39,6 +40,11 @@ vi.mock("../../hooks/useAssistantPickerData", async importOriginal => ({
 vi.mock("../../service/conversationHistory", async importOriginal => ({
     ...(await importOriginal<typeof import("../../service/conversationHistory")>()),
     loadConversation: vi.fn()
+}));
+
+vi.mock("../page_helpers", async importOriginal => ({
+    ...(await importOriginal<typeof import("../page_helpers")>()),
+    makeApiRequest: vi.fn()
 }));
 
 const ASSISTANT: Assistant = {
@@ -139,6 +145,25 @@ it("starts a new chat with the current assistant while it can still be used", as
 
     await waitFor(() => expect(visitedLocations).toContainEqual(expect.stringMatching(/^\/assistant\/a1\?new=\d+$/)));
     expect(visitedLocations.every(location => location.startsWith("/assistant/a1"))).toBe(true);
+});
+
+it("invalidates pending first-chat creation when starting a new assistant chat", async () => {
+    let isRequestCurrent: Parameters<typeof makeApiRequest>[22];
+    vi.mocked(makeApiRequest).mockReset().mockImplementation(async (...args) => {
+        isRequestCurrent = args[22];
+    });
+    renderAssistantChat(strategyLoading(ASSISTANT));
+    expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(input, { target: { value: "Frage" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(isRequestCurrent).toBeTypeOf("function"));
+    expect(isRequestCurrent?.()).toBe(true);
+
+    await clickNewChat();
+
+    await waitFor(() => expect(isRequestCurrent?.()).toBe(false));
 });
 
 it("updates the greeting when a new chat is started later that day", async () => {

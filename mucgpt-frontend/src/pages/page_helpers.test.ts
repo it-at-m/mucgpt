@@ -111,6 +111,8 @@ describe("chat title generation", () => {
             undefined,
             true, // persist
             undefined,
+            undefined,
+            undefined,
             undefined
         ];
         const result = args as unknown[];
@@ -363,6 +365,51 @@ describe("chat title generation", () => {
             expect(wiring.adoptNewConversation).not.toHaveBeenCalled();
             // The placeholder is still activated so the sidebar shows it.
             expect(vi.mocked(storage.create)).toHaveBeenCalledTimes(1);
+        });
+
+        it("discards a placeholder if the chat is reset while it is being created", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            const wiring = {
+                getCanvasState: vi.fn(() => null),
+                capturePreChatDraft: vi.fn(),
+                adoptNewConversation: vi.fn(),
+                onStreamEvent: vi.fn(),
+                onRunStarted: vi.fn(),
+                onRunFinished: vi.fn()
+            };
+            const { promise: createPending, resolve: resolveCreate } = deferred<string>();
+            const storage = makeStorage({ create: vi.fn().mockReturnValue(createPending) });
+            const activeChatRef = { current: undefined as string | undefined };
+            const dispatch = vi.fn();
+            const fetchHistory = vi.fn();
+            let requestCurrent = true;
+            const isRequestCurrent = vi.fn(() => requestCurrent);
+            const runCount = mockRunInputs.length;
+
+            const request = makeApiRequest(
+                ...baseArgs({
+                    1: "Question",
+                    2: dispatch,
+                    4: activeChatRef,
+                    5: storage,
+                    10: fetchHistory,
+                    20: wiring,
+                    22: isRequestCurrent
+                })
+            );
+            await flushMicrotasks();
+
+            requestCurrent = false;
+            resolveCreate("chat-1");
+            await request;
+
+            expect(isRequestCurrent).toHaveBeenCalled();
+            expect(storage.delete).toHaveBeenCalledWith("chat-1");
+            expect(activeChatRef.current).toBeUndefined();
+            expect(wiring.adoptNewConversation).not.toHaveBeenCalled();
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(fetchHistory).not.toHaveBeenCalled();
+            expect(mockRunInputs).toHaveLength(runCount);
         });
 
         it("sends the canvas that was present before placeholder creation", async () => {

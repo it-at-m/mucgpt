@@ -370,7 +370,9 @@ export const makeApiRequest = async (
     onAgUiEvent?: (event: BaseEvent) => void,
     onRunActivityChange?: (activity: RunActivity) => void,
     canvasWiring?: CanvasWiring,
-    onToolApproval?: ToolApprovalHandler
+    onToolApproval?: ToolApprovalHandler,
+    /** Returns false when the conversation was reset while placeholder creation was pending. */
+    isRequestCurrent?: () => boolean
 ) => {
     // Create conversation history for the API request
     const history: ChatTurn[] = answers.map((a: { user: any; response: { answer: any } }) => ({ user: a.user, assistant: a.response.answer }));
@@ -407,6 +409,10 @@ export const makeApiRequest = async (
         // visible in the sidebar and header while the first answer streams.
         // The generated title replaces the placeholder once the turn completes.
         const placeholderId = await storageService.create([], options, newChatLocalId, i18next.t("components.history.unnamed_chat"), false);
+        if (isRequestCurrent && !isRequestCurrent()) {
+            if (placeholderId) await storageService.delete(placeholderId);
+            return;
+        }
         if (placeholderId) {
             // The id assignment below adopts the captured canvas content. Only
             // announced while the pre-chat state survived the await: a

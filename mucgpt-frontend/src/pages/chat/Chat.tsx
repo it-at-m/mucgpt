@@ -144,6 +144,7 @@ const Chat = () => {
     const lastAnswerRef = useRef<HTMLDivElement | null>(null);
     const isFirstRender = useRef(true);
     const activeChatRef = useRef(active_chat);
+    const conversationRequestGenerationRef = useRef(0);
     const documentSelectionRequestTokenRef = useRef(0);
     const isLoadingRef = useRef(false);
 
@@ -209,6 +210,7 @@ const Chat = () => {
     const loadChat = useCallback(
         async (id: string) => {
             try {
+                conversationRequestGenerationRef.current += 1;
                 cancelToolApproval();
                 ++documentSelectionRequestTokenRef.current;
                 setError(undefined);
@@ -255,6 +257,7 @@ const Chat = () => {
 
     // Clear chat state
     const clearChat = useCallback(() => {
+        conversationRequestGenerationRef.current += 1;
         cancelToolApproval();
         lastQuestionRef.current = "";
         setError(undefined);
@@ -367,6 +370,7 @@ const Chat = () => {
     const callApi = useCallback(
         async (question: string, system?: string): Promise<boolean> => {
             if (!ensureDocumentsSendable()) return false;
+            const requestGeneration = conversationRequestGenerationRef.current;
             // The first message fixes the chat to free chat, so the hint about switching no longer applies.
             if (!lastQuestionRef.current) dismissAssistantSwitcherHint();
             // The first message swaps the empty-state composer for the transcript
@@ -406,7 +410,8 @@ const Chat = () => {
                     showAgUiEventLog ? handleAgUiEvent : undefined,
                     setRunActivity,
                     canvasWiring,
-                    requestToolApproval
+                    requestToolApproval,
+                    () => conversationRequestGenerationRef.current === requestGeneration
                 );
             } catch (e) {
                 setError(e);
@@ -559,8 +564,8 @@ const Chat = () => {
     }, [clearChat, resetInputState]);
 
     const isCurrentChatEmpty = useMemo(
-        () => answers.length === 0 && question.trim() === "" && chatDocuments.length === 0 && pendingQuestion === null,
-        [answers.length, pendingQuestion, question, chatDocuments.length]
+        () => answers.length === 0 && !isStreaming && question.trim() === "" && chatDocuments.length === 0 && pendingQuestion === null,
+        [answers.length, isStreaming, pendingQuestion, question, chatDocuments.length]
     );
 
     // Stable ref for callApi so the pending-question effect doesn't

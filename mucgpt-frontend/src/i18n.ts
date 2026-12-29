@@ -530,8 +530,6 @@ i18n
                         },
                         answer: {
                             regenerate: "Antwort regenerieren",
-                            persisted_actions_unavailable:
-                                "Regenerieren und Wiederholen sind in gespeicherten Chats nicht verfügbar. Sie können eine neue Frage stellen.",
                             copy: "Antwort kopieren",
                             unformat: "Unformatierte Antwort"
                         },
@@ -638,6 +636,10 @@ i18n
                         },
                         deleteMessage: {
                             label: "Nachricht zurückziehen"
+                        },
+                        user_message: {
+                            show_more: "Mehr anzeigen",
+                            show_less: "Weniger anzeigen"
                         },
                         follow_up_action: {
                             name: "Vorgeschlagene Antworten"
@@ -1611,7 +1613,6 @@ i18n
                         },
                         answer: {
                             regenerate: "Regenerate response",
-                            persisted_actions_unavailable: "Regeneration and retry are unavailable in saved chats. You can ask a new question.",
                             copy: "Copy response",
                             unformat: "Unformatted response"
                         },
@@ -1717,6 +1718,10 @@ i18n
                         },
                         deleteMessage: {
                             label: "Retract message"
+                        },
+                        user_message: {
+                            show_more: "Show more",
+                            show_less: "Show less"
                         },
                         follow_up_action: {
                             name: "Recommended answers"
@@ -2650,8 +2655,7 @@ i18n
                             unformat: "Unformatierte Antwort"
                         },
                         answer: {
-                            regenerate: "No amoi probiern",
-                            persisted_actions_unavailable: "Regeneriern und no amoi probiern geht in gspeicherten Chats ned. Du kannst a neue Frag stelln."
+                            regenerate: "No amoi probiern"
                         },
                         mindmap: {
                             download: "Obalada",
@@ -2755,6 +2759,10 @@ i18n
                         },
                         deleteMessage: {
                             label: "Nachricht zruckziang"
+                        },
+                        user_message: {
+                            show_more: "Mehr anzeign",
+                            show_less: "Weniger anzeign"
                         },
                         follow_up_action: {
                             name: "Vogschlagene Antworten"
@@ -3691,8 +3699,6 @@ i18n
                         },
                         answer: {
                             regenerate: "Régénérer la réponse",
-                            persisted_actions_unavailable:
-                                "La régénération et les nouvelles tentatives ne sont pas disponibles dans les discussions enregistrées. Vous pouvez poser une nouvelle question.",
                             copy: "Copier la réponse",
                             unformat: "Réponse non formatée"
                         },
@@ -3799,6 +3805,10 @@ i18n
                         },
                         deleteMessage: {
                             label: "Retirer le message"
+                        },
+                        user_message: {
+                            show_more: "Afficher plus",
+                            show_less: "Afficher moins"
                         },
                         follow_up_action: {
                             name: "Réponses suggérées"
@@ -4739,7 +4749,6 @@ i18n
                         },
                         answer: {
                             regenerate: "Регенерувати відповідь",
-                            persisted_actions_unavailable: "Регенерація та повторні спроби недоступні в збережених чатах. Ви можете поставити нове запитання.",
                             copy: "Копіювати відповідь",
                             unformat: "Неформатована відповідь"
                         },
@@ -4845,6 +4854,10 @@ i18n
                         },
                         deleteMessage: {
                             label: "Видалити повідомлення"
+                        },
+                        user_message: {
+                            show_more: "Показати більше",
+                            show_less: "Показати менше"
                         },
                         follow_up_action: {
                             name: "Рекомендовані відповіді"

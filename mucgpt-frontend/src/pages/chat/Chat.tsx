@@ -820,9 +820,6 @@ const Chat = () => {
                                     isLatest
                                     isStreaming={isStreaming}
                                     onRegenerateResponseClicked={conversationActions.canRegenerate ? onRegenerateResponseClicked : undefined}
-                                    regenerationUnavailableReason={
-                                        !conversationActions.canRegenerate ? t("components.answer.persisted_actions_unavailable") : undefined
-                                    }
                                     onFollowUpActionSend={prompt => callApi(prompt, systemPrompt)}
                                 />
                             )}
@@ -843,7 +840,6 @@ const Chat = () => {
                     callApi(lastQuestionRef.current, systemPrompt);
                 }}
                 canRetry={conversationActions.canRetry}
-                retryUnavailableReason={!conversationActions.canRetry ? t("components.answer.persisted_actions_unavailable") : undefined}
                 chatMessageStreamEnd={chatMessageStreamEnd}
                 lastQuestionRef={lastQuestionRef}
                 onRollbackError={() => {

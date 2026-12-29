@@ -11,6 +11,7 @@ Tools are loaded per request for the calling user; the model only sees those ena
 ## Tool sources
 
 - **Local tools** (`LocalTool` spec): `simplify`, `canvas_write`, `canvas_edit`, `canvas_read`.
+- **Skills** (`SkillTool` spec): `Brainstorming` - picker entries with the same localized metadata as tools, but never handed to the model as callable tools. Enabling one makes `ContextMiddleware` inject its prompt (`agent/prompt_pool/skills/*.md`, overridable via the `skills` folder in the Langfuse prompt config) after the system prompt.
 - **MCP tools** (`McpLoader`): metadata cached per user (with a Valkey distributed lock), connection rebuilt per request; forwards the user token only when the source enables `forward_token` (default: off). MCP servers speak SSE or streamable HTTP; the Valkey cache key is `mcp_tools_raw_v3:<user>` with a 12 h TTL (60 s on failure).
 - **Deep Agents built-ins**: `write_todos`, `ls`, `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`, `execute`, `task` — enabled per model through the harness profile.
 

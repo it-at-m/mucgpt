@@ -221,15 +221,24 @@ class TestGetDbSession:
         await agen.aclose()
 
     @pytest.mark.asyncio
-    async def test_search_text_with_fragment_does_not_report_busy(self, monkeypatch):
+    @pytest.mark.parametrize(
+        "driver_error",
+        [
+            Exception("permission denied for table assistants"),
+            None,
+        ],
+    )
+    async def test_search_text_with_fragment_does_not_report_busy(
+        self, monkeypatch, driver_error
+    ):
         """A non-busy failure whose bound parameters contain a fragment must
         not be classified as busy: the fallback matches the driver error only."""
         factory = MagicMock()
         factory.return_value.__aenter__ = AsyncMock(
             side_effect=exc.OperationalError(
                 "SELECT * FROM assistants WHERE name = %(name)s",
-                {"name": "the too many connections club"},
-                Exception("permission denied for table assistants"),
+                {"name": 'the too many connections for role "somebody"'},
+                driver_error,
             )
         )
         monkeypatch.setattr(
@@ -288,6 +297,62 @@ class TestGetDbSession:
         assert raised.value.headers["Retry-After"] == "5"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "message",
+        [
+            'FATAL: too many connections for database "assistants"',
+            "FATAL: remaining connection slots are reserved for roles with "
+            'privileges of the "pg_use_reserved_connections" role',
+        ],
+    )
+    async def test_other_connection_limits_are_reported_as_429(
+        self, monkeypatch, message
+    ):
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError("CONNECT", {}, Exception(message))
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(HTTPException) as raised:
+            await agen.__anext__()
+        await agen.aclose()
+        assert raised.value.status_code == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers["Retry-After"] == "5"
+
+    @pytest.mark.asyncio
+    async def test_role_name_in_authentication_error_does_not_report_busy(
+        self, monkeypatch
+    ):
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "CONNECT",
+                {},
+                Exception(
+                    "FATAL: password authentication failed for user "
+                    '"FATAL: too many connections for database \\"assistants\\""'
+                ),
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(exc.SQLAlchemyError):
+            await agen.__anext__()
+        await agen.aclose()
+
+    @pytest.mark.asyncio
     async def test_server_wide_too_many_clients_is_reported_as_429(self, monkeypatch):
         class _FakeAsyncpgTooManyClients(Exception):
             """asyncpg's TooManyConnectionsError carries the sqlstate."""
@@ -299,7 +364,7 @@ class TestGetDbSession:
             side_effect=exc.OperationalError(
                 "CONNECT",
                 {},
-                _FakeAsyncpgTooManyClients("FATAL: sorry, too many clients already"),
+                _FakeAsyncpgTooManyClients("reserved connection slots exhausted"),
             )
         )
         monkeypatch.setattr(

@@ -148,6 +148,26 @@ def _has_sqlstate(exc: BaseException | None, sqlstate: str) -> bool:
     return False
 
 
+_CONNECTION_REFUSAL_PREFIXES = (
+    'too many connections for role "',
+    'too many connections for database "',
+    "sorry, too many clients already",
+    "remaining connection slots are reserved for roles with the superuser attribute",
+    'remaining connection slots are reserved for roles with privileges of the "pg_use_reserved_connections" role',
+    "remaining connection slots are reserved for non-replication superuser connections",
+)
+
+
+def _is_connection_refusal_message(message: str) -> bool:
+    """Match PostgreSQL's refusal text without matching SQL parameters or role names."""
+    normalized = message.lower().strip()
+    if normalized.startswith("connection failed:"):
+        normalized = normalized.removeprefix("connection failed:").strip()
+    if normalized.startswith("fatal:"):
+        normalized = normalized.removeprefix("fatal:").strip()
+    return normalized.startswith(_CONNECTION_REFUSAL_PREFIXES)
+
+
 async def get_db_session(
     settings: Settings = Depends(get_settings),
 ) -> AsyncGenerator[AsyncSession]:
@@ -202,14 +222,10 @@ async def get_db_session(
         # The busy fallback must match the driver error only: str(e) embeds
         # the SQL statement and its bound parameters, so user-provided search
         # text containing a fragment would misclassify an unrelated failure.
-        driver_error = getattr(e, "orig", None) or e
-        driver_msg = str(driver_error).lower()
+        driver_error = getattr(e, "orig", None)
+        driver_msg = str(driver_error).lower() if driver_error is not None else ""
         error_msg = str(e).lower()
-        if (
-            _has_sqlstate(e, "53300")
-            or "too many connections for role" in driver_msg
-            or "sorry, too many clients already" in driver_msg
-        ):
+        if _has_sqlstate(e, "53300") or _is_connection_refusal_message(driver_msg):
             # PostgreSQL refused the connection (role or server limit): like a
             # pool timeout this is contention a client can retry, and a 5xx
             # would be rewritten by the gateway and lose the busy semantics.

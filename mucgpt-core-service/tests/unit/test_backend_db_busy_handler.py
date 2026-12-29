@@ -92,6 +92,17 @@ async def test_other_dbapi_errors_are_not_reported_as_busy():
         await database_busy_exception_handler(_request(), error)
 
 
+@pytest.mark.asyncio
+async def test_database_error_parameters_cannot_trigger_busy_classification():
+    error = DBAPIError(
+        "SELECT * FROM assistants WHERE name = %(name)s",
+        {"name": 'too many connections for role "someone"'},
+        Exception("permission denied for table assistants"),
+    )
+    with pytest.raises(DBAPIError):
+        await database_busy_exception_handler(_request(), error)
+
+
 def test_is_database_busy_covers_only_contention_signals():
     from api.exception import is_database_busy
 
@@ -108,7 +119,10 @@ def test_is_database_busy_covers_only_contention_signals():
 async def test_raw_too_many_connections_error_is_reported_as_busy():
     """Raw psycopg connect errors carry no sqlstate (the FATAL text is embedded
     in the message): the document work-lock connects outside the pools."""
-    raw = _FakeAsyncpgTooManyConnections('too many connections for role "core_e2e"')
+    raw = PsycopgOperationalError(
+        'connection failed: FATAL: too many connections for role "core_e2e"'
+    )
+    assert getattr(raw, "sqlstate", None) is None
     response = await database_busy_exception_handler(_request(), raw)
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "5"
@@ -126,6 +140,50 @@ async def test_raw_reserved_slots_message_is_reported_as_busy():
     response = await database_busy_exception_handler(_request(), raw)
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_raw_legacy_reserved_slots_message_is_reported_as_busy():
+    raw = PsycopgOperationalError(
+        "connection failed: FATAL: remaining connection slots are reserved "
+        "for non-replication superuser connections"
+    )
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_raw_pg_use_reserved_connections_message_is_reported_as_busy():
+    raw = PsycopgOperationalError(
+        "connection failed: FATAL: remaining connection slots are reserved for "
+        'roles with privileges of the "pg_use_reserved_connections" role'
+    )
+    assert getattr(raw, "sqlstate", None) is None
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_raw_database_connection_limit_message_is_reported_as_busy():
+    raw = PsycopgOperationalError(
+        'connection failed: FATAL: too many connections for database "checkpoints"'
+    )
+    assert getattr(raw, "sqlstate", None) is None
+    response = await database_busy_exception_handler(_request(), raw)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_authentication_error_with_connection_like_role_name_is_not_busy():
+    raw = PsycopgOperationalError(
+        "connection failed: FATAL: password authentication failed for user "
+        '"FATAL: too many connections for database \\"checkpoints\\""'
+    )
+    with pytest.raises(PsycopgOperationalError):
+        await database_busy_exception_handler(_request(), raw)
 
 
 @pytest.mark.asyncio

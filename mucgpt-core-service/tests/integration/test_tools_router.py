@@ -8,11 +8,6 @@ from langchain_core.tools import StructuredTool
 from mcp.types import Tool as MCPTool
 
 from agent.tools import tool_metadata
-from agent.tools.mcp import (
-    CachedMCPTool,
-    McpLoader,
-    McpToolsRefreshUnavailableError,
-)
 from backend import api_app
 from core.auth import authenticate_user
 from core.auth_models import AuthenticationResult
@@ -24,6 +19,8 @@ from mcp_service.config import (
     MCPToolOverride,
     MCPTransport,
 )
+from mcp_service.discovery import McpToolsRefreshUnavailableError
+from mcp_service.models import CachedMCPTool
 from mcp_service.policy_repository import MCPPolicyRepository
 
 headers = {
@@ -43,10 +40,16 @@ class _AsyncContext:
 
 
 class _PolicySessionFactory:
+    def __init__(self) -> None:
+        self.session_calls = 0
+        self.begin_calls = 0
+
     def __call__(self) -> _AsyncContext:
+        self.session_calls += 1
         return _AsyncContext(object())
 
     def begin(self) -> _AsyncContext:
+        self.begin_calls += 1
         return _AsyncContext(object())
 
 
@@ -190,13 +193,11 @@ def test_admin_mcp_inventory_includes_disallowed_tools(
         allowed_tools=["permitted", "missing"],
     )
     monkeypatch.setattr(
-        McpLoader,
-        "_mcp_settings",
-        MCPConfig(sources={"documents": source}),
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"documents": source}),
     )
     monkeypatch.setattr(
-        McpLoader,
-        "load_admin_raw_tools",
+        "mcp_service.admin.discover_raw_tools",
         AsyncMock(
             return_value={
                 "documents": [
@@ -220,13 +221,12 @@ def test_admin_mcp_inventory_includes_disallowed_tools(
             }
         ),
     )
-    monkeypatch.setattr(
-        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
-    )
+    factory = _PolicySessionFactory()
+    monkeypatch.setattr(PersistanceHelpers, "_get_session_factory", lambda: factory)
     monkeypatch.setattr(MCPPolicyRepository, "get_policies", AsyncMock(return_value={}))
     monkeypatch.setattr(
-        McpLoader,
-        "load_mcp_tools",
+        tool_metadata,
+        "get_mcp_tools",
         AsyncMock(
             return_value=[
                 SimpleNamespace(
@@ -299,13 +299,11 @@ def test_admin_mcp_inventory_distinguishes_empty_from_unavailable(
         allowed_tools=["not-discovered"],
     )
     monkeypatch.setattr(
-        McpLoader,
-        "_mcp_settings",
-        MCPConfig(sources={"empty": source, "unavailable": source}),
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"empty": source, "unavailable": source}),
     )
     monkeypatch.setattr(
-        McpLoader,
-        "load_admin_raw_tools",
+        "mcp_service.admin.discover_raw_tools",
         AsyncMock(return_value={"empty": []}),
     )
     monkeypatch.setattr(
@@ -361,11 +359,11 @@ def test_admin_mcp_policy_put_replaces_selection_and_deduplicates(
     api_app.dependency_overrides[authenticate_user] = lambda: admin
     source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
     monkeypatch.setattr(
-        McpLoader, "_mcp_settings", MCPConfig(sources={"documents": source})
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"documents": source}),
     )
-    monkeypatch.setattr(
-        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
-    )
+    factory = _PolicySessionFactory()
+    monkeypatch.setattr(PersistanceHelpers, "_get_session_factory", lambda: factory)
     set_policy = AsyncMock(return_value=True)
     monkeypatch.setattr(MCPPolicyRepository, "set_policy", set_policy)
 
@@ -379,6 +377,8 @@ def test_admin_mcp_policy_put_replaces_selection_and_deduplicates(
     set_policy.assert_awaited_once_with(
         "documents", ["searxng_web_search", "web_url_read"], "admin-user"
     )
+    assert factory.begin_calls == 1
+    assert factory.session_calls == 0
 
 
 @pytest.mark.integration
@@ -394,9 +394,8 @@ def test_admin_mcp_policy_put_accepts_source_ids_with_slashes(
     api_app.dependency_overrides[authenticate_user] = lambda: admin
     source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
     monkeypatch.setattr(
-        McpLoader,
-        "_mcp_settings",
-        MCPConfig(sources={"department/search": source}),
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"department/search": source}),
     )
     monkeypatch.setattr(
         PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
@@ -433,7 +432,8 @@ def test_admin_mcp_policy_put_accepts_empty_selection_and_unknown_names(
     api_app.dependency_overrides[authenticate_user] = lambda: admin
     source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
     monkeypatch.setattr(
-        McpLoader, "_mcp_settings", MCPConfig(sources={"documents": source})
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"documents": source}),
     )
     monkeypatch.setattr(
         PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
@@ -506,7 +506,9 @@ def test_admin_mcp_policy_put_rejects_non_admin_and_unknown_source(
         token="admin-token", user_id="admin-user", department="IT", is_admin=True
     )
     api_app.dependency_overrides[authenticate_user] = lambda: admin
-    monkeypatch.setattr(McpLoader, "_mcp_settings", MCPConfig(sources={}))
+    monkeypatch.setattr(
+        "mcp_service.admin.get_mcp_settings", lambda: MCPConfig(sources={})
+    )
 
     unknown_response = test_client.put(
         "/v1/admin/mcp/sources/unknown/tools",
@@ -526,7 +528,8 @@ def test_admin_mcp_policy_put_requires_attributable_admin_identity(
     api_app.dependency_overrides[authenticate_user] = lambda: admin
     source = MCPSourceConfig(url="http://mcp.example/sse", transport=MCPTransport.SSE)
     monkeypatch.setattr(
-        McpLoader, "_mcp_settings", MCPConfig(sources={"source": source})
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"source": source}),
     )
 
     response = test_client.put(
@@ -552,11 +555,11 @@ def test_admin_mcp_inventory_reports_persisted_and_effective_policy(
         allowed_tools=["deployment-permitted"],
     )
     monkeypatch.setattr(
-        McpLoader, "_mcp_settings", MCPConfig(sources={"documents": source})
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"documents": source}),
     )
     monkeypatch.setattr(
-        McpLoader,
-        "load_admin_raw_tools",
+        "mcp_service.admin.discover_raw_tools",
         AsyncMock(
             return_value={
                 "documents": [
@@ -624,6 +627,67 @@ def test_admin_mcp_inventory_reports_persisted_and_effective_policy(
 
 
 @pytest.mark.integration
+def test_admin_mcp_inventory_reports_empty_policy_as_deny_all(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = AuthenticationResult(
+        token="admin-token", user_id="admin-user", department="IT", is_admin=True
+    )
+    api_app.dependency_overrides[authenticate_user] = lambda: admin
+    source = MCPSourceConfig(
+        url="http://mcp.example/sse",
+        transport=MCPTransport.SSE,
+        allowed_tools=["search"],
+    )
+    monkeypatch.setattr(
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(sources={"documents": source}),
+    )
+    monkeypatch.setattr(
+        "mcp_service.admin.discover_raw_tools",
+        AsyncMock(
+            return_value={
+                "documents": [
+                    CachedMCPTool(
+                        tool=MCPTool(name="search", input_schema={}),
+                        server_info=None,
+                    )
+                ]
+            }
+        ),
+    )
+    policy = MCPToolPolicy(
+        source_id="documents", allowed_tools=[], updated_by="policy-admin"
+    )
+    monkeypatch.setattr(
+        PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
+    )
+    monkeypatch.setattr(
+        MCPPolicyRepository,
+        "get_policies",
+        AsyncMock(return_value={"documents": policy}),
+    )
+
+    response = test_client.get("/v1/admin/mcp/sources", headers=headers)
+
+    assert response.status_code == 200
+    source_info = response.json()["sources"][0]
+    assert source_info["admin_policy_configured"] is True
+    assert source_info["admin_allowed_tools"] == []
+    assert source_info["missing_admin_allowed_tools"] == []
+    assert source_info["tools"] == [
+        {
+            "name": "search",
+            "group": "documents",
+            "description": "",
+            "deployment_permitted": True,
+            "admin_permitted": False,
+            "permitted": False,
+        }
+    ]
+
+
+@pytest.mark.integration
 def test_admin_mcp_inventory_reports_the_groups_users_see(
     test_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -641,9 +705,8 @@ def test_admin_mcp_inventory_reports_the_groups_users_see(
         url="http://mcp.example/sse", transport=MCPTransport.SSE
     )
     monkeypatch.setattr(
-        McpLoader,
-        "_mcp_settings",
-        MCPConfig(
+        "mcp_service.admin.get_mcp_settings",
+        lambda: MCPConfig(
             sources={"grouped": grouped, "offline": grouped, "ungrouped": ungrouped}
         ),
     )
@@ -652,8 +715,7 @@ def test_admin_mcp_inventory_reports_the_groups_users_see(
         return CachedMCPTool(tool=MCPTool(name=name, input_schema={}), server_info=None)
 
     monkeypatch.setattr(
-        McpLoader,
-        "load_admin_raw_tools",
+        "mcp_service.admin.discover_raw_tools",
         AsyncMock(
             return_value={
                 "grouped": [cached("search"), cached("personal_search")],
@@ -702,9 +764,11 @@ def test_admin_mcp_inventory_forwards_force_reload(
         token="admin-token", user_id="admin-user", department="IT", is_admin=True
     )
     api_app.dependency_overrides[authenticate_user] = lambda: admin
-    monkeypatch.setattr(McpLoader, "_mcp_settings", MCPConfig(sources={}))
+    monkeypatch.setattr(
+        "mcp_service.admin.get_mcp_settings", lambda: MCPConfig(sources={})
+    )
     loader = AsyncMock(return_value={})
-    monkeypatch.setattr(McpLoader, "load_admin_raw_tools", loader)
+    monkeypatch.setattr("mcp_service.admin.discover_raw_tools", loader)
     monkeypatch.setattr(
         PersistanceHelpers, "_get_session_factory", lambda: _PolicySessionFactory()
     )
@@ -713,7 +777,11 @@ def test_admin_mcp_inventory_forwards_force_reload(
     response = test_client.get(f"/v1/admin/mcp/sources{query}", headers=headers)
 
     assert response.status_code == 200
-    loader.assert_awaited_once_with(admin, force_reload=expected)
+    assert loader.await_count == 1
+    assert loader.await_args is not None
+    assert loader.await_args.kwargs["user_info"] == admin
+    assert loader.await_args.kwargs["admin"] is True
+    assert loader.await_args.kwargs["force_reload"] is expected
 
 
 @pytest.mark.integration
@@ -727,7 +795,7 @@ def test_admin_mcp_refresh_lock_timeout_returns_retryable_response(
     loader = AsyncMock(
         side_effect=McpToolsRefreshUnavailableError("admin refresh lock timeout")
     )
-    monkeypatch.setattr(McpLoader, "load_admin_raw_tools", loader)
+    monkeypatch.setattr("mcp_service.admin.discover_raw_tools", loader)
 
     response = test_client.get(
         "/v1/admin/mcp/sources?force_reload=true", headers=headers
@@ -737,7 +805,11 @@ def test_admin_mcp_refresh_lock_timeout_returns_retryable_response(
     assert response.json()["detail"] == (
         "MCP tool inventory refresh is temporarily unavailable; retry the request."
     )
-    loader.assert_awaited_once_with(admin, force_reload=True)
+    assert loader.await_count == 1
+    assert loader.await_args is not None
+    assert loader.await_args.kwargs["user_info"] == admin
+    assert loader.await_args.kwargs["admin"] is True
+    assert loader.await_args.kwargs["force_reload"] is True
 
 
 @pytest.mark.integration
@@ -745,7 +817,7 @@ def test_admin_mcp_force_reload_is_refused_before_discovery(
     test_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     loader = AsyncMock(return_value={})
-    monkeypatch.setattr(McpLoader, "load_admin_raw_tools", loader)
+    monkeypatch.setattr("mcp_service.admin.discover_raw_tools", loader)
 
     response = test_client.get(
         "/v1/admin/mcp/sources?force_reload=true", headers=headers

@@ -1,26 +1,23 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from agent.tools.mcp import McpLoader, McpToolsRefreshUnavailableError
 from agent.tools.tool_metadata import list_tool_metadata
 from api.api_models import (
     AdminMCPSourceInfo,
     AdminMCPSourceListResponse,
-    AdminMCPToolInfo,
     AdminMCPToolPolicyRequest,
     ToolListResponse,
 )
-from config.settings import get_settings
 from core.auth import authenticate_user, require_admin
 from core.auth_models import AuthenticationResult
-from core.logtools import getLogger
-from core.persistance_helpers import PersistanceHelpers
-from mcp_service.policy_repository import MCPPolicyRepository
-from mcp_service.tools import resolve_mcp_tool_group
+from mcp_service.admin import (
+    McpAdminIdentityRequiredError,
+    McpAdminSourceNotFoundError,
+    list_admin_mcp_inventory,
+    replace_admin_mcp_policy,
+)
+from mcp_service.discovery import McpToolsRefreshUnavailableError
 
 router = APIRouter(prefix="/v1")
-
-settings = get_settings()
-logger = getLogger(name="mucgpt-core-mcp-policy")
 
 
 @router.get(
@@ -65,102 +62,19 @@ async def list_admin_mcp_sources(
     :param user_info: Authenticated administrator
     :param force_reload: If true, rediscover tools instead of reading the admin cache; omitted uses the configured default
     """
-    sources = McpLoader._mcp_settings.sources or {}
     try:
-        raw_by_source = await McpLoader.load_admin_raw_tools(
-            user_info, force_reload=force_reload
-        )
+        inventory = await list_admin_mcp_inventory(user_info, force_reload=force_reload)
     except McpToolsRefreshUnavailableError as exc:
         raise HTTPException(
             status_code=503,
             detail="MCP tool inventory refresh is temporarily unavailable; retry the request.",
         ) from exc
-    factory = PersistanceHelpers._get_session_factory()
-    async with factory() as session:
-        policies = await MCPPolicyRepository(session).get_policies(list(sources))
-    inventory: list[AdminMCPSourceInfo] = []
-
-    for source_id, source_config in sorted(sources.items()):
-        discovered = raw_by_source.get(source_id)
-        available = discovered is not None
-        allowed_names = (
-            set(source_config.allowed_tools)
-            if source_config.allowed_tools is not None
-            else None
-        )
-        discovered_names = {cached_tool.tool.name for cached_tool in discovered or []}
-        overrides = {
-            override.name: override for override in source_config.overrides or []
-        }
-        policy = policies.get(source_id)
-        admin_allowed_names = set(policy.allowed_tools) if policy is not None else None
-        display_name = next(
-            (
-                cached_tool.server_info.get("name")
-                for cached_tool in discovered or []
-                if cached_tool.server_info
-                and isinstance(cached_tool.server_info.get("name"), str)
-                and cached_tool.server_info["name"].strip()
-            ),
-            None,
-        )
-        inventory.append(
-            AdminMCPSourceInfo(
-                id=source_id,
-                group=resolve_mcp_tool_group(source_id, source_config, None),
-                display_name=display_name,
-                discovery_status="available" if available else "unavailable",
-                allowlist_configured=allowed_names is not None,
-                admin_policy_configured=policy is not None,
-                admin_allowed_tools=(
-                    policy.allowed_tools if policy is not None else None
-                ),
-                policy_updated_at=(policy.updated_at if policy is not None else None),
-                policy_updated_by=(policy.updated_by if policy is not None else None),
-                tools=[
-                    AdminMCPToolInfo(
-                        name=cached_tool.tool.name,
-                        group=resolve_mcp_tool_group(
-                            source_id,
-                            source_config,
-                            overrides.get(cached_tool.tool.name),
-                        ),
-                        description=cached_tool.tool.description or "",
-                        deployment_permitted=(
-                            allowed_names is None
-                            or cached_tool.tool.name in allowed_names
-                        ),
-                        admin_permitted=(
-                            admin_allowed_names is None
-                            or cached_tool.tool.name in admin_allowed_names
-                        ),
-                        permitted=(
-                            (
-                                allowed_names is None
-                                or cached_tool.tool.name in allowed_names
-                            )
-                            and (
-                                admin_allowed_names is None
-                                or cached_tool.tool.name in admin_allowed_names
-                            )
-                        ),
-                    )
-                    for cached_tool in discovered or []
-                ],
-                missing_allowed_tools=(
-                    sorted(allowed_names - discovered_names)
-                    if available and allowed_names is not None
-                    else None
-                ),
-                missing_admin_allowed_tools=(
-                    sorted(admin_allowed_names - discovered_names)
-                    if available and admin_allowed_names is not None
-                    else None
-                ),
-            )
-        )
-
-    return AdminMCPSourceListResponse(sources=inventory)
+    return AdminMCPSourceListResponse(
+        sources=[
+            AdminMCPSourceInfo.model_validate(source, from_attributes=True)
+            for source in inventory
+        ]
+    )
 
 
 @router.put(
@@ -179,23 +93,14 @@ async def update_admin_mcp_source_tools(
     user_info: AuthenticationResult = Depends(require_admin),
 ) -> Response:
     """Persist an explicit, deployment-bounded MCP tool selection."""
-    sources = McpLoader._mcp_settings.sources or {}
-    if source_id not in sources:
-        raise HTTPException(status_code=404, detail="MCP source not found")
-    if not user_info.user_id or not user_info.user_id.strip():
-        raise HTTPException(status_code=403, detail="Administrator identity required")
-
-    factory = PersistanceHelpers._get_session_factory()
-    async with factory.begin() as session:
-        changed = await MCPPolicyRepository(session).set_policy(
+    try:
+        await replace_admin_mcp_policy(
             source_id, request.allowed_tools, user_info.user_id
         )
-
-    logger.info(
-        "Administrator MCP tool policy %s for source '%s' by user '%s' (%s tools)",
-        "updated" if changed else "unchanged",
-        source_id,
-        user_info.user_id,
-        len(request.allowed_tools),
-    )
+    except McpAdminSourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="MCP source not found") from exc
+    except McpAdminIdentityRequiredError as exc:
+        raise HTTPException(
+            status_code=403, detail="Administrator identity required"
+        ) from exc
     return Response(status_code=204)

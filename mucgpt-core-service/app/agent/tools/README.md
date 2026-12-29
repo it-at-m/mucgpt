@@ -78,8 +78,7 @@ operations; MCP behavior does not belong in the local tool registry.
 Discovery caches raw, secret-free tool schemas and uses distributed locks.
 Persisted policy is applied on every executable-tool load, including cache hits;
 policy read failures fail closed. See `app/mcp_service/README.md` for ownership,
-policy, cache, failure, and rollout invariants. `agent/tools/mcp.py` remains a
-compatibility facade for admin routes and legacy callers.
+policy, cache, failure, and rollout invariants.
 
 **State schema (`select_agent_state_schema`, `state_models/registry.py`)**
 The agent picks a LangGraph state schema based on which `mcp_group` the

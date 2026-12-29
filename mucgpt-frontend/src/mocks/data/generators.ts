@@ -120,7 +120,7 @@ export function buildAssistant(): AssistantCreateResponse {
             default_model: undefined,
             is_visible: true,
             tools: [
-                { id: "Brainstorming", config: { enabled: Math.random() > 0.3 } },
+                ...(Math.random() > 0.3 ? [{ id: "Brainstorming" }] : []),
                 { id: "simplify", config: { enabled: Math.random() > 0.5 } }
             ],
             owner_ids: ownerIds,
@@ -263,7 +263,7 @@ export function buildAssistantCreateResponse(overrides: Partial<AssistantCreateR
             default_model: overrides.latest_version?.default_model,
             is_visible: overrides.latest_version?.is_visible !== undefined ? overrides.latest_version.is_visible : true,
             tools: overrides.latest_version?.tools || [
-                { id: "Brainstorming", config: { enabled: Math.random() > 0.4 } },
+                ...(Math.random() > 0.4 ? [{ id: "Brainstorming" }] : []),
                 { id: "Vereinfachen", config: { enabled: Math.random() > 0.6 } }
             ],
             owner_ids: versionOwnerIds,

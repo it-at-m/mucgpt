@@ -422,3 +422,21 @@ describe("assistant info-link mock API", () => {
         expect((await cleared.json()).latest_version.info_link).toBeUndefined();
     });
 });
+
+describe("Brainstorming mock assistant selections", () => {
+    it("omits Brainstorming from a seeded assistant where it is disabled", async () => {
+        const response = await fetch(new URL("/api/assistant/assistant-with-deprecated-model", apiOrigin));
+
+        expect(response.status).toBe(200);
+        const assistant = (await response.json()) as { latest_version: { tools: { id: string }[] } };
+        expect(assistant.latest_version.tools.map(tool => tool.id)).not.toContain("Brainstorming");
+    });
+
+    it("includes Brainstorming in a seeded assistant where it is enabled", async () => {
+        const response = await fetch(new URL("/api/assistant/assistant-with-default-model", apiOrigin));
+
+        expect(response.status).toBe(200);
+        const assistant = (await response.json()) as { latest_version: { tools: { id: string }[] } };
+        expect(assistant.latest_version.tools.map(tool => tool.id)).toContain("Brainstorming");
+    });
+});

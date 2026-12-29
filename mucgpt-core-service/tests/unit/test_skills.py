@@ -1,7 +1,10 @@
 """Tests for the skill mechanism: registry, tool exclusion, prompt injection."""
 
+import asyncio
+import threading
 from typing import Any, cast
 
+import pytest
 from langchain.agents.middleware import AgentState, ModelRequest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -9,6 +12,7 @@ from langgraph.runtime import Runtime
 
 from agent.middleware import (
     RequestContext,
+    _ainject_skill_prompts,
     _apply_request_system_prompt,
     _inject_skill_prompts,
 )
@@ -67,6 +71,63 @@ def test_inject_skill_prompts_skips_disabled_and_unknown() -> None:
     for enabled in (None, [], ["Vereinfachen"], ["Unknown"]):
         patched = _inject_skill_prompts(_apply_request_system_prompt(_request(enabled)))
         assert [type(m) for m in patched.messages] == [SystemMessage, HumanMessage]
+
+
+def test_ainject_skill_prompts_resolves_prompts_off_the_event_loop(monkeypatch) -> None:
+    from core.lf_prompts import PromptPool
+
+    original_resolve = PromptPool.get_resolved_prompt
+    started = threading.Event()
+    release = threading.Event()
+    worker_thread_ids: list[int] = []
+
+    def blocking_resolve(name: str, folder_name: str | None = None):
+        worker_thread_ids.append(threading.get_ident())
+        started.set()
+        release.wait(timeout=0.5)
+        return original_resolve(name, folder_name)
+
+    monkeypatch.setattr(PromptPool, "get_resolved_prompt", blocking_resolve)
+
+    async def run() -> ModelRequest[Any]:
+        task = asyncio.create_task(
+            _ainject_skill_prompts(
+                _apply_request_system_prompt(_request(["Brainstorming"]))
+            )
+        )
+        try:
+            # Let the middleware start prompt resolution. It must yield while
+            # the deliberately blocked synchronous lookup runs in a worker.
+            await asyncio.sleep(0)
+            assert not task.done()
+            assert await asyncio.to_thread(started.wait, timeout=1)
+        finally:
+            release.set()
+        return await task
+
+    patched = asyncio.run(run())
+
+    assert worker_thread_ids
+    assert all(thread_id != threading.get_ident() for thread_id in worker_thread_ids)
+    assert isinstance(patched.messages[1], SystemMessage)
+    assert "mucgptbrainstorming" in patched.messages[1].content
+
+
+def test_ainject_skill_prompts_skips_disabled_skills(monkeypatch) -> None:
+    from core.lf_prompts import PromptPool
+
+    monkeypatch.setattr(
+        PromptPool,
+        "get_resolved_prompt",
+        lambda *_args, **_kwargs: pytest.fail("disabled skill prompt was loaded"),
+    )
+
+    patched = asyncio.run(_ainject_skill_prompts(_request([])))
+
+    assert patched.messages == [
+        SystemMessage(content="system prompt"),
+        HumanMessage(content="hi"),
+    ]
 
 
 def test_repeated_cycles_do_not_accumulate() -> None:

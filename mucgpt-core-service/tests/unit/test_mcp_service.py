@@ -1227,6 +1227,30 @@ class TestMCPService:
         adapter.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_policy_lookup_failure_prevents_cached_tools_from_being_wrapped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = make_source("http://mcp.example/sse")
+        monkeypatch.setattr(
+            "mcp_service.tools.get_mcp_settings",
+            lambda: MCPConfig(sources={"src": source}),
+        )
+        cached_tools = {"src": [make_cached_tool("search")]}
+        discovery = AsyncMock(return_value=cached_tools)
+        monkeypatch.setattr("mcp_service.tools.discover_raw_tools", discovery)
+        policy_loader = AsyncMock(side_effect=RuntimeError("database unavailable"))
+        monkeypatch.setattr("mcp_service.tools.load_admin_policy_names", policy_loader)
+        wrap_tools = AsyncMock(return_value=[])
+        monkeypatch.setattr("mcp_service.tools.wrap_raw_tools", wrap_tools)
+
+        with pytest.raises(RuntimeError, match="database unavailable"):
+            await mcp_tools.get_tools(make_user())
+
+        discovery.assert_awaited_once()
+        policy_loader.assert_awaited_once_with({"src": source})
+        wrap_tools.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_policy_database_failure_propagates_instead_of_failing_open(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

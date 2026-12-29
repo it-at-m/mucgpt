@@ -26,7 +26,7 @@ in `app/agent/tools/` beschrieben werden:
 
 `LocalTool.build()` ruft bei `needs_model=True` `factory(model, logger)` auf und
 bei `needs_model=False` `factory(logger)`. Modellabhängige Factories erhalten
-das ungebundene Modell; verwenden Sie das Muster aus `brainstorm.py` oder
+das ungebundene Modell; verwenden Sie das Muster aus
 `simplify.py`, um das Modell der aktuellen Anfrage über `ToolRuntime.context`
 aufzulösen. Beachten Sie `LocalTool.run_limit`. `ToolStatusMiddleware` in
 `mucgpt-core-service/app/agent/middleware.py` ergänzt das für das Modell sichtbare
@@ -36,6 +36,25 @@ Schalter gehört über Einstellungen und `is_configured()` gelöst, nicht über 
 codierte Umgebungsprüfungen.
 
 Betreibersicht: [Werkzeuge & MCP](../operations/mcp.md).
+
+## Einen Skill hinzufügen
+
+Skills sind Picker-Einträge, die einen Prompt einschleusen, statt ein
+aufrufbares Werkzeug bereitzustellen. Sie werden durch eine `SkillTool`-
+Spezifikation in `app/agent/tools/skills.py` beschrieben:
+
+1. Ergänzen Sie eine `SkillTool(...)`-Instanz mit einer `id` gleich dem
+   Picker-Eintrag, mehrsprachigen `metadata` und einem `prompt_name`
+   (Ordner standardmäßig `skills`).
+2. Hinterlegen Sie den Prompttext als
+   `app/agent/prompt_pool/skills/<prompt_name>.md`. Eine Langfuse-Zuordnung
+   unter dem `skills`-Ordner überschreibt ihn (siehe `config.yaml.example`).
+3. Registrieren Sie die Spezifikation in `SKILL_TOOLS` in `skills.py` und
+   ergänzen Sie Tests für die Metadaten-Auflistung und die Prompt-Injection.
+
+`ContextMiddleware` fügt den aufgelösten Prompt bei jedem Modellaufruf nach
+dem System-Prompt ein, wenn die Anfrage den Skill aktiviert. Skills werden
+dem Modell nie als aufrufbare Werkzeuge übergeben.
 
 ## Einen MCP-Server hinzufügen
 

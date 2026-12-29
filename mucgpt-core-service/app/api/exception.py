@@ -22,6 +22,7 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
 from core.document_errors import (
     DocumentOperationTimeoutError,
     is_statement_timeout,
+    is_too_many_connections,
 )
 
 # Stable error codes. Part of the API contract with the frontend —
@@ -97,6 +98,9 @@ def is_database_busy(exc: BaseException) -> bool:
 
     Keep the classification in one place: the exception handler returns the
     retry response only for these, everything else re-raises to a plain 500.
+    The sqlstate checks walk the whole exception chain, so they also match
+    raw psycopg errors that never passed through SQLAlchemy (for example the
+    document work-lock's dedicated connect).
     """
     if isinstance(
         exc,
@@ -105,6 +109,8 @@ def is_database_busy(exc: BaseException) -> bool:
         | SQLAlchemyPoolTimeoutError
         | DocumentOperationTimeoutError,
     ):
+        return True
+    if is_too_many_connections(exc):
         return True
     return isinstance(exc, DBAPIError) and is_statement_timeout(exc)
 

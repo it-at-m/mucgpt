@@ -25,14 +25,12 @@ test.describe("chat turn busy handling", () => {
     await llm.send(page, QUESTION);
 
     // The failed turn surfaces as the localized rate-limited error answer.
-    // Replacement actions (regenerate/retry) are unavailable in persisted
-    // chats, so the recovery path is a follow-up question.
+    // Persisted chats offer no retry or regenerate actions, so the recovery
+    // path is a follow-up question.
     await expect(
       page.getByText("Der KI-Dienst ist derzeit stark ausgelastet. Bitte versuchen Sie es in Kürze erneut.")
     ).toBeVisible();
-    await expect(
-      page.getByText("Regenerieren und Wiederholen sind in gespeicherten Chats nicht verfügbar. Sie können eine neue Frage stellen.")
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Wiederholen" })).toHaveCount(0);
     // The turn POST is deliberately not auto-retried by the frontend.
     expect(turnPosts).toBe(1);
 

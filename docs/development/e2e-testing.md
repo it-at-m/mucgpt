@@ -139,6 +139,17 @@ podman compose -f docker-compose.yml -f ../e2e/stack/docker-compose.e2e.yml down
 
 This removes the containers and networks. The disposable databases are anonymous volumes; leftovers are inert. To remove them, inspect `podman volume ls` and delete individual volumes only — never run an unscoped `volume prune`: it would also remove unused _named_ volumes, such as your real stack's database volumes. Never add `-v`/`--volumes` to the `down` command either: the merged compose file still declares the real named volumes (`postgres-data`, `checkpoint-postgres-data`), so it would delete your real stack data. After the teardown, the next normal `podman compose up` from any checkout starts the regular stack again.
 
+## Continuous integration
+
+The `E2E tests` workflow (`.github/workflows/test-e2e.yaml`) runs both suites
+against the same stack on GitHub-hosted runners. It is triggered manually
+(`workflow_dispatch`), with an input to skip the serial suite. Because the
+runners use Docker instead of Podman, the bring-up adds
+`e2e/stack/docker-compose.ci.yml` as a third override file: it redefines the
+stack's Postgres volumes without their Podman-only `driver_opts`. Everything
+else matches the local commands above; the stack
+configuration files are created from the examples and no API key is needed.
+
 ## Artifacts
 
 All generated artifacts are gitignored: `e2e/.auth/` (browser state), `e2e/test-results/` (traces and failure artifacts), and `e2e/playwright-report/` (HTML report).

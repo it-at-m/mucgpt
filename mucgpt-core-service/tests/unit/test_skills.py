@@ -3,6 +3,7 @@
 import asyncio
 import threading
 from typing import Any, cast
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from langchain.agents.middleware import AgentState, ModelRequest
@@ -16,6 +17,7 @@ from agent.middleware import (
     _apply_request_system_prompt,
     _inject_skill_prompts,
 )
+from agent.tools.mcp import McpLoader
 from agent.tools.skills import BRAINSTORMING_METADATA, BRAINSTORMING_SKILL, SKILL_TOOLS
 from agent.tools.tools import ToolCollection
 from core.auth import AuthenticationResult
@@ -46,12 +48,14 @@ def test_skills_are_never_built_as_callable_tools() -> None:
     tools = collection._build_tools()
     assert BRAINSTORMING_SKILL.id not in [tool.name for tool in tools]
 
-    import asyncio
-
     user = AuthenticationResult(user_id="u", token="t", department="d")
-    resolved = asyncio.run(
-        collection.get_tools(user, enabled_tools=[BRAINSTORMING_SKILL.id])
-    )
+    with patch.object(
+        McpLoader, "load_mcp_tools", new_callable=AsyncMock, return_value=[]
+    ) as load_mcp_tools:
+        resolved = asyncio.run(
+            collection.get_tools(user, enabled_tools=[BRAINSTORMING_SKILL.id])
+        )
+    load_mcp_tools.assert_awaited_once_with(user_info=user)
     assert BRAINSTORMING_SKILL.id not in [tool.name for tool in resolved]
 
 

@@ -42,9 +42,9 @@ async def test_failed_initialization_cleans_up_and_can_retry(
     settings = get_settings()
     cast("MagicMock", vfs.AsyncConnectionPool).assert_called_with(
         conninfo="",
-        min_size=settings.db.pool_min_size,
-        max_size=settings.db.pool_max_size,
-        timeout=settings.db.pool_timeout,
+        **vfs.psycopg_pool_kwargs(
+            settings, settings.db.resolved_pool(settings.db.document_pool)
+        ),
         open=False,
         check=vfs._check_document_store_connection,
         kwargs=vfs._create_connection_args(settings, "mucgpt-document-store"),

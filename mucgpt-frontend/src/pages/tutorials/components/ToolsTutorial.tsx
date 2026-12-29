@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Toolbox24Regular, CheckmarkCircle24Regular, BrainCircuit24Regular, TextBulletListSquare24Regular } from "@fluentui/react-icons";
+import { Toolbox24Regular, CheckmarkCircle24Regular, TextBulletListSquare24Regular } from "@fluentui/react-icons";
 import { Button, Text } from "@fluentui/react-components";
 import { BaseTutorial, TutorialTip } from "./BaseTutorial";
 import TutorialProgress from "./TutorialProgress";
@@ -45,10 +45,7 @@ const TutorialQuestionInput = ({
                     name: toolDisplayName,
                     state: ToolStreamState.STARTED,
                     timestamp: now,
-                    message:
-                        name === "Brainstorming"
-                            ? t("tutorials.tools.simulation.brainstorm_start", "Erstelle strukturierte Mindmap...")
-                            : t("tutorials.tools.simulation.simplify_start", "Vereinfache Text in Leichte Sprache...")
+                    message: t("tutorials.tools.simulation.simplify_start", "Vereinfache Text in Leichte Sprache...")
                 };
             });
 
@@ -70,10 +67,7 @@ const TutorialQuestionInput = ({
                                     name: toolDisplayName,
                                     state: ToolStreamState.ENDED,
                                     timestamp: Date.now(),
-                                    message:
-                                        toolName === "Brainstorming"
-                                            ? t("tutorials.tools.simulation.brainstorm_end", "Mindmap erfolgreich erstellt")
-                                            : t("tutorials.tools.simulation.simplify_end", "Text erfolgreich vereinfacht")
+                                    message: t("tutorials.tools.simulation.simplify_end", "Text erfolgreich vereinfacht")
                                 }
                             ];
                         });
@@ -163,37 +157,6 @@ export const ToolsTutorial = ({
 
         // Show content for selected tools
         const toolContent = [];
-
-        if (selectedTools.includes("Brainstorming")) {
-            toolContent.push(
-                <div key="brainstorming" className={`${styles.toolSpecificContent}`}>
-                    <div className={styles.toolContentHeader}>
-                        <BrainCircuit24Regular className={`${styles.toolIcon} ${styles.brainstormingIcon}`} />
-                        <Text weight="semibold" size={400}>
-                            Brainstorming-Tool gewählt!
-                        </Text>
-                    </div>
-                    <Text size={300} className={styles.toolDescription}>
-                        Das Brainstorming-Tool erstellt strukturierte Mindmaps zu jedem Thema. Möchten Sie mehr über die erweiterten Funktionen erfahren?
-                    </Text>
-                    <Button
-                        appearance="primary"
-                        size="small"
-                        icon={<BrainCircuit24Regular />}
-                        onClick={() => {
-                            if (onNavigateToTutorial) {
-                                onNavigateToTutorial("brainstorm");
-                            } else {
-                                // Fallback: navigate directly using window.location
-                                window.location.hash = "#/tutorials/brainstorm";
-                            }
-                        }}
-                    >
-                        Zum Brainstorming-Tutorial
-                    </Button>
-                </div>
-            );
-        }
 
         if (selectedTools.includes("Vereinfachen")) {
             toolContent.push(
@@ -324,7 +287,7 @@ export const ToolsTutorial = ({
                                 <Text as="p">
                                     {t(
                                         "tutorials.tools.sections.intro.description",
-                                        "KI-Werkzeuge sind spezialisierte Funktionen, die erweiterte Fähigkeiten zu Sprachmodellen hinzufügen. Sie ermöglichen es der KI, spezifische Aufgaben wie Web-Recherche, Brainstorming oder Textvereinfachung durchzuführen."
+                                        "KI-Werkzeuge sind spezialisierte Funktionen, die erweiterte Fähigkeiten zu Sprachmodellen hinzufügen. Sie ermöglichen es der KI, spezifische Aufgaben wie Web-Recherche oder Textvereinfachung durchzuführen."
                                     )}
                                 </Text>
                                 <div className={styles.highlightBox}>
@@ -356,19 +319,6 @@ export const ToolsTutorial = ({
                                 </Text>
 
                                 <div className={styles.conceptGrid}>
-                                    <div className={styles.conceptCard}>
-                                        <BrainCircuit24Regular className={styles.conceptIcon} />
-                                        <Text as="h4" size={300} weight="semibold">
-                                            {t("tutorials.tools.sections.selection.brainstorming.title", "Brainstorming")}
-                                        </Text>
-                                        <Text as="p" size={200}>
-                                            {t(
-                                                "tutorials.tools.sections.selection.brainstorming.description",
-                                                "Erstellt strukturierte Mindmaps zu jedem Thema"
-                                            )}
-                                        </Text>
-                                    </div>
-
                                     <div className={styles.conceptCard}>
                                         <TextBulletListSquare24Regular className={styles.conceptIcon} />
                                         <Text as="h4" size={300} weight="semibold">
@@ -404,7 +354,7 @@ export const ToolsTutorial = ({
                                             <div className={styles.instructionsList}>
                                                 1. Klicken Sie auf das Werkzeug-Symbol rechts unten
                                                 <br />
-                                                2. Wählen Sie "Brainstorming" und "Vereinfachen" aus
+                                                2. Wählen Sie "Vereinfachen" aus
                                                 <br />
                                                 3. Die gewählten Tools erscheinen als farbige Badges
                                                 <br />

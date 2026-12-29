@@ -41,7 +41,7 @@ import { CanvasSplitView } from "../../components/Canvas/CanvasSplitView";
 import { CanvasToggleButton } from "../../components/Canvas/CanvasToggleButton";
 import { useUnifiedHistory, useUnifiedHistoryRegistration } from "../../components/UnifiedHistory";
 import { useLocation, useNavigate } from "react-router-dom";
-import { UserContext } from "../layout/UserContextProvider";
+import { useChatGreeting } from "../../hooks/useChatGreeting";
 import { AgUiEventDrawer, type AgUiEventLogEntry } from "../../components/AgUiEventDrawer/AgUiEventDrawer";
 import { scrollIntoNearestContainer } from "../../utils/scrollIntoNearestContainer";
 import { loadConversation } from "../../service/conversationHistory";
@@ -57,13 +57,6 @@ export interface ChatOptions {
     system: string;
     creativity: string;
     document_ids?: string[];
-}
-
-const WELCOME_MESSAGE_KEYS = ["home.chat_header"];
-const NAMELESS_WELCOME_MESSAGE_KEY = "chat.header";
-
-function pickWelcomeMessageKey(): string {
-    return WELCOME_MESSAGE_KEYS[Math.floor(Math.random() * WELCOME_MESSAGE_KEYS.length)];
 }
 
 // Custom hook for storage operations
@@ -91,7 +84,6 @@ const Chat = () => {
     const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
-    const { user } = useContext(UserContext);
     // The raw AG-UI event log is a debugging aid; users see the run activity instead.
     const showAgUiEventLog = import.meta.env.DEV;
 
@@ -139,11 +131,7 @@ const Chat = () => {
     const activeChatName = useMemo(() => allChats.find(chat => chat.id === active_chat)?.name, [active_chat, allChats]);
     const headerChatName = activeChatName || t("components.history.unnamed_chat");
 
-    // Picked once per mount so the greeting doesn't change while the empty state is visible.
-    const welcomeMessageKeyRef = useRef(pickWelcomeMessageKey());
-    const username = user?.given_name || user?.name || "";
-    const welcomeMessageKey = username ? welcomeMessageKeyRef.current : NAMELESS_WELCOME_MESSAGE_KEY;
-    const welcomeMessage = t(welcomeMessageKey, { user: username, defaultValue: "Hallo {{user}}, was hast du heute vor?" });
+    const { greeting: welcomeMessage, refreshGreeting } = useChatGreeting();
 
     // Refs
     const lastQuestionRef = useRef<string>("");
@@ -269,7 +257,8 @@ const Chat = () => {
         configureImageApprovals(null, []);
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
-    }, [lastQuestionRef.current, cancelToolApproval]);
+        refreshGreeting();
+    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting]);
 
     useUnifiedHistoryRegistration(
         useMemo(
@@ -732,6 +721,7 @@ const Chat = () => {
         lastHandledNewChatTokenRef.current = newChatToken;
         // A start page link such as `/?q=…` opened inside a running chat asks its question in the new chat.
         if (isCurrentChatEmpty) {
+            refreshGreeting();
             setPendingQuestion(questionFromUrl);
             clearNavigationQueryParams();
             return;
@@ -740,7 +730,17 @@ const Chat = () => {
         setPendingQuestion(questionFromUrl);
         void startFreshChat();
         clearNavigationQueryParams();
-    }, [clearNavigationQueryParams, fetchHistory, getNavigationParams, isCurrentChatEmpty, isInitialized, loadChat, resetInputState, startFreshChat]);
+    }, [
+        clearNavigationQueryParams,
+        fetchHistory,
+        getNavigationParams,
+        isCurrentChatEmpty,
+        isInitialized,
+        loadChat,
+        refreshGreeting,
+        resetInputState,
+        startFreshChat
+    ]);
 
     useEffect(() => {
         if (!isInitialized || !isDocumentSelectionReady || !pendingQuestion || tools === undefined) {

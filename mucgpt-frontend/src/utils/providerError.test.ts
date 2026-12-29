@@ -67,6 +67,9 @@ describe("providerError", () => {
             expect(toChatProviderError({ detail: "unauthorized" }, 401).code).toBe("authentication");
             expect(toChatProviderError({ detail: "forbidden" }, 403).code).toBe("permission_denied");
             expect(toChatProviderError({ detail: "too many requests" }, 429).code).toBe("rate_limited");
+            // the core service reports database contention (saturated pools or
+            // statement timeout) as 429 with a plain detail
+            expect(toChatProviderError({ detail: "The database is currently busy." }, 429).code).toBe("rate_limited");
             expect(toChatProviderError({ detail: "validation failed" }, 400).code).toBe("unknown");
         });
 

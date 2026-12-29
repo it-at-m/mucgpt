@@ -521,6 +521,9 @@ def test_pdf_conversion_uses_the_restricted_fetcher(
 
 
 @pytest.mark.unit
+@pytest.mark.skipif(
+    not _weasyprint_available(), reason="weasyprint system libs not available"
+)
 def test_pdf_degrades_oversized_data_uri_images_to_alt_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

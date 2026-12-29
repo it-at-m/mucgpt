@@ -1,6 +1,7 @@
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getAllCommunityAssistantsApi, getOwnedCommunityAssistants, getUserSubscriptionsApi } from "../../../api/assistant-client";
+import { ApiError } from "../../../api/fetch-utils";
 import { Assistant, AssistantResponse, CommunityAssistant, CommunityAssistantSnapshot } from "../../../api/models";
 import type { AssistantCardData } from "../../../components/AssistantDetailsSidebar/AssistantDetailsSidebar";
 import { getPrimaryOwnerDetails } from "../../../components/OwnerMetadataLink/OwnerMetadataLink";
@@ -16,10 +17,18 @@ export type MyAssistantFilter = "all" | "owned" | "subscribed";
 interface UseDiscoveryAssistantListsParams {
     assistantStorageService: AssistantStorageService;
     communityAssistantStorageService: CommunityAssistantStorageService;
+    /** Bumping this re-runs the fetch, e.g. from an error notice's retry button. */
+    reloadNonce?: number;
 }
 
 interface UseDiscoveryAssistantListsResult {
     isLoading: boolean;
+    /** True while any fetch (first load or refetch, e.g. from the error notice's retry button) is in flight. */
+    isRefreshing: boolean;
+    /** Set when loading the lists failed (e.g. the backend is busy); null on success. */
+    loadError: unknown;
+    /** True when loadError came from a busy backend (429/503) rather than a generic failure. */
+    loadBusy: boolean;
     searchText: string;
     setSearchText: Dispatch<SetStateAction<string>>;
     communitySortMethod: CommunitySortKey;
@@ -96,7 +105,8 @@ const getSortOrder = (sortBy: SortKey | CommunitySortKey): "asc" | "desc" => {
 
 export const useDiscoveryAssistantLists = ({
     assistantStorageService,
-    communityAssistantStorageService
+    communityAssistantStorageService,
+    reloadNonce = 0
 }: UseDiscoveryAssistantListsParams): UseDiscoveryAssistantListsResult => {
     const hasLoadedOnceRef = useRef(false);
     const [hasLoadedSuccessfully, setHasLoadedSuccessfully] = useState<boolean>(false);
@@ -104,6 +114,9 @@ export const useDiscoveryAssistantLists = ({
     const [yoursAssistants, setYoursAssistants] = useState<AssistantCardData[]>([]);
     const [subscribedAssistants, setSubscribedAssistants] = useState<AssistantCardData[]>([]);
     const [isLoading, setIsLoading] = useState<boolean>(true);
+    const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+    const [loadError, setLoadError] = useState<unknown>(null);
+    const [loadBusy, setLoadBusy] = useState<boolean>(false);
     const [searchText, setSearchText] = useState<string>("");
     const [communitySortMethod, setCommunitySortMethod] = useState<CommunitySortKey>(
         () => (localStorage.getItem("discovery_communitySortMethod") as CommunitySortKey) || "subscriptions"
@@ -136,6 +149,7 @@ export const useDiscoveryAssistantLists = ({
         const abortController = new AbortController();
 
         const fetchAssistants = async () => {
+            setIsRefreshing(true);
             if (!hasLoadedOnceRef.current) {
                 setIsLoading(true);
             }
@@ -192,6 +206,9 @@ export const useDiscoveryAssistantLists = ({
                         assistantStorageService.getChatStorageService().getAll()
                     ]);
 
+                if (abortController.signal.aborted) {
+                    return;
+                }
                 const ownedIds = new Set(ownedAssistants.map((a: AssistantResponse) => a.id));
                 setOwnedAssistantIds(ownedIds);
 
@@ -318,17 +335,22 @@ export const useDiscoveryAssistantLists = ({
                 ];
                 setSubscribedAssistants(subscribedData);
                 hasLoadedOnceRef.current = true;
+                setLoadError(null);
+                setLoadBusy(false);
                 // Only an unfiltered fetch yields a complete knownAssistantIds picture;
                 // filtered runs keep the last correct orphan result in place.
                 setHasLoadedSuccessfully(!debouncedNormalizedSearchText && myAssistantFilter === "all");
             } catch (error) {
-                if (error instanceof Error && error.name === "AbortError") {
+                if (abortController.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
                     return;
                 }
                 console.error("Failed to fetch assistants:", error);
+                setLoadBusy(error instanceof ApiError && (error.status === 429 || error.status === 503));
+                setLoadError(error);
             } finally {
                 if (!abortController.signal.aborted) {
                     setIsLoading(false);
+                    setIsRefreshing(false);
                 }
             }
         };
@@ -344,7 +366,8 @@ export const useDiscoveryAssistantLists = ({
         communitySortMethod,
         myAssistantFilter,
         myAssistantsSortMethod,
-        debouncedNormalizedSearchText
+        debouncedNormalizedSearchText,
+        reloadNonce
     ]);
 
     const isSearching = normalizedSearchText.length > 0;
@@ -426,6 +449,9 @@ export const useDiscoveryAssistantLists = ({
 
     return {
         isLoading,
+        isRefreshing,
+        loadError,
+        loadBusy,
         searchText,
         setSearchText,
         communitySortMethod,

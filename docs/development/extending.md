@@ -24,7 +24,7 @@ Local tools are code changes described by a `LocalTool` spec in
 
 `LocalTool.build()` calls `factory(model, logger)` when `needs_model=True` and
 `factory(logger)` when `needs_model=False`. Model-dependent factories receive
-the unbound model; follow the pattern in `brainstorm.py` or `simplify.py` to
+the unbound model; follow the pattern in `simplify.py` to
 resolve the current request’s model through `ToolRuntime.context`. Respect
 `LocalTool.run_limit`. `ToolStatusMiddleware` in
 `mucgpt-core-service/app/agent/middleware.py` adds the required `status_message`

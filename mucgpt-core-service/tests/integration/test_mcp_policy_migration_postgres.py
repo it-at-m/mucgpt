@@ -25,7 +25,9 @@ class MCPPolicyMigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
             )
             await self._assert_revision(database, "0013_doc_source_dim_refs")
 
-            await migrate_database(database.server, database.name)
+            await migrate_database(
+                database.server, database.name, revision="0014_mcp_tool_policy"
+            )
             await self._assert_revision(database, "0014_mcp_tool_policy")
 
             connection_string = make_conninfo(

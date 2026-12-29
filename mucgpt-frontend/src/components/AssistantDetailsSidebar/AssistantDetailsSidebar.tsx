@@ -207,9 +207,9 @@ interface AssistantDetailsSidebarProps {
     onOpenChatHistory?: () => void;
     onEdit?: () => void;
     onExport?: () => void;
-    onDelete?: () => void;
-    onUnsubscribe?: () => void;
-    onMigrateLocal?: () => void;
+    onDelete?: (trigger: HTMLButtonElement | null) => void;
+    onUnsubscribe?: (trigger: HTMLButtonElement | null) => void;
+    onMigrateLocal?: (trigger: HTMLButtonElement) => void;
     hideStartChat?: boolean;
     auditEvents?: AssistantAuditEvent[];
     hasMoreAuditEvents?: boolean;
@@ -273,6 +273,7 @@ export const AssistantDetailsSidebar = ({
         : t("components.community_assistants.system_prompt_copy", "Copy system prompt");
 
     const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const moreOptionsRef = useRef<HTMLButtonElement>(null);
 
     const onCopySystemPrompt = useCallback(async () => {
         if (!systemPrompt) return;
@@ -517,7 +518,7 @@ export const AssistantDetailsSidebar = ({
                         <Menu positioning="above-end">
                             <MenuTrigger disableButtonEnhancement>
                                 <Tooltip content={t("components.community_assistants.more_options", "More options")} relationship="label">
-                                    <Button appearance="subtle" icon={<MoreHorizontal20Regular />} />
+                                    <Button ref={moreOptionsRef} appearance="subtle" icon={<MoreHorizontal20Regular />} />
                                 </Tooltip>
                             </MenuTrigger>
                             <MenuPopover>
@@ -529,12 +530,12 @@ export const AssistantDetailsSidebar = ({
                                     )}
                                     {hasNeutralMenuActions && hasDangerMenuActions && <MenuDivider />}
                                     {canDelete && (
-                                        <MenuItem tone="danger" icon={<Delete20Regular />} onClick={onDelete}>
+                                        <MenuItem tone="danger" icon={<Delete20Regular />} onClick={() => onDelete?.(moreOptionsRef.current)}>
                                             {t("common.delete")}
                                         </MenuItem>
                                     )}
                                     {canUnsubscribe && onUnsubscribe && (
-                                        <MenuItem tone="danger" icon={<Delete20Regular />} onClick={onUnsubscribe}>
+                                        <MenuItem tone="danger" icon={<Delete20Regular />} onClick={() => onUnsubscribe(moreOptionsRef.current)}>
                                             {t("components.community_assistants.unsubscribe")}
                                         </MenuItem>
                                     )}

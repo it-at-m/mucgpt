@@ -1,16 +1,15 @@
 ---
-title: MUCGPT bewerten
+title: MUCGPT im Überblick
 description: Was MUCGPT ist, was es leistet und wie Datenschutz, Integrationen und Governance auf Produktebene funktionieren.
 ---
 
-# MUCGPT bewerten
+# MUCGPT im Überblick
 
-Dieser Bereich richtet sich an Entscheidungsträgerinnen und
-Entscheidungsträger sowie Product Owner, die verstehen möchten, was MUCGPT
-bietet, bevor sie es einführen. Er beschreibt Funktionen,
-Integrationsmöglichkeiten, Datenschutzkonzepte und Governance auf
-Produktebene. Konfigurationsdetails und interne Technik stehen in den beiden
-anderen Bereichen dieser Website.
+Hier erfahren Entscheidungsträgerinnen, Entscheidungsträger und
+Produktverantwortliche, was MUCGPT bietet und was bei einer Einführung zu
+beachten ist. Der Bereich beschreibt Funktionen, Integrationen, Datenschutz und
+Governance. Konfigurationsdetails und technische Hintergründe finden Sie in den
+beiden anderen Bereichen dieser Website.
 
 ## Was MUCGPT ist
 
@@ -23,7 +22,7 @@ steht unter der MIT-Lizenz.
 
 ## Hier beginnen
 
-- [Funktionen](./features.md) — Chat, Assistenten, Canvas, Werkzeuge, Sprache-zu-Text und unterstützte Formate.
+- [Funktionen](./features.md) — Chat, Assistenten, Canvas, Werkzeuge, Diktierfunktion und unterstützte Formate.
 - [Integrationen](./integrations.md) — Sprachmodelle, MCP-Werkzeuge, Identität und Organisationsdaten, Tracing und Dokument-Parsing.
 - [Privacy by Design](./privacy-by-design.md) — wie Vertraulichkeit und Datenschutzstufen das Produkt prägen.
 - [KI-Governance & Compliance](./ai-governance.md) — EU-AI-Act-Prüfung von Assistenten-Prompts und rechtliche Freigabe.

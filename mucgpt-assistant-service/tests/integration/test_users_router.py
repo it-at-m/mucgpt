@@ -11,11 +11,9 @@ from api.api_models import (
     SubscriptionResponse,
     UserLookupResponse,
 )
-from config.settings import get_settings
 from core.organization.ldap_person_loader import LDAPPersonLookupError
 from database.assistant_repo import AssistantRepository
 from database.database_models import Subscription
-from database.session import create_database_url, get_engine_and_factory
 
 users_router_module = importlib.import_module("api.routers.users_router")
 
@@ -151,16 +149,6 @@ def test_get_user_assistants_includes_owners_detailed(test_client, monkeypatch):
     assert len(assistants[0]["owners_detailed"]) >= 1
     assert "username" in assistants[0]["owners_detailed"][0]
     assert "mail" in assistants[0]["owners_detailed"][0]
-
-
-# Helper function to create a new database session
-async def create_new_session():
-    """Create a new database session for testing across session boundaries."""
-
-    settings = get_settings()
-    database_url = str(create_database_url(settings))
-    _, factory = get_engine_and_factory(database_url)
-    return factory()
 
 
 @pytest.mark.integration

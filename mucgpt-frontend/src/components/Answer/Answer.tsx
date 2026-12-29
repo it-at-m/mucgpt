@@ -67,7 +67,7 @@ export const Answer = ({
     }, [answer.answer]); // Run this effect only when the message changes
 
     return (
-        <div className={`${styles.answerWithActions} ${isLatest ? styles.latest : ""}`}>
+        <div className={`${styles.answerWithActions} ${isLatest ? styles.latest : ""}`} data-testid={isStreaming ? "answer-streaming" : undefined}>
             <div className={styles.answerContainer}>
                 <div className={styles.growItem}>
                     {answer.activitySteps && answer.activitySteps.length > 0 && <AnswerActivity steps={answer.activitySteps} />}

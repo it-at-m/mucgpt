@@ -80,7 +80,7 @@ export const AnswerLoading = ({ activity }: Props) => {
     }
 
     return (
-        <animated.div style={{ ...animatedStyles }} data-testid="answer-loading">
+        <animated.div style={{ ...animatedStyles }}>
             <div className={styles.answerContainer}>
                 <div className={styles.growItem}>
                     <div className={styles.loadingLine} role="status">

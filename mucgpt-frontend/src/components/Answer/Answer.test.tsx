@@ -35,6 +35,15 @@ describe("answer replacement controls", () => {
         expect(html).not.toContain("Follow-up question");
     });
 
+    // The e2e fixture uses the marker to detect that a run's stream is still open.
+    it("carries the streaming marker only while streaming", () => {
+        const streaming = renderToStaticMarkup(<Answer answer={answer} isLatest isStreaming />);
+        expect(streaming).toContain('data-testid="answer-streaming"');
+
+        const finished = renderToStaticMarkup(<Answer answer={answer} isLatest />);
+        expect(finished).not.toContain("answer-streaming");
+    });
+
     it("renders a localized error without an actionable retry when onRetry is omitted", () => {
         const error = new ChatProviderError("unknown", "");
         const html = renderToStaticMarkup(<AnswerError error={error} />);

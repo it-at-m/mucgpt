@@ -9,12 +9,13 @@ export const TURN_TIMEOUT = 30_000;
 
 /**
  * Waits for the active run to end. While a run streams, the composer stays
- * editable (only sending is blocked), so the run-in-progress indicator is the
- * turn signal. Tests that navigate or reload right after a reply text must
+ * editable (only sending is blocked), so the streaming answer marker is the
+ * turn signal: it is mounted from the first streamed content until the run's
+ * stream closes. Tests that navigate or reload right after a reply text must
  * wait for this, otherwise the aborted stream deletes the conversation.
  */
 export async function waitForTurnComplete(page: Page): Promise<void> {
-  await expect(page.getByTestId("answer-loading")).toHaveCount(0, { timeout: TURN_TIMEOUT });
+  await expect(page.getByTestId("answer-streaming")).toHaveCount(0, { timeout: TURN_TIMEOUT });
 }
 
 type SendTarget = Page | Locator;
@@ -179,44 +180,57 @@ export class FakeLLM {
     // turn's token: a lost fill or a lost Enter never issues it, so a retry
     // stays safe, and once it is seen the run may only be awaited - never
     // resubmitted, the mock would replay its last step as a second turn.
-    // The echo matches on the embedded token instead of the full text:
-    // markdown messages (images, links) are serialized across rendered
-    // elements, so no single element carries the whole string.
+    // The listener is registered across all attempts, so a submit accepted
+    // between two attempts is never mistaken for a lost one. The echo
+    // matches on the embedded token instead of the full text: markdown
+    // messages (images, links) are serialized across rendered elements, so
+    // no single element carries the whole string.
     const echo = page.getByText(`(mock: ${token})`).first();
 
-    const acceptance = () =>
-      page
-        .waitForRequest(
-          request => request.url().includes("/v1/chat/v2/completions") && (request.postData() ?? "").includes(token),
-          { timeout: 3_000 }
-        )
-        .then(
-          () => true,
-          () => false
-        );
+    let requestSeen = false;
+    let seeRequest!: () => void;
+    const requestSeenPromise = new Promise<void>(resolve => {
+      seeRequest = resolve;
+    });
+    const requestListener = (request: { url(): string; postData(): string | null }) => {
+      if (request.url().includes("/v1/chat/v2/completions") && (request.postData() ?? "").includes(token)) {
+        requestSeen = true;
+        seeRequest();
+      }
+    };
+    page.on("request", requestListener);
 
     let lastError: unknown = new Error(`no send attempt succeeded for: ${question}`);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const accepted = acceptance();
-      try {
-        await composer.fill(text);
-        await expect(composer).toHaveValue(text, { timeout: 2_000 });
-        await composer.press("Enter");
-      } catch (error) {
-        // a lost fill or Enter leaves the composer filled; the chat request
-        // still decides whether the run took the message
-        lastError = error;
-      }
-      if (await accepted) {
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
-          return;
+          await composer.fill(text);
+          await expect(composer).toHaveValue(text, { timeout: 2_000 });
+          await composer.press("Enter");
         } catch (error) {
-          // once the run accepted the submit, a late timeout must fail the
-          // test, never retry: the mock would replay its last step as a second turn
-          throw new Error(`chat turn accepted, but its content never appeared: ${error instanceof Error ? error.message : error}`);
+          // a lost fill or Enter means the message never went out; the chat
+          // request listener still decides whether the run took it
+          lastError = error;
+        }
+        // a real submit issues the chat request immediately; wait briefly so
+        // the retry loop cannot overtake an accepted submit
+        const accepted = await Promise.race([
+          requestSeenPromise.then(() => true),
+          new Promise<boolean>(resolve => setTimeout(() => resolve(false), 3_000))
+        ]);
+        if (accepted || requestSeen) {
+          try {
+            await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
+            return;
+          } catch (error) {
+            // once the run accepted the submit, a late timeout must fail the
+            // test, never retry: the mock would replay its last step as a second turn
+            throw new Error(`chat turn accepted, but its content never appeared: ${error instanceof Error ? error.message : error}`);
+          }
         }
       }
+    } finally {
+      page.off("request", requestListener);
     }
     throw new Error(`chat composer did not accept the message after 3 attempts: ${lastError}`);
   }

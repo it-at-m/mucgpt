@@ -150,6 +150,9 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     // True from request start until the answer has fully finished streaming (see the same flag in Chat.tsx).
     // Used to hide follow-up actions until the message is completely rendered.
     const [isStreaming, setIsStreaming] = useState<boolean>(false);
+    // A running turn keeps the composer editable but blocks sending; loading without a run
+    // (assistant load, rollback) disables the composer entirely.
+    const composerDisabledOutsideTurn = isLoading && !isStreaming;
     const [isAssistantContentLoading, setIsAssistantContentLoading] = useState<boolean>(true);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
     const [showUnsubscribeConfirm, setShowUnsubscribeConfirm] = useState<boolean>(false);
@@ -1187,7 +1190,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     </div>
                     <QuestionInput
                         clearOnSend
-                        disabled={isLoading && !isStreaming}
+                        disabled={composerDisabledOutsideTurn}
                         sendDisabled={isStreaming}
                         draftCacheKey={draftCacheKey}
                         onSend={question => callApi(question)}
@@ -1222,7 +1225,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 )}
                 <QuestionInput
                     clearOnSend
-                    disabled={(isLoading && !isStreaming) || isAssistantUnavailable || isUnsubscribed || strategy instanceof DeletedCommunityAssistantStrategy}
+                    disabled={composerDisabledOutsideTurn || isAssistantUnavailable || isUnsubscribed || strategy instanceof DeletedCommunityAssistantStrategy}
                     sendDisabled={isStreaming}
                     draftCacheKey={draftCacheKey}
                     onSend={question => callApi(question)}

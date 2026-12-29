@@ -903,8 +903,8 @@ const Chat = () => {
         return (
             <QuestionInput
                 clearOnSend
-                // A running turn keeps the composer editable but blocks sending; isLoading without
-                // streaming (rollback, clear) disables the composer entirely.
+                // A running turn keeps the composer editable but blocks sending; loading without
+                // a run (rollback) disables the composer entirely.
                 disabled={isLoading && !isStreaming}
                 sendDisabled={isStreaming}
                 draftCacheKey="chat-main"

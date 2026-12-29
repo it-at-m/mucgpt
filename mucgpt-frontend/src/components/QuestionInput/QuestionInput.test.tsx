@@ -235,13 +235,7 @@ describe("QuestionInput send blocking", () => {
         const view = render(<Harness sendDisabled onSend={onSend} />);
         await userEvent.type(screen.getByRole("textbox"), "Next question");
 
-        view.rerender(
-            <Harness
-                onSend={question => {
-                    onSend(question);
-                }}
-            />
-        );
+        view.rerender(<Harness onSend={onSend} />);
 
         await userEvent.click(sendButton());
         expect(onSend).toHaveBeenCalledWith("Next question");

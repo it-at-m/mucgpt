@@ -1,10 +1,12 @@
 # Tool handling
 
 This folder builds the tools the agent can call and the metadata the frontend
-uses to let a user pick which tools are enabled. There are two kinds of tools:
+uses to let a user pick which tools are enabled. There are three kinds:
 
 - **Local tools** - defined in this repo (`simplify.py`, `canvas.py`).
   Adding one is a code change.
+- **Skills** - defined in this repo (`skills.py`): picker entries that never
+  reach the model as callable tools; enabling one injects its prompt.
 - **MCP tools** - loaded at runtime from configured MCP servers (`mcp.py`).
   Adding a server is a config change (`config.yaml` / `MUCGPT_CORE_MCP__...`),
   not a code change. Administrators can further restrict each configured source
@@ -44,13 +46,23 @@ one generation, one quality check, and at most one refinement (two or three
 model calls).
 
 **`tool_metadata.py` - `list_tool_metadata`**
-Powers `GET /v1/tools`. For local tools this is pure data lookup -
-`LocalTool.display(lang)` returns the metadata dict for a language, falling
-back to `"english"` if that tool has no translation for the requested
-language yet. For MCP tools it calls
+Powers `GET /v1/tools`. For local tools and skills this is pure data lookup -
+`LocalTool.display(lang)`/`SkillTool.display(lang)` returns the metadata dict
+for a language, falling back to `"english"` if that entry has no translation
+for the requested language yet. For MCP tools it calls
 `McpLoader.load_mcp_tools` (the exact same call `get_tools` makes) and reads
 each tool's own `name`/`description`/`.metadata`. Nothing here constructs a
 local tool instance or needs a model.
+
+**`skills.py` - `SkillTool` and `SKILL_TOOLS`**
+Skills are picker entries for prompt-only capabilities: same localized
+metadata as tools, but no factory and no `BaseTool` - `ToolCollection` never
+builds them. When a skill id is in the request's `enabled_tools`,
+`ContextMiddleware` (`middleware.py::_inject_skill_prompts`) resolves its
+prompt from the prompt pool (`prompt_folder`/`prompt_name`, local fallback in
+`agent/prompt_pool/skills/`, Langfuse override via the `skills` folder in the
+prompt config) and inserts it as a system message right after the request
+system prompt on every model call.
 
 **`mcp.py` - `McpLoader`**
 Connects to configured MCP servers per source, caches raw discovery results in

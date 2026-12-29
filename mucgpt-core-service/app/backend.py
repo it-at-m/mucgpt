@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from asgi_correlation_id import CorrelationIdMiddleware, correlation_id
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from psycopg import OperationalError as PsycopgOperationalError
 from psycopg_pool import PoolTimeout, TooManyRequests
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyPoolTimeoutError
@@ -121,6 +122,10 @@ api_app.add_exception_handler(
 @api_app.exception_handler(TooManyRequests)
 @api_app.exception_handler(SQLAlchemyPoolTimeoutError)
 @api_app.exception_handler(DBAPIError)
+# Raw psycopg operational errors surface on paths outside SQLAlchemy - for
+# example the document work-lock's dedicated connect. The handler classifies
+# them and re-raises everything non-busy.
+@api_app.exception_handler(PsycopgOperationalError)
 async def database_busy_exception_handler(request: Request, exc: Exception):
     """Report database contention as 429 instead of a hanging 500.
 

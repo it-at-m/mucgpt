@@ -119,10 +119,7 @@ export function buildAssistant(): AssistantCreateResponse {
             creativity: randomOf([CREATIVITY_LOW, CREATIVITY_MEDIUM, CREATIVITY_HIGH]),
             default_model: undefined,
             is_visible: true,
-            tools: [
-                ...(Math.random() > 0.3 ? [{ id: "Brainstorming" }] : []),
-                { id: "simplify", config: { enabled: Math.random() > 0.5 } }
-            ],
+            tools: [...(Math.random() > 0.3 ? [{ id: "Brainstorming" }] : []), { id: "simplify", config: { enabled: Math.random() > 0.5 } }],
             owner_ids: ownerIds,
             owners_detailed: buildOwnersDetailedFromOwnerIds(ownerIds),
             examples: [

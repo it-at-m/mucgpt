@@ -8,12 +8,13 @@ export const COMPOSER_PLACEHOLDER = "Stelle eine Frage oder lade ein Dokument ho
 export const TURN_TIMEOUT = 30_000;
 
 /**
- * Waits for the active run to end: the composer stays disabled while loading
- * or streaming. Tests that navigate or reload right after a reply text must
+ * Waits for the active run to end. While a run streams, the composer stays
+ * editable (only sending is blocked), so the run-in-progress indicator is the
+ * turn signal. Tests that navigate or reload right after a reply text must
  * wait for this, otherwise the aborted stream deletes the conversation.
  */
 export async function waitForTurnComplete(page: Page): Promise<void> {
-  await expect(page.getByPlaceholder(COMPOSER_PLACEHOLDER)).toBeEnabled({ timeout: TURN_TIMEOUT });
+  await expect(page.getByTestId("answer-loading")).toHaveCount(0, { timeout: TURN_TIMEOUT });
 }
 
 type SendTarget = Page | Locator;
@@ -173,67 +174,47 @@ export class FakeLLM {
     const text = `(mock: ${token}) ${question}`;
     // The chat input component remounts while a settling page loads its
     // settings; a fill racing that remount is silently lost and Enter would
-    // submit an empty composer. Retry the fill+Enter only while the submit has
-    // not been accepted: once a run streams, the chat input is disabled until
-    // first content arrives (tool-only starts have no user echo at all), so a
-    // late echo must be awaited - never resubmitted, the mock would replay its
-    // last step as a second turn. The echo matches on the embedded token
-    // instead of the full text: markdown messages (images, links) are
-    // serialized across rendered elements, so no single element carries the
-    // whole string.
+    // submit an empty composer. Retry the fill+Enter only while the submit
+    // has not been accepted. Acceptance is the chat request carrying this
+    // turn's token: a lost fill or a lost Enter never issues it, so a retry
+    // stays safe, and once it is seen the run may only be awaited - never
+    // resubmitted, the mock would replay its last step as a second turn.
+    // The echo matches on the embedded token instead of the full text:
+    // markdown messages (images, links) are serialized across rendered
+    // elements, so no single element carries the whole string.
     const echo = page.getByText(`(mock: ${token})`).first();
-    // a streaming run disables the chat input; a lost fill never does
-    const disabledComposer = page.locator(`textarea[placeholder="${COMPOSER_PLACEHOLDER}"][disabled]`).first();
 
-    type Acceptance = "echo" | "racing" | "none";
-    const acceptanceAfterSend = async (): Promise<Acceptance> => {
-      // one combined race: the run accepted the submit either via the user
-      // echo or by disabling the composer while it streams
-      const [echoVisible, composerDisabled] = await Promise.all([
-        echo.waitFor({ state: "visible", timeout: 3_000 }).then(
-          () => true,
-          () => false
-        ),
-        disabledComposer.waitFor({ state: "visible", timeout: 3_000 }).then(
-          () => true,
-          () => false
+    const acceptance = () =>
+      page
+        .waitForRequest(
+          request => request.url().includes("/v1/chat/v2/completions") && (request.postData() ?? "").includes(token),
+          { timeout: 3_000 }
         )
-      ]);
-      if (echoVisible) return "echo";
-      return composerDisabled ? "racing" : "none";
-    };
+        .then(
+          () => true,
+          () => false
+        );
 
     let lastError: unknown = new Error(`no send attempt succeeded for: ${question}`);
     for (let attempt = 0; attempt < 3; attempt++) {
-      let accepted = false;
+      const accepted = acceptance();
       try {
         await composer.fill(text);
         await expect(composer).toHaveValue(text, { timeout: 2_000 });
         await composer.press("Enter");
-        const acceptance = await acceptanceAfterSend();
-        if (acceptance === "echo") return;
-        if (acceptance === "racing") {
-          // the composer-disabled result already accepted the turn: flag it
-          // before the risky late wait so no retry can resubmit afterwards
-          accepted = true;
-          await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
-          return;
-        }
-        // no acceptance signal at all: not submitted yet
-        lastError = new Error(`no echo or disabled composer for: ${question}`);
       } catch (error) {
-        // once the run accepted the submit, a late timeout must fail the test,
-        // never retry: the mock would replay its last step as a second turn
-        if (accepted) throw new Error(`chat turn accepted, but its content never appeared: ${error instanceof Error ? error.message : error}`);
+        // a lost fill or Enter leaves the composer filled; the chat request
+        // still decides whether the run took the message
         lastError = error;
-        // a lost submit leaves the composer enabled and empty
-        const value = await composer.inputValue().catch(() => null);
-        if (value === text) {
-          // the submit path is still settling (Enter raced the remount):
-          // keep waiting for acceptance with the long timeout, no resubmit
-          accepted = true;
+      }
+      if (await accepted) {
+        try {
           await echo.waitFor({ state: "visible", timeout: TURN_TIMEOUT });
           return;
+        } catch (error) {
+          // once the run accepted the submit, a late timeout must fail the
+          // test, never retry: the mock would replay its last step as a second turn
+          throw new Error(`chat turn accepted, but its content never appeared: ${error instanceof Error ? error.message : error}`);
         }
       }
     }

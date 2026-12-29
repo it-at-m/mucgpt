@@ -1187,7 +1187,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     </div>
                     <QuestionInput
                         clearOnSend
-                        disabled={isLoading || isStreaming}
+                        disabled={isLoading && !isStreaming}
+                        sendDisabled={isStreaming}
                         draftCacheKey={draftCacheKey}
                         onSend={question => callApi(question)}
                         question={question}
@@ -1221,7 +1222,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 )}
                 <QuestionInput
                     clearOnSend
-                    disabled={isLoading || isStreaming || isAssistantUnavailable || isUnsubscribed || strategy instanceof DeletedCommunityAssistantStrategy}
+                    disabled={(isLoading && !isStreaming) || isAssistantUnavailable || isUnsubscribed || strategy instanceof DeletedCommunityAssistantStrategy}
+                    sendDisabled={isStreaming}
                     draftCacheKey={draftCacheKey}
                     onSend={question => callApi(question)}
                     question={question}

@@ -69,6 +69,24 @@ const renderChat = (entry: string, documentProcessingEnabled = false) => {
 
 const questionInput = () => screen.getByRole<HTMLTextAreaElement>("textbox");
 
+const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(resolvePromise => (resolve = resolvePromise));
+    return { promise, resolve };
+};
+
+const loadedConversation = (id: string, documentIds: string[] = []) => ({
+    chat: {
+        id,
+        messages: [{ user: "Frage", response: { answer: answerOf(id) } }],
+        config: { system: "", creativity: "low" },
+        documentIds,
+        documentNames: {}
+    } as Awaited<ReturnType<typeof loadConversation>>["chat"],
+    approvedImages: [],
+    rejectedImages: []
+});
+
 const submitFirstQuestion = () => {
     const input = questionInput();
     input.focus();
@@ -119,6 +137,45 @@ it("discards the unsent question when switching to another chat", async () => {
     expect(await screen.findByText(answerOf("c2"))).toBeInTheDocument();
     expect(questionInput()).toHaveValue("");
     expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull();
+});
+
+it("ignores a superseded chat load after conversation retrieval", async () => {
+    const pendingConversation = deferred<Awaited<ReturnType<typeof loadConversation>>>();
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => (id === "c2" ? pendingConversation.promise : loadedConversation(id)));
+    renderChat("/chat?chatId=c1");
+    expect(await screen.findByText(answerOf("c1"))).toBeInTheDocument();
+
+    act(() => navigateTo("/chat?chatId=c2"));
+    await waitFor(() => expect(loadConversation).toHaveBeenCalledTimes(2));
+    act(() => navigateTo("/chat?chatId=c3"));
+    expect(await screen.findByText(answerOf("c3"))).toBeInTheDocument();
+    vi.mocked(listDocumentsApi).mockClear();
+
+    await act(async () => pendingConversation.resolve(loadedConversation("c2", ["doc-c2"])));
+
+    expect(screen.getByText(answerOf("c3"))).toBeInTheDocument();
+    expect(screen.queryByText(answerOf("c2"))).not.toBeInTheDocument();
+    expect(listDocumentsApi).not.toHaveBeenCalled();
+    expect(window.location.hash).toContain("chatId=c3");
+});
+
+it("ignores a superseded chat load after document restoration", async () => {
+    const pendingDocuments = deferred<Awaited<ReturnType<typeof listDocumentsApi>>>();
+    vi.mocked(listDocumentsApi).mockReturnValue(pendingDocuments.promise);
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => loadedConversation(id, id === "c2" ? ["doc-c2"] : []));
+    renderChat("/chat?chatId=c1");
+    expect(await screen.findByText(answerOf("c1"))).toBeInTheDocument();
+
+    act(() => navigateTo("/chat?chatId=c2"));
+    await waitFor(() => expect(listDocumentsApi).toHaveBeenCalledTimes(1));
+    act(() => navigateTo("/chat?chatId=c3"));
+    expect(await screen.findByText(answerOf("c3"))).toBeInTheDocument();
+
+    await act(async () => pendingDocuments.resolve([]));
+
+    expect(screen.getByText(answerOf("c3"))).toBeInTheDocument();
+    expect(screen.queryByText(answerOf("c2"))).not.toBeInTheDocument();
+    expect(window.location.hash).toContain("chatId=c3");
 });
 
 it.each([

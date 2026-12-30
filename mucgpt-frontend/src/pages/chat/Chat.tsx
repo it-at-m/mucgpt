@@ -60,6 +60,9 @@ export interface ChatOptions {
     document_ids?: string[];
 }
 
+type ConversationLoadOutcome =
+    { status: "loaded" | "missing" | "stale"; requestGeneration: number } | { status: "failed"; requestGeneration: number; error: unknown };
+
 // Custom hook for storage operations
 function useStorageService(activeChatId: string | undefined) {
     // Use useMemo for the instance so that it is only recreated when activeChatId changes
@@ -211,50 +214,55 @@ const Chat = () => {
 
     // Load chat by ID
     const loadChat = useCallback(
-        async (id: string) => {
+        async (id: string): Promise<ConversationLoadOutcome> => {
+            const requestGeneration = ++conversationRequestGenerationRef.current;
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
             try {
-                conversationRequestGenerationRef.current += 1;
                 setLoadingState(false);
                 setStreamingState(false);
                 cancelToolApproval();
                 ++documentSelectionRequestTokenRef.current;
                 setError(undefined);
                 const loaded = await loadConversation(storageService, id, id, { system: "", creativity: CREATIVITY_LOW });
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
                 const chat = loaded.chat;
-                if (chat) {
-                    // The transcript must load even when the document library is
-                    // unreachable: fall back to an empty selection with a warning.
-                    let selection: ChatDocument[] = [];
-                    try {
-                        selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
-                    } catch (restoreError) {
-                        console.error("Could not restore document selection:", restoreError);
-                        showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
-                    }
-                    // Scope the image-approval store together with the transcript
-                    // swap: the previous transcript stayed visible while the
-                    // document selection restored.
-                    configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
-                    dispatch({ type: "SET_ANSWERS", payload: chat.messages });
-                    dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
-                    dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
-                    dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-                    setConversationScope(id);
-                    setChatDocuments(selection);
-                    lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
+                if (!chat) return { status: "missing", requestGeneration };
 
-                    // Scroll to bottom after a short delay to ensure DOM is updated
-                    setTimeout(() => {
-                        scrollToBottom();
-                    }, 100);
-
-                    return true;
+                // The transcript must load even when the document library is
+                // unreachable: fall back to an empty selection with a warning.
+                let selection: ChatDocument[] = [];
+                try {
+                    selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
+                } catch (restoreError) {
+                    if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                    console.error("Could not restore document selection:", restoreError);
+                    showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
                 }
-                return false;
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+
+                // Scope the image-approval store together with the transcript
+                // swap: the previous transcript stayed visible while the
+                // document selection restored.
+                configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
+                dispatch({ type: "SET_ANSWERS", payload: chat.messages });
+                dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
+                dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
+                dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
+                setConversationScope(id);
+                setChatDocuments(selection);
+                lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
+
+                // Scroll to bottom after a short delay to ensure DOM is updated.
+                setTimeout(() => {
+                    if (isRequestCurrent()) scrollToBottom();
+                }, 100);
+
+                return { status: "loaded", requestGeneration };
             } catch (e) {
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
                 console.error("Error loading chat:", e);
                 setError(e);
-                return false;
+                return { status: "failed", requestGeneration, error: e };
             }
         },
         [storageService, scrollToBottom, showWarning, t, cancelToolApproval, setLoadingState, setStreamingState]
@@ -673,8 +681,9 @@ const Chat = () => {
 
         if (chatIdFromUrl) {
             loadChat(chatIdFromUrl)
-                .then(async loaded => {
-                    if (!loaded) {
+                .then(async outcome => {
+                    if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+                    if (outcome.status === "missing" || outcome.status === "failed") {
                         clearNavigationQueryParams();
                         resetInputState();
                         clearChat();
@@ -727,8 +736,9 @@ const Chat = () => {
 
         if (chatIdFromUrl && chatIdFromUrl !== activeChatRef.current) {
             // Switching chats discards the unsent question; a reload keeps it (see the initial load).
-            void loadChat(chatIdFromUrl).then(async loaded => {
-                if (loaded) {
+            void loadChat(chatIdFromUrl).then(async outcome => {
+                if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+                if (outcome.status === "loaded") {
                     setQuestion("");
                 } else {
                     clearNavigationQueryParams();

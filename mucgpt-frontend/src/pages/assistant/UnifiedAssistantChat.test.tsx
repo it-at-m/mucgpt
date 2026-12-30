@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Assistant } from "../../api";
 import { getUserSubscriptionsApi } from "../../api/assistant-client";
+import { listDocumentsApi } from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
 import { AppSidebar } from "../../components/AppSidebar";
 import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalToastContext";
@@ -29,6 +30,11 @@ vi.mock("../../api/assistant-client", async importOriginal => ({
     getCommunityAssistantApi: vi.fn().mockRejectedValue(new Error("not needed")),
     getOwnedCommunityAssistants: vi.fn().mockResolvedValue([]),
     getUserSubscriptionsApi: vi.fn().mockResolvedValue([])
+}));
+
+vi.mock("../../api/documents-client", async importOriginal => ({
+    ...(await importOriginal<typeof import("../../api/documents-client")>()),
+    listDocumentsApi: vi.fn()
 }));
 
 const pickerData = vi.hoisted(() => ({ current: undefined as unknown as AssistantPickerData }));
@@ -101,9 +107,27 @@ const clickNewChat = () => userEvent.click(screen.getByRole("button", { name: "a
 const pickerAssistant = (id: string, title: string): PickerAssistant =>
     ({ id, title, source: "local", lastUsed: 0, linkTo: `/assistant/${id}`, description: "", rawData: {}, subscriberCount: 0 }) as PickerAssistant;
 
-const chatIdOf = (assistantId: string) => `${AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistantId)}c1`;
+const chatIdOf = (assistantId: string, conversationId = "c1") => `${AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistantId)}${conversationId}`;
 const questionOf = (assistantId: string) => `Frage an ${assistantId}`;
-const existingChatEntry = (assistantId: string) => `/assistant/${assistantId}?chatId=${chatIdOf(assistantId)}`;
+const existingChatEntry = (assistantId: string, conversationId = "c1") => `/assistant/${assistantId}?chatId=${chatIdOf(assistantId, conversationId)}`;
+
+const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(resolvePromise => (resolve = resolvePromise));
+    return { promise, resolve };
+};
+
+const loadedAssistantConversation = (id: string, documentIds: string[] = []) => ({
+    chat: {
+        id,
+        messages: [{ user: "Frage", response: { answer: `Antwort in ${id}` } }],
+        config: ASSISTANT,
+        documentIds,
+        documentNames: {}
+    } as Awaited<ReturnType<typeof loadConversation>>["chat"],
+    approvedImages: [],
+    rejectedImages: []
+});
 
 const openHeaderSwitcher = async (name: string) => {
     await userEvent.click(screen.getByRole("button", { name }));
@@ -126,6 +150,7 @@ beforeEach(() => {
         approvedImages: [],
         rejectedImages: []
     }));
+    vi.mocked(listDocumentsApi).mockResolvedValue([]);
 });
 
 it("starts a new free chat when the current assistant no longer exists", async () => {
@@ -197,6 +222,50 @@ it("keeps a newer assistant turn's send guard when an older turn completes after
 
     await act(async () => finishRequests[1]());
     expect(sendButton()).toBeEnabled();
+});
+
+it("ignores a superseded assistant chat load after conversation retrieval", async () => {
+    const c2Id = chatIdOf("a1", "c2");
+    const pendingConversation = deferred<Awaited<ReturnType<typeof loadConversation>>>();
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => (id === c2Id ? pendingConversation.promise : loadedAssistantConversation(id)));
+    renderAssistantChat(strategyLoading(ASSISTANT));
+    expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+    vi.mocked(listDocumentsApi).mockClear();
+
+    act(() => navigateTo(existingChatEntry("a1", "c2")));
+    await waitFor(() => expect(loadConversation).toHaveBeenCalledTimes(1));
+    act(() => navigateTo(existingChatEntry("a1", "c3")));
+    const c3Id = chatIdOf("a1", "c3");
+    expect(await screen.findByText(`Antwort in ${c3Id}`)).toBeInTheDocument();
+
+    await act(async () => pendingConversation.resolve(loadedAssistantConversation(c2Id, ["doc-c2"])));
+
+    expect(screen.getByText(`Antwort in ${c3Id}`)).toBeInTheDocument();
+    expect(screen.queryByText(`Antwort in ${c2Id}`)).not.toBeInTheDocument();
+    expect(listDocumentsApi).not.toHaveBeenCalled();
+    expect(visitedLocations.at(-1)).toBe(existingChatEntry("a1", "c3"));
+});
+
+it("ignores a superseded assistant chat load after document restoration", async () => {
+    const c2Id = chatIdOf("a1", "c2");
+    const pendingDocuments = deferred<Awaited<ReturnType<typeof listDocumentsApi>>>();
+    vi.mocked(listDocumentsApi).mockReturnValue(pendingDocuments.promise);
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => loadedAssistantConversation(id, id === c2Id ? ["doc-c2"] : []));
+    renderAssistantChat(strategyLoading(ASSISTANT));
+    expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+    vi.mocked(listDocumentsApi).mockClear();
+
+    act(() => navigateTo(existingChatEntry("a1", "c2")));
+    await waitFor(() => expect(listDocumentsApi).toHaveBeenCalledTimes(1));
+    act(() => navigateTo(existingChatEntry("a1", "c3")));
+    const c3Id = chatIdOf("a1", "c3");
+    expect(await screen.findByText(`Antwort in ${c3Id}`)).toBeInTheDocument();
+
+    await act(async () => pendingDocuments.resolve([]));
+
+    expect(screen.getByText(`Antwort in ${c3Id}`)).toBeInTheDocument();
+    expect(screen.queryByText(`Antwort in ${c2Id}`)).not.toBeInTheDocument();
+    expect(visitedLocations.at(-1)).toBe(existingChatEntry("a1", "c3"));
 });
 
 it("updates the greeting when a new chat is started later that day", async () => {

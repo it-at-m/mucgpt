@@ -68,6 +68,9 @@ import { useChatGreeting } from "../../hooks/useChatGreeting";
 const requestPersist = true;
 const conversationActions = getConversationActionCapabilities(requestPersist);
 
+type ConversationLoadOutcome =
+    { status: "loaded" | "missing" | "stale"; requestGeneration: number } | { status: "failed"; requestGeneration: number; error: unknown };
+
 interface UnifiedAssistantChatProps {
     strategy: AssistantStrategy;
 }
@@ -740,48 +743,56 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
     const loadAssistantChat = useCallback(
         /** Restores a previously generated assistant chat by its storage id. */
-        async (id: string) => {
-            if (!id.startsWith(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id))) {
-                return false;
-            }
-
-            conversationRequestGenerationRef.current += 1;
-            if (isStreamingRef.current) {
-                setIsLoadingValue(false);
-                setStreamingState(false);
-            }
-            const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
-            const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
-            const chat = loaded.chat;
-            if (!chat) {
-                return false;
-            }
-            // The transcript must load even when the document library is
-            // unreachable: fall back to an empty selection with a warning.
-            let selection: ChatDocument[] = [];
+        async (id: string): Promise<ConversationLoadOutcome> => {
+            const requestGeneration = ++conversationRequestGenerationRef.current;
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
             try {
-                selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
-            } catch (restoreError) {
-                console.error("Could not restore document selection:", restoreError);
-                showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
+                if (isStreamingRef.current) {
+                    setIsLoadingValue(false);
+                    setStreamingState(false);
+                }
+                if (!id.startsWith(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id))) {
+                    return { status: "missing", requestGeneration };
+                }
+
+                const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
+                const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                const chat = loaded.chat;
+                if (!chat) return { status: "missing", requestGeneration };
+
+                // The transcript must load even when the document library is
+                // unreachable: fall back to an empty selection with a warning.
+                let selection: ChatDocument[] = [];
+                try {
+                    selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
+                } catch (restoreError) {
+                    if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                    console.error("Could not restore document selection:", restoreError);
+                    showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
+                }
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+
+                // Scope the image-approval store together with the transcript swap;
+                // the backend knows the conversation by its unprefixed id.
+                configureImageApprovals(id.slice(prefix.length), loaded.approvedImages, loaded.rejectedImages);
+                cancelToolApproval();
+                setError(undefined);
+                dispatch({ type: "SET_ANSWERS", payload: chat.messages });
+                setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");
+                dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
+                setConversationScope(id);
+                setChatDocuments(selection);
+
+                setTimeout(() => {
+                    if (isRequestCurrent()) scrollToBottom();
+                }, 100);
+
+                return { status: "loaded", requestGeneration };
+            } catch (error) {
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                return { status: "failed", requestGeneration, error };
             }
-
-            // Scope the image-approval store together with the transcript swap;
-            // the backend knows the conversation by its unprefixed id.
-            configureImageApprovals(id.slice(prefix.length), loaded.approvedImages, loaded.rejectedImages);
-            cancelToolApproval();
-            setError(undefined);
-            dispatch({ type: "SET_ANSWERS", payload: chat.messages });
-            setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");
-            dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-            setConversationScope(id);
-            setChatDocuments(selection);
-
-            setTimeout(() => {
-                scrollToBottom();
-            }, 100);
-
-            return true;
         },
         [
             assistantChatStorage,
@@ -807,18 +818,17 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             return;
         }
 
-        void loadAssistantChat(requestedChatId)
-            .then(loaded => {
-                if (!loaded) {
-                    clearRequestedChatId();
-                }
-            })
-            .catch(err => {
-                setError(err);
+        void loadAssistantChat(requestedChatId).then(outcome => {
+            if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+            if (outcome.status === "missing") {
+                clearRequestedChatId();
+            } else if (outcome.status === "failed") {
+                setError(outcome.error);
                 clearRequestedChatId();
                 showError(t("components.assistant_chat.load_chat_failed"), t("components.assistant_chat.load_chat_failed_message"));
-            });
-    }, [clearRequestedChatId, getNewChatToken, getRequestedChatId, loadAssistantChat, location.search]);
+            }
+        });
+    }, [clearRequestedChatId, getNewChatToken, getRequestedChatId, loadAssistantChat, location.search, showError, t]);
 
     useEffect(() => {
         const newChatToken = getNewChatToken();

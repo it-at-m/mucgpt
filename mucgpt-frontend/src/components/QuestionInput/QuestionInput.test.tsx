@@ -38,17 +38,20 @@ interface HarnessProps {
     /** Passthrough prop for the opt-out. */
     transcriptionDisabled?: boolean;
     disabled?: boolean;
+    sendDisabled?: boolean;
+    onSend?: (question: string) => void;
 }
 
 /** Stateful harness: question lives in real state so transcript merges can be asserted on the textarea. */
-const Harness = ({ transcription = {}, transcriptionDisabled = false, disabled = false }: HarnessProps) => {
+const Harness = ({ transcription = {}, transcriptionDisabled = false, disabled = false, sendDisabled = false, onSend = () => {} }: HarnessProps) => {
     const [question, setQuestion] = useState("");
     return (
         <GlobalToastProvider>
             <TranscriptionContext.Provider value={{ ...baseTranscription, ...transcription }}>
                 <QuestionInput
-                    onSend={() => {}}
+                    onSend={onSend}
                     disabled={disabled}
+                    sendDisabled={sendDisabled}
                     question={question}
                     setQuestion={setQuestion}
                     selectedTools={[]}
@@ -204,5 +207,42 @@ describe("QuestionInput keyboard shortcut", () => {
             fireEvent.keyDown(document.body, { key: "Tab" });
             matchMedia.mockRestore();
         }
+    });
+});
+
+describe("QuestionInput send blocking", () => {
+    const sendButton = () => screen.getByRole("button", { name: "components.questioninput.send_question" });
+
+    it("keeps the composer editable but blocks button and Enter while sendDisabled", async () => {
+        const onSend = vi.fn();
+        render(<Harness sendDisabled onSend={onSend} />);
+
+        const textbox = screen.getByRole("textbox");
+        await userEvent.type(textbox, "Next question");
+
+        expect(textbox).toBeEnabled();
+        expect(textbox).toHaveValue("Next question");
+        expect(sendButton()).toBeDisabled();
+
+        await userEvent.type(textbox, "{Enter}");
+
+        expect(onSend).not.toHaveBeenCalled();
+        expect(textbox).toHaveValue("Next question");
+    });
+
+    it("sends via button and Enter once sendDisabled ends", async () => {
+        const onSend = vi.fn();
+        const view = render(<Harness sendDisabled onSend={onSend} />);
+        await userEvent.type(screen.getByRole("textbox"), "Next question");
+
+        view.rerender(<Harness onSend={onSend} />);
+
+        await userEvent.click(sendButton());
+        expect(onSend).toHaveBeenCalledWith("Next question");
+
+        const textbox = screen.getByRole("textbox");
+        await userEvent.clear(textbox);
+        await userEvent.type(textbox, "And again{Enter}");
+        expect(onSend).toHaveBeenCalledWith("And again");
     });
 });

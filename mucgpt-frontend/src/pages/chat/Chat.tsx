@@ -3,6 +3,7 @@ import { useRef, useState, useEffect, useContext, useCallback, useMemo, useReduc
 import { AskResponse, ChatResponse } from "../../api";
 import { Answer } from "../../components/Answer";
 import { QuestionInput } from "../../components/QuestionInput";
+import { requestComposerFocus } from "../../components/QuestionInput/composerFocus";
 import { LanguageContext } from "../../components/LanguageSelector/LanguageContextProvider";
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
@@ -20,6 +21,8 @@ import { getConversationActionCapabilities } from "../../utils/conversationActio
 import { STORAGE_KEYS } from "../layout/LayoutHelper";
 import { ToolStatus } from "../../utils/ToolStreamHandler";
 import { initialRunActivity, type RunActivity } from "../../utils/agUiActivity";
+import { AnswerLoading } from "../../components/Answer/AnswerLoading";
+import { isConversationRunning, useIsConversationRunning } from "../../service/conversationRuns";
 import { Model } from "../../api";
 import { useToolsContext } from "../../components/ToolsProvider";
 import { Code24Regular } from "@fluentui/react-icons";
@@ -58,6 +61,9 @@ export interface ChatOptions {
     creativity: string;
     document_ids?: string[];
 }
+
+type ConversationLoadOutcome =
+    { status: "loaded" | "missing" | "stale"; requestGeneration: number } | { status: "failed"; requestGeneration: number; error: unknown };
 
 // Custom hook for storage operations
 function useStorageService(activeChatId: string | undefined) {
@@ -101,11 +107,16 @@ const Chat = () => {
     const [toolStatuses, setToolStatuses] = useState<ToolStatus[]>([]);
     const [runActivity, setRunActivity] = useState<RunActivity>(initialRunActivity);
     const [chatDocuments, setChatDocuments] = useState<ChatDocument[]>([]);
+    // Identity of the conversation the composer works on. Adopting the
+    // placeholder chat id after the first send keeps this scope; a chat switch
+    // or new chat replaces it.
+    const [conversationScope, setConversationScope] = useState<string>(() => `new:${crypto.randomUUID()}`);
     const [isLoading, setIsLoading] = useState<boolean>(false);
     // True from the moment a request is sent until the answer has fully finished streaming.
     // Unlike `isLoading` (which only covers the wait for the first token), this stays true for the
     // whole generation, so follow-up actions can be hidden until the message is completely rendered.
     const [isStreaming, setIsStreaming] = useState<boolean>(false);
+    const [isConversationLoadPending, setIsConversationLoadPending] = useState(false);
     const [isEventDrawerOpen, setIsEventDrawerOpen] = useState(false);
     const [agUiEvents, setAgUiEvents] = useState<AgUiEventLogEntry[]>([]);
 
@@ -125,6 +136,11 @@ const Chat = () => {
 
     // Destructuring for easier access
     const { answers, creativity, systemPrompt, active_chat, allChats } = chatState;
+    // Set when a chat was opened while its earlier answer is still being generated: the loaded
+    // transcript is incomplete, so sending waits until the run ended and the chat was reloaded.
+    const [awaitedRunChatId, setAwaitedRunChatId] = useState<string | undefined>();
+    const isAwaitedRunActive = useIsConversationRunning(awaitedRunChatId);
+    const isAwaitingRun = awaitedRunChatId !== undefined && awaitedRunChatId === active_chat;
     const canvas = useCanvasController(active_chat);
     const canvasRef = useRef(canvas);
     canvasRef.current = canvas;
@@ -139,12 +155,21 @@ const Chat = () => {
     const lastAnswerRef = useRef<HTMLDivElement | null>(null);
     const isFirstRender = useRef(true);
     const activeChatRef = useRef(active_chat);
+    const conversationRequestGenerationRef = useRef(0);
+    const isConversationLoadPendingRef = useRef(false);
     const documentSelectionRequestTokenRef = useRef(0);
     const isLoadingRef = useRef(false);
 
     const setLoadingState = useCallback((nextLoading: boolean) => {
         isLoadingRef.current = nextLoading;
         setIsLoading(nextLoading);
+    }, []);
+    const setStreamingState = useCallback((nextStreaming: boolean) => {
+        setIsStreaming(nextStreaming);
+    }, []);
+    const setConversationLoadPending = useCallback((pending: boolean) => {
+        isConversationLoadPendingRef.current = pending;
+        setIsConversationLoadPending(pending);
     }, []);
 
     const handleAgUiEvent = useCallback((event: AgUiEventLogEntry["event"]) => {
@@ -200,55 +225,74 @@ const Chat = () => {
         };
     }, [refreshVersion, storageService]);
 
-    // Load chat by ID
+    // Load chat by ID. A refresh reloads the open chat and keeps the composer as it is.
     const loadChat = useCallback(
-        async (id: string) => {
+        async (id: string, isRefresh = false): Promise<ConversationLoadOutcome> => {
+            const requestGeneration = ++conversationRequestGenerationRef.current;
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
+            const wasRunning = isConversationRunning(id);
+            if (!isRefresh) setConversationLoadPending(true);
             try {
+                setLoadingState(false);
+                setStreamingState(false);
                 cancelToolApproval();
                 ++documentSelectionRequestTokenRef.current;
                 setError(undefined);
                 const loaded = await loadConversation(storageService, id, id, { system: "", creativity: CREATIVITY_LOW });
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
                 const chat = loaded.chat;
-                if (chat) {
-                    // The transcript must load even when the document library is
-                    // unreachable: fall back to an empty selection with a warning.
-                    let selection: ChatDocument[] = [];
-                    try {
-                        selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
-                    } catch (restoreError) {
-                        console.error("Could not restore document selection:", restoreError);
-                        showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
-                    }
-                    // Scope the image-approval store together with the transcript
-                    // swap: the previous transcript stayed visible while the
-                    // document selection restored.
-                    configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
-                    dispatch({ type: "SET_ANSWERS", payload: chat.messages });
-                    dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
-                    dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
-                    dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-                    setChatDocuments(selection);
-                    lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
+                if (!chat) return { status: "missing", requestGeneration };
 
-                    // Scroll to bottom after a short delay to ensure DOM is updated
-                    setTimeout(() => {
-                        scrollToBottom();
-                    }, 100);
-
-                    return true;
+                // The transcript must load even when the document library is
+                // unreachable: fall back to an empty selection with a warning.
+                let selection: ChatDocument[] = [];
+                try {
+                    if (!isRefresh) selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
+                } catch (restoreError) {
+                    if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                    console.error("Could not restore document selection:", restoreError);
+                    showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
                 }
-                return false;
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+
+                // Scope the image-approval store together with the transcript
+                // swap: the previous transcript stayed visible while the
+                // document selection restored.
+                configureImageApprovals(id, loaded.approvedImages, loaded.rejectedImages);
+                dispatch({ type: "SET_ANSWERS", payload: chat.messages });
+                dispatch({ type: "SET_CREATIVITY", payload: chat.config.creativity });
+                dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
+                dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
+                setConversationScope(id);
+                setAwaitedRunChatId(wasRunning ? id : undefined);
+                if (!isRefresh) setChatDocuments(selection);
+                lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
+
+                // Scroll to bottom after a short delay to ensure DOM is updated.
+                setTimeout(() => {
+                    if (isRequestCurrent()) scrollToBottom();
+                }, 100);
+
+                return { status: "loaded", requestGeneration };
             } catch (e) {
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
                 console.error("Error loading chat:", e);
                 setError(e);
-                return false;
+                return { status: "failed", requestGeneration, error: e };
+            } finally {
+                if (isRequestCurrent()) setConversationLoadPending(false);
             }
         },
-        [storageService, scrollToBottom, showWarning, t, cancelToolApproval]
+        [storageService, scrollToBottom, showWarning, t, cancelToolApproval, setLoadingState, setStreamingState, setConversationLoadPending]
     );
 
     // Clear chat state
     const clearChat = useCallback(() => {
+        conversationRequestGenerationRef.current += 1;
+        setConversationLoadPending(false);
+        setAwaitedRunChatId(undefined);
+        setLoadingState(false);
+        setStreamingState(false);
         cancelToolApproval();
         lastQuestionRef.current = "";
         setError(undefined);
@@ -256,9 +300,10 @@ const Chat = () => {
         // them to the previously opened conversation.
         configureImageApprovals(null, []);
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
+        setConversationScope(`new:${crypto.randomUUID()}`);
         dispatch({ type: "CLEAR_ANSWERS" });
         refreshGreeting();
-    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting]);
+    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting, setLoadingState, setStreamingState, setConversationLoadPending]);
 
     useUnifiedHistoryRegistration(
         useMemo(
@@ -359,13 +404,19 @@ const Chat = () => {
     // API Request mit optimiertem State Management
     const callApi = useCallback(
         async (question: string, system?: string): Promise<boolean> => {
+            if (isConversationLoadPendingRef.current || isAwaitingRun) return false;
             if (!ensureDocumentsSendable()) return false;
+            const requestGeneration = conversationRequestGenerationRef.current;
             // The first message fixes the chat to free chat, so the hint about switching no longer applies.
             if (!lastQuestionRef.current) dismissAssistantSwitcherHint();
+            // The first message swaps the empty-state composer for the transcript
+            // composer; carry the focus along unless the user takes over.
+            if (answers.length === 0) requestComposerFocus();
             lastQuestionRef.current = question;
             setError(undefined);
             setLoadingState(true);
-            setIsStreaming(true);
+            setStreamingState(true);
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
 
             const askResponse: ChatResponse = { answer: "", tokens: 0, user_tokens: 0 } as AskResponse;
             const options: ChatOptions = {
@@ -396,13 +447,16 @@ const Chat = () => {
                     showAgUiEventLog ? handleAgUiEvent : undefined,
                     setRunActivity,
                     canvasWiring,
-                    requestToolApproval
+                    requestToolApproval,
+                    isRequestCurrent
                 );
             } catch (e) {
-                setError(e);
+                if (isRequestCurrent()) setError(e);
             } finally {
-                setLoadingState(false);
-                setIsStreaming(false);
+                if (isRequestCurrent()) {
+                    setLoadingState(false);
+                    setStreamingState(false);
+                }
             }
             return true;
         },
@@ -415,7 +469,9 @@ const Chat = () => {
             selectedTools,
             setToolStatuses,
             setLoadingState,
+            setStreamingState,
             showAgUiEventLog,
+            isAwaitingRun,
             handleAgUiEvent,
             canvasWiring,
             chatDocuments,
@@ -427,6 +483,7 @@ const Chat = () => {
     // Regenerate-Funktion
     const onRegenerateResponseClicked = useCallback(async () => {
         if (!conversationActions.canRegenerate || answers.length === 0 || !activeChatRef.current || isLoadingRef.current) return;
+        if (isConversationLoadPendingRef.current) return;
         // Regenerate drops the last answer before sending, so it must check before that, not only in callApi.
         if (!ensureDocumentsSendable()) return;
 
@@ -440,7 +497,7 @@ const Chat = () => {
     // Rollback-Funktion
     const onRollbackMessage = useCallback(
         async (index: number) => {
-            if (!activeChatRef.current || isLoadingRef.current) return;
+            if (!activeChatRef.current || isLoadingRef.current || isConversationLoadPendingRef.current) return;
             const activeChat = activeChatRef.current;
 
             try {
@@ -549,8 +606,8 @@ const Chat = () => {
     }, [clearChat, resetInputState]);
 
     const isCurrentChatEmpty = useMemo(
-        () => answers.length === 0 && question.trim() === "" && chatDocuments.length === 0 && pendingQuestion === null,
-        [answers.length, pendingQuestion, question, chatDocuments.length]
+        () => answers.length === 0 && !isStreaming && question.trim() === "" && chatDocuments.length === 0 && pendingQuestion === null,
+        [answers.length, isStreaming, pendingQuestion, question, chatDocuments.length]
     );
 
     // Stable ref for callApi so the pending-question effect doesn't
@@ -647,8 +704,9 @@ const Chat = () => {
 
         if (chatIdFromUrl) {
             loadChat(chatIdFromUrl)
-                .then(async loaded => {
-                    if (!loaded) {
+                .then(async outcome => {
+                    if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+                    if (outcome.status === "missing" || outcome.status === "failed") {
                         clearNavigationQueryParams();
                         resetInputState();
                         clearChat();
@@ -701,8 +759,9 @@ const Chat = () => {
 
         if (chatIdFromUrl && chatIdFromUrl !== activeChatRef.current) {
             // Switching chats discards the unsent question; a reload keeps it (see the initial load).
-            void loadChat(chatIdFromUrl).then(async loaded => {
-                if (loaded) {
+            void loadChat(chatIdFromUrl).then(async outcome => {
+                if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+                if (outcome.status === "loaded") {
                     setQuestion("");
                 } else {
                     clearNavigationQueryParams();
@@ -740,6 +799,30 @@ const Chat = () => {
         refreshGreeting,
         resetInputState,
         startFreshChat
+    ]);
+
+    // The answer of a chat reopened during its run is complete now: show it.
+    useEffect(() => {
+        if (!isInitialized || !isAwaitingRun || isAwaitedRunActive || isConversationLoadPending || isConversationLoadPendingRef.current) return;
+        void loadChat(awaitedRunChatId!, true).then(async outcome => {
+            if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+            if (outcome.status !== "loaded") {
+                // A failed first turn removes its conversation.
+                clearNavigationQueryParams();
+                clearChat();
+            }
+            await fetchHistory();
+        });
+    }, [
+        awaitedRunChatId,
+        clearChat,
+        clearNavigationQueryParams,
+        fetchHistory,
+        isAwaitedRunActive,
+        isAwaitingRun,
+        isConversationLoadPending,
+        isInitialized,
+        loadChat
     ]);
 
     useEffect(() => {
@@ -818,11 +901,12 @@ const Chat = () => {
                                     key={`answer-${index}`}
                                     answer={answer.response}
                                     isLatest
-                                    isStreaming={isStreaming}
+                                    isStreaming={isStreaming || isAwaitingRun}
                                     onRegenerateResponseClicked={conversationActions.canRegenerate ? onRegenerateResponseClicked : undefined}
                                     onFollowUpActionSend={prompt => callApi(prompt, systemPrompt)}
                                 />
                             )}
+                            {isLatestAnswer && isAwaitingRun && <AnswerLoading activity={initialRunActivity} />}
                             {!isLatestAnswer && <Answer key={`answer-${index}`} answer={answer.response} reserveFollowUpSpace={isLoading} />}
                         </>
                     );
@@ -833,7 +917,7 @@ const Chat = () => {
                 toolApproval={toolApproval}
                 error={error}
                 makeApiRequest={() => {
-                    if (!conversationActions.canRetry || isLoadingRef.current) return;
+                    if (!conversationActions.canRetry || isLoadingRef.current || isConversationLoadPendingRef.current) return;
                     // Retry drops the last answer before sending, so it must check before that, not only in callApi.
                     if (!ensureDocumentsSendable()) return;
                     dispatch({ type: "SET_ANSWERS", payload: answers.slice(0, -1) });
@@ -863,6 +947,7 @@ const Chat = () => {
             runActivity,
             toolApproval,
             isStreaming,
+            isAwaitingRun,
             lastQuestionRef,
             chatMessageStreamEnd,
             lastAnswerRef,
@@ -903,7 +988,10 @@ const Chat = () => {
         return (
             <QuestionInput
                 clearOnSend
-                disabled={isLoading || isStreaming}
+                // A running turn keeps the composer editable but blocks sending; a chat switch
+                // or other loading without a run disables it until the active conversation settles.
+                disabled={isConversationLoadPending || (isLoading && !isStreaming)}
+                sendDisabled={isStreaming || isAwaitingRun}
                 draftCacheKey="chat-main"
                 skipDraftRestore={!!questionFromUrl || newChatRequested}
                 onSend={question => callApi(question, systemPrompt)}
@@ -916,7 +1004,7 @@ const Chat = () => {
                 setDocuments={setChatDocuments}
                 usage={usageSummary}
                 onStartNewChat={startNewChatFromUsage}
-                usageConversationKey={`chat:${active_chat ?? "new"}`}
+                usageConversationKey={`chat:${conversationScope}`}
                 hideDisclaimer
                 llmOptions={availableLLMs}
                 selectedLLM={LLM.id}
@@ -924,13 +1012,15 @@ const Chat = () => {
             />
         );
     }, [
-        active_chat,
+        conversationScope,
         callApi,
         systemPrompt,
         question,
         t,
         isLoading,
         isStreaming,
+        isAwaitingRun,
+        isConversationLoadPending,
         selectedTools,
         tools,
         chatDocuments,

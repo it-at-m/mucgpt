@@ -12,6 +12,7 @@ export interface ToolApprovalState {
 export const useToolApproval = (): ToolApprovalState => {
     const [requests, setRequests] = useState<ToolApprovalRequest[]>([]);
     const resolveRef = useRef<((decisions: ToolDecisions | null) => void) | undefined>(undefined);
+    const isMountedRef = useRef(false);
 
     const settle = useCallback((decisions: ToolDecisions | null) => {
         resolveRef.current?.(decisions);
@@ -19,18 +20,24 @@ export const useToolApproval = (): ToolApprovalState => {
         setRequests([]);
     }, []);
 
-    const requestApproval = useCallback<ToolApprovalHandler>(
-        nextRequests =>
-            new Promise(resolve => {
-                resolveRef.current = resolve;
-                setRequests(nextRequests);
-            }),
-        []
-    );
+    const requestApproval = useCallback<ToolApprovalHandler>(nextRequests => {
+        // A run continues after its page was left, but nobody can answer the request there.
+        if (!isMountedRef.current) return Promise.resolve(null);
+        return new Promise(resolve => {
+            resolveRef.current = resolve;
+            setRequests(nextRequests);
+        });
+    }, []);
 
     const cancel = useCallback(() => settle(null), [settle]);
 
-    useEffect(() => cancel, [cancel]);
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+            cancel();
+        };
+    }, [cancel]);
 
     return useMemo(() => ({ requests, requestApproval, submit: settle, cancel }), [requests, requestApproval, settle, cancel]);
 };

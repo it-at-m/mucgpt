@@ -759,6 +759,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             const currentChatId = activeChatRef.current;
             const wasCurrentChatRunning = currentChatId !== undefined && isConversationRunning(currentChatId);
             let loadSucceeded = false;
+            // The run is detached from here on and would ignore a later decision.
+            cancelToolApproval();
             try {
                 if (isStreamingRef.current) {
                     setIsLoadingValue(false);
@@ -789,7 +791,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 // Scope the image-approval store together with the transcript swap;
                 // the backend knows the conversation by its unprefixed id.
                 configureImageApprovals(id.slice(prefix.length), loaded.approvedImages, loaded.rejectedImages);
-                cancelToolApproval();
                 setError(undefined);
                 dispatch({ type: "SET_ANSWERS", payload: chat.messages });
                 setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");

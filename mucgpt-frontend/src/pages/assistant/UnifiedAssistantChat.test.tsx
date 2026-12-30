@@ -356,6 +356,32 @@ it("waits for the running answer when another assistant chat fails to load", asy
     await waitFor(() => expect(sendButton()).toBeEnabled());
 });
 
+it("declines a pending tool approval when another assistant chat fails to load", async () => {
+    const c2Id = chatIdOf("a1", "c2");
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => {
+        if (id === c2Id) throw new Error("Conversation load failed");
+        return loadedAssistantConversation(id);
+    });
+    const onDecision = vi.fn();
+    vi.mocked(makeApiRequest).mockImplementation(async (...args) => {
+        const requestApproval = args[21]!;
+        onDecision(await requestApproval([{ id: "approval-1", toolName: "web_search", args: {}, dataClassification: "public" }]));
+    });
+    renderAssistantChat(strategyLoading(ASSISTANT), [existingChatEntry("a1", "c1")]);
+    expect(await screen.findByText(`Antwort in ${chatIdOf("a1", "c1")}`)).toBeInTheDocument();
+    vi.mocked(makeApiRequest).mockClear();
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(input, { target: { value: "Eine Frage" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(makeApiRequest).toHaveBeenCalled());
+    expect(onDecision).not.toHaveBeenCalled();
+
+    act(() => navigateTo(existingChatEntry("a1", "c2")));
+    await waitFor(() => expect(visitedLocations.at(-1)).toBe("/assistant/a1"));
+
+    await waitFor(() => expect(onDecision).toHaveBeenCalledWith(null));
+});
+
 it("updates the greeting when a new chat is started later that day", async () => {
     sessionStorage.clear();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 9, 0) });

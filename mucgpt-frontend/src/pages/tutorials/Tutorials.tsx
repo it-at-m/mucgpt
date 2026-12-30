@@ -17,7 +17,6 @@ import {
     Warning24Regular
 } from "@fluentui/react-icons";
 import styles from "./Tutorials.module.css";
-import { BrainstormTutorial } from "./components/BrainstormTutorial";
 import { SimplifyTutorial } from "./components/SimplifyTutorial";
 import { ToolsTutorial } from "./components/ToolsTutorial";
 import { AIBasicsTutorial } from "./components/AIBasicsTutorial";
@@ -147,17 +146,6 @@ export const Tutorials = () => {
                         component: <ToolsTutorial onNavigateToTutorial={handleNavigateToTutorial} />
                     },
                     {
-                        id: "brainstorm",
-                        title: t("tutorials.brainstorm.title", "Brainstorming Werkzeug"),
-                        description: t(
-                            "tutorials.brainstorm.description",
-                            "Lerne, wie du mit dem Brainstorming-Tool kreative Mindmaps erstellen und strukturieren kannst."
-                        ),
-                        icon: <BrainCircuit24Regular />,
-                        badge: t("tutorials.badges.popular", "Neu"),
-                        component: <BrainstormTutorial />
-                    },
-                    {
                         id: "simplify",
                         title: t("tutorials.simplify.title", "Text-Vereinfachung Werkzeug"),
                         description: t("tutorials.simplify.description", "Erfahre, wie du komplexe Texte in verständliche Leichte Sprache übersetzt."),
@@ -280,18 +268,6 @@ export const Tutorials = () => {
                     },
                     {
                         ...baseTutorialSections.tools.tutorials[1],
-                        component: (
-                            <BrainstormTutorial
-                                onPreviousTutorial={handlePreviousTutorial}
-                                onNextTutorial={handleNextTutorial}
-                                onBackToTop={handleBackToTop}
-                                currentTutorialId={currentTutorial || undefined}
-                                allTutorials={allTutorials.map(t => ({ id: t.id, title: t.title }))}
-                            />
-                        )
-                    },
-                    {
-                        ...baseTutorialSections.tools.tutorials[2],
                         component: (
                             <SimplifyTutorial
                                 onPreviousTutorial={handlePreviousTutorial}

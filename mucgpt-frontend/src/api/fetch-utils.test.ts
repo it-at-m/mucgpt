@@ -7,6 +7,7 @@ import {
     getConfig,
     getXSRFToken,
     handleApiRequest,
+    handleApiRequestWithRetry,
     handleRedirect,
     handleResponse,
     patchConfig,
@@ -190,5 +191,61 @@ describe("handleApiRequest", () => {
         await expect(handleApiRequest(() => Promise.reject(error), "Failed")).rejects.toBe(error);
 
         await expect(handleApiRequest(() => Promise.reject("boom"), "Failed to do it")).rejects.toThrow("An unexpected error occurred: failed to do it");
+    });
+});
+
+describe("handleApiRequestWithRetry", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    it("returns the parsed response body without retrying on success", async () => {
+        const request = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+        await expect(handleApiRequestWithRetry(request, "Failed")).resolves.toEqual({ ok: true });
+        expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries 429/503 responses and succeeds on a later attempt", async () => {
+        vi.useFakeTimers();
+        const responses = [
+            new Response("{}", { status: 503 }),
+            new Response("{}", { status: 429 }),
+            new Response(JSON.stringify({ ok: true }), { status: 200 })
+        ];
+        const request = vi.fn(async () => responses.shift()!);
+        const promise = handleApiRequestWithRetry(request, "Failed");
+        await vi.advanceTimersByTimeAsync(30_000);
+        await expect(promise).resolves.toEqual({ ok: true });
+        expect(request).toHaveBeenCalledTimes(3);
+    });
+
+    it("waits for the Retry-After header before retrying", async () => {
+        vi.useFakeTimers();
+        const request = vi.fn(async () => new Response("{}", { status: 429, headers: { "Retry-After": "5" } }));
+        const promise = handleApiRequestWithRetry(request, "Failed");
+        const assertion = expect(promise).rejects.toMatchObject({ status: 429 });
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(request).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(request).toHaveBeenCalledTimes(3);
+        await assertion;
+    });
+
+    it("does not retry other statuses", async () => {
+        const request = vi.fn(async () => new Response("{}", { status: 404 }));
+        await expect(handleApiRequestWithRetry(request, "Failed")).rejects.toMatchObject({ status: 404 });
+        expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives up after the retry budget and surfaces the last error", async () => {
+        vi.useFakeTimers();
+        const request = vi.fn(async () => new Response("{}", { status: 503 }));
+        const promise = handleApiRequestWithRetry(request, "Failed");
+        const assertion = expect(promise).rejects.toMatchObject({ status: 503 });
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(request).toHaveBeenCalledTimes(3);
+        await assertion;
     });
 });

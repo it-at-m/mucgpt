@@ -2,6 +2,7 @@ import { useRef, useState, useEffect, useContext, useCallback, useReducer, useMe
 import { AskResponse, Assistant, ChatResponse } from "../../api";
 import { Answer } from "../../components/Answer";
 import { QuestionInput } from "../../components/QuestionInput";
+import { requestComposerFocus } from "../../components/QuestionInput/composerFocus";
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
@@ -20,6 +21,8 @@ import { ChatOptions } from "../chat/Chat";
 import { STORAGE_KEYS } from "../layout/LayoutHelper";
 import { ToolStatus } from "../../utils/ToolStreamHandler";
 import { initialRunActivity, type RunActivity } from "../../utils/agUiActivity";
+import { AnswerLoading } from "../../components/Answer/AnswerLoading";
+import { isConversationRunning, useIsConversationRunning } from "../../service/conversationRuns";
 import { AssistantStrategy, CommunityAssistantStrategy, DeletedCommunityAssistantStrategy, LocalAssistantStrategy } from "./AssistantStrategy";
 import { useGlobalToastContext } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { getOwnedCommunityAssistants, getUserSubscriptionsApi, subscribeToAssistantApi, unsubscribeFromAssistantApi } from "../../api/assistant-client";
@@ -42,7 +45,7 @@ import {
     upsertCommunityAssistantSnapshot
 } from "../../utils/community-assistant-snapshots";
 import { useMigrateLocalAssistant } from "../../hooks/useMigrateLocalAssistant";
-import { CloseConfirmationDialog } from "../../components/AssistantDialogs/shared/CloseConfirmationDialog";
+import { ConfirmationDialog } from "../../components/ConfirmationDialog/ConfirmationDialog";
 import {
     getSelectedDocumentIds,
     isSendBlockedByDocuments,
@@ -62,9 +65,13 @@ import { loadConversation } from "../../service/conversationHistory";
 import { configureImageApprovals } from "../../components/MarkdownRenderer/imageApprovals";
 import { setCopyIntoCanvasHandler } from "../../utils/canvasStream";
 import { useCanvasLimits } from "../../components/Canvas/canvasLimits";
+import { useChatGreeting } from "../../hooks/useChatGreeting";
 
 const requestPersist = true;
 const conversationActions = getConversationActionCapabilities(requestPersist);
+
+type ConversationLoadOutcome =
+    { status: "loaded" | "missing" | "stale"; requestGeneration: number } | { status: "failed"; requestGeneration: number; error: unknown };
 
 interface UnifiedAssistantChatProps {
     strategy: AssistantStrategy;
@@ -90,10 +97,12 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
     // References
     const activeChatRef = useRef(active_chat);
+    const conversationRequestGenerationRef = useRef(0);
     const lastQuestionRef = useRef<string>("");
     const chatMessageStreamEnd = useRef<HTMLDivElement | null>(null);
     const lastAnswerRef = useRef<HTMLDivElement | null>(null);
     const isLoadingRef = useRef(false);
+    const isStreamingRef = useRef(false);
     const assistantInfoRequestIdRef = useRef(0);
     const handledNewChatTokenRef = useRef<string | null>(null);
 
@@ -128,6 +137,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const { refreshHistory: refreshUnifiedHistory, refreshVersion } = useUnifiedHistory();
     const { setFollowUpActions } = useContext(FollowUpActionContext);
     const { tools } = useToolsContext();
+    const { greeting: welcomeMessage, refreshGreeting } = useChatGreeting();
 
     const [error, setError] = useState<unknown>();
     const [question, setQuestion] = useState<string>("");
@@ -139,6 +149,10 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const [isAssistantMissing, setIsAssistantMissing] = useState<boolean>(false);
     const [isAccessRevoked, setIsAccessRevoked] = useState<boolean>(false);
     const [chatDocuments, setChatDocuments] = useState<ChatDocument[]>([]);
+    // Identity of the conversation the composer works on. Adopting the
+    // placeholder chat id after the first send keeps this scope; a chat switch
+    // or new chat replaces it.
+    const [conversationScope, setConversationScope] = useState<string>(() => `new:${crypto.randomUUID()}`);
     const [isInfoDrawerOpen, setIsInfoDrawerOpen] = useState<boolean>(false);
     const [assistantInfoData, setAssistantInfoData] = useState<AssistantCardData | null>(null);
     const [isAssistantInfoLoading, setIsAssistantInfoLoading] = useState<boolean>(false);
@@ -148,9 +162,22 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     // True from request start until the answer has fully finished streaming (see the same flag in Chat.tsx).
     // Used to hide follow-up actions until the message is completely rendered.
     const [isStreaming, setIsStreaming] = useState<boolean>(false);
+    // Set when a chat was opened while its earlier answer is still being generated: the loaded
+    // transcript is incomplete, so sending waits until the run ended and the chat was reloaded.
+    const [awaitedRunChatId, setAwaitedRunChatId] = useState<string | undefined>();
+    const isAwaitedRunActive = useIsConversationRunning(awaitedRunChatId);
+    const isAwaitingRun = awaitedRunChatId !== undefined && awaitedRunChatId === active_chat;
+    // A running turn keeps the composer editable but blocks sending; loading without a run
+    // (assistant load, rollback) disables the composer entirely.
+    const composerDisabledOutsideTurn = isLoading && !isStreaming;
     const [isAssistantContentLoading, setIsAssistantContentLoading] = useState<boolean>(true);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
     const [showUnsubscribeConfirm, setShowUnsubscribeConfirm] = useState<boolean>(false);
+    const confirmationTriggerRef = useRef<HTMLButtonElement>(null);
+    const requestDeleteConfirmation = useCallback((trigger: HTMLButtonElement | null) => {
+        confirmationTriggerRef.current = trigger;
+        setShowDeleteConfirm(true);
+    }, []);
     const isDeletedAssistant = strategy instanceof DeletedCommunityAssistantStrategy;
     const isLocalAssistant = strategy instanceof LocalAssistantStrategy;
     // Missing config, lapsed subscription, or revoked access: history stays viewable, but the chat is read-only.
@@ -213,6 +240,10 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const setIsLoadingValue = useCallback((value: boolean) => {
         isLoadingRef.current = value;
         setIsLoading(value);
+    }, []);
+    const setStreamingState = useCallback((value: boolean) => {
+        isStreamingRef.current = value;
+        setIsStreaming(value);
     }, []);
     const locationRef = useRef(location);
     locationRef.current = location;
@@ -329,6 +360,11 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         [t]
     );
     const resetActiveChatState = useCallback(() => {
+        conversationRequestGenerationRef.current += 1;
+        if (isStreamingRef.current) {
+            setIsLoadingValue(false);
+            setStreamingState(false);
+        }
         cancelToolApproval();
         setLastQuestionValue("");
         setError(undefined);
@@ -337,10 +373,13 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         configureImageApprovals(null, []);
         // A new or reset chat must not inherit the previous chat's documents.
         setChatDocuments([]);
+        setConversationScope(`new:${crypto.randomUUID()}`);
+        setAwaitedRunChatId(undefined);
         activeChatRef.current = undefined;
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
-    }, [setLastQuestionValue, cancelToolApproval]);
+        refreshGreeting();
+    }, [setLastQuestionValue, setIsLoadingValue, setStreamingState, cancelToolApproval, refreshGreeting]);
 
     // useEffect to load the assistant config and chat history
     const loadDataRunIdRef = useRef(0);
@@ -625,12 +664,17 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 console.warn("Interaction blocked: Assistant is read-only.");
                 return;
             }
-            if (!ensureDocumentsSendable()) return;
+            if (isAwaitingRun || !ensureDocumentsSendable()) return;
 
+            const requestGeneration = conversationRequestGenerationRef.current;
             setLastQuestionValue(question);
             if (error) setError(undefined);
+            // The first message swaps the empty-state composer for the transcript
+            // composer; carry the focus along unless the user takes over.
+            if (answers.length === 0) requestComposerFocus();
             setIsLoadingValue(true);
-            setIsStreaming(true);
+            setStreamingState(true);
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
 
             const askResponse: AskResponse = {} as AskResponse;
             const options: ChatOptions = {
@@ -661,13 +705,16 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     undefined, // onAgUiEvent — event log is only wired up in the main chat
                     setRunActivity,
                     canvasWiring,
-                    requestToolApproval
+                    requestToolApproval,
+                    isRequestCurrent
                 );
             } catch (e) {
-                setError(e);
+                if (isRequestCurrent()) setError(e);
             } finally {
-                setIsLoadingValue(false);
-                setIsStreaming(false);
+                if (isRequestCurrent()) {
+                    setIsLoadingValue(false);
+                    setStreamingState(false);
+                }
             }
         },
         [
@@ -687,7 +734,9 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             canvasWiring,
             chatDocuments,
             ensureDocumentsSendable,
-            requestToolApproval
+            requestToolApproval,
+            isAwaitingRun,
+            setStreamingState
         ]
     );
 
@@ -702,45 +751,90 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     }, []);
 
     const loadAssistantChat = useCallback(
-        /** Restores a previously generated assistant chat by its storage id. */
-        async (id: string) => {
-            if (!id.startsWith(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id))) {
-                return false;
-            }
-
-            const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
-            const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
-            const chat = loaded.chat;
-            if (!chat) {
-                return false;
-            }
-            // The transcript must load even when the document library is
-            // unreachable: fall back to an empty selection with a warning.
-            let selection: ChatDocument[] = [];
-            try {
-                selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
-            } catch (restoreError) {
-                console.error("Could not restore document selection:", restoreError);
-                showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
-            }
-
-            // Scope the image-approval store together with the transcript swap;
-            // the backend knows the conversation by its unprefixed id.
-            configureImageApprovals(id.slice(prefix.length), loaded.approvedImages, loaded.rejectedImages);
+        /** Restores a previously generated assistant chat by its storage id. A refresh reloads the open chat and keeps the composer as it is. */
+        async (id: string, isRefresh = false): Promise<ConversationLoadOutcome> => {
+            const requestGeneration = ++conversationRequestGenerationRef.current;
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
+            const wasRunning = isConversationRunning(id);
+            const currentChatId = activeChatRef.current;
+            const wasCurrentChatRunning = currentChatId !== undefined && isConversationRunning(currentChatId);
+            let loadSucceeded = false;
+            // The run is detached from here on and would ignore a later decision.
             cancelToolApproval();
-            setError(undefined);
-            dispatch({ type: "SET_ANSWERS", payload: chat.messages });
-            setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");
-            dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-            setChatDocuments(selection);
+            try {
+                if (isStreamingRef.current) {
+                    setIsLoadingValue(false);
+                    setStreamingState(false);
+                }
+                if (!id.startsWith(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id))) {
+                    return { status: "missing", requestGeneration };
+                }
 
-            setTimeout(() => {
-                scrollToBottom();
-            }, 100);
+                const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
+                const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                const chat = loaded.chat;
+                if (!chat) return { status: "missing", requestGeneration };
 
-            return true;
+                // The transcript must load even when the document library is
+                // unreachable: fall back to an empty selection with a warning.
+                let selection: ChatDocument[] = [];
+                try {
+                    if (!isRefresh) selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
+                } catch (restoreError) {
+                    if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                    console.error("Could not restore document selection:", restoreError);
+                    showWarning(t("document_library.restore_failed_title"), t("document_library.restore_failed_message"));
+                }
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+
+                // Scope the image-approval store together with the transcript swap;
+                // the backend knows the conversation by its unprefixed id.
+                configureImageApprovals(id.slice(prefix.length), loaded.approvedImages, loaded.rejectedImages);
+                setError(undefined);
+                dispatch({ type: "SET_ANSWERS", payload: chat.messages });
+                setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");
+                dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
+                setAwaitedRunChatId(wasRunning ? id : undefined);
+                // A new scope would drop the uploads still running in the composer.
+                if (!isRefresh) {
+                    setConversationScope(id);
+                    setChatDocuments(selection);
+                }
+
+                setTimeout(() => {
+                    if (isRequestCurrent()) scrollToBottom();
+                }, 100);
+
+                loadSucceeded = true;
+                return { status: "loaded", requestGeneration };
+            } catch (error) {
+                if (!isRequestCurrent()) return { status: "stale", requestGeneration };
+                return { status: "failed", requestGeneration, error };
+            } finally {
+                // A failed/missing replacement keeps the current conversation,
+                // so finish the run whose callbacks were invalidated by this load.
+                // Stale loads must not unlock a newer run's canvas.
+                if (isRequestCurrent() && !loadSucceeded) {
+                    canvasWiring.onRunFinished();
+                    // This load detached the page from that run, so wait for its answer and reload it.
+                    if (wasCurrentChatRunning) setAwaitedRunChatId(currentChatId);
+                }
+            }
         },
-        [assistantChatStorage, assistant_id, assistantConfig, scrollToBottom, setLastQuestionValue, showWarning, t, cancelToolApproval]
+        [
+            assistantChatStorage,
+            assistant_id,
+            assistantConfig,
+            scrollToBottom,
+            setLastQuestionValue,
+            setIsLoadingValue,
+            setStreamingState,
+            showWarning,
+            t,
+            cancelToolApproval,
+            canvasWiring
+        ]
     );
 
     useEffect(() => {
@@ -753,18 +847,44 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             return;
         }
 
-        void loadAssistantChat(requestedChatId)
-            .then(loaded => {
-                if (!loaded) {
-                    clearRequestedChatId();
-                }
-            })
-            .catch(err => {
-                setError(err);
+        void loadAssistantChat(requestedChatId).then(outcome => {
+            if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+            if (outcome.status === "missing") {
+                clearRequestedChatId();
+            } else if (outcome.status === "failed") {
+                setError(outcome.error);
                 clearRequestedChatId();
                 showError(t("components.assistant_chat.load_chat_failed"), t("components.assistant_chat.load_chat_failed_message"));
-            });
-    }, [clearRequestedChatId, getNewChatToken, getRequestedChatId, loadAssistantChat, location.search]);
+            }
+        });
+    }, [clearRequestedChatId, getNewChatToken, getRequestedChatId, loadAssistantChat, location.search, showError, t]);
+
+    // The answer of a chat reopened during its run is complete now: show it.
+    const isOtherChatRequested = Boolean(requestedChatId && requestedChatId !== active_chat);
+    useEffect(() => {
+        if (!isAwaitingRun || isAwaitedRunActive || isOtherChatRequested) return;
+        void loadAssistantChat(awaitedRunChatId!, true).then(async outcome => {
+            if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+            if (outcome.status !== "loaded") {
+                // A failed first turn removes its conversation.
+                resetActiveChatState();
+                clearRequestedChatId();
+                showError(t("components.assistant_chat.load_chat_failed"), t("components.assistant_chat.load_chat_failed_message"));
+            }
+            await fetchHistory();
+        });
+    }, [
+        awaitedRunChatId,
+        clearRequestedChatId,
+        fetchHistory,
+        isAwaitedRunActive,
+        isAwaitingRun,
+        isOtherChatRequested,
+        loadAssistantChat,
+        resetActiveChatState,
+        showError,
+        t
+    ]);
 
     useEffect(() => {
         const newChatToken = getNewChatToken();
@@ -808,7 +928,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     t("components.assistant_chat.delete_assistant_success_message", { title: assistantConfig.title })
                 );
                 refreshUnifiedHistory();
-                navigate("/discovery");
+                await navigate("/discovery");
             } catch (err) {
                 showError(
                     t("components.assistant_chat.delete_assistant_failed"),
@@ -820,23 +940,53 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     );
 
     // Unsubscribe function for the info sidebar (subscribed, non-owned community assistants only)
-    const performUnsubscribeAssistant = useCallback(async () => {
-        try {
-            await unsubscribeFromAssistantApi(assistant_id);
-        } catch (err) {
-            console.error("Failed to unsubscribe from assistant:", err);
-            showError(t("components.community_assistants.unsubscribe_failed_title"), t("components.community_assistants.unsubscribe_failed_message"));
-            return;
-        }
+    const performUnsubscribeAssistant = useCallback(
+        async (deleteChats: boolean) => {
+            try {
+                await unsubscribeFromAssistantApi(assistant_id);
+            } catch (err) {
+                console.error("Failed to unsubscribe from assistant:", err);
+                showError(t("components.community_assistants.unsubscribe_failed_title"), t("components.community_assistants.unsubscribe_failed_message"));
+                return;
+            }
 
-        showSuccess(
-            t("components.community_assistants.unsubscribe_success_title"),
-            t("components.community_assistants.unsubscribe_success_message", { title: assistantConfig.title })
-        );
+            if (!deleteChats) {
+                showSuccess(
+                    t("components.community_assistants.unsubscribe_success_title"),
+                    t("components.community_assistants.unsubscribe_success_message", { title: assistantConfig.title })
+                );
+            } else {
+                try {
+                    await assistantStorageService.deleteChatsForAssistant(assistant_id);
+                    await communityAssistantStorageService.deleteConfigForAssistant(assistant_id);
+                    showSuccess(
+                        t("components.community_assistants.unsubscribe_success_title"),
+                        t("components.community_assistants.unsubscribe_delete_chats_success_message", { title: assistantConfig.title })
+                    );
+                } catch (err) {
+                    console.error("Failed to delete chats after unsubscribing:", err);
+                    showError(
+                        t("components.community_assistants.unsubscribe_delete_chats_failed_title"),
+                        t("components.community_assistants.unsubscribe_delete_chats_failed_message")
+                    );
+                }
+            }
 
-        refreshUnifiedHistory();
-        navigate("/discovery");
-    }, [assistant_id, assistantConfig.title, refreshUnifiedHistory, navigate, showSuccess, showError, t]);
+            refreshUnifiedHistory();
+            await navigate("/discovery");
+        },
+        [
+            assistant_id,
+            assistantConfig.title,
+            assistantStorageService,
+            communityAssistantStorageService,
+            refreshUnifiedHistory,
+            navigate,
+            showSuccess,
+            showError,
+            t
+        ]
+    );
 
     // Re-subscribe from the unsubscribed callout (or the no-access dialog)
     const performSubscribe = useCallback(async () => {
@@ -934,7 +1084,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
         showSuccess(t("components.history.delete_chats_success_title"), t("components.history.delete_chats_success_message"));
         refreshUnifiedHistory();
-        navigate("/discovery");
+        await navigate("/discovery");
     }, [
         assistant_id,
         assistantConfig.title,
@@ -1091,7 +1241,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isAssistantMissing) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="missing" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="missing" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1099,7 +1249,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isLegacyAssistant) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="legacy" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="legacy" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1107,7 +1257,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isDeletedAssistant) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="deleted" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="deleted" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1115,7 +1265,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         if (isAccessRevoked) {
             return (
                 <div className={styles.stateCallout}>
-                    <AssistantStateCallout state="revoked_access" context="chat" onDelete={() => setShowDeleteConfirm(true)} />
+                    <AssistantStateCallout state="revoked_access" context="chat" onDelete={requestDeleteConfirmation} />
                 </div>
             );
         }
@@ -1139,14 +1289,18 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         <AssistantStateCallout
                             state="local"
                             context="chat"
-                            onMigrateLocal={() => setShowLocalMigrateConfirm(true)}
+                            onMigrateLocal={trigger => {
+                                confirmationTriggerRef.current = trigger;
+                                setShowLocalMigrateConfirm(true);
+                            }}
                             onExport={exportAssistant}
-                            onDelete={() => setShowDeleteConfirm(true)}
+                            onDelete={requestDeleteConfirmation}
                         />
                     </div>
                     <QuestionInput
                         clearOnSend
-                        disabled={isLoading || isStreaming}
+                        disabled={composerDisabledOutsideTurn}
+                        sendDisabled={isStreaming || isAwaitingRun}
                         draftCacheKey={draftCacheKey}
                         onSend={question => callApi(question)}
                         question={question}
@@ -1160,7 +1314,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         setDocuments={setChatDocuments}
                         usage={usageSummary}
                         onStartNewChat={startNewChatFromUsage}
-                        usageConversationKey={`assistant:${assistant_id}:${active_chat ?? "new"}`}
+                        usageConversationKey={`assistant:${assistant_id}:${conversationScope}`}
                         hideDisclaimer
                         llmOptions={availableLLMs}
                         selectedLLM={LLM.id}
@@ -1180,7 +1334,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 )}
                 <QuestionInput
                     clearOnSend
-                    disabled={isLoading || isStreaming || isAssistantUnavailable || isUnsubscribed || strategy instanceof DeletedCommunityAssistantStrategy}
+                    disabled={composerDisabledOutsideTurn || isAssistantUnavailable || isUnsubscribed || strategy instanceof DeletedCommunityAssistantStrategy}
+                    sendDisabled={isStreaming || isAwaitingRun}
                     draftCacheKey={draftCacheKey}
                     onSend={question => callApi(question)}
                     question={question}
@@ -1194,7 +1349,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     setDocuments={setChatDocuments}
                     usage={usageSummary}
                     onStartNewChat={startNewChatFromUsage}
-                    usageConversationKey={`assistant:${assistant_id}:${active_chat ?? "new"}`}
+                    usageConversationKey={`assistant:${assistant_id}:${conversationScope}`}
                     hideDisclaimer
                     llmOptions={availableLLMs}
                     selectedLLM={LLM.id}
@@ -1214,12 +1369,14 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         canEdit,
         navigate,
         setShowLocalMigrateConfirm,
+        requestDeleteConfirmation,
         performSubscribe,
         exportAssistant,
         assistant_id,
         assistantConfig,
         isLoading,
         isStreaming,
+        isAwaitingRun,
         callApi,
         question,
         tools,
@@ -1228,7 +1385,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         draftCacheKey,
         chatDocuments,
         usageSummary,
-        active_chat,
+        conversationScope,
         startNewChatFromUsage,
         availableLLMs,
         isLLMLocked,
@@ -1252,18 +1409,14 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                     key={index}
                                     answer={answer.response}
                                     isLatest
-                                    isStreaming={isStreaming}
+                                    isStreaming={isStreaming || isAwaitingRun}
                                     onRegenerateResponseClicked={
                                         conversationActions.canRegenerate && !historyReadOnly ? onRegenerateResponseClicked : undefined
-                                    }
-                                    regenerationUnavailableReason={
-                                        !conversationActions.canRegenerate && !historyReadOnly
-                                            ? t("components.answer.persisted_actions_unavailable")
-                                            : undefined
                                     }
                                     onFollowUpActionSend={historyReadOnly ? undefined : prompt => void callApi(prompt)}
                                 />
                             )}
+                            {isLatestAnswer && isAwaitingRun && <AnswerLoading activity={initialRunActivity} />}
                             {!isLatestAnswer && <Answer key={index} answer={answer.response} reserveFollowUpSpace={isLoading} />}
                         </>
                     );
@@ -1281,7 +1434,6 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     callApi(lastQuestion);
                 }}
                 canRetry={conversationActions.canRetry && !historyReadOnly}
-                retryUnavailableReason={!conversationActions.canRetry && !historyReadOnly ? t("components.answer.persisted_actions_unavailable") : undefined}
                 chatMessageStreamEnd={chatMessageStreamEnd}
                 lastQuestionRef={lastQuestionRef}
                 onRollbackError={() => {
@@ -1302,6 +1454,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             runActivity,
             toolApproval,
             isStreaming,
+            isAwaitingRun,
             error,
             callApi,
             ensureDocumentsSendable,
@@ -1347,7 +1500,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                 <AssistantInfoLinkButton href={assistantConfig.info_link} assistantName={assistantConfig.title} />
                             ) : undefined
                         }
-                        welcomeMessage={canChat ? t("chat.header") : undefined}
+                        welcomeMessage={canChat ? welcomeMessage : undefined}
                         showDisclaimer={canChat || Boolean(lastQuestion)}
                         header_as_markdown={false}
                         messages_description={t("common.messages")}
@@ -1449,23 +1602,25 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 assistantTitle={assistantConfig.title}
                 onSubscribe={performSubscribe}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showLocalMigrateConfirm}
                 onOpenChange={setShowLocalMigrateConfirm}
-                onConfirmClose={() => performMigration(assistantConfig, assistant_id, assistantConfig.title)}
-                title={t("components.community_assistants.local_migration_confirm_title")}
+                onConfirm={() => performMigration(assistantConfig, assistant_id, assistantConfig.title)}
+                returnFocusRef={confirmationTriggerRef}
+                title={t("components.community_assistants.local_migration_confirm_title", { title: assistantConfig.title })}
                 message={t("components.community_assistants.local_migration_confirm_message")}
                 confirmLabel={t("components.community_assistants.local_migration_confirm_action")}
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showDeleteConfirm}
                 onOpenChange={setShowDeleteConfirm}
-                onConfirmClose={isAssistantMissing || isAccessRevoked ? performMissingAssistantCleanup : () => void performDeleteAssistant(true)}
-                title={t(
+                onConfirm={isAssistantMissing || isAccessRevoked ? performMissingAssistantCleanup : () => performDeleteAssistant(true)}
+                returnFocusRef={confirmationTriggerRef}
+                title={
                     isAssistantMissing || isDeletedAssistant || isAccessRevoked
-                        ? "components.community_assistants.leftover_chats_cleanup_confirm_title"
-                        : "components.assistantsettingsdrawer.deleteDialog.title"
-                )}
+                        ? t("components.community_assistants.leftover_chats_cleanup_confirm_title")
+                        : t("components.community_assistants.assistant_delete_confirm_title", { title: assistantConfig.title })
+                }
                 message={t(
                     isAssistantMissing || isDeletedAssistant || isAccessRevoked
                         ? "components.community_assistants.leftover_chats_cleanup_confirm_message"
@@ -1473,24 +1628,33 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 )}
                 confirmLabel={t(
                     isAssistantMissing || isDeletedAssistant || isAccessRevoked
-                        ? "components.assistantsettingsdrawer.deleteDialog.confirm"
-                        : "components.community_assistants.keep_chats_action"
+                        ? "components.community_assistants.leftover_chats_cleanup_confirm_action"
+                        : "components.community_assistants.delete_assistant_action"
                 )}
-                confirmIntent={isAssistantMissing || isDeletedAssistant || isAccessRevoked ? "danger" : "default"}
+                tone="danger"
                 secondaryAction={
                     isAssistantMissing || isDeletedAssistant || isAccessRevoked
                         ? undefined
-                        : { label: t("components.community_assistants.delete_chats_action"), onClick: () => void performDeleteAssistant(false) }
+                        : {
+                              label: t("components.community_assistants.delete_assistant_and_chats_action"),
+                              onClick: () => performDeleteAssistant(false),
+                              tone: "danger"
+                          }
                 }
             />
-            <CloseConfirmationDialog
+            <ConfirmationDialog
                 open={showUnsubscribeConfirm}
                 onOpenChange={setShowUnsubscribeConfirm}
-                onConfirmClose={performUnsubscribeAssistant}
-                title={t("components.community_assistants.unsubscribe_confirm_title")}
-                message={t("components.community_assistants.unsubscribe_confirm_message", { title: assistantConfig.title })}
+                onConfirm={() => performUnsubscribeAssistant(false)}
+                returnFocusRef={confirmationTriggerRef}
+                title={t("components.community_assistants.unsubscribe_confirm_title", { title: assistantConfig.title })}
+                message={t("components.community_assistants.unsubscribe_confirm_message")}
                 confirmLabel={t("components.community_assistants.unsubscribe")}
-                confirmIntent="danger"
+                secondaryAction={{
+                    label: t("components.community_assistants.unsubscribe_and_delete_chats_action"),
+                    onClick: () => performUnsubscribeAssistant(true),
+                    tone: "danger"
+                }}
             />
             {(assistantInfoData || isAssistantInfoLoading || isInfoDrawerOpen) && (
                 <div className={styles.infoDrawerContainer} data-open={isInfoDrawerOpen}>
@@ -1511,8 +1675,15 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         }}
                         onEdit={canEdit ? () => navigate("edit") : undefined}
                         onExport={exportAssistant}
-                        onDelete={strategy.isOwned ? () => setShowDeleteConfirm(true) : undefined}
-                        onUnsubscribe={!strategy.isOwned ? () => setShowUnsubscribeConfirm(true) : undefined}
+                        onDelete={strategy.isOwned ? requestDeleteConfirmation : undefined}
+                        onUnsubscribe={
+                            strategy.isOwned
+                                ? undefined
+                                : trigger => {
+                                      confirmationTriggerRef.current = trigger;
+                                      setShowUnsubscribeConfirm(true);
+                                  }
+                        }
                     />
                 </div>
             )}

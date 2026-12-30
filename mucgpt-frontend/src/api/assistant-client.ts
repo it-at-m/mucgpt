@@ -1,4 +1,4 @@
-import { deleteConfig, getConfig, handleApiRequest, patchConfig, postConfig } from "./fetch-utils";
+import { deleteConfig, getConfig, handleApiRequest, handleApiRequestWithRetry, patchConfig, postConfig } from "./fetch-utils";
 import {
     Assistant,
     AssistantCreateInput,
@@ -95,7 +95,7 @@ const buildAdminQueryString = (params?: AdminAssistantListQueryParams): string =
  */
 
 export async function getUserSubscriptionsApi(params?: AssistantListQueryParams, options?: AssistantRequestOptions): Promise<CommunityAssistant[]> {
-    return handleApiRequest(
+    return handleApiRequestWithRetry(
         () => fetch(`/api/user/subscriptions${buildQueryString(params)}`, { ...getConfig(), signal: options?.signal }),
         "Failed to get user subscriptions"
     );
@@ -112,7 +112,7 @@ export async function subscribeToAssistantApi(assistantId: string): Promise<{ me
     return handleApiRequest(() => fetch(`/api/user/subscriptions/${assistantId}`, postConfig({})), "Failed to subscribe to assistant");
 }
 export async function getOwnedCommunityAssistants(params?: AssistantListQueryParams, options?: AssistantRequestOptions): Promise<AssistantResponse[]> {
-    return handleApiRequest(
+    return handleApiRequestWithRetry(
         () => fetch(`/api/user/assistants${buildQueryString(params)}`, { ...getConfig(), signal: options?.signal }),
         "Failed to get owned community assistants"
     );
@@ -122,14 +122,14 @@ export async function createCommunityAssistantApi(input: AssistantCreateInput): 
 }
 
 export async function getAllCommunityAssistantsApi(params?: AssistantListQueryParams, options?: AssistantRequestOptions): Promise<AssistantResponse[]> {
-    return handleApiRequest(
+    return handleApiRequestWithRetry(
         () => fetch(`/api/assistant${buildQueryString(params)}`, { ...getConfig(), signal: options?.signal }),
         "Failed to get all community assistants"
     );
 }
 
 export async function getCommunityAssistantApi(id: string): Promise<AssistantResponse> {
-    return handleApiRequest(() => fetch(`/api/assistant/${id}`, getConfig()), "Failed to get community assistant");
+    return handleApiRequestWithRetry(() => fetch(`/api/assistant/${id}`, getConfig()), "Failed to get community assistant");
 }
 
 export async function updateCommunityAssistantApi(id: string, input: AssistantUpdateInput): Promise<AssistantResponse> {
@@ -141,7 +141,7 @@ export async function deleteCommunityAssistantApi(id: string): Promise<{ message
 }
 
 export async function getCommunityAssistantVersionApi(id: string, version: string): Promise<Assistant> {
-    return handleApiRequest(() => fetch(`/api/assistant/${id}/version/${version}`, getConfig()), "Failed to get community assistant version");
+    return handleApiRequestWithRetry(() => fetch(`/api/assistant/${id}/version/${version}`, getConfig()), "Failed to get community assistant version");
 }
 
 export async function getDirectoryChildren(path: string[] = []): Promise<DirectoryNode[]> {
@@ -150,15 +150,18 @@ export async function getDirectoryChildren(path: string[] = []): Promise<Directo
         const jsonPath = JSON.stringify(path);
         url += `?path=${encodeURIComponent(jsonPath)}`;
     }
-    return handleApiRequest(() => fetch(url, getConfig()), "Failed to get directory children");
+    return handleApiRequestWithRetry(() => fetch(url, getConfig()), "Failed to get directory children");
 }
 
 export async function getAssistantReviewQueueApi(options?: AssistantRequestOptions): Promise<AssistantResponse[]> {
-    return handleApiRequest(() => fetch("/api/admin/assistant/review", { ...getConfig(), signal: options?.signal }), "Failed to get assistant review queue");
+    return handleApiRequestWithRetry(
+        () => fetch("/api/admin/assistant/review", { ...getConfig(), signal: options?.signal }),
+        "Failed to get assistant review queue"
+    );
 }
 
 export async function getAdminAssistantsApi(params?: AdminAssistantListQueryParams, options?: AssistantRequestOptions): Promise<AssistantResponse[]> {
-    return handleApiRequest(
+    return handleApiRequestWithRetry(
         () => fetch(`/api/admin/assistants${buildAdminQueryString(params)}`, { ...getConfig(), signal: options?.signal }),
         "Failed to get admin assistant list"
     );
@@ -186,7 +189,7 @@ export async function getAssistantAuditEventsApi(
     if (typeof params?.limit === "number") query.set("limit", String(params.limit));
     const queryString = query.size > 0 ? `?${query.toString()}` : "";
 
-    return handleApiRequest(
+    return handleApiRequestWithRetry(
         () => fetch(`/api/admin/assistant/${assistantId}/audit-events${queryString}`, { ...getConfig(), signal: options?.signal }),
         "Failed to get assistant audit events"
     );

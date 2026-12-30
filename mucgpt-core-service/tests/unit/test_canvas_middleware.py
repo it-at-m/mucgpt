@@ -79,7 +79,7 @@ def test_canvas_base_tools_survive_empty_allowlist() -> None:
     """Base tools are always offered, independently of the request allowlist."""
     tools = [
         SimpleNamespace(name="canvas_write"),
-        SimpleNamespace(name="Brainstorming"),
+        SimpleNamespace(name="Simplify"),
     ]
     request = _model_request(
         [HumanMessage(content="hi")],
@@ -109,6 +109,31 @@ def test_all_canvas_base_tools_survive_allowlist_filtering() -> None:
     assert kept == ["canvas_edit", "canvas_read"]
 
 
+def test_group_selection_fails_closed_when_only_saved_member_is_unavailable() -> None:
+    allowed = SimpleNamespace(name="allowed", metadata={"mcp_group": "shared"})
+    request = _model_request(
+        [HumanMessage(content="hi")],
+        {},
+        context=RequestContext(enabled_tools=["blocked"]),
+        tools=[allowed],
+    )
+
+    assert _filter_request_tools(request).tools == []
+
+
+def test_group_selection_expands_from_a_permitted_saved_member() -> None:
+    first = SimpleNamespace(name="first", metadata={"mcp_group": "shared"})
+    second = SimpleNamespace(name="second", metadata={"mcp_group": "shared"})
+    request = _model_request(
+        [HumanMessage(content="hi")],
+        {},
+        context=RequestContext(enabled_tools=["first"]),
+        tools=[first, second],
+    )
+
+    assert _filter_request_tools(request).tools == [first, second]
+
+
 def test_tool_call_injection_adds_hidden_canvas_state() -> None:
     context = RequestContext(canvas=CanvasState(content="doc", selection=None))
     request = _tool_request("canvas_write", {"content": "x"}, context)
@@ -133,7 +158,7 @@ def test_tool_call_injection_reads_canvas_from_state() -> None:
 
 def test_tool_call_injection_skips_non_canvas_tools() -> None:
     context = RequestContext(canvas=CanvasState(content="doc"))
-    request = _tool_request("Brainstorming", {"topic": "t"}, context)
+    request = _tool_request("Simplify", {"text": "t"}, context)
 
     injected = _inject_canvas_state(request)
 

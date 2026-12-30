@@ -56,7 +56,7 @@
         "@vitejs/plugin-react": "6.2.1",
         "@vitest/coverage-v8": "^5.1.0",
         "axe-core": "4.14.1",
-        "brace-expansion": "5.0.12",
+        "brace-expansion": "5.1.6",
         "eslint": "9.39.5",
         "jsdom": "29.1.1",
         "msw": "3.0.3",
@@ -74,7 +74,7 @@
         "brace-expansion@^1.1.7": "1.1.21",
         "brace-expansion@^2.0.1": "2.1.7",
         "brace-expansion@^4.0.0": "4.0.1",
-        "brace-expansion@^5.0.5": "5.0.12",
+        "brace-expansion@^5.0.5": "5.1.6",
         "@emnapi/runtime": "1.11.3",
         "@emnapi/core": "1.11.3",
         "protobufjs": "8.8.1",
@@ -84,10 +84,10 @@
         "global-agent": "4.1.6",
         "glob": "14.0.6",
         "filelist": "2.0.2",
-        "minimatch@^10.0.0": "11.0.10",
+        "minimatch@^10.0.0": "11.0.25",
         "katex": "0.19.1",
         "markdown-it": "15.0.3",
-        "minimatch": "11.0.10",
+        "minimatch": "11.0.25",
         "deepmerge": "4.3.1",
         "sharp": "0.35.5",
         "zod": "4.6.7",
@@ -101,7 +101,14 @@
         "ws": "8.23.0",
         "cheerio": {
             "undici": "6.29.1"
-        }
+        },
+        "domutils": "4.1.0",
+        "domhandler": "6.0.1",
+        "domelementtype": "3.0.0",
+        "htmlparser2": "12.0.0",
+        "parse5": "8.1.1",
+        "parse5-parser-stream": "8.1.1",
+        "parse5-htmlparser2-tree-adapter": "8.0.2"
     },
     "homepage": "https://it-at-m.github.io/mucgpt/",
     "msw": {
@@ -126,5 +133,5 @@
         "watch": "tsc && vite build --watch"
     },
     "type": "module",
-    "version": "1.30.6"
+    "version": "1.35.0"
 }

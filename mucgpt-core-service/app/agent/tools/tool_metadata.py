@@ -1,11 +1,12 @@
 import re
 
-from agent.tools.mcp import McpLoader
+from agent.tools.skills import SKILL_TOOLS
 from agent.tools.tools import LOCAL_TOOLS
 from api.api_models import ToolInfo, ToolListResponse
 from config.harness_profiles import DEEP_AGENT_INTERNAL_TOOLS
 from config.settings import get_mcp_settings
 from core.auth import AuthenticationResult
+from mcp_service.tools import get_tools as get_mcp_tools
 
 # Aliases accepted for each supported UI language; anything unrecognized falls
 # back to "deutsch" (this app's default language).
@@ -52,7 +53,7 @@ async def list_tool_metadata(
 
     Local tools are static (id, name, description, mcp_group all come straight off
     LOCAL_TOOLS - no tool construction needed). MCP tools are dynamic and come from
-    McpLoader, same as the tools actually handed to the agent.
+    the MCP service, same as the tools actually handed to the agent.
     """
     lang_key = _resolve_lang(lang)
 
@@ -65,13 +66,11 @@ async def list_tool_metadata(
             mcp_scope=t.mcp_group,
             mcp_group=t.mcp_group,
         )
-        for t in LOCAL_TOOLS
+        for t in (*LOCAL_TOOLS, *SKILL_TOOLS)
         if t.is_configured()
     ]
 
-    mcp_tools = await McpLoader.load_mcp_tools(
-        user_info=user_info, force_reload=force_reload
-    )
+    mcp_tools = await get_mcp_tools(user_info, force_reload=force_reload)
     mcp_source_keys = set((get_mcp_settings().sources or {}).keys())
     for tool in mcp_tools:
         runtime_metadata = getattr(tool, "metadata", None) or {}

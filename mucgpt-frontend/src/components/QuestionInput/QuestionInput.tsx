@@ -42,6 +42,8 @@ export type { ChatUsageSummary } from "../ChatUsageIndicator/ChatUsageIndicator"
 interface Props {
     onSend: (question: string) => void;
     disabled: boolean;
+    /** Blocks only sending (button and Enter) while the composer stays editable, e.g. during a running agent turn. */
+    sendDisabled?: boolean;
     placeholder?: string;
     clearOnSend?: boolean;
     question: string;
@@ -83,6 +85,7 @@ export const QuestionInput = (props: Props) => (
 const QuestionInputContent = ({
     onSend,
     disabled,
+    sendDisabled = false,
     placeholder,
     clearOnSend,
     question,
@@ -126,7 +129,7 @@ const QuestionInputContent = ({
     const { attachFiles, isSendBlocked, markReadyDocumentsAsUsed } = chatDocuments;
 
     const sendQuestion = useCallback(() => {
-        if (disabled || isSendBlocked || !hasSendableQuestion) return;
+        if (disabled || sendDisabled || isSendBlocked || !hasSendableQuestion) return;
 
         onSend(question);
         markReadyDocumentsAsUsed();
@@ -135,7 +138,7 @@ const QuestionInputContent = ({
             clearDraft();
             setQuestion("");
         }
-    }, [clearDraft, clearOnSend, disabled, hasSendableQuestion, isSendBlocked, markReadyDocumentsAsUsed, onSend, question, setQuestion]);
+    }, [clearDraft, clearOnSend, disabled, sendDisabled, hasSendableQuestion, isSendBlocked, markReadyDocumentsAsUsed, onSend, question, setQuestion]);
 
     useEffect(() => {
         if (wasDisabledRef.current && !disabled && document.activeElement === document.body) {
@@ -287,7 +290,7 @@ const QuestionInputContent = ({
                         <Button
                             appearance="primary"
                             icon={<ArrowUp20Regular />}
-                            disabled={!hasSendableQuestion || disabled || isTranscriptionActive || isSendBlocked}
+                            disabled={!hasSendableQuestion || disabled || sendDisabled || isTranscriptionActive || isSendBlocked}
                             onClick={sendQuestion}
                         />
                     </Tooltip>

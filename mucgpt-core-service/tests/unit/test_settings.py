@@ -11,7 +11,6 @@ from pydantic import ValidationError
 from config.settings import (
     DBConfig,
     DocumentConfig,
-    MCPTransport,
     ModelsConfig,
     ParserBackendType,
     Settings,
@@ -20,6 +19,12 @@ from config.settings import (
     get_redis_settings,
     get_settings,
     get_sso_settings,
+)
+from mcp_service.config import (
+    MCPConfig,
+    MCPSourceConfig,
+    MCPToolOverride,
+    MCPTransport,
 )
 
 
@@ -49,6 +54,67 @@ def test_temperature_capability_configuration(capability_config, expected) -> No
 
     assert config.model_info.supports_temperature is expected
     assert config.supports_temperature is expected
+
+
+def test_mcp_source_config_rejects_duplicate_tool_overrides() -> None:
+    with pytest.raises(
+        ValidationError, match="duplicate MCP tool override name 'search'"
+    ):
+        MCPSourceConfig(
+            url="https://example.test/mcp",
+            transport=MCPTransport.STREAMABLE_HTTP,
+            overrides=[
+                MCPToolOverride(name="search", group="First"),
+                MCPToolOverride(name="search", group="Second"),
+            ],
+        )
+
+
+def test_mcp_tool_override_rejects_whitespace_group_but_allows_empty_fallback() -> None:
+    with pytest.raises(ValidationError, match="group cannot contain only whitespace"):
+        MCPToolOverride(name="search", group=" \t")
+
+    override = MCPToolOverride(name="search", group="")
+    assert override.group == ""
+
+
+def test_mcp_source_config_allows_unique_override_names() -> None:
+    source = MCPSourceConfig(
+        url="https://example.test/mcp",
+        transport=MCPTransport.STREAMABLE_HTTP,
+        overrides=[
+            MCPToolOverride(name="search", group="Search"),
+            MCPToolOverride(name="read", group="Documents"),
+        ],
+    )
+
+    assert [override.name for override in source.overrides or []] == ["search", "read"]
+
+
+def test_mcp_source_config_allows_empty_overrides() -> None:
+    source = MCPSourceConfig(
+        url="https://example.test/mcp",
+        transport=MCPTransport.STREAMABLE_HTTP,
+        overrides=[],
+    )
+
+    assert source.overrides == []
+
+
+def test_mcp_config_allows_same_override_name_on_different_sources() -> None:
+    config = MCPConfig(
+        sources={
+            source_id: MCPSourceConfig(
+                url="https://example.test/mcp",
+                transport=MCPTransport.STREAMABLE_HTTP,
+                overrides=[MCPToolOverride(name="search", group=source_id)],
+            )
+            for source_id in ("first", "second")
+        }
+    )
+
+    assert config.sources is not None
+    assert len(config.sources) == 2
 
 
 class TestSettings:
@@ -359,6 +425,54 @@ documents:
         assert DBConfig(pool_min_size=4, pool_max_size=4)
         with pytest.raises(ValidationError, match="pool_min_size"):
             DBConfig(pool_min_size=5, pool_max_size=4)
+
+    def test_db_engine_sections_default_to_the_chat_weighted_sizes(self):
+        db = DBConfig()
+        assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (5, 5)
+        assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (2, 2)
+        assert db.pool_max_idle == 60.0
+        assert db.pool_max_waiting == 50
+
+    def test_db_engine_sections_are_configurable(self):
+        db = DBConfig(
+            chats_engine={"pool_size": 10, "max_overflow": 15},
+            catalog_engine={"pool_size": 3, "max_overflow": 4},
+        )
+        assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (10, 15)
+        assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (3, 4)
+
+    def test_partial_engine_sections_keep_their_component_defaults(self):
+        db = DBConfig(
+            chats_engine={"pool_size": 1},
+            catalog_engine={"max_overflow": 0},
+        )
+        assert (db.chats_engine.pool_size, db.chats_engine.max_overflow) == (1, 5)
+        assert (db.catalog_engine.pool_size, db.catalog_engine.max_overflow) == (2, 0)
+
+    def test_db_pool_sections_fall_back_to_shared_keys(self):
+        db = DBConfig(
+            conversation_pool={"min_size": 4, "max_size": 8},
+            document_pool={"min_size": 2},
+        )
+        conversation = db.resolved_pool(db.conversation_pool)
+        assert (conversation.min_size, conversation.max_size) == (4, 8)
+        # Unset knobs fall back to the shared db.pool_* values.
+        assert (conversation.max_idle, conversation.max_waiting) == (
+            db.pool_max_idle,
+            db.pool_max_waiting,
+        )
+        document = db.resolved_pool(db.document_pool)
+        assert (document.min_size, document.max_size) == (2, db.pool_max_size)
+
+    def test_db_pool_section_size_range_is_rejected_at_load(self):
+        with pytest.raises(ValidationError, match="conversation_pool"):
+            DBConfig(conversation_pool={"min_size": 9, "max_size": 8})
+        with pytest.raises(ValidationError, match="document_pool"):
+            # A per-pool override may not exceed the shared fallback either.
+            DBConfig(
+                document_pool={"min_size": 10},
+                pool_max_size=8,
+            )
 
     @pytest.mark.parametrize(
         "field_name",
@@ -1355,6 +1469,21 @@ redis:
   port: 9999
 mcp:
   cache_ttl: 999
+  sources:
+    documents:
+      url: "https://yaml.test.example.com/mcp"
+      transport: "streamable_http"
+      forward_token: true
+      forward_auth_override: "Basic dXNlcjpwYXNz"
+      headers:
+        x-api-key: "yaml-api-key"
+      group: "Documents"
+      overrides:
+        - name: "search_documents"
+          group: "Search"
+          require_approval: true
+          data_classification: "internal"
+          run_limit: 3
 providers:
   gateway:
     type: "openai"
@@ -1386,6 +1515,27 @@ models:
                 assert settings.redis.host == "yaml-redis-host"
                 assert settings.redis.port == 9999
                 assert settings.mcp.cache_ttl == 999
+                assert settings.mcp.sources is not None
+                source = settings.mcp.sources["documents"]
+                assert source.url == "https://yaml.test.example.com/mcp"
+                assert source.transport is MCPTransport.STREAMABLE_HTTP
+                assert source.forward_token is True
+                assert source.forward_auth_override is not None
+                assert (
+                    source.forward_auth_override.get_secret_value()
+                    == "Basic dXNlcjpwYXNz"
+                )
+                assert source.headers is not None
+                assert source.headers["x-api-key"].get_secret_value() == "yaml-api-key"
+                assert source.group == "Documents"
+                assert source.overrides is not None
+                assert len(source.overrides) == 1
+                override = source.overrides[0]
+                assert override.name == "search_documents"
+                assert override.group == "Search"
+                assert override.require_approval is True
+                assert override.data_classification == "internal"
+                assert override.run_limit == 3
                 # Verify models
                 assert len(settings.models) == 1
                 model = settings.models[0]

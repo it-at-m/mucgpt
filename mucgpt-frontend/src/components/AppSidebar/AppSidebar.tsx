@@ -7,6 +7,7 @@ import {
     Dismiss24Regular,
     DocumentMultiple20Regular,
     PeopleCommunity20Regular,
+    WrenchScrewdriver20Regular,
     Shield20Regular
 } from "@fluentui/react-icons";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -142,6 +143,15 @@ export const AppSidebar = ({
                           to: "/admin/legal-review",
                           icon: <Shield20Regular />,
                           isActive: location.pathname.startsWith("/admin/legal-review")
+                      },
+                      {
+                          id: "admin-mcp-tools",
+                          kind: "link" as const,
+                          label: t("admin.mcp_tools.nav"),
+                          ariaLabel: t("admin.mcp_tools.nav"),
+                          to: "/admin/mcp-tools",
+                          icon: <WrenchScrewdriver20Regular />,
+                          isActive: location.pathname.startsWith("/admin/mcp-tools")
                       }
                   ]
                 : [])

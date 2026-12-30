@@ -1,13 +1,23 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from agent.tools.tool_metadata import list_tool_metadata
-from api.api_models import ToolListResponse
-from config.settings import get_settings
-from core.auth import authenticate_user
+from api.api_models import (
+    AdminMCPSourceInfo,
+    AdminMCPSourceListResponse,
+    AdminMCPToolPolicyRequest,
+    ToolListResponse,
+)
+from core.auth import authenticate_user, require_admin
+from core.auth_models import AuthenticationResult
+from mcp_service.admin import (
+    McpAdminIdentityRequiredError,
+    McpAdminSourceNotFoundError,
+    list_admin_mcp_inventory,
+    replace_admin_mcp_policy,
+)
+from mcp_service.discovery import McpToolsRefreshUnavailableError
 
 router = APIRouter(prefix="/v1")
-
-settings = get_settings()
 
 
 @router.get(
@@ -33,3 +43,64 @@ async def list_tools(
     return await list_tool_metadata(
         lang=lang, user_info=user_info, force_reload=force_reload
     )
+
+
+@router.get(
+    "/admin/mcp/sources",
+    summary="List configured MCP sources and discovered tools",
+    description="Return a read-only MCP inventory for administrators.",
+    response_model=AdminMCPSourceListResponse,
+    tags=["Admin"],
+)
+async def list_admin_mcp_sources(
+    user_info: AuthenticationResult = Depends(require_admin),
+    force_reload: bool | None = None,
+) -> AdminMCPSourceListResponse:
+    """Return discovery and policy state without creating executable tools.
+
+    Args:
+    :param user_info: Authenticated administrator
+    :param force_reload: If true, rediscover tools instead of reading the admin cache; omitted uses the configured default
+    """
+    try:
+        inventory = await list_admin_mcp_inventory(user_info, force_reload=force_reload)
+    except McpToolsRefreshUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="MCP tool inventory refresh is temporarily unavailable; retry the request.",
+        ) from exc
+    return AdminMCPSourceListResponse(
+        sources=[
+            AdminMCPSourceInfo.model_validate(source, from_attributes=True)
+            for source in inventory
+        ]
+    )
+
+
+@router.put(
+    "/admin/mcp/sources/{source_id:path}/tools",
+    summary="Replace an MCP source's administrative tool allowlist",
+    description=(
+        "Replace the complete allowlist for one configured MCP source. An empty "
+        "selection denies all tools from that source."
+    ),
+    status_code=204,
+    tags=["Admin"],
+)
+async def update_admin_mcp_source_tools(
+    source_id: str,
+    request: AdminMCPToolPolicyRequest,
+    user_info: AuthenticationResult = Depends(require_admin),
+) -> Response:
+    """Persist an explicit, deployment-bounded MCP tool selection."""
+    try:
+        await replace_admin_mcp_policy(
+            source_id, request.allowed_tools, user_info.user_id
+        )
+    except McpAdminSourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="MCP source not found") from exc
+    except McpAdminIdentityRequiredError as exc:
+        raise HTTPException(
+            status_code=403, detail="Administrator identity required"
+        ) from exc
+    return Response(status_code=204)

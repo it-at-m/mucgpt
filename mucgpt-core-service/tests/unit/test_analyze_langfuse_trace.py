@@ -2,6 +2,8 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 import scripts.analyze_langfuse_trace as trace_script
 from scripts.analyze_langfuse_trace import (
     _find_finish_reason,
@@ -58,6 +60,69 @@ def test_observation_lines_show_status_message_with_content() -> None:
     )
 
     assert lines == ["- TOOL       search level=ERROR status=Search completed"]
+
+
+def test_observation_lines_hide_input_and_output_by_default() -> None:
+    observation = SimpleNamespace(
+        type="GENERATION",
+        name="model",
+        input="private input",
+        output={
+            "response_metadata": {"finish_reason": "content_filter"},
+            "text": "private output",
+        },
+    )
+
+    lines = list(
+        _observation_lines(observation, show_content=False, max_content_chars=80)
+    )
+
+    assert lines == ["- GENERATION model finish_reason=content_filter CONTENT_FILTERED"]
+
+
+def test_load_environment_reports_missing_configuration_without_values(
+    monkeypatch: Any, tmp_path: Any
+) -> None:
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_HOST", raising=False)
+
+    with pytest.raises(RuntimeError, match="Missing Langfuse configuration") as exc:
+        trace_script._load_environment(tmp_path / "missing.env")
+
+    assert "LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_HOST" in str(exc.value)
+
+
+def test_analyze_empty_v4_trace_reports_zero_observations(
+    monkeypatch: Any, capsys: Any
+) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    end = datetime(2026, 1, 2, tzinfo=UTC)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def get_trace(trace_id: str, **kwargs: Any) -> SimpleNamespace:
+        calls.append((trace_id, kwargs))
+        return SimpleNamespace(id=trace_id, name=None, timestamp=None, observations=[])
+
+    monkeypatch.setattr(trace_script, "_get_trace", get_trace)
+    trace_script.analyze_trace(
+        "trace-1",
+        api_version="v4",
+        from_start_time=start,
+        to_start_time=end,
+        show_content=False,
+        max_content_chars=80,
+    )
+
+    assert calls == [
+        (
+            "trace-1",
+            {"api_version": "v4", "from_start_time": start, "to_start_time": end},
+        )
+    ]
+    assert capsys.readouterr().out == (
+        "Trace: trace-1\nName: -\nStarted: -\nObservations: 0\nTimeline:\n"
+    )
 
 
 def test_v4_trace_retrieval_follows_observation_cursor() -> None:

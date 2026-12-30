@@ -25,6 +25,7 @@ import StartPageRedirect from "./pages/StartPageRedirect";
 import { AssistantEditorPage } from "./components/AssistantDialogs/AssistantEditorPage/AssistantEditorPage";
 import LegalReview from "./pages/admin/LegalReview";
 import AdminAssistants from "./pages/admin/AdminAssistants";
+import McpTools from "./pages/admin/McpTools";
 
 async function cleanupServiceWorkerForGatewayBuild() {
     const pwaEnabled = import.meta.env.VITE_DISABLE_PWA !== "true";
@@ -97,6 +98,11 @@ const router = createHashRouter([
                 errorElement: <div>Fehler</div>
             },
             {
+                path: "admin/mcp-tools",
+                element: <McpTools />,
+                errorElement: <div>Fehler</div>
+            },
+            {
                 path: "tutorials/ki-basics",
                 element: <Tutorials />,
                 errorElement: <div>Fehler</div>
@@ -108,11 +114,6 @@ const router = createHashRouter([
             },
             {
                 path: "tutorials/tools",
-                element: <Tutorials />,
-                errorElement: <div>Fehler</div>
-            },
-            {
-                path: "tutorials/brainstorm",
                 element: <Tutorials />,
                 errorElement: <div>Fehler</div>
             },

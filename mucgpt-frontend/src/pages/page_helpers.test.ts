@@ -1,15 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EventType } from "@ag-ui/core";
 import type { ChatResponse, Model } from "../api";
 import type { StorageService } from "../service/storage";
 import type { ChatOptions } from "./chat/Chat";
 import { makeApiRequest } from "./page_helpers";
+import { isConversationRunning } from "../service/conversationRuns";
 
 type AgentHandlers = {
     onTextMessageContentEvent: (event: unknown) => void;
+    onRunErrorEvent: (event: unknown) => void;
     onRunFinishedEvent: (event: unknown) => void;
 };
 
+type AgentObserver = { onEvent: (payload: { event: unknown }) => void };
+
 const mockRunInputs: Array<Record<string, unknown>> = [];
+let mockRunBehavior: ((handlers: AgentHandlers) => Promise<void>) | undefined;
+let mockAgentObserver: AgentObserver | undefined;
 
 vi.mock("../api/core-client", () => ({
     createChatName: vi.fn(),
@@ -17,12 +24,17 @@ vi.mock("../api/core-client", () => ({
     MucgptAgUiAgent: class {
         pendingInterrupts = [];
 
-        subscribe() {
+        subscribe(observer: AgentObserver) {
+            mockAgentObserver = observer;
             return { unsubscribe: vi.fn() };
         }
 
         async runAgent(input: Record<string, unknown>, handlers: AgentHandlers) {
             mockRunInputs.push(input);
+            if (mockRunBehavior) {
+                await mockRunBehavior(handlers);
+                return;
+            }
             handlers.onTextMessageContentEvent({ event: { type: "TEXT_MESSAGE_CONTENT", delta: "AG-UI answer" } });
             handlers.onRunFinishedEvent({ event: { type: "RUN_FINISHED", usage: [] } });
         }
@@ -31,6 +43,11 @@ vi.mock("../api/core-client", () => ({
 vi.mock("i18next", () => ({ default: { t: (key: string) => `t:${key}`, resolvedLanguage: "de" } }));
 vi.mock("../api/conversations-client", () => ({ deleteConversationApi: vi.fn() }));
 vi.mock("../service/conversationHistory", () => ({ resyncConversationHistory: vi.fn().mockResolvedValue(undefined) }));
+
+afterEach(() => {
+    mockRunBehavior = undefined;
+    mockAgentObserver = undefined;
+});
 
 describe("AG-UI chat requests", () => {
     it("streams through the AG-UI client without a legacy chat API", async () => {
@@ -110,6 +127,8 @@ describe("chat title generation", () => {
             undefined,
             undefined,
             true, // persist
+            undefined,
+            undefined,
             undefined,
             undefined
         ];
@@ -363,6 +382,195 @@ describe("chat title generation", () => {
             expect(wiring.adoptNewConversation).not.toHaveBeenCalled();
             // The placeholder is still activated so the sidebar shows it.
             expect(vi.mocked(storage.create)).toHaveBeenCalledTimes(1);
+        });
+
+        it("discards a placeholder if the chat is reset while it is being created", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            const wiring = {
+                getCanvasState: vi.fn(() => null),
+                capturePreChatDraft: vi.fn(),
+                adoptNewConversation: vi.fn(),
+                onStreamEvent: vi.fn(),
+                onRunStarted: vi.fn(),
+                onRunFinished: vi.fn()
+            };
+            const { promise: createPending, resolve: resolveCreate } = deferred<string>();
+            const storage = makeStorage({ create: vi.fn().mockReturnValue(createPending) });
+            const activeChatRef = { current: undefined as string | undefined };
+            const dispatch = vi.fn();
+            const fetchHistory = vi.fn();
+            let requestCurrent = true;
+            const isRequestCurrent = vi.fn(() => requestCurrent);
+            const runCount = mockRunInputs.length;
+
+            const request = makeApiRequest(
+                ...baseArgs({
+                    1: "Question",
+                    2: dispatch,
+                    4: activeChatRef,
+                    5: storage,
+                    10: fetchHistory,
+                    20: wiring,
+                    22: isRequestCurrent
+                })
+            );
+            await flushMicrotasks();
+
+            requestCurrent = false;
+            resolveCreate("chat-1");
+            await request;
+
+            expect(isRequestCurrent).toHaveBeenCalled();
+            expect(storage.delete).toHaveBeenCalledWith("chat-1");
+            expect(activeChatRef.current).toBeUndefined();
+            expect(wiring.adoptNewConversation).not.toHaveBeenCalled();
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(fetchHistory).not.toHaveBeenCalled();
+            expect(mockRunInputs).toHaveLength(runCount);
+        });
+
+        it("ignores stream callbacks and persistence after the request loses conversation ownership", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            const dispatch = vi.fn();
+            const fetchHistory = vi.fn();
+            const onAgUiEvent = vi.fn();
+            const onRunActivityChange = vi.fn();
+            const onLoadingChange = vi.fn();
+            const wiring = {
+                getCanvasState: vi.fn(() => null),
+                capturePreChatDraft: vi.fn(),
+                adoptNewConversation: vi.fn(),
+                onStreamEvent: vi.fn(),
+                onRunStarted: vi.fn(),
+                onRunFinished: vi.fn()
+            };
+            const storage = makeStorage();
+            const activeChatRef = { current: undefined as string | undefined };
+            const run = deferred<void>();
+            let handlers: AgentHandlers | undefined;
+            let requestCurrent = true;
+            const isRequestCurrent = () => requestCurrent;
+            mockRunBehavior = async currentHandlers => {
+                handlers = currentHandlers;
+                await run.promise;
+            };
+
+            const request = makeApiRequest(
+                ...baseArgs({
+                    2: dispatch,
+                    4: activeChatRef,
+                    5: storage,
+                    10: fetchHistory,
+                    16: onLoadingChange,
+                    18: onAgUiEvent,
+                    19: onRunActivityChange,
+                    20: wiring,
+                    22: isRequestCurrent
+                })
+            );
+            await flushMicrotasks();
+            expect(handlers).toBeDefined();
+            expect(activeChatRef.current).toBe("chat-1");
+
+            handlers!.onTextMessageContentEvent({ event: { delta: "answer before reset" } });
+
+            // Simulate New Chat after the placeholder was adopted and a buffered
+            // stream update was scheduled, before the next event arrives.
+            requestCurrent = false;
+            activeChatRef.current = undefined;
+            dispatch.mockClear();
+            fetchHistory.mockClear();
+            onLoadingChange.mockClear();
+            onAgUiEvent.mockClear();
+            onRunActivityChange.mockClear();
+
+            mockAgentObserver?.onEvent({ event: { type: EventType.RUN_STARTED } });
+            handlers!.onTextMessageContentEvent({ event: { delta: "stale answer" } });
+            handlers!.onRunFinishedEvent({ event: { usage: [] } });
+            await new Promise(resolve => setTimeout(resolve, 120));
+            run.resolve();
+            await request;
+            await flushMicrotasks();
+
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(storage.appendMessage).not.toHaveBeenCalled();
+            expect(fetchHistory).not.toHaveBeenCalled();
+            expect(onLoadingChange).not.toHaveBeenCalled();
+            expect(onAgUiEvent).not.toHaveBeenCalled();
+            expect(onRunActivityChange).not.toHaveBeenCalled();
+            expect(wiring.onRunStarted).not.toHaveBeenCalled();
+            expect(wiring.onRunFinished).not.toHaveBeenCalled();
+        });
+
+        it("cleans up a failed first conversation without changing the chat after reset", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            const { deleteConversationApi } = await import("../api/conversations-client");
+            vi.mocked(deleteConversationApi).mockClear();
+            const dispatch = vi.fn();
+            const fetchHistory = vi.fn();
+            const storage = makeStorage();
+            const activeChatRef = { current: undefined as string | undefined };
+            const run = deferred<void>();
+            let handlers: AgentHandlers | undefined;
+            let requestCurrent = true;
+            mockRunBehavior = async currentHandlers => {
+                handlers = currentHandlers;
+                await run.promise;
+            };
+
+            const request = makeApiRequest(
+                ...baseArgs({
+                    2: dispatch,
+                    4: activeChatRef,
+                    5: storage,
+                    10: fetchHistory,
+                    22: () => requestCurrent
+                })
+            );
+            await flushMicrotasks();
+            expect(handlers).toBeDefined();
+            const chatId = activeChatRef.current!;
+            expect(isConversationRunning(chatId)).toBe(true);
+
+            requestCurrent = false;
+            activeChatRef.current = undefined;
+            dispatch.mockClear();
+            fetchHistory.mockClear();
+            handlers!.onRunErrorEvent({ event: { message: "provider failed" } });
+            run.resolve();
+            await request;
+            expect(isConversationRunning(chatId)).toBe(false);
+
+            expect(deleteConversationApi).toHaveBeenCalledTimes(1);
+            expect(storage.delete).toHaveBeenCalledWith(vi.mocked(storage.create).mock.calls[0][2]);
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(fetchHistory).toHaveBeenCalledTimes(1);
+        });
+
+        it("keeps a failed first conversation running until it is deleted", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            const { deleteConversationApi } = await import("../api/conversations-client");
+            const deletion = deferred<void>();
+            vi.mocked(deleteConversationApi)
+                .mockClear()
+                .mockImplementationOnce(() => deletion.promise);
+            const activeChatRef = { current: undefined as string | undefined };
+            mockRunBehavior = async handlers => handlers.onRunErrorEvent({ event: { message: "provider failed" } });
+
+            const outcome = makeApiRequest(...baseArgs({ 4: activeChatRef, 5: makeStorage() })).then(
+                () => "resolved",
+                () => "rejected"
+            );
+            await vi.waitFor(() => expect(deleteConversationApi).toHaveBeenCalled());
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const chatId = activeChatRef.current!;
+            expect(isConversationRunning(chatId)).toBe(true);
+
+            deletion.resolve();
+
+            expect(await outcome).toBe("rejected");
+            expect(isConversationRunning(chatId)).toBe(false);
+            expect(deleteConversationApi).toHaveBeenCalledTimes(1);
         });
 
         it("sends the canvas that was present before placeholder creation", async () => {

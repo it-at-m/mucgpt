@@ -1,7 +1,6 @@
 from collections.abc import AsyncGenerator
-from functools import lru_cache
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from sqlalchemy import URL, exc
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -65,33 +64,6 @@ def create_database_url(settings: Settings) -> URL:
 
 
 # Singleton engine and session factory
-@lru_cache(maxsize=1)
-def get_engine_and_factory(database_url: str):
-    """Create and cache the SQLAlchemy engine and session factory."""
-    logger.info("Creating SQLAlchemy engine and session factory")
-    logger.debug(
-        f"Database URL (masked): {database_url.replace(database_url.split('://')[1].split('@')[0], '***MASKED***')}"
-    )
-
-    try:
-        engine = create_async_engine(
-            url=database_url,
-            # Add connection pool logging
-            echo=False,  # Set to True for SQL query logging
-            pool_pre_ping=True,  # Verify connections before use
-            pool_recycle=3600,  # Recycle connections after 1 hour
-        )
-        # expire_on_commit=False keeps ORM attributes accessible after commit();
-        # otherwise async lazy-loads on expired objects raise MissingGreenlet.
-        factory = async_sessionmaker(engine, expire_on_commit=False)
-        logger.info("Successfully created engine and session factory")
-        return engine, factory
-    except Exception as e:
-        logger.error(f"Failed to create engine and session factory: {e}")
-        raise
-
-
-# Alternative safer approach using direct connection parameters
 # Note: No @lru_cache here because Settings objects are not hashable
 _engine_cache = None
 _factory_cache = None
@@ -135,6 +107,9 @@ def get_engine_and_factory_direct(settings: Settings):
             echo=False,  # Set to True for SQL query logging
             pool_pre_ping=True,  # Verify connections before use
             pool_recycle=3600,  # Recycle connections after 1 hour
+            pool_size=settings.db.pool_size,
+            max_overflow=settings.db.max_overflow,
+            pool_timeout=settings.db.pool_timeout,
         )
         # expire_on_commit=False keeps ORM attributes accessible after commit();
         # otherwise async lazy-loads on expired objects raise MissingGreenlet.
@@ -153,6 +128,44 @@ def get_engine_and_factory_direct(settings: Settings):
             f"Failed to create engine and session factory with direct parameters: {e}"
         )
         raise
+
+
+def _has_sqlstate(exc: BaseException | None, sqlstate: str) -> bool:
+    """True when the DBAPI error chain carries the given SQLSTATE.
+
+    asyncpg reports server-side errors with a sqlstate on the wrapped error;
+    SQLAlchemy wraps it into its own exception, so the sqlstate lives on the
+    wrapped ``orig`` error or further down the exception chain.
+    """
+    seen = 0
+    while exc is not None and seen < 5:
+        if getattr(exc, "sqlstate", None) == sqlstate:
+            return True
+        if getattr(getattr(exc, "orig", None), "sqlstate", None) == sqlstate:
+            return True
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return False
+
+
+_CONNECTION_REFUSAL_PREFIXES = (
+    'too many connections for role "',
+    'too many connections for database "',
+    "sorry, too many clients already",
+    "remaining connection slots are reserved for roles with the superuser attribute",
+    'remaining connection slots are reserved for roles with privileges of the "pg_use_reserved_connections" role',
+    "remaining connection slots are reserved for non-replication superuser connections",
+)
+
+
+def _is_connection_refusal_message(message: str) -> bool:
+    """Match PostgreSQL's refusal text without matching SQL parameters or role names."""
+    normalized = message.lower().strip()
+    if normalized.startswith("connection failed:"):
+        normalized = normalized.removeprefix("connection failed:").strip()
+    if normalized.startswith("fatal:"):
+        normalized = normalized.removeprefix("fatal:").strip()
+    return normalized.startswith(_CONNECTION_REFUSAL_PREFIXES)
 
 
 async def get_db_session(
@@ -188,12 +201,40 @@ async def get_db_session(
                 await session.close()
                 logger.debug("Database session closed")
 
+    except exc.TimeoutError as e:
+        # SQLAlchemy's pool checkout timed out: the request never reached
+        # PostgreSQL and no connection was handed out.
+        logger.warning(
+            "Database pool saturated (pool_timeout=%ss), returning 429: %s",
+            settings.db.pool_timeout,
+            e,
+        )
+        raise HTTPException(
+            status_code=429,
+            headers={"Retry-After": "5"},
+            detail="The assistant service is currently busy. Please try again shortly.",
+        ) from e
     except exc.SQLAlchemyError as e:
         logger.error(
             f"SQLAlchemy error during session creation: {type(e).__name__}: {e}"
         )
 
+        # The busy fallback must match the driver error only: str(e) embeds
+        # the SQL statement and its bound parameters, so user-provided search
+        # text containing a fragment would misclassify an unrelated failure.
+        driver_error = getattr(e, "orig", None)
+        driver_msg = str(driver_error).lower() if driver_error is not None else ""
         error_msg = str(e).lower()
+        if _has_sqlstate(e, "53300") or _is_connection_refusal_message(driver_msg):
+            # PostgreSQL refused the connection (role or server limit): like a
+            # pool timeout this is contention a client can retry, and a 5xx
+            # would be rewritten by the gateway and lose the busy semantics.
+            logger.warning("Database connection limit exhausted, returning 429: %s", e)
+            raise HTTPException(
+                status_code=429,
+                headers={"Retry-After": "5"},
+                detail="The assistant service is currently busy. Please try again shortly.",
+            ) from e
         if "password authentication failed" in error_msg:
             logger.error("🔐 Password authentication failed - please check:")
             logger.error("   1. db.user is correct (current: %s)", settings.db.user)

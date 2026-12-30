@@ -64,6 +64,8 @@ type HarnessProps = {
     onItemFinished?: (outcome: UploadDialogOutcome) => void | Promise<void>;
 };
 
+const getOutcomes = () => screen.getByRole("status", { name: "outcomes", hidden: true });
+
 const Harness = ({ files, reviewDocument, isReviewOpen = false, onItemFinished }: HarnessProps) => {
     const [outcomes, setOutcomes] = useState<UploadDialogOutcome[] | null>(null);
     const { uploadFilesWithDialog, uploadDialog } = useDocumentUploadDialog({
@@ -139,7 +141,7 @@ describe("useDocumentUploadDialog", () => {
 
         await act(async () => resolveReview(readyDocument("doc-1", "report.pdf")));
         // Tabster's jsdom modalizer keeps aria-hidden on the test root when a modal unmounts without another focus target.
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes", hidden: true })).toHaveTextContent("report.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("report.pdf:ready"));
     });
 
     it("steps through multiple files one by one, skips blocked files, and uploads allowed ones", async () => {
@@ -165,7 +167,7 @@ describe("useDocumentUploadDialog", () => {
         fireEvent.click(within(dialog).getByRole("radio", { name: /^Public/ }));
         fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
 
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("personnel.pdf:skipped,contract.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("personnel.pdf:skipped,contract.pdf:ready"));
         expect(uploadDocumentApi).toHaveBeenCalledTimes(1);
         expect(uploadDocumentApi).toHaveBeenCalledWith(files[1], expect.any(AbortSignal), { source_confidentiality_level_id: "public" });
     });
@@ -189,7 +191,7 @@ describe("useDocumentUploadDialog", () => {
         expect(await within(dialog).findByText("document_library.upload_error_unsupported")).toBeInTheDocument();
         fireEvent.click(within(dialog).getByRole("button", { name: "document_library.upload_retry" }));
 
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("report.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("report.pdf:ready"));
         expect(uploadDocumentApi).toHaveBeenCalledTimes(2);
         expect(uploadDocumentApi).toHaveBeenNthCalledWith(2, files[0], expect.any(AbortSignal), { source_confidentiality_level_id: "internal" });
         log.mockRestore();
@@ -217,7 +219,7 @@ describe("useDocumentUploadDialog", () => {
         expect(await within(dialog).findByRole("button", { name: "document_library.upload_retry" })).toBeInTheDocument();
         fireEvent.click(within(dialog).getByRole("button", { name: "document_library.upload_retry" }));
 
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("report.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("report.pdf:ready"));
         expect(uploadDocumentApi).toHaveBeenCalledTimes(1);
         expect(reviewDocument).toHaveBeenCalledTimes(2);
         log.mockRestore();
@@ -246,7 +248,7 @@ describe("useDocumentUploadDialog", () => {
         fireEvent.click(within(dialog).getByRole("button", { name: "common.cancel" }));
 
         expect(capturedSignal?.aborted).toBe(true);
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("report.pdf:cancelled"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("report.pdf:cancelled"));
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
@@ -279,7 +281,7 @@ describe("useDocumentUploadDialog", () => {
         fireEvent.click(within(dialog).getByRole("radio", { name: /^Public/ }));
         fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
 
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("report.pdf:skipped,contract.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("report.pdf:skipped,contract.pdf:ready"));
     });
 
     it("requires personal-data confirmation and blocks personal data in the frontend", async () => {
@@ -323,7 +325,7 @@ describe("useDocumentUploadDialog", () => {
         expect(uploadBtn).toBeEnabled();
         fireEvent.click(uploadBtn);
 
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("report.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("report.pdf:ready"));
         expect(uploadDocumentApi).toHaveBeenCalledWith(files[0], expect.any(AbortSignal), {
             source_confidentiality_level_id: "internal",
             source_personal_data_level_id: "none"
@@ -353,7 +355,7 @@ describe("useDocumentUploadDialog", () => {
         fireEvent.click(within(dialog).getByRole("radio", { name: /^Public/ }));
         fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
 
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("report.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("report.pdf:ready"));
         expect(uploadDocumentApi).toHaveBeenLastCalledWith(files[0], expect.any(AbortSignal), {
             source_confidentiality_level_id: "public"
         });
@@ -391,6 +393,6 @@ describe("useDocumentUploadDialog", () => {
         fireEvent.click(within(dialog).getByRole("radio", { name: /^Public/ }));
         fireEvent.click(within(dialog).getByRole("button", { name: "document_library.classification_upload" }));
 
-        await waitFor(() => expect(screen.getByRole("status", { name: "outcomes" })).toHaveTextContent("first.pdf:ready,second.pdf:ready"));
+        await waitFor(() => expect(getOutcomes()).toHaveTextContent("first.pdf:ready,second.pdf:ready"));
     });
 });

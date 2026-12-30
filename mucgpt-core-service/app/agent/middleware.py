@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import threading
 from collections.abc import Awaitable, Callable
@@ -7,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from xml.sax.saxutils import escape, quoteattr
 from zoneinfo import ZoneInfo
 
+from deepagents.backends.utils import validate_path
 from langchain.agents.middleware import (
     AgentMiddleware,
     AgentState,
@@ -29,13 +31,16 @@ from langgraph.config import get_config as get_runtime_config
 from langgraph.types import Command
 
 from agent.state_models.default_state import DefaultAgentState
+from agent.tools.approval_provenance import record_tool_provenance
 from agent.tools.policies import get_policy_for_state
+from agent.tools.skills import SKILL_TOOLS, SkillTool
 from api.api_models import CanvasState, ConversationUsage
 from api.exception import ContentFilterError
 from config.harness_profiles import DEEP_AGENT_BUILTIN_TOOLS
 from config.langfuse_provider import LangfuseProvider
 from config.model_provider import ModelRegistry
 from config.settings import get_settings
+from core.document_backend import DEFAULT_DOCUMENT_READ_LIMIT, DOCUMENTS_ROUTE
 from core.document_context import add_document_context, build_document_context
 from core.lf_prompts import PromptPool
 from core.logtools import getLogger
@@ -318,6 +323,36 @@ def _state_canvas(request: ModelRequest | ToolCallRequest) -> CanvasState | None
     return _canvas_from(state_canvas)
 
 
+def _default_document_read_limit(request: ToolCallRequest) -> ToolCallRequest:
+    """Set the document page size before the filesystem tool fills its default."""
+    """
+    Deepagents 0.7.49 changes the read_file default from 100 to 1,000 lines.
+    Its middleware passes that limit explicitly through CompositeBackend,
+    so the 100-line DocumentBackend default is not used for agent reads.
+    This enforces that if the model calls read_filse without a limit,
+    the old default of 100 lines is set.
+    """
+    args = request.tool_call.get("args") or {}
+    path = args.get("file_path")
+    if request.tool_call.get("name") != "read_file" or "limit" in args:
+        return request
+    if not isinstance(path, str):
+        return request
+    try:
+        document_path = validate_path(path).startswith(DOCUMENTS_ROUTE)
+    except ValueError:
+        # Leave malformed paths for the filesystem tool's own error handling.
+        return request
+    if not document_path:
+        return request
+    return request.override(
+        tool_call={
+            **request.tool_call,
+            "args": {**args, "limit": DEFAULT_DOCUMENT_READ_LIMIT},
+        }
+    )
+
+
 def _inject_canvas_state(request: ToolCallRequest) -> ToolCallRequest:
     """Add the hidden ``canvas_state`` kwarg to canvas_* tool calls.
 
@@ -372,6 +407,79 @@ def _normalize_assistant_messages(messages: list[AnyMessage]) -> list[AnyMessage
         else:
             normalized.append(message)
     return normalized if changed else messages
+
+
+def _enabled_skills(request: ModelRequest) -> list[SkillTool]:
+    runtime_context = _get_request_context(request)
+    enabled = runtime_context.enabled_tools if runtime_context else None
+    if not enabled:
+        return []
+    enabled_set = set(enabled)
+    return [
+        skill
+        for skill in SKILL_TOOLS
+        if skill.id in enabled_set and skill.is_configured()
+    ]
+
+
+def _resolve_skill_prompt_message(skill: SkillTool) -> SystemMessage | None:
+    try:
+        content = PromptPool.get_resolved_prompt(
+            skill.prompt_name, skill.prompt_folder
+        ).content
+    except Exception:
+        logger.warning(
+            "Failed to load prompt for skill '%s'; skipping injection.", skill.id
+        )
+        return None
+    return SystemMessage(content=content)
+
+
+def _insert_skill_prompt_messages(
+    request: ModelRequest, injections: list[SystemMessage]
+) -> ModelRequest:
+    if not injections:
+        return request
+    messages = list(request.messages)
+    # after the leading system prompt(s). ModelRequest overrides never reach
+    # the checkpoint, so re-injection on the next model call cannot accumulate.
+    insert_idx = 0
+    while insert_idx < len(messages) and isinstance(
+        messages[insert_idx], SystemMessage
+    ):
+        insert_idx += 1
+    for offset, message in enumerate(injections):
+        messages.insert(insert_idx + offset, message)
+    logger.info("Injecting %d enabled skill(s) into request context", len(injections))
+    return request.override(messages=messages)
+
+
+def _inject_skill_prompts(request: ModelRequest) -> ModelRequest:
+    """Insert enabled skills' prompts as system messages after the system prompt."""
+    injections = [
+        message
+        for skill in _enabled_skills(request)
+        if (message := _resolve_skill_prompt_message(skill)) is not None
+    ]
+    return _insert_skill_prompt_messages(request, injections)
+
+
+async def _ainject_skill_prompts(request: ModelRequest) -> ModelRequest:
+    """Resolve enabled skill prompts without blocking the async model path."""
+    skills = _enabled_skills(request)
+    if not skills:
+        return request
+    injections = [
+        message
+        for message in await asyncio.gather(
+            *(
+                asyncio.to_thread(_resolve_skill_prompt_message, skill)
+                for skill in skills
+            )
+        )
+        if message is not None
+    ]
+    return _insert_skill_prompt_messages(request, injections)
 
 
 def _apply_request_system_prompt(request: ModelRequest) -> ModelRequest:
@@ -604,6 +712,7 @@ class ContextMiddleware(AgentMiddleware):
             request = policy.modify_system_message(request)
         # before the data sources, they are inserted right after the system prompt
         request = _apply_request_system_prompt(request)
+        request = _inject_skill_prompts(request)
 
         state_data_sources = (
             request.state.get("data_sources", [])
@@ -628,9 +737,9 @@ class ContextMiddleware(AgentMiddleware):
         )
         runtime_context = _get_request_context(request)
         if runtime_context is None or runtime_context.langfuse_prompt is None:
-            return handler(request)
+            return record_tool_provenance(request, handler(request))
         with propagate_attributes(prompt=runtime_context.langfuse_prompt):
-            return handler(request)
+            return record_tool_provenance(request, handler(request))
 
     async def awrap_model_call(
         self,
@@ -655,6 +764,7 @@ class ContextMiddleware(AgentMiddleware):
             request = await policy.amodify_system_message(request)
         # before the data sources, they are inserted right after the system prompt
         request = _apply_request_system_prompt(request)
+        request = await _ainject_skill_prompts(request)
 
         state_data_sources = (
             request.state.get("data_sources", [])
@@ -680,23 +790,25 @@ class ContextMiddleware(AgentMiddleware):
         )
         runtime_context = _get_request_context(request)
         if runtime_context is None or runtime_context.langfuse_prompt is None:
-            return await handler(request)
+            return record_tool_provenance(request, await handler(request))
         with propagate_attributes(prompt=runtime_context.langfuse_prompt):
-            return await handler(request)
+            return record_tool_provenance(request, await handler(request))
 
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], ToolMessage | Command],
     ) -> ToolMessage | Command:
-        return handler(_inject_canvas_state(request))
+        return handler(_default_document_read_limit(_inject_canvas_state(request)))
 
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
-        return await handler(_inject_canvas_state(request))
+        return await handler(
+            _default_document_read_limit(_inject_canvas_state(request))
+        )
 
 
 # Extra argument the model fills on every tool call: a short status line shown to the user

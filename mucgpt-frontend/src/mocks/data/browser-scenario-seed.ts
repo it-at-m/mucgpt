@@ -4,6 +4,7 @@ import { AssistantStorageService } from "../../service/assistantstorage";
 import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
 import { COMMUNITY_ASSISTANT_SNAPSHOT_VERSION } from "../../utils/community-assistant-snapshots";
 import { resetMockAssistants } from "./assistant-store";
+import { resetMockMcpToolPolicies } from "./mcp-tool-policy-store";
 
 // Unlike handlers.ts, this file seeds browser-side IndexedDB data that MSW cannot provide,
 // such as local assistants and snapshots of deleted subscribed assistants.
@@ -110,6 +111,7 @@ export const initializeMockScenarios = async (): Promise<void> => {
 /** Restores the mock-server seed and re-seeds the browser-side scenarios, keeping all other local records. */
 export const resetMockScenarios = async (): Promise<void> => {
     resetMockAssistants();
+    resetMockMcpToolPolicies();
 
     try {
         getStorage()?.removeItem(SCENARIO_INITIALIZED_STORAGE_KEY);

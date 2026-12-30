@@ -6,11 +6,13 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -24,6 +26,13 @@ class Chat(Base):
     """Ownership and metadata for a LangGraph conversation."""
 
     __tablename__ = "chats"
+    __table_args__ = (
+        Index(
+            "ix_chats_user_id_live",
+            "user_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
 
     conversation_id: Mapped[str] = mapped_column(String, primary_key=True)
     user_id: Mapped[str] = mapped_column(String, nullable=False)
@@ -74,6 +83,22 @@ class CanvasDocument(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class MCPToolPolicy(Base):
+    """Deployment-wide administrator selection for one configured MCP source."""
+
+    __tablename__ = "mcp_tool_policies"
+
+    source_id: Mapped[str] = mapped_column(String, primary_key=True)
+    # Match the existing JSON/JSONB portability used by canvas revisions.
+    allowed_tools: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_by: Mapped[str] = mapped_column(String, nullable=False)
 
 
 class Document(Base):

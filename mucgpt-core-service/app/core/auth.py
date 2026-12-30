@@ -1,7 +1,7 @@
 import base64
 import json
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, HTTPException
 
 from config.settings import SSOSettings, get_sso_settings
 from core.auth_models import AuthenticationResult, AuthError
@@ -187,3 +187,12 @@ def authenticate_user(
     except Exception as e:
         logger.error("Authentication failed", exc_info=e)
         raise AuthError(error="Authentication failed", status_code=401)
+
+
+def require_admin(
+    user_info: AuthenticationResult = Depends(authenticate_user),
+) -> AuthenticationResult:
+    """Require the separately configured administrator role."""
+    if not user_info.is_admin:
+        raise HTTPException(status_code=403, detail="Administrator role required")
+    return user_info

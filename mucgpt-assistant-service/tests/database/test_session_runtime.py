@@ -8,6 +8,7 @@ validate_database_connection with a mocked async engine.
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import exc
 
 from config.settings import DBConfig, Settings
@@ -44,7 +45,9 @@ def _make_settings(schema: str | None = None) -> Settings:
 class TestGetEngineAndFactoryDirect:
     def test_builds_engine_from_direct_connection_parameters(self, monkeypatch):
         create_async_engine = MagicMock()
-        monkeypatch.setattr(db_session_module, "create_async_engine", create_async_engine)
+        monkeypatch.setattr(
+            db_session_module, "create_async_engine", create_async_engine
+        )
 
         engine, factory = get_engine_and_factory_direct(_make_settings())
 
@@ -59,23 +62,45 @@ class TestGetEngineAndFactoryDirect:
             "password": "secret'#",
         }
         assert kwargs["pool_pre_ping"] is True
+        assert kwargs["pool_size"] == 5
+        assert kwargs["max_overflow"] == 5
+        assert kwargs["pool_timeout"] == 30.0
         assert engine is create_async_engine.return_value
         assert factory is not None
 
+    def test_pool_settings_are_configurable(self, monkeypatch):
+        create_async_engine = MagicMock()
+        monkeypatch.setattr(
+            db_session_module, "create_async_engine", create_async_engine
+        )
+
+        settings = _make_settings()
+        settings.db.pool_size = 10
+        settings.db.max_overflow = 20
+        settings.db.pool_timeout = 7.5
+        get_engine_and_factory_direct(settings)
+
+        kwargs = create_async_engine.call_args.kwargs
+        assert kwargs["pool_size"] == 10
+        assert kwargs["max_overflow"] == 20
+        assert kwargs["pool_timeout"] == 7.5
+
     def test_schema_sets_search_path(self, monkeypatch):
         create_async_engine = MagicMock()
-        monkeypatch.setattr(db_session_module, "create_async_engine", create_async_engine)
+        monkeypatch.setattr(
+            db_session_module, "create_async_engine", create_async_engine
+        )
 
         get_engine_and_factory_direct(_make_settings(schema="assistant_schema"))
 
         connect_args = create_async_engine.call_args.kwargs["connect_args"]
-        assert connect_args["server_settings"] == {
-            "search_path": "assistant_schema"
-        }
+        assert connect_args["server_settings"] == {"search_path": "assistant_schema"}
 
     def test_caches_engine_and_factory(self, monkeypatch):
         create_async_engine = MagicMock()
-        monkeypatch.setattr(db_session_module, "create_async_engine", create_async_engine)
+        monkeypatch.setattr(
+            db_session_module, "create_async_engine", create_async_engine
+        )
 
         first = get_engine_and_factory_direct(_make_settings())
         second = get_engine_and_factory_direct(_make_settings())
@@ -194,6 +219,167 @@ class TestGetDbSession:
         with pytest.raises(exc.SQLAlchemyError):
             await agen.__anext__()
         await agen.aclose()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "driver_error",
+        [
+            Exception("permission denied for table assistants"),
+            None,
+        ],
+    )
+    async def test_search_text_with_fragment_does_not_report_busy(
+        self, monkeypatch, driver_error
+    ):
+        """A non-busy failure whose bound parameters contain a fragment must
+        not be classified as busy: the fallback matches the driver error only."""
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "SELECT * FROM assistants WHERE name = %(name)s",
+                {"name": 'the too many connections for role "somebody"'},
+                driver_error,
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(exc.SQLAlchemyError):
+            await agen.__anext__()
+        await agen.aclose()
+
+    @pytest.mark.asyncio
+    async def test_pool_timeout_is_reported_as_429_with_retry_after(self, monkeypatch):
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(side_effect=exc.TimeoutError())
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(HTTPException) as raised:
+            await agen.__anext__()
+        await agen.aclose()
+        assert raised.value.status_code == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers["Retry-After"] == "5"
+
+    @pytest.mark.asyncio
+    async def test_too_many_connections_is_reported_as_429_with_retry_after(
+        self, monkeypatch
+    ):
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "CONNECT",
+                {},
+                Exception('FATAL:  too many connections for role "mucgpt"'),
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(HTTPException) as raised:
+            await agen.__anext__()
+        await agen.aclose()
+        assert raised.value.status_code == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers["Retry-After"] == "5"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "message",
+        [
+            'FATAL: too many connections for database "assistants"',
+            "FATAL: remaining connection slots are reserved for roles with "
+            'privileges of the "pg_use_reserved_connections" role',
+        ],
+    )
+    async def test_other_connection_limits_are_reported_as_429(
+        self, monkeypatch, message
+    ):
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError("CONNECT", {}, Exception(message))
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(HTTPException) as raised:
+            await agen.__anext__()
+        await agen.aclose()
+        assert raised.value.status_code == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers["Retry-After"] == "5"
+
+    @pytest.mark.asyncio
+    async def test_role_name_in_authentication_error_does_not_report_busy(
+        self, monkeypatch
+    ):
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "CONNECT",
+                {},
+                Exception(
+                    "FATAL: password authentication failed for user "
+                    '"FATAL: too many connections for database \\"assistants\\""'
+                ),
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(exc.SQLAlchemyError):
+            await agen.__anext__()
+        await agen.aclose()
+
+    @pytest.mark.asyncio
+    async def test_server_wide_too_many_clients_is_reported_as_429(self, monkeypatch):
+        class _FakeAsyncpgTooManyClients(Exception):
+            """asyncpg's TooManyConnectionsError carries the sqlstate."""
+
+            sqlstate = "53300"
+
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(
+            side_effect=exc.OperationalError(
+                "CONNECT",
+                {},
+                _FakeAsyncpgTooManyClients("reserved connection slots exhausted"),
+            )
+        )
+        monkeypatch.setattr(
+            db_session_module,
+            "get_engine_and_factory_direct",
+            MagicMock(return_value=(MagicMock(), factory)),
+        )
+
+        agen = get_db_session(_make_settings())
+        with pytest.raises(HTTPException) as raised:
+            await agen.__anext__()
+        await agen.aclose()
+        assert raised.value.status_code == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers["Retry-After"] == "5"
 
 
 class TestValidateDatabaseConnection:

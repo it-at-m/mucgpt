@@ -25,12 +25,16 @@ from agent.middleware import (
 from agent.state_models.default_state import DefaultAgentState
 from agent.tool_limits import MultiToolRunLimitMiddleware, tool_run_limit_middleware
 from agent.tools.approval import data_classification, requires_approval
-from agent.tools.mcp import McpBearerAuthProvider
-from config.settings import DataClassification
+from agent.tools.approval_provenance import (
+    get_tool_identity_for_call,
+    tool_identity_for_name,
+)
+from config.classification import DataClassification
 from core.auth_models import AuthenticationResult
 from core.lf_prompts import PromptPool
 from core.logtools import getLogger
 from core.stream_cleanup import close_stream
+from mcp_service.auth import refresh_user_token
 
 if TYPE_CHECKING:
     from core.document_service import SelectedDocument
@@ -143,7 +147,7 @@ class _ConfiguredLangChainDeepAgentGraph:
         token_usage = configurable.get("token_usage")
 
         # Keep MCP auth token map up-to-date for forwarded auth providers.
-        McpBearerAuthProvider.set_token(user_info.user_id, user_info.token)
+        refresh_user_token(user_info.user_id, user_info.token)
 
         messages = (
             input_data.get("messages", []) if isinstance(input_data, dict) else []
@@ -267,8 +271,6 @@ class _ConfiguredLangChainDeepAgentGraph:
         The HITL interrupt only carries tool names and args, so the tool call ids
         come from the last AI message, which the middleware filters the same way.
         """
-        if not self.approval_tools:
-            return []
         state = await self.agent.aget_state(config)
         if not state.interrupts:
             return []
@@ -278,6 +280,16 @@ class _ConfiguredLangChainDeepAgentGraph:
             if isinstance(interrupt.value, dict)
             for request in interrupt.value.get("action_requests", [])
         ]
+        if not action_requests:
+            if any(
+                isinstance(interrupt.value, dict)
+                and "action_requests" in interrupt.value
+                for interrupt in state.interrupts
+            ):
+                raise ValueError(
+                    "The paused approval can no longer be continued, send a new message instead"
+                )
+            return []
         last_ai_message = next(
             (
                 message
@@ -286,9 +298,13 @@ class _ConfiguredLangChainDeepAgentGraph:
             ),
             None,
         )
+        if last_ai_message is None:
+            raise ValueError(
+                "The paused run can no longer be continued, send a new message instead"
+            )
         tool_calls = [
             tool_call
-            for tool_call in (last_ai_message.tool_calls if last_ai_message else [])
+            for tool_call in last_ai_message.tool_calls
             if tool_call["name"] in self.approval_tools
             # Over-budget calls were not interrupted (see _approval_config).
             and (
@@ -304,6 +320,16 @@ class _ConfiguredLangChainDeepAgentGraph:
             raise ValueError(
                 "The paused run can no longer be continued, send a new message instead"
             )
+        for tool_call in tool_calls:
+            stored_identity = get_tool_identity_for_call(
+                last_ai_message, tool_call.get("id")
+            )
+            current_identity = tool_identity_for_name(self.tools, tool_call["name"])
+            if stored_identity is None or stored_identity != current_identity:
+                raise ValueError(
+                    "The paused approval no longer identifies the original tool, "
+                    "send a new message instead"
+                )
         return [
             PendingToolApproval(
                 tool_call_id=str(tool_call["id"]),

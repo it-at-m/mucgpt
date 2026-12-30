@@ -16,6 +16,8 @@ import {
 import { buildAssistantCreateResponse, buildOwnersDetailedFromOwnerIds, buildChatMessage, buildRichMarkdownChatMessage } from "./data/generators";
 import { CREATIVITY_HIGH, CREATIVITY_MEDIUM } from "../constants";
 import type {
+    AdminMCPSourceInfo,
+    AdminMCPSourceListResponse,
     AssistantAuditEvent,
     DocumentClassificationIssue,
     DocumentLibraryEntry,
@@ -26,6 +28,7 @@ import type {
 } from "../api/models";
 import { CANVAS_TOOL_IDS } from "../utils/canvasStream";
 import { loadMockAssistants, loadMockSubscriptions, saveMockAssistants, saveMockSubscriptions } from "./data/assistant-store";
+import { loadMockMcpToolPolicies, saveMockMcpToolPolicies, type MockMcpToolPolicies } from "./data/mcp-tool-policy-store";
 import { MOCK_DELETED_SUBSCRIBED_SNAPSHOT, MOCK_SUBSCRIPTION_SEED } from "./data/browser-scenario-seed";
 import { chatMigrationHandlers } from "../service/chatMigration/mockHandlers";
 
@@ -231,6 +234,146 @@ const MOCK_SEED_TIMESTAMP = "2026-01-01T09:00:00.000Z";
 const MOCK_CURRENT_OWNER_ID = "user-mock-123";
 const MOCK_ASSISTANT_SEED: AssistantCreateResponse[] = [];
 
+const MOCK_ADMIN_MCP_SOURCES = [
+    {
+        id: "knowledge",
+        group: "Wissensdatenbank" as string | null,
+        display_name: "Knowledge server",
+        discovery_status: "available" as const,
+        allowlist_configured: false,
+        deployment_allowed_tools: null as string[] | null,
+        discovered_tools: [
+            { name: "knowledge_search", description: "Search the knowledge base." },
+            { name: "knowledge_read", description: "Read a knowledge-base entry." },
+            { name: "knowledge_personal_search", description: "Search your personal notes.", group: "Persönliches Wissen" }
+        ]
+    },
+    {
+        id: "records",
+        group: null,
+        display_name: "Records server",
+        discovery_status: "available" as const,
+        allowlist_configured: true,
+        deployment_allowed_tools: ["records_read"],
+        discovered_tools: [
+            { name: "records_read", description: "Read a record." },
+            { name: "records_export", description: "Export records." }
+        ]
+    },
+    {
+        id: "unavailable",
+        group: null,
+        display_name: null,
+        discovery_status: "unavailable" as const,
+        allowlist_configured: false,
+        deployment_allowed_tools: null as string[] | null,
+        discovered_tools: []
+    }
+];
+
+const MOCK_ADMIN_MCP_POLICY_SEED: MockMcpToolPolicies = {
+    records: {
+        allowed_tools: ["records_export", "records_read", "records_retired"],
+        policy_updated_at: "2026-01-01T09:00:00.000Z",
+        policy_updated_by: "demo-admin"
+    },
+    unavailable: {
+        allowed_tools: [],
+        policy_updated_at: "2026-01-01T09:00:00.000Z",
+        policy_updated_by: "demo-admin"
+    }
+};
+
+const MOCK_ADMIN_MCP_SOURCE_IDS = new Set(MOCK_ADMIN_MCP_SOURCES.map(source => source.id));
+
+export const getAdminMcpSourcesMock = (): Response => {
+    const policies = loadMockMcpToolPolicies(MOCK_ADMIN_MCP_POLICY_SEED);
+    const sources: AdminMCPSourceInfo[] = MOCK_ADMIN_MCP_SOURCES.map(source => {
+        const policy = policies[source.id];
+        const group = source.group ?? source.id;
+        const deploymentAllowed = source.deployment_allowed_tools === null ? null : new Set(source.deployment_allowed_tools);
+        const discoveredNames = new Set(source.discovered_tools.map(tool => tool.name));
+        const tools = source.discovered_tools.map(tool => {
+            const deployment_permitted = deploymentAllowed === null || deploymentAllowed.has(tool.name);
+            const admin_permitted = !policy || policy.allowed_tools.includes(tool.name);
+            return {
+                group,
+                ...tool,
+                deployment_permitted,
+                admin_permitted,
+                permitted: deployment_permitted && admin_permitted
+            };
+        });
+
+        return {
+            id: source.id,
+            group,
+            display_name: source.display_name,
+            discovery_status: source.discovery_status,
+            allowlist_configured: source.allowlist_configured,
+            admin_policy_configured: policy !== undefined,
+            admin_allowed_tools: policy?.allowed_tools ?? null,
+            policy_updated_at: policy?.policy_updated_at ?? null,
+            policy_updated_by: policy?.policy_updated_by ?? null,
+            tools,
+            missing_allowed_tools:
+                source.discovery_status === "available" && deploymentAllowed !== null
+                    ? [...deploymentAllowed].filter(name => !discoveredNames.has(name)).sort()
+                    : null,
+            missing_admin_allowed_tools:
+                source.discovery_status === "available" && policy ? policy.allowed_tools.filter(name => !discoveredNames.has(name)).sort() : null
+        };
+    });
+
+    const response: AdminMCPSourceListResponse = { sources };
+    return HttpResponse.json(response);
+};
+
+export const updateAdminMcpSourceToolsMock = async (request: Request, sourceId?: string): Promise<Response> => {
+    if (!sourceId || !MOCK_ADMIN_MCP_SOURCE_IDS.has(sourceId)) {
+        return HttpResponse.json({ detail: "MCP source not found" }, { status: 404 });
+    }
+
+    const body: unknown = await request.json().catch(() => null);
+    if (
+        typeof body !== "object" ||
+        body === null ||
+        !Array.isArray((body as { allowed_tools?: unknown }).allowed_tools) ||
+        !(body as { allowed_tools: unknown[] }).allowed_tools.every(
+            name =>
+                typeof name === "string" &&
+                name.length > 0 &&
+                name.trim() === name &&
+                ![...name].some(char => {
+                    const code = char.charCodeAt(0);
+                    return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
+                })
+        )
+    ) {
+        return HttpResponse.json({ detail: "Invalid MCP tool policy" }, { status: 422 });
+    }
+
+    const allowedTools = (body as { allowed_tools: string[] }).allowed_tools;
+    const policies = loadMockMcpToolPolicies(MOCK_ADMIN_MCP_POLICY_SEED);
+    const normalizedAllowedTools = [...new Set(allowedTools)].sort();
+    const currentPolicy = policies[sourceId];
+    if (
+        currentPolicy &&
+        currentPolicy.allowed_tools.length === normalizedAllowedTools.length &&
+        currentPolicy.allowed_tools.every((name, index) => name === normalizedAllowedTools[index])
+    ) {
+        return new HttpResponse(null, { status: 204 });
+    }
+
+    const nextPolicy = {
+        allowed_tools: normalizedAllowedTools,
+        policy_updated_at: new Date().toISOString(),
+        policy_updated_by: "demo-admin"
+    };
+    saveMockMcpToolPolicies({ ...policies, [sourceId]: nextPolicy });
+    return new HttpResponse(null, { status: 204 });
+};
+
 function buildSeedAssistant(overrides: Partial<AssistantCreateResponse>): AssistantCreateResponse {
     const assistant = buildAssistantCreateResponse(overrides);
 
@@ -298,10 +441,7 @@ const buildLifecycleAssistant = ({ id, name, description, ownerId, state, stateC
             system_prompt: `Du bist ${name}. Unterstütze Menschen mit klaren, nachvollziehbaren Antworten.`,
             hierarchical_access: ["TEAM-A"],
             creativity: CREATIVITY_MEDIUM,
-            tools: [
-                { id: "Brainstorming", config: { enabled: true } },
-                { id: "Vereinfachen", config: { enabled: false } }
-            ],
+            tools: [{ id: "Brainstorming" }, { id: "Vereinfachen", config: { enabled: false } }],
             owner_ids: ownerIds,
             owners_detailed: ownersDetailed,
             state,
@@ -353,10 +493,7 @@ MOCK_ASSISTANT_SEED.push(
             creativity: "low",
             default_model: "example-model",
             is_visible: true,
-            tools: [
-                { id: "Brainstorming", config: { enabled: true } },
-                { id: "Vereinfachen", config: { enabled: false } }
-            ],
+            tools: [{ id: "Brainstorming" }, { id: "Vereinfachen", config: { enabled: false } }],
             owner_ids: ["user-mock-123"],
             examples: [
                 {
@@ -388,10 +525,7 @@ MOCK_ASSISTANT_SEED.push(
             creativity: CREATIVITY_HIGH,
             default_model: "gpt-3.5-turbo",
             is_visible: true,
-            tools: [
-                { id: "Brainstorming", config: { enabled: false } },
-                { id: "Vereinfachen", config: { enabled: true } }
-            ],
+            tools: [{ id: "Vereinfachen", config: { enabled: true } }],
             owner_ids: ["user-mock-456"],
             examples: [
                 {
@@ -424,10 +558,7 @@ MOCK_ASSISTANT_SEED.push(
             hierarchical_access: ["TEAM-B-DATA-1"],
             creativity: "medium",
             is_visible: true,
-            tools: [
-                { id: "Brainstorming", config: { enabled: false } },
-                { id: "Vereinfachen", config: { enabled: true } }
-            ],
+            tools: [{ id: "Vereinfachen", config: { enabled: true } }],
             owner_ids: [MOCK_CURRENT_OWNER_ID],
             examples: [
                 {
@@ -463,10 +594,7 @@ MOCK_ASSISTANT_SEED.push(
             hierarchical_access: ["POR-O"],
             creativity: "low",
             is_visible: true,
-            tools: [
-                { id: "Brainstorming", config: { enabled: false } },
-                { id: "Vereinfachen", config: { enabled: false } }
-            ],
+            tools: [{ id: "Vereinfachen", config: { enabled: false } }],
             owner_ids: ["user-mock-002"],
             examples: [{ text: "Here are my rough notes from today's standup…", value: "I'll organize these into clean meeting minutes with action items." }],
             quick_prompts: [
@@ -493,10 +621,7 @@ MOCK_ASSISTANT_SEED.push(
             hierarchical_access: ["POR-P", "BAU"],
             creativity: "low",
             is_visible: true,
-            tools: [
-                { id: "Brainstorming", config: { enabled: false } },
-                { id: "Vereinfachen", config: { enabled: true } }
-            ],
+            tools: [{ id: "Vereinfachen", config: { enabled: true } }],
             owner_ids: ["user-mock-003"],
             examples: [
                 { text: "Explain the new travel expense policy in simple terms", value: "I'll break it down into the key points that affect your daily work." },
@@ -548,10 +673,7 @@ You are a **structured assistant**.
             hierarchical_access: ["RIT-AI"],
             creativity: "medium",
             is_visible: true,
-            tools: [
-                { id: "Brainstorming", config: { enabled: true } },
-                { id: "Vereinfachen", config: { enabled: false } }
-            ],
+            tools: [{ id: "Brainstorming" }, { id: "Vereinfachen", config: { enabled: false } }],
             owner_ids: ["user-mock-777"],
             tags: []
         }
@@ -1371,6 +1493,10 @@ export const handlers = [
         }
         return HttpResponse.json(node.children || []);
     }),
+    http.get("/api/backend/v1/admin/mcp/sources", () => getAdminMcpSourcesMock()),
+    http.put("/api/backend/v1/admin/mcp/sources/:sourceId/tools", ({ request, params }) =>
+        updateAdminMcpSourceToolsMock(request, typeof params.sourceId === "string" ? params.sourceId : undefined)
+    ),
     http.get("/api/backend/v1/tools", ({ request }) => {
         const url = new URL(request.url);
         const lang = url.searchParams.get("lang") || "deutsch";
@@ -1596,7 +1722,7 @@ export const handlers = [
                 // ── Allgmeine Werkzeig (ohne Grupp) ──────────────────────────
                 {
                     id: "Brainstorming",
-                    name: "Hirngspinst",
+                    name: "Brainstorming",
                     long_description: "Baut a hierarchische Mindmap Stufe für Stufe auf.",
                     lang: "bairisch",
                     config: { enabled: true },
@@ -1730,9 +1856,10 @@ export const handlers = [
             resume?: { interruptId: string; status: string; payload?: { decision?: string } }[];
         };
         const enabledTools = raw.forwardedProps?.mucgpt?.enabled_tools ?? raw.enabled_tools;
-        // Canvas tool ids are base tools, not a user selection; the generic
-        // demo tool call must not fire from those.
-        const mockToolName = enabledTools?.find(id => !(CANVAS_TOOL_IDS as readonly string[]).includes(id));
+        // Canvas tool ids are base tools, not a user selection, and skill ids
+        // are prompt-only; the backend never emits tool calls for either, so
+        // the generic demo tool call must not fire from those.
+        const mockToolName = enabledTools?.find(id => !(CANVAS_TOOL_IDS as readonly string[]).includes(id) && id !== "Brainstorming");
         const latestUserMessage =
             raw.messages
                 ?.slice()

@@ -124,8 +124,8 @@ class TestToolCollection:
         )
         mcp_tool = _tool("mcp-foo")
         monkeypatch.setattr(
-            "agent.tools.tools.McpLoader",
-            MagicMock(load_mcp_tools=AsyncMock(return_value=[mcp_tool])),
+            "agent.tools.tools.get_mcp_tools",
+            AsyncMock(return_value=[mcp_tool]),
         )
 
         user = AuthenticationResult(user_id="u", token="t", department="d")
@@ -144,8 +144,8 @@ class TestToolCollection:
         )
         mcp_tool = _tool("mcp-foo")
         monkeypatch.setattr(
-            "agent.tools.tools.McpLoader",
-            MagicMock(load_mcp_tools=AsyncMock(return_value=[mcp_tool])),
+            "agent.tools.tools.get_mcp_tools",
+            AsyncMock(return_value=[mcp_tool]),
         )
 
         user = AuthenticationResult(user_id="u", token="t", department="d")
@@ -154,17 +154,17 @@ class TestToolCollection:
         assert [tool.name for tool in tools] == ["simplify"]
 
     @pytest.mark.asyncio
-    async def test_mcp_loader_receives_user_info(
+    async def test_mcp_service_receives_user_context(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr("agent.tools.tools.LOCAL_TOOLS", [])
-        loader = MagicMock(load_mcp_tools=AsyncMock(return_value=[]))
-        monkeypatch.setattr("agent.tools.tools.McpLoader", loader)
+        get_tools = AsyncMock(return_value=[])
+        monkeypatch.setattr("agent.tools.tools.get_mcp_tools", get_tools)
 
         user = AuthenticationResult(user_id="u", token="t", department="d")
         await self._collection().get_tools(user)
 
-        loader.load_mcp_tools.assert_awaited_once_with(user_info=user)
+        get_tools.assert_awaited_once_with(user)
 
 
 def test_local_tools_registry_contains_expected_tools() -> None:
@@ -172,5 +172,5 @@ def test_local_tools_registry_contains_expected_tools() -> None:
     from agent.tools.tools import LOCAL_TOOLS
 
     ids = {tool.id for tool in LOCAL_TOOLS}
-    assert {"Brainstorming", "Vereinfachen"} <= ids
+    assert {"Vereinfachen", "canvas_write", "canvas_edit", "canvas_read"} <= ids
     assert any(tool.mcp_group == "Canvas" for tool in LOCAL_TOOLS)

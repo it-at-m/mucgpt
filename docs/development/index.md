@@ -43,4 +43,4 @@ the canonical technical description of that flow.
 | -------------------------------- | ----------------------------------------------------------------------------- |
 | [Extending MUCGPT](extending.md) | Add a local tool, an MCP server, a model provider, or a configuration setting |
 
-The architecture diagrams under `architecture/` are editable Excalidraw sources next to their rendered PNGs — see [architecture on GitHub](https://github.com/it-at-m/mucgpt/tree/main/docs/development/architecture).
+The current product overview is `docs/architecture.excalidraw`. Runtime diagrams under `docs/development/architecture/` are editable Excalidraw sources next to their rendered PNGs. See [diagram maintenance](workflow.md#maintaining-diagrams) and [the runtime sources on GitHub](https://github.com/it-at-m/mucgpt/tree/main/docs/development/architecture).

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/fetch-utils";
 import type { ChatResponse } from "../api/models";
 import { getConversationMessagesApi, listConversationsApi } from "../api/conversations-client";
+import { trackConversationRun } from "./conversationRuns";
 import { StorageService } from "./storage";
 import { ASSISTANT_STORE, CHAT_STORE } from "../constants";
 import { loadConversation, resyncConversationHistory, syncConversationHistory, toChatTurns } from "./conversationHistory";
@@ -538,6 +539,34 @@ describe("conversation history", () => {
         vi.mocked(StorageService.prototype.get).mockResolvedValue({ ...cached, backendPersisted: false });
         vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("No ownership row", 403));
         expect((await loadConversation(storage, "local", "local", {})).chat.messages).toEqual(cached.messages);
+    });
+
+    it.each([403, 404])("shows the submitted question while the first answer is not stored yet (%i)", async status => {
+        const cached = { id: "local", backendPersisted: false, config: {}, messages: [] };
+        vi.mocked(StorageService.prototype.get).mockResolvedValue(cached);
+        const storage = new StorageService<ChatResponse, Record<string, never>>(CHAT_STORE);
+        vi.mocked(getConversationMessagesApi).mockRejectedValue(new ApiError("Missing", status));
+        vi.mocked(listConversationsApi).mockResolvedValue([
+            {
+                conversation_id: "thread",
+                assistant_id: null,
+                title: "Chat",
+                created_at: "2026-10-20T10:00:00Z",
+                updated_at: "2026-10-20T10:00:00Z",
+                document_ids: ["doc-1"]
+            }
+        ]);
+        const endRun = trackConversationRun("local", "First question");
+        put.mockClear();
+
+        const { chat } = await loadConversation(storage, "local", "thread", {});
+
+        expect(chat.messages).toEqual([{ user: "First question", response: { answer: "" } }]);
+        expect(chat.documentIds).toEqual(["doc-1"]);
+        expect(put).not.toHaveBeenCalled();
+
+        endRun();
+        await expect(loadConversation(storage, "local", "thread", {})).rejects.toMatchObject({ status });
     });
 
     it("propagates approvals-listing failures instead of degrading to empty lists", async () => {

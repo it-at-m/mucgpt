@@ -311,7 +311,7 @@ it("keeps a newer turn's send guard when an older turn completes after reset", a
 });
 
 it("blocks sending in a chat reopened during its run and shows the finished answer", async () => {
-    const endRun = trackConversationRun("c1");
+    const endRun = trackConversationRun("c1", "Frage");
     vi.mocked(makeApiRequest).mockClear();
     renderChat("/chat?chatId=c1");
     expect(await screen.findByText(answerOf("c1"))).toBeInTheDocument();
@@ -332,8 +332,25 @@ it("blocks sending in a chat reopened during its run and shows the finished answ
     expect(questionInput()).toHaveValue("Nächste Frage");
 });
 
+it("shows a loading indicator when a chat is reopened during its first answer", async () => {
+    const endRun = trackConversationRun("c1", "Erste Frage");
+    const pending = loadedConversation("c1");
+    pending.chat.messages = [{ user: "Erste Frage", response: { answer: "" } }];
+    vi.mocked(loadConversation).mockResolvedValue(pending);
+    renderChat("/chat?chatId=c1");
+
+    expect(await screen.findByText("Erste Frage")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    vi.mocked(loadConversation).mockResolvedValue(loadedConversation("c1"));
+    act(() => endRun());
+
+    expect(await screen.findByText(answerOf("c1"))).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});
+
 it("does not interrupt opening another chat when the run of the reopened chat ends", async () => {
-    const endRun = trackConversationRun("c1");
+    const endRun = trackConversationRun("c1", "Frage");
     const pendingConversation = deferred<Awaited<ReturnType<typeof loadConversation>>>();
     vi.mocked(loadConversation).mockImplementation(async (_storage, id) => (id === "c2" ? pendingConversation.promise : loadedConversation(id)));
     renderChat("/chat?chatId=c1");

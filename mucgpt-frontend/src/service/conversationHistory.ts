@@ -4,6 +4,7 @@ import type { Assistant, ChatResponse } from "../api/models";
 import { ASSISTANT_STORE, CHAT_STORE, CREATIVITY_LOW } from "../constants";
 import { AssistantStorageService } from "./assistantstorage";
 import { migrateLocalChatsToBackend } from "./chatMigration/chatMigration";
+import { getRunningQuestion } from "./conversationRuns";
 import { StorageService, type DBMessage, type DBObject } from "./storage";
 
 interface ChatOptions {
@@ -203,6 +204,8 @@ export function toChatTurns(messages: ConversationMessage[]): DBMessage<ChatResp
  * Refresh a transcript from the server and cache it, preserving matching local-only metadata.
  * A nonempty cache is used on 404, or on 403 only for browser-only chats. Other
  * failures propagate; known persisted chats never fall back on authorization denial.
+ * A first turn that is still running has no server transcript yet, so its submitted
+ * question is returned as a pending turn, which is not cached.
  * The returned approval lists must be published to the image-approval store
  * together with the transcript swap — configuring them earlier would let the
  * still-visible previous transcript render its images under the new store.
@@ -213,6 +216,8 @@ export async function loadConversation<C>(
     conversationId: string,
     defaultConfig: C
 ): Promise<{ chat: DBObject<ChatResponse, C>; approvedImages: string[]; rejectedImages: string[] }> {
+    // Read before the request: the run may end while it is pending.
+    const runningQuestion = getRunningQuestion(id);
     const cached = await storage.get(id);
     let messages: ConversationMessage[];
     try {
@@ -224,6 +229,19 @@ export async function loadConversation<C>(
         if (error instanceof ApiError && cached?.messages.length && (error.status === 404 || (error.status === 403 && !cached.backendPersisted))) {
             const approvals = await fetchImageApprovalsFromServer(conversationId);
             return { chat: cached, ...approvals };
+        }
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403) && cached?.messages.length === 0 && runningQuestion !== undefined) {
+            const metadata = (await listConversationsApi()).find(conversation => conversation.conversation_id === conversationId);
+            return {
+                chat: {
+                    ...cached,
+                    documentIds: metadata?.document_ids ?? [],
+                    documentNames: metadata?.document_names ?? {},
+                    messages: [{ user: runningQuestion, response: { answer: "" } }]
+                },
+                approvedImages: metadata?.approved_images ?? [],
+                rejectedImages: metadata?.rejected_images ?? []
+            };
         }
         throw error;
     }

@@ -682,7 +682,7 @@ export const makeApiRequest = async (
                 }
             }
         };
-        const endConversationRun = requestChatId ? trackConversationRun(requestChatId) : undefined;
+        const endConversationRun = requestChatId ? trackConversationRun(requestChatId, question) : undefined;
         try {
             let resume: ResumeEntry[] | undefined;
             for (;;) {

@@ -272,7 +272,7 @@ it("ignores a superseded assistant chat load after document restoration", async 
 
 it("blocks sending in an assistant chat reopened during its run and shows the finished answer", async () => {
     const c1Id = chatIdOf("a1", "c1");
-    const endRun = trackConversationRun(c1Id);
+    const endRun = trackConversationRun(c1Id, "Frage");
     vi.mocked(loadConversation).mockImplementation(async (_storage, id) => loadedAssistantConversation(id));
     renderAssistantChat(strategyLoading(ASSISTANT), [existingChatEntry("a1", "c1")]);
     expect(await screen.findByText(`Antwort in ${c1Id}`)).toBeInTheDocument();

@@ -113,3 +113,49 @@ def test_run_case_refuses_cases_that_need_their_own_tools() -> None:
         run_case(client, {**CASE, "tools": [{"name": "pay_invoice"}]}, None)
 
     assert mucgpt.requests == []
+
+
+class FakeMucgptWithFailingDelete(FakeMucgpt):
+    """Gives each upload its own ID; deleting the first one fails."""
+
+    def __init__(self, events: list[dict[str, Any]], failure: str) -> None:
+        super().__init__(events)
+        self.failure = failure
+        self.uploads = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/")
+        if request.method == "DELETE":
+            self.requests.append((f"DELETE {path}", None))
+            if not path.endswith("doc-1"):
+                return httpx.Response(204)
+            if self.failure == "connection":
+                raise httpx.ConnectError("connection lost", request=request)
+            return httpx.Response(409)
+        if f"{request.method} {path}" == "POST v1/documents":
+            self.uploads += 1
+            return httpx.Response(202, json={"id": f"doc-{self.uploads}"})
+        if "/review" in path:
+            return httpx.Response(200, json={"revision": 1, "occurrences": []})
+        return super().__call__(request)
+
+
+@pytest.mark.parametrize("failure", ["connection", "status"])
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        (ANSWER, "not deleted: doc-1$"),
+        ([{"type": "RUN_ERROR", "message": "model is down"}], "model is down"),
+    ],
+)
+def test_run_case_deletes_the_rest_and_fails_when_a_delete_fails(
+    events: list[dict[str, Any]], message: str, failure: str
+) -> None:
+    mucgpt = FakeMucgptWithFailingDelete(events, failure)
+    case = {**CASE, "inputs": CASE["inputs"] * 2}
+
+    with mucgpt.client() as client, pytest.raises(RuntimeError, match=message):
+        run_case(client, case, None)
+
+    deletes = [route for route, _ in mucgpt.requests if route.startswith("DELETE")]
+    assert deletes == ["DELETE v1/documents/doc-1", "DELETE v1/documents/doc-2"]

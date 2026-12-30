@@ -148,6 +148,20 @@ def _ask(
     return "".join(answer)
 
 
+def _delete_documents(client: httpx.Client, document_ids: list[str]) -> list[str]:
+    """Try to delete every document and return the IDs that are still there."""
+    remaining = []
+    for document_id in document_ids:
+        try:
+            deleted = client.delete(f"v1/documents/{document_id}").is_success
+        except httpx.HTTPError:
+            deleted = False
+        if not deleted:
+            remaining.append(document_id)
+            print(f"Could not delete document {document_id}", file=sys.stderr)
+    return remaining
+
+
 def run_case(client: httpx.Client, case: dict[str, Any], model: str | None) -> str:
     if case["tools"]:
         raise RuntimeError(
@@ -158,12 +172,13 @@ def run_case(client: httpx.Client, case: dict[str, Any], model: str | None) -> s
         levels = _lowest_levels(client)
         for test_input in case["inputs"]:
             _add_document(client, test_input, levels, document_ids)
-        return _ask(client, case["task"], document_ids, model)
-    finally:
-        for document_id in document_ids:
-            response = client.delete(f"v1/documents/{document_id}")
-            if response.is_error:
-                print(f"Could not delete document {document_id}", file=sys.stderr)
+        answer = _ask(client, case["task"], document_ids, model)
+    except BaseException:
+        _delete_documents(client, document_ids)  # keep the first error
+        raise
+    if remaining := _delete_documents(client, document_ids):
+        raise RuntimeError(f"Test documents not deleted: {', '.join(remaining)}")
+    return answer
 
 
 def main() -> None:

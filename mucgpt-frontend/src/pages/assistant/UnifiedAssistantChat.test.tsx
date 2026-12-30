@@ -17,6 +17,7 @@ import type { AssistantPickerData, PickerAssistant } from "../../hooks/useAssist
 import { AssistantStorageService } from "../../service/assistantstorage";
 import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
 import { loadConversation } from "../../service/conversationHistory";
+import { trackConversationRun } from "../../service/conversationRuns";
 import { makeApiRequest } from "../page_helpers";
 import { AssistantStrategy, CommunityAssistantStrategy } from "./AssistantStrategy";
 import UnifiedAssistantChat from "./UnifiedAssistantChat";
@@ -267,6 +268,26 @@ it("ignores a superseded assistant chat load after document restoration", async 
     expect(screen.getByText(`Antwort in ${c3Id}`)).toBeInTheDocument();
     expect(screen.queryByText(`Antwort in ${c2Id}`)).not.toBeInTheDocument();
     expect(visitedLocations.at(-1)).toBe(existingChatEntry("a1", "c3"));
+});
+
+it("blocks sending in an assistant chat reopened during its run and shows the finished answer", async () => {
+    const c1Id = chatIdOf("a1", "c1");
+    const endRun = trackConversationRun(c1Id);
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => loadedAssistantConversation(id));
+    renderAssistantChat(strategyLoading(ASSISTANT), [existingChatEntry("a1", "c1")]);
+    expect(await screen.findByText(`Antwort in ${c1Id}`)).toBeInTheDocument();
+    const sendButton = () => screen.getByRole("button", { name: /send_question|Frage senden/ });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Nächste Frage" } });
+    expect(sendButton()).toBeDisabled();
+
+    const finished = loadedAssistantConversation(c1Id);
+    finished.chat.messages[0].response.answer = "Fertige Antwort";
+    vi.mocked(loadConversation).mockResolvedValue(finished);
+    act(() => endRun());
+
+    expect(await screen.findByText("Fertige Antwort")).toBeInTheDocument();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    expect(screen.getByRole("textbox")).toHaveValue("Nächste Frage");
 });
 
 it("unlocks the retained canvas when a requested assistant chat fails to load", async () => {

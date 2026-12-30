@@ -4,6 +4,7 @@ import type { ChatResponse, Model } from "../api";
 import type { StorageService } from "../service/storage";
 import type { ChatOptions } from "./chat/Chat";
 import { makeApiRequest } from "./page_helpers";
+import { isConversationRunning } from "../service/conversationRuns";
 
 type AgentHandlers = {
     onTextMessageContentEvent: (event: unknown) => void;
@@ -528,6 +529,8 @@ describe("chat title generation", () => {
             );
             await flushMicrotasks();
             expect(handlers).toBeDefined();
+            const chatId = activeChatRef.current!;
+            expect(isConversationRunning(chatId)).toBe(true);
 
             requestCurrent = false;
             activeChatRef.current = undefined;
@@ -536,6 +539,7 @@ describe("chat title generation", () => {
             handlers!.onRunErrorEvent({ event: { message: "provider failed" } });
             run.resolve();
             await request;
+            expect(isConversationRunning(chatId)).toBe(false);
 
             expect(deleteConversationApi).toHaveBeenCalledTimes(1);
             expect(storage.delete).toHaveBeenCalledWith(vi.mocked(storage.create).mock.calls[0][2]);

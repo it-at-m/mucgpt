@@ -21,6 +21,8 @@ import { ChatOptions } from "../chat/Chat";
 import { STORAGE_KEYS } from "../layout/LayoutHelper";
 import { ToolStatus } from "../../utils/ToolStreamHandler";
 import { initialRunActivity, type RunActivity } from "../../utils/agUiActivity";
+import { AnswerLoading } from "../../components/Answer/AnswerLoading";
+import { isConversationRunning, useIsConversationRunning } from "../../service/conversationRuns";
 import { AssistantStrategy, CommunityAssistantStrategy, DeletedCommunityAssistantStrategy, LocalAssistantStrategy } from "./AssistantStrategy";
 import { useGlobalToastContext } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { getOwnedCommunityAssistants, getUserSubscriptionsApi, subscribeToAssistantApi, unsubscribeFromAssistantApi } from "../../api/assistant-client";
@@ -160,6 +162,11 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     // True from request start until the answer has fully finished streaming (see the same flag in Chat.tsx).
     // Used to hide follow-up actions until the message is completely rendered.
     const [isStreaming, setIsStreaming] = useState<boolean>(false);
+    // Set when a chat was opened while its earlier answer is still being generated: the loaded
+    // transcript is incomplete, so sending waits until the run ended and the chat was reloaded.
+    const [awaitedRunChatId, setAwaitedRunChatId] = useState<string | undefined>();
+    const isAwaitedRunActive = useIsConversationRunning(awaitedRunChatId);
+    const isAwaitingRun = awaitedRunChatId !== undefined && awaitedRunChatId === active_chat;
     // A running turn keeps the composer editable but blocks sending; loading without a run
     // (assistant load, rollback) disables the composer entirely.
     const composerDisabledOutsideTurn = isLoading && !isStreaming;
@@ -367,6 +374,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         // A new or reset chat must not inherit the previous chat's documents.
         setChatDocuments([]);
         setConversationScope(`new:${crypto.randomUUID()}`);
+        setAwaitedRunChatId(undefined);
         activeChatRef.current = undefined;
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
@@ -656,7 +664,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 console.warn("Interaction blocked: Assistant is read-only.");
                 return;
             }
-            if (!ensureDocumentsSendable()) return;
+            if (isAwaitingRun || !ensureDocumentsSendable()) return;
 
             const requestGeneration = conversationRequestGenerationRef.current;
             setLastQuestionValue(question);
@@ -727,6 +735,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             chatDocuments,
             ensureDocumentsSendable,
             requestToolApproval,
+            isAwaitingRun,
             setStreamingState
         ]
     );
@@ -742,10 +751,11 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     }, []);
 
     const loadAssistantChat = useCallback(
-        /** Restores a previously generated assistant chat by its storage id. */
-        async (id: string): Promise<ConversationLoadOutcome> => {
+        /** Restores a previously generated assistant chat by its storage id. A refresh reloads the open chat and keeps the composer as it is. */
+        async (id: string, isRefresh = false): Promise<ConversationLoadOutcome> => {
             const requestGeneration = ++conversationRequestGenerationRef.current;
             const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
+            const wasRunning = isConversationRunning(id);
             let loadSucceeded = false;
             try {
                 if (isStreamingRef.current) {
@@ -766,7 +776,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 // unreachable: fall back to an empty selection with a warning.
                 let selection: ChatDocument[] = [];
                 try {
-                    selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
+                    if (!isRefresh) selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
                 } catch (restoreError) {
                     if (!isRequestCurrent()) return { status: "stale", requestGeneration };
                     console.error("Could not restore document selection:", restoreError);
@@ -783,7 +793,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");
                 dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
                 setConversationScope(id);
-                setChatDocuments(selection);
+                setAwaitedRunChatId(wasRunning ? id : undefined);
+                if (!isRefresh) setChatDocuments(selection);
 
                 setTimeout(() => {
                     if (isRequestCurrent()) scrollToBottom();
@@ -837,6 +848,33 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             }
         });
     }, [clearRequestedChatId, getNewChatToken, getRequestedChatId, loadAssistantChat, location.search, showError, t]);
+
+    // The answer of a chat reopened during its run is complete now: show it.
+    const isOtherChatRequested = Boolean(requestedChatId && requestedChatId !== active_chat);
+    useEffect(() => {
+        if (!isAwaitingRun || isAwaitedRunActive || isOtherChatRequested) return;
+        void loadAssistantChat(awaitedRunChatId!, true).then(async outcome => {
+            if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+            if (outcome.status !== "loaded") {
+                // A failed first turn removes its conversation.
+                resetActiveChatState();
+                clearRequestedChatId();
+                showError(t("components.assistant_chat.load_chat_failed"), t("components.assistant_chat.load_chat_failed_message"));
+            }
+            await fetchHistory();
+        });
+    }, [
+        awaitedRunChatId,
+        clearRequestedChatId,
+        fetchHistory,
+        isAwaitedRunActive,
+        isAwaitingRun,
+        isOtherChatRequested,
+        loadAssistantChat,
+        resetActiveChatState,
+        showError,
+        t
+    ]);
 
     useEffect(() => {
         const newChatToken = getNewChatToken();
@@ -1252,7 +1290,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     <QuestionInput
                         clearOnSend
                         disabled={composerDisabledOutsideTurn}
-                        sendDisabled={isStreaming}
+                        sendDisabled={isStreaming || isAwaitingRun}
                         draftCacheKey={draftCacheKey}
                         onSend={question => callApi(question)}
                         question={question}
@@ -1287,7 +1325,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 <QuestionInput
                     clearOnSend
                     disabled={composerDisabledOutsideTurn || isAssistantUnavailable || isUnsubscribed || strategy instanceof DeletedCommunityAssistantStrategy}
-                    sendDisabled={isStreaming}
+                    sendDisabled={isStreaming || isAwaitingRun}
                     draftCacheKey={draftCacheKey}
                     onSend={question => callApi(question)}
                     question={question}
@@ -1328,6 +1366,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         assistantConfig,
         isLoading,
         isStreaming,
+        isAwaitingRun,
         callApi,
         question,
         tools,
@@ -1360,13 +1399,14 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                                     key={index}
                                     answer={answer.response}
                                     isLatest
-                                    isStreaming={isStreaming}
+                                    isStreaming={isStreaming || isAwaitingRun}
                                     onRegenerateResponseClicked={
                                         conversationActions.canRegenerate && !historyReadOnly ? onRegenerateResponseClicked : undefined
                                     }
                                     onFollowUpActionSend={historyReadOnly ? undefined : prompt => void callApi(prompt)}
                                 />
                             )}
+                            {isLatestAnswer && isAwaitingRun && <AnswerLoading activity={initialRunActivity} />}
                             {!isLatestAnswer && <Answer key={index} answer={answer.response} reserveFollowUpSpace={isLoading} />}
                         </>
                     );
@@ -1404,6 +1444,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             runActivity,
             toolApproval,
             isStreaming,
+            isAwaitingRun,
             error,
             callApi,
             ensureDocumentsSendable,

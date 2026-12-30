@@ -10,6 +10,7 @@ import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
 import { DEFAULT_APP_CONFIG } from "../../constants";
 import { ConfigContext } from "../../context/ConfigContext";
 import { loadConversation } from "../../service/conversationHistory";
+import { trackConversationRun } from "../../service/conversationRuns";
 import { StorageService } from "../../service/storage";
 import { makeApiRequest } from "../page_helpers";
 import Chat from "./Chat";
@@ -307,4 +308,42 @@ it("keeps a newer turn's send guard when an older turn completes after reset", a
 
     await act(async () => finishRequests[1]());
     expect(sendButton()).toBeEnabled();
+});
+
+it("blocks sending in a chat reopened during its run and shows the finished answer", async () => {
+    const endRun = trackConversationRun("c1");
+    vi.mocked(makeApiRequest).mockClear();
+    renderChat("/chat?chatId=c1");
+    expect(await screen.findByText(answerOf("c1"))).toBeInTheDocument();
+    const sendButton = () => screen.getByRole("button", { name: /send_question|Frage senden/ });
+    fireEvent.change(questionInput(), { target: { value: "Nächste Frage" } });
+    expect(questionInput()).toBeEnabled();
+    expect(sendButton()).toBeDisabled();
+    fireEvent.keyDown(questionInput(), { key: "Enter" });
+    expect(makeApiRequest).not.toHaveBeenCalled();
+
+    const finished = loadedConversation("c1");
+    finished.chat.messages[0].response.answer = "Fertige Antwort";
+    vi.mocked(loadConversation).mockResolvedValue(finished);
+    act(() => endRun());
+
+    expect(await screen.findByText("Fertige Antwort")).toBeInTheDocument();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    expect(questionInput()).toHaveValue("Nächste Frage");
+});
+
+it("does not interrupt opening another chat when the run of the reopened chat ends", async () => {
+    const endRun = trackConversationRun("c1");
+    const pendingConversation = deferred<Awaited<ReturnType<typeof loadConversation>>>();
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => (id === "c2" ? pendingConversation.promise : loadedConversation(id)));
+    renderChat("/chat?chatId=c1");
+    expect(await screen.findByText(answerOf("c1"))).toBeInTheDocument();
+
+    act(() => navigateTo("/chat?chatId=c2"));
+    await waitFor(() => expect(questionInput()).toBeDisabled());
+    act(() => endRun());
+    await act(async () => pendingConversation.resolve(loadedConversation("c2")));
+
+    expect(await screen.findByText(answerOf("c2"))).toBeInTheDocument();
+    expect(window.location.hash).toContain("chatId=c2");
 });

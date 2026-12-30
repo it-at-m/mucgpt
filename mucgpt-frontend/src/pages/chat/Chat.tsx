@@ -21,6 +21,8 @@ import { getConversationActionCapabilities } from "../../utils/conversationActio
 import { STORAGE_KEYS } from "../layout/LayoutHelper";
 import { ToolStatus } from "../../utils/ToolStreamHandler";
 import { initialRunActivity, type RunActivity } from "../../utils/agUiActivity";
+import { AnswerLoading } from "../../components/Answer/AnswerLoading";
+import { isConversationRunning, useIsConversationRunning } from "../../service/conversationRuns";
 import { Model } from "../../api";
 import { useToolsContext } from "../../components/ToolsProvider";
 import { Code24Regular } from "@fluentui/react-icons";
@@ -134,6 +136,11 @@ const Chat = () => {
 
     // Destructuring for easier access
     const { answers, creativity, systemPrompt, active_chat, allChats } = chatState;
+    // Set when a chat was opened while its earlier answer is still being generated: the loaded
+    // transcript is incomplete, so sending waits until the run ended and the chat was reloaded.
+    const [awaitedRunChatId, setAwaitedRunChatId] = useState<string | undefined>();
+    const isAwaitedRunActive = useIsConversationRunning(awaitedRunChatId);
+    const isAwaitingRun = awaitedRunChatId !== undefined && awaitedRunChatId === active_chat;
     const canvas = useCanvasController(active_chat);
     const canvasRef = useRef(canvas);
     canvasRef.current = canvas;
@@ -218,12 +225,13 @@ const Chat = () => {
         };
     }, [refreshVersion, storageService]);
 
-    // Load chat by ID
+    // Load chat by ID. A refresh reloads the open chat and keeps the composer as it is.
     const loadChat = useCallback(
-        async (id: string): Promise<ConversationLoadOutcome> => {
+        async (id: string, isRefresh = false): Promise<ConversationLoadOutcome> => {
             const requestGeneration = ++conversationRequestGenerationRef.current;
             const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
-            setConversationLoadPending(true);
+            const wasRunning = isConversationRunning(id);
+            if (!isRefresh) setConversationLoadPending(true);
             try {
                 setLoadingState(false);
                 setStreamingState(false);
@@ -239,7 +247,7 @@ const Chat = () => {
                 // unreachable: fall back to an empty selection with a warning.
                 let selection: ChatDocument[] = [];
                 try {
-                    selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
+                    if (!isRefresh) selection = await restoreDocumentSelection(chat.documentIds ?? [], chat.documentNames);
                 } catch (restoreError) {
                     if (!isRequestCurrent()) return { status: "stale", requestGeneration };
                     console.error("Could not restore document selection:", restoreError);
@@ -256,7 +264,8 @@ const Chat = () => {
                 dispatch({ type: "SET_SYSTEM_PROMPT", payload: chat.config.system });
                 dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
                 setConversationScope(id);
-                setChatDocuments(selection);
+                setAwaitedRunChatId(wasRunning ? id : undefined);
+                if (!isRefresh) setChatDocuments(selection);
                 lastQuestionRef.current = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "";
 
                 // Scroll to bottom after a short delay to ensure DOM is updated.
@@ -281,6 +290,7 @@ const Chat = () => {
     const clearChat = useCallback(() => {
         conversationRequestGenerationRef.current += 1;
         setConversationLoadPending(false);
+        setAwaitedRunChatId(undefined);
         setLoadingState(false);
         setStreamingState(false);
         cancelToolApproval();
@@ -394,7 +404,7 @@ const Chat = () => {
     // API Request mit optimiertem State Management
     const callApi = useCallback(
         async (question: string, system?: string): Promise<boolean> => {
-            if (isConversationLoadPendingRef.current) return false;
+            if (isConversationLoadPendingRef.current || isAwaitingRun) return false;
             if (!ensureDocumentsSendable()) return false;
             const requestGeneration = conversationRequestGenerationRef.current;
             // The first message fixes the chat to free chat, so the hint about switching no longer applies.
@@ -461,6 +471,7 @@ const Chat = () => {
             setLoadingState,
             setStreamingState,
             showAgUiEventLog,
+            isAwaitingRun,
             handleAgUiEvent,
             canvasWiring,
             chatDocuments,
@@ -790,6 +801,30 @@ const Chat = () => {
         startFreshChat
     ]);
 
+    // The answer of a chat reopened during its run is complete now: show it.
+    useEffect(() => {
+        if (!isInitialized || !isAwaitingRun || isAwaitedRunActive || isConversationLoadPending || isConversationLoadPendingRef.current) return;
+        void loadChat(awaitedRunChatId!, true).then(async outcome => {
+            if (outcome.status === "stale" || outcome.requestGeneration !== conversationRequestGenerationRef.current) return;
+            if (outcome.status !== "loaded") {
+                // A failed first turn removes its conversation.
+                clearNavigationQueryParams();
+                clearChat();
+            }
+            await fetchHistory();
+        });
+    }, [
+        awaitedRunChatId,
+        clearChat,
+        clearNavigationQueryParams,
+        fetchHistory,
+        isAwaitedRunActive,
+        isAwaitingRun,
+        isConversationLoadPending,
+        isInitialized,
+        loadChat
+    ]);
+
     useEffect(() => {
         if (!isInitialized || !isDocumentSelectionReady || !pendingQuestion || tools === undefined) {
             return;
@@ -866,11 +901,12 @@ const Chat = () => {
                                     key={`answer-${index}`}
                                     answer={answer.response}
                                     isLatest
-                                    isStreaming={isStreaming}
+                                    isStreaming={isStreaming || isAwaitingRun}
                                     onRegenerateResponseClicked={conversationActions.canRegenerate ? onRegenerateResponseClicked : undefined}
                                     onFollowUpActionSend={prompt => callApi(prompt, systemPrompt)}
                                 />
                             )}
+                            {isLatestAnswer && isAwaitingRun && <AnswerLoading activity={initialRunActivity} />}
                             {!isLatestAnswer && <Answer key={`answer-${index}`} answer={answer.response} reserveFollowUpSpace={isLoading} />}
                         </>
                     );
@@ -911,6 +947,7 @@ const Chat = () => {
             runActivity,
             toolApproval,
             isStreaming,
+            isAwaitingRun,
             lastQuestionRef,
             chatMessageStreamEnd,
             lastAnswerRef,
@@ -954,7 +991,7 @@ const Chat = () => {
                 // A running turn keeps the composer editable but blocks sending; a chat switch
                 // or other loading without a run disables it until the active conversation settles.
                 disabled={isConversationLoadPending || (isLoading && !isStreaming)}
-                sendDisabled={isStreaming}
+                sendDisabled={isStreaming || isAwaitingRun}
                 draftCacheKey="chat-main"
                 skipDraftRestore={!!questionFromUrl || newChatRequested}
                 onSend={question => callApi(question, systemPrompt)}
@@ -982,6 +1019,7 @@ const Chat = () => {
         t,
         isLoading,
         isStreaming,
+        isAwaitingRun,
         isConversationLoadPending,
         selectedTools,
         tools,

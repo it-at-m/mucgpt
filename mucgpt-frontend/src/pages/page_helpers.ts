@@ -19,6 +19,7 @@ import { buildToolApprovalResume, toToolApprovalRequests, type ToolApprovalHandl
 import { fromAgUiRunError, ChatProviderError } from "../utils/providerError";
 import { deleteConversationApi } from "../api/conversations-client";
 import { resyncConversationHistory } from "../service/conversationHistory";
+import { trackConversationRun } from "../service/conversationRuns";
 import { bindImageApprovals, flushPendingImageApprovals } from "../components/MarkdownRenderer/imageApprovals";
 import { scrollIntoNearestContainer } from "../utils/scrollIntoNearestContainer";
 import { getConversationActionCapabilities } from "../utils/conversationActions";
@@ -681,6 +682,7 @@ export const makeApiRequest = async (
                 }
             }
         };
+        const endConversationRun = requestChatId ? trackConversationRun(requestChatId) : undefined;
         try {
             let resume: ResumeEntry[] | undefined;
             for (;;) {
@@ -725,6 +727,8 @@ export const makeApiRequest = async (
             // RUN_FINISHED/RUN_ERROR normally unlock; this covers the path where
             // the run throws before any event is emitted.
             if (isRequestOwned()) canvasWiring?.onRunFinished();
+            // Last, so a page that reopened this conversation reloads its final state.
+            endConversationRun?.();
         }
         if (runError) {
             if (updateTimer) {

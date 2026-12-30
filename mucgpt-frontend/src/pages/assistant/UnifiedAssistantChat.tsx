@@ -756,6 +756,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             const requestGeneration = ++conversationRequestGenerationRef.current;
             const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
             const wasRunning = isConversationRunning(id);
+            const currentChatId = activeChatRef.current;
+            const wasCurrentChatRunning = currentChatId !== undefined && isConversationRunning(currentChatId);
             let loadSucceeded = false;
             try {
                 if (isStreamingRef.current) {
@@ -809,7 +811,11 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 // A failed/missing replacement keeps the current conversation,
                 // so finish the run whose callbacks were invalidated by this load.
                 // Stale loads must not unlock a newer run's canvas.
-                if (isRequestCurrent() && !loadSucceeded) canvasWiring.onRunFinished();
+                if (isRequestCurrent() && !loadSucceeded) {
+                    canvasWiring.onRunFinished();
+                    // This load detached the page from that run, so wait for its answer and reload it.
+                    if (wasCurrentChatRunning) setAwaitedRunChatId(currentChatId);
+                }
             }
         },
         [

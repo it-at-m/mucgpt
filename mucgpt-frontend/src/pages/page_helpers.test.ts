@@ -547,6 +547,32 @@ describe("chat title generation", () => {
             expect(fetchHistory).toHaveBeenCalledTimes(1);
         });
 
+        it("keeps a failed first conversation running until it is deleted", async () => {
+            vi.stubGlobal("requestAnimationFrame", vi.fn());
+            const { deleteConversationApi } = await import("../api/conversations-client");
+            const deletion = deferred<void>();
+            vi.mocked(deleteConversationApi)
+                .mockClear()
+                .mockImplementationOnce(() => deletion.promise);
+            const activeChatRef = { current: undefined as string | undefined };
+            mockRunBehavior = async handlers => handlers.onRunErrorEvent({ event: { message: "provider failed" } });
+
+            const outcome = makeApiRequest(...baseArgs({ 4: activeChatRef, 5: makeStorage() })).then(
+                () => "resolved",
+                () => "rejected"
+            );
+            await vi.waitFor(() => expect(deleteConversationApi).toHaveBeenCalled());
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const chatId = activeChatRef.current!;
+            expect(isConversationRunning(chatId)).toBe(true);
+
+            deletion.resolve();
+
+            expect(await outcome).toBe("rejected");
+            expect(isConversationRunning(chatId)).toBe(false);
+            expect(deleteConversationApi).toHaveBeenCalledTimes(1);
+        });
+
         it("sends the canvas that was present before placeholder creation", async () => {
             vi.stubGlobal("requestAnimationFrame", vi.fn());
             const outgoingCanvas = { content: "# outgoing", selection: null };

@@ -330,6 +330,32 @@ it("unlocks the retained canvas when a requested assistant chat fails to load", 
     await waitFor(() => expect(visitedLocations.at(-1)).not.toBe(existingChatEntry("a1", "c2")));
 });
 
+it("waits for the running answer when another assistant chat fails to load", async () => {
+    const c1Id = chatIdOf("a1", "c1");
+    const c2Id = chatIdOf("a1", "c2");
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => {
+        if (id === c2Id) throw new Error("Conversation load failed");
+        return loadedAssistantConversation(id);
+    });
+    renderAssistantChat(strategyLoading(ASSISTANT), [existingChatEntry("a1", "c1")]);
+    expect(await screen.findByText(`Antwort in ${c1Id}`)).toBeInTheDocument();
+    const endRun = trackConversationRun(c1Id, "Frage");
+
+    act(() => navigateTo(existingChatEntry("a1", "c2")));
+    await waitFor(() => expect(visitedLocations.at(-1)).toBe("/assistant/a1"));
+    const sendButton = () => screen.getByRole("button", { name: /send_question|Frage senden/ });
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Nächste Frage" } });
+    expect(sendButton()).toBeDisabled();
+
+    const finished = loadedAssistantConversation(c1Id);
+    finished.chat.messages[0].response.answer = "Fertige Antwort";
+    vi.mocked(loadConversation).mockResolvedValue(finished);
+    act(() => endRun());
+
+    expect(await screen.findByText("Fertige Antwort")).toBeInTheDocument();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+});
+
 it("updates the greeting when a new chat is started later that day", async () => {
     sessionStorage.clear();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 9, 0) });

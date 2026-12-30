@@ -711,6 +711,13 @@ export const makeApiRequest = async (
                 if (isRequestOwned()) onRunActivityChange?.(runActivity);
                 scheduleUpdate();
             }
+            if (runError) {
+                if (updateTimer) {
+                    clearTimeout(updateTimer);
+                    updateTimer = null;
+                }
+                await cleanupFailedConversation();
+            }
         } catch (error) {
             if (updateTimer) {
                 clearTimeout(updateTimer);
@@ -727,16 +734,11 @@ export const makeApiRequest = async (
             // RUN_FINISHED/RUN_ERROR normally unlock; this covers the path where
             // the run throws before any event is emitted.
             if (isRequestOwned()) canvasWiring?.onRunFinished();
-            // Last, so a page that reopened this conversation reloads its final state.
+            // Last, so a page that reopened this conversation reloads its final state,
+            // including the removal of a failed first turn.
             endConversationRun?.();
         }
-        if (runError) {
-            if (updateTimer) {
-                clearTimeout(updateTimer);
-                updateTimer = null;
-            }
-            await abortRequest(runError);
-        }
+        if (runError) throw runError;
     }
 
     if (!isRequestOwned()) return;

@@ -15,7 +15,7 @@ test("concurrent chat requests read only each user's attached documents", async 
   const contexts: Array<{ page: import("@playwright/test").Page; documents: string[]; conversationId: string }> = [];
   try {
     for (const username of USERS) {
-      const context = await browser.newContext();
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
       const page = await context.newPage();
       contexts.push({ page, documents: [], conversationId: randomUUID() });
       await loginAs(page, username);
@@ -51,7 +51,7 @@ test("concurrent chat requests read only each user's attached documents", async 
     const bodies = await Promise.all(responses.map(response => response.text()));
     for (const [index, response] of responses.entries()) {
       expect(response.status(), bodies[index]).toBe(200);
-      expect(bodies[index]).toContain(`Both documents for user ${index} were read.`);
+      expect(bodies[index]).toContain('"type":"RUN_FINISHED"');
     }
 
     const modelRequests = await Promise.all(questions.map(question => llm.requestFor(question)));

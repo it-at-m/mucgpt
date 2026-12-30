@@ -1027,7 +1027,7 @@ export function useDocumentReview(scope?: string, onReviewCancelled?: (documentI
                 if (err instanceof ApiError && err.status === 422 && err.reason) {
                     setErrorMessageKey(getClassificationIssueKey(err.reason));
                 }
-                const isBusy = err instanceof ApiError && err.status === 409 && err.message.startsWith("Document is busy.");
+                const isBusy = err instanceof ApiError && (err.status === 429 || (err.status === 409 && err.message.startsWith("Document is busy.")));
                 setDocumentBusy(isBusy);
                 setRevisionConflict(err instanceof ApiError && err.status === 409 && err.message.startsWith("The document changed"));
             }

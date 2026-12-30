@@ -210,6 +210,7 @@ documents:
   # rejects late parse results but cannot interrupt a running decode worker.
   ingestion_timeout: 300.0
   deletion_timeout: 90.0
+  review_timeout: 90.0
   cleanup_timeout: 60.0
   # Retry stale processing/deleting rows on an interval so their quota slots
   # return without manual intervention. Rows are only reclaimed when no worker

@@ -2,11 +2,13 @@
 
 import asyncio
 import io
+import threading
 from contextlib import asynccontextmanager
 from time import monotonic
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import anyio
 import asyncpg
@@ -16,13 +18,14 @@ from fastapi import UploadFile
 from langgraph.store.memory import InMemoryStore
 from psycopg.errors import QueryCanceled
 from psycopg_pool import PoolTimeout
-from sqlalchemy import Table, create_engine, select
+from sqlalchemy import URL, Table, create_engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
+from api.exception import is_database_busy
 from config.settings import (
     ClassificationsConfig,
     DocumentConfig,
@@ -36,6 +39,7 @@ from core.virtual_file_system_helper import (
     create_document_backend,
     get_document_namespace,
 )
+from database import document_lock
 from database.database_models import Base, Document
 from database.document_lock import DocumentLockTimeoutError
 from database.document_repo import DocumentQuotaExceededError, DocumentRepository
@@ -52,6 +56,7 @@ class CatalogSessions:
         self.fail_commit = None
         self.ambiguous_commit = False
         self.locked_ids: set[str] = set()
+        self.kw: dict[str, MagicMock] = {}
 
     @asynccontextmanager
     async def begin(self):
@@ -195,7 +200,7 @@ def ingestion(monkeypatch):
     sessions = CatalogSessions(engine)
 
     @asynccontextmanager
-    async def work_lock(_factory, document_id):
+    async def work_lock(_factory, document_id, **_):
         if document_id in sessions.locked_ids:
             yield False
             return
@@ -218,12 +223,14 @@ def ingestion(monkeypatch):
         guardrail_configs,
     )
 
-    async def fake_fenced_store_write(user_id, document_id, storage_key, text, **_):
+    async def fake_fenced_store_write(
+        user_id, document_id, storage_key, text, *, status="processing", **_
+    ):
         async with sessions() as session:
             row = await DocumentRepository(session).get_document(user_id, document_id)
-        if row is None or row.status != "processing":
-            raise services.DocumentStorageError(
-                "Document is no longer accepting an ingestion write"
+        if row is None or row.status != status:
+            raise services.DocumentStoreWriteFencedError(
+                "Document is no longer accepting this write"
             )
         return await create_document_backend(user_id).awrite(storage_key, text)
 
@@ -243,7 +250,7 @@ async def test_complete_text_ready_metadata_and_authenticated_namespace(ingestio
         assert (await received.read()) == b"original binary"
         rows = sessions.rows()
         assert len(rows) == 1 and rows[0].status == "processing"
-        assert rows[0].id in sessions.locked_ids
+        assert sessions.locked_ids == set()
         assert (
             store.get(get_document_namespace(user().user_id), rows[0].storage_key)
             is None
@@ -917,44 +924,304 @@ async def test_storage_and_finalization_failures_compensate(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error_type", [RuntimeError, asyncio.CancelledError])
-async def test_upload_lock_is_held_through_compensation_then_released(
-    ingestion, monkeypatch, error_type
-):
+async def test_parsing_holds_no_work_lock_but_storage_does(ingestion, monkeypatch):
     service, sessions, _, parser = ingestion
-    compensate = service._compensate
+    store_write = services.document_store_write
 
     async def parse(_):
-        document_id = sessions.rows()[0].id
-        async with services.document_work_lock(sessions, document_id) as acquired:
-            assert not acquired  # Another worker cannot claim this processing row.
-        raise error_type("interrupted")
+        assert sessions.rows()[0].status == "processing"
+        assert sessions.locked_ids == set()
+        return "text"
 
-    async def cleanup(owner, document_id, write_attempted, **kwargs):
-        assert document_id in sessions.locked_ids
-        await compensate(owner, document_id, write_attempted, **kwargs)
+    async def write(user_id, document_id, *args, **kwargs):
+        assert sessions.locked_ids == {document_id}
+        return await store_write(user_id, document_id, *args, **kwargs)
 
     parser.parse.side_effect = parse
+    monkeypatch.setattr(services, "document_store_write", write)
+    await service.ingest_document(user(), upload())
+    assert sessions.rows()[0].status == "pending_review"
+    assert sessions.locked_ids == set()
+
+
+@pytest.mark.asyncio
+async def test_parsed_upload_outwaits_the_pool_timeout_for_a_lock_session(
+    ingestion, monkeypatch
+):
+    service, sessions, _, _ = ingestion
+    db = SimpleNamespace(document_lock_max_size=1, pool_timeout=0.02)
+    monkeypatch.setattr(document_lock, "get_settings", lambda: SimpleNamespace(db=db))
+    monkeypatch.setattr(
+        services, "document_work_lock", document_lock.document_work_lock
+    )
+    cursor = MagicMock(fetchone=AsyncMock(return_value=(True,)))
+    connection = MagicMock(execute=AsyncMock(return_value=cursor), close=AsyncMock())
+    monkeypatch.setattr(
+        document_lock.psycopg.AsyncConnection,
+        "connect",
+        AsyncMock(return_value=connection),
+    )
+    sessions.kw = {"bind": MagicMock(url=URL.create("postgresql+asyncpg"))}
+    document_lock._lock_slots.cache_clear()
+    try:
+        async with document_lock.document_work_lock(
+            cast("async_sessionmaker[AsyncSession]", sessions), str(uuid4())
+        ):
+            upload_task = asyncio.create_task(service.ingest_document(user(), upload()))
+            await asyncio.sleep(0.2)
+            assert not upload_task.done()
+        await upload_task
+    finally:
+        document_lock._lock_slots.cache_clear()
+    assert sessions.rows()[0].status == "pending_review"
+
+
+def rejected_connection():
+    return DBAPIError("connect", {}, asyncpg.exceptions.TooManyConnectionsError("full"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rejected_phase", [1, 2, 3])
+async def test_upload_survives_a_briefly_rejected_catalog_connection(
+    ingestion, monkeypatch, rejected_phase
+):
+    service, sessions, _, parser = ingestion
+    monkeypatch.setattr(services, "RETRY_SECONDS", 0.01)
+    begin, attempts = sessions.begin, 0
+
+    @asynccontextmanager
+    async def begin_after_rejection():
+        nonlocal attempts
+        attempts += 1
+        if attempts == rejected_phase:
+            raise rejected_connection()
+        async with begin() as session:
+            yield session
+
+    monkeypatch.setattr(sessions, "begin", begin_after_rejection)
+    await service.ingest_document(user(), upload())
+    assert [row.status for row in sessions.rows()] == ["pending_review"]
+    parser.parse.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_upload_is_cleaned_up_despite_a_rejected_connection(
+    ingestion, monkeypatch
+):
+    service, sessions, _, parser = ingestion
+    monkeypatch.setattr(services, "RETRY_SECONDS", 0.01)
+    parser.parse.side_effect = RuntimeError("parser failed")
+    begin, attempts = sessions.begin, 0
+
+    @asynccontextmanager
+    async def begin_after_rejection():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            raise rejected_connection()
+        async with begin() as session:
+            yield session
+
+    monkeypatch.setattr(sessions, "begin", begin_after_rejection)
+    with pytest.raises(RuntimeError, match="parser failed"):
+        await service.ingest_document(user(), upload())
+    assert sessions.rows() == []
+
+
+@pytest.mark.asyncio
+async def test_stalled_review_operation_frees_its_work_lock(ingestion, monkeypatch):
+    service, sessions, _, _ = ingestion
+    pending = await service.ingest_document(user(), upload())
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions),
+        DocumentConfig(review_timeout=0.05),
+    )
+    monkeypatch.setattr(
+        services, "read_document_storage_text", lambda *_: asyncio.sleep(60)
+    )
+    operations = [
+        lambda: review.start_or_resume(user(), pending.id),
+        lambda: review.save_text(user(), pending.id, "revision", "text"),
+        lambda: review.submit_decisions(user(), pending.id, "revision", []),
+        lambda: review.confirm(user(), pending.id, "revision"),
+    ]
+    for operation in operations:
+        with anyio.fail_after(2), pytest.raises(services.DocumentOperationTimeoutError):
+            await operation()
+        assert sessions.locked_ids == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["start", "save", "redact", "confirm"])
+async def test_slow_text_processing_releases_the_work_lock_at_the_deadline(
+    ingestion, monkeypatch, operation
+):
+    service, sessions, _, parser = ingestion
+    parser.parse.return_value = "Contact: first@example.org"
+    pending = await service.ingest_document(user(), upload())
+    factory = cast("async_sessionmaker[AsyncSession]", sessions)
+    review = services.DocumentReviewService(factory)
+    revision = (await review.get_review(user(), pending.id)).revision
+    keep = [{"occurrence_index": 0, "decision": "accept"}]
+    redact = [{"occurrence_index": 0, "decision": "redact"}]
+    if operation in {"start", "confirm"}:
+        await review.submit_decisions(user(), pending.id, revision, keep)
+    if operation == "start":
+        await review.confirm(user(), pending.id, revision)
+
+    release, finished = threading.Event(), threading.Event()
+
+    def stuck(*_):
+        release.wait(5)
+        finished.set()
+
+    monkeypatch.setattr(services, "scan_document_text", stuck)
+    monkeypatch.setattr(services, "create_initial_excerpt", stuck)
+    limited = services.DocumentReviewService(
+        factory, DocumentConfig(review_timeout=0.2)
+    )
+    calls = {
+        "start": lambda: limited.start_or_resume(user(), pending.id),
+        "save": lambda: limited.save_text(user(), pending.id, revision, "New text"),
+        "redact": lambda: limited.submit_decisions(
+            user(), pending.id, revision, redact
+        ),
+        "confirm": lambda: limited.confirm(user(), pending.id, revision),
+    }
+    state = sessions.rows()[0].review_state
+    try:
+        with pytest.raises(services.DocumentOperationTimeoutError):
+            await calls[operation]()
+        assert not finished.is_set()
+        assert sessions.locked_ids == set()
+    finally:
+        release.set()
+    if operation != "confirm":
+        assert sessions.rows()[0].review_state == state
+
+
+@pytest.mark.asyncio
+async def test_publication_reports_a_rejected_connection_as_busy(
+    ingestion, monkeypatch
+):
+    service, sessions, _, _ = ingestion
+    pending = await service.ingest_document(user(), upload())
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions)
+    )
+    revision = (await review.get_review(user(), pending.id)).revision
+    monkeypatch.setattr(
+        DocumentRepository,
+        "publish_review",
+        AsyncMock(side_effect=rejected_connection()),
+    )
+    with pytest.raises(Exception) as error:
+        await review.confirm(user(), pending.id, revision)
+    assert is_database_busy(error.value)
+
+
+@pytest.mark.asyncio
+async def test_loading_a_review_needs_no_work_lock(ingestion):
+    service, sessions, _, _ = ingestion
+    pending = await service.ingest_document(user(), upload())
+    sessions.locked_ids.add(pending.id)
+    snapshot = await services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions)
+    ).get_review(user(), pending.id)
+    assert snapshot.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edited", [True, False])
+async def test_loading_a_review_reports_a_concurrent_edit_as_busy(
+    ingestion, monkeypatch, edited
+):
+    service, sessions, _, _ = ingestion
+    pending = await service.ingest_document(user(), upload())
+    review = services.DocumentReviewService(
+        cast("async_sessionmaker[AsyncSession]", sessions)
+    )
+    revision = (await review.get_review(user(), pending.id)).revision
+    read = services.read_document_storage_text
+    interrupted = False
+
+    async def read_after_edit(owner, storage_key):
+        nonlocal interrupted
+        if interrupted:
+            return await read(owner, storage_key)
+        interrupted = True
+        if edited:
+            await review.save_text(user(), pending.id, revision, "Edited text")
+        raise ValueError("Document body is unavailable")
+
+    monkeypatch.setattr(services, "read_document_storage_text", read_after_edit)
+    expected = (
+        services.DocumentProcessingError if edited else services.DocumentStorageError
+    )
+    with pytest.raises(expected):
+        await review.get_review(user(), pending.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_type", [RuntimeError, asyncio.CancelledError])
+async def test_storage_failure_is_compensated_under_the_work_lock(
+    ingestion, monkeypatch, error_type
+):
+    service, sessions, _, _ = ingestion
+    compensate = service._compensate
+
+    async def cleanup(owner, document_id, written_keys):
+        assert document_id in sessions.locked_ids
+        await compensate(owner, document_id, written_keys)
+
     monkeypatch.setattr(service, "_compensate", cleanup)
-    with pytest.raises(error_type, match="interrupted"):
+    monkeypatch.setattr(
+        services, "document_store_write", AsyncMock(side_effect=error_type("failed"))
+    )
+    with pytest.raises(error_type):
         await service.ingest_document(user(), upload())
     assert sessions.rows() == []
     assert sessions.locked_ids == set()
 
 
 @pytest.mark.asyncio
-async def test_unavailable_work_lock_does_not_reserve_or_parse(ingestion, monkeypatch):
-    service, sessions, _, parser = ingestion
+@pytest.mark.parametrize("busy", [False, True])
+async def test_unavailable_work_lock_frees_the_reserved_slot(
+    ingestion, monkeypatch, busy
+):
+    service, sessions, store, _ = ingestion
 
     @asynccontextmanager
-    async def unavailable_lock(_factory, _document_id):
+    async def unavailable_lock(_factory, _document_id, **_):
+        if busy:
+            raise DocumentLockTimeoutError("work-lock queue", 30)
         yield False
 
     monkeypatch.setattr(services, "document_work_lock", unavailable_lock)
-    with pytest.raises(services.DocumentStorageError, match="work lock"):
+    expected = (
+        services.DocumentOperationTimeoutError
+        if busy
+        else services.DocumentStorageError
+    )
+    with pytest.raises(expected, match="lock"):
         await service.ingest_document(user(), upload())
-    assert sessions.phases == 0
-    parser.parse.assert_not_awaited()
+    assert sessions.rows() == []
+    assert store.search(get_document_namespace(user().user_id)) == []
+
+
+@pytest.mark.asyncio
+async def test_deletion_cannot_interrupt_an_upload_that_is_still_parsing(ingestion):
+    service, sessions, _, parser = ingestion
+    library = services.DocumentLibraryService(sessions)
+
+    async def parse(_):
+        with pytest.raises(services.DocumentProcessingError, match="busy"):
+            await library.delete_document(user(), sessions.rows()[0].id)
+        return "text"
+
+    parser.parse.side_effect = parse
+    await service.ingest_document(user(), upload())
+    assert sessions.rows()[0].status == "pending_review"
 
 
 @pytest.mark.asyncio

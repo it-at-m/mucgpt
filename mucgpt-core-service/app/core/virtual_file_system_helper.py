@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from time import monotonic
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID, uuid4
 
 from anyio import CancelScope, fail_after
@@ -207,18 +207,24 @@ async def delete_document_key(user_id: str, document_id: str, storage_key: str) 
         await delete_document_storage_key(user_id, storage_key)
 
 
-async def write_document_storage_text(
-    user_id: str, storage_key: str, text: str
-) -> None:
-    """Write extracted text to a server-selected published or draft key."""
-    async with store_operation("write document body"):
-        result = await create_document_backend(user_id).awrite(storage_key, text)
-        if result.error:
-            raise ValueError("Document body could not be stored")
-
-
 class DocumentStoreWriteFencedError(RuntimeError):
-    """The catalog row no longer permits an ingestion body write."""
+    """The catalog row no longer permits this body write."""
+
+
+def _row_accepts_write(
+    row: dict[str, Any] | None, status: str, storage_key: str, revision: str | None
+) -> bool:
+    """Whether the row still belongs to the operation that planned this write."""
+    if row is None or row.get("status") != status:
+        return False
+    if status == "processing":
+        return True
+    if status == "ready":
+        return storage_key in (row.get("retired_storage_keys") or [])
+    state = row.get("review_state") or {}
+    return state.get("revision") == revision and storage_key in (
+        state.get("draft_cleanup_keys") or []
+    )
 
 
 async def document_store_write(
@@ -228,14 +234,21 @@ async def document_store_write(
     text: str,
     *,
     deadline: float | None = None,
+    status: Literal["processing", "ready", "pending_review"] = "processing",
+    revision: str | None = None,
 ) -> WriteResult:
-    """Write an ingestion body atomically with its catalog lifecycle check.
+    """Write a document body atomically with its catalog lifecycle check.
 
     The normal store is backed by a pool and batches writes in a background
     task. That makes cancellation of its caller insufficient to prove a queued
     write cannot land later. Lease one store connection, lock and validate the
     catalog row on it, and bind StoreBackend's write to that same connection.
     The body write and lifecycle check then commit or roll back together.
+
+    The row must still have the caller's ``status``. Review writes must also have
+    recorded ``storage_key`` for cleanup, and a pending review must still be at
+    ``revision``. A write that outlived its request therefore cannot replace or
+    outlive the text of a later review step.
 
     ``deadline`` is the caller's absolute monotonic deadline, or ``None`` when
     the operation is unbounded. The checkout wait and health check are capped
@@ -285,14 +298,15 @@ async def document_store_write(
                         (str(limit_ms),),
                     )
                     cursor = await connection.execute(
-                        "SELECT status FROM documents "
+                        "SELECT status, review_state, retired_storage_keys "
+                        "FROM documents "
                         "WHERE id = %s AND user_id = %s FOR UPDATE",
                         (canonical_id, user_id),
                     )
                     row = await cursor.fetchone()
-                    if row is None or row.get("status") != "processing":
+                    if not _row_accepts_write(row, status, storage_key, revision):
                         raise DocumentStoreWriteFencedError(
-                            "Document is no longer accepting an ingestion write"
+                            "Document is no longer accepting this write"
                         )
 
                     # AsyncPostgresStore constructed with a connection (not a pool)

@@ -532,3 +532,23 @@ async def test_continuously_eligible_rows_do_not_prevent_a_pass_from_wrapping(re
     assert (await service.reconcile_once(now=now + timedelta(seconds=4))).recovered == 1
     assert first_new not in {row.id for row in sessions.rows()}
     assert second_new not in {row.id for row in sessions.rows()}
+
+
+@pytest.mark.asyncio
+async def test_recovery_leaves_a_parsing_upload_alone_until_its_deadline(recovery):
+    service, sessions, _, engine = recovery
+    service.settings = DocumentConfig(
+        ingestion_timeout=600, recovery_stale_after_seconds=60
+    )
+    now = datetime.now(UTC)
+    parsing = add_row(
+        engine, status="processing", created_at=now - timedelta(seconds=300)
+    )
+    add_row(
+        engine, status="processing", created_at=now - timedelta(seconds=900), slot=1
+    )
+
+    report = await service.reconcile_once()
+
+    assert (report.recovered, report.busy) == (1, 1)
+    assert [row.id for row in sessions.rows()] == [parsing]

@@ -129,6 +129,25 @@ class DocumentRepository:
         )
         return result.scalar_one_or_none()
 
+    async def upload_in_progress(
+        self, user_id: str, document_id: str, started_after: datetime
+    ) -> bool:
+        """Return whether a live upload may still own this row.
+
+        Uploads hold the work lock only while storing, so before that the ingestion
+        deadline is what tells a running upload from an abandoned row.
+        """
+        get_document_namespace(user_id)
+        result = await self.session.execute(
+            select(Document.id).where(
+                Document.id == str(UUID(document_id)),
+                Document.user_id == user_id,
+                Document.status == "processing",
+                Document.created_at > started_after,
+            )
+        )
+        return result.scalar_one_or_none() is not None
+
     async def mark_ready(
         self,
         user_id: str,

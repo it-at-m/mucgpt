@@ -868,11 +868,14 @@ it("keeps the draft when rescanning fails and stays retryable", async () => {
     expect(screen.getByRole("button", { name: "document_library.review_confirm" })).toBeEnabled();
 });
 
-it("keeps busy-document errors retryable instead of treating them as revision conflicts", async () => {
+it.each([
+    ["a locked document", new ApiError("Document is busy. Retry review.", 409)],
+    ["a busy database", new ApiError("Document review timed out.", 429)]
+])("keeps errors caused by %s retryable instead of treating them as revision conflicts", async (_, busyError) => {
     const cleanSnapshot = { ...snapshot, occurrences: [] };
     const savedSnapshot = { ...cleanSnapshot, text: "new email phone", revision: "revision-2", edited: true };
     vi.mocked(startDocumentReviewApi).mockResolvedValue(cleanSnapshot);
-    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(new ApiError("Document is busy. Retry review.", 409)).mockResolvedValueOnce(savedSnapshot);
+    vi.mocked(saveDocumentReviewTextApi).mockRejectedValueOnce(busyError).mockResolvedValueOnce(savedSnapshot);
     vi.mocked(confirmDocumentReviewApi).mockResolvedValueOnce({ id: "review-1" } as DocumentMetadata);
 
     render(<ReviewHarness />);

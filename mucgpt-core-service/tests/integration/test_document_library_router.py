@@ -65,7 +65,7 @@ def library_api(monkeypatch):
     session_factory.locked_ids = set()
 
     @asynccontextmanager
-    async def work_lock(_factory, document_id):
+    async def work_lock(_factory, document_id, **_):
         if document_id in session_factory.locked_ids:
             yield False
             return

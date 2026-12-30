@@ -795,9 +795,12 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                 dispatch({ type: "SET_ANSWERS", payload: chat.messages });
                 setLastQuestionValue(chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].user : "");
                 dispatch({ type: "SET_ACTIVE_CHAT", payload: id });
-                setConversationScope(id);
                 setAwaitedRunChatId(wasRunning ? id : undefined);
-                if (!isRefresh) setChatDocuments(selection);
+                // A new scope would drop the uploads still running in the composer.
+                if (!isRefresh) {
+                    setConversationScope(id);
+                    setChatDocuments(selection);
+                }
 
                 setTimeout(() => {
                     if (isRequestCurrent()) scrollToBottom();

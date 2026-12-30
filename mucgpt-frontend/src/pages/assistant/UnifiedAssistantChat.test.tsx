@@ -7,11 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Assistant } from "../../api";
 import { getUserSubscriptionsApi } from "../../api/assistant-client";
-import { listDocumentsApi } from "../../api/documents-client";
+import { listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
 import { ApiError } from "../../api/fetch-utils";
 import { AppSidebar } from "../../components/AppSidebar";
 import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
+import { DEFAULT_APP_CONFIG } from "../../constants";
+import { ConfigContext } from "../../context/ConfigContext";
 import * as canvasControllerModule from "../../hooks/useCanvasController";
 import type { AssistantPickerData, PickerAssistant } from "../../hooks/useAssistantPickerData";
 import { AssistantStorageService } from "../../service/assistantstorage";
@@ -36,7 +38,8 @@ vi.mock("../../api/assistant-client", async importOriginal => ({
 
 vi.mock("../../api/documents-client", async importOriginal => ({
     ...(await importOriginal<typeof import("../../api/documents-client")>()),
-    listDocumentsApi: vi.fn()
+    listDocumentsApi: vi.fn(),
+    uploadDocumentApi: vi.fn()
 }));
 
 const pickerData = vi.hoisted(() => ({ current: undefined as unknown as AssistantPickerData }));
@@ -88,20 +91,22 @@ const LocationRecorder = () => {
     return null;
 };
 
-const renderAssistantChat = (strategy: AssistantStrategy, initialEntries = ["/assistant/a1"]) =>
+const renderAssistantChat = (strategy: AssistantStrategy, initialEntries = ["/assistant/a1"], documentProcessingEnabled = false) =>
     render(
-        <MemoryRouter initialEntries={initialEntries}>
-            <GlobalToastProvider>
-                <UnifiedHistoryProvider>
-                    <AppSidebar collapsed={false} isMobile={false} logoSrc="" appTitle="MUCGPT" appTitleAriaLabel="MUCGPT" />
-                    <Routes>
-                        <Route path="/assistant/:id" element={<UnifiedAssistantChat strategy={strategy} />} />
-                        <Route path="*" element={null} />
-                    </Routes>
-                    <LocationRecorder />
-                </UnifiedHistoryProvider>
-            </GlobalToastProvider>
-        </MemoryRouter>
+        <ConfigContext.Provider value={{ ...DEFAULT_APP_CONFIG, document_processing_enabled: documentProcessingEnabled }}>
+            <MemoryRouter initialEntries={initialEntries}>
+                <GlobalToastProvider>
+                    <UnifiedHistoryProvider>
+                        <AppSidebar collapsed={false} isMobile={false} logoSrc="" appTitle="MUCGPT" appTitleAriaLabel="MUCGPT" />
+                        <Routes>
+                            <Route path="/assistant/:id" element={<UnifiedAssistantChat strategy={strategy} />} />
+                            <Route path="*" element={null} />
+                        </Routes>
+                        <LocationRecorder />
+                    </UnifiedHistoryProvider>
+                </GlobalToastProvider>
+            </MemoryRouter>
+        </ConfigContext.Provider>
     );
 
 const clickNewChat = () => userEvent.click(screen.getByRole("button", { name: "app_sidebar.start_new_chat" }));
@@ -380,6 +385,42 @@ it("declines a pending tool approval when another assistant chat fails to load",
     await waitFor(() => expect(visitedLocations.at(-1)).toBe("/assistant/a1"));
 
     await waitFor(() => expect(onDecision).toHaveBeenCalledWith(null));
+});
+
+it("keeps a pending attachment when the awaited answer refreshes the chat", async () => {
+    const c1Id = chatIdOf("a1", "c1");
+    const c2Id = chatIdOf("a1", "c2");
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => {
+        if (id === c2Id) throw new Error("Conversation load failed");
+        return loadedAssistantConversation(id);
+    });
+    let endRun!: () => void;
+    vi.mocked(makeApiRequest).mockImplementation(async (...args) => {
+        endRun = trackConversationRun(c1Id, "Erste Frage");
+        args[4].current = c1Id;
+        args[2]({ type: "SET_ACTIVE_CHAT", payload: c1Id });
+        await new Promise(() => undefined);
+    });
+    const documentCheck = deferred<Awaited<ReturnType<typeof listDocumentsApi>>>();
+    vi.mocked(listDocumentsApi).mockReturnValue(documentCheck.promise);
+    vi.mocked(uploadDocumentApi).mockReturnValue(new Promise(() => undefined));
+    renderAssistantChat(strategyLoading(ASSISTANT), ["/assistant/a1"], true);
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "Erste Frage" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(endRun).toBeDefined());
+    act(() => navigateTo(existingChatEntry("a1", "c2")));
+    await waitFor(() => expect(visitedLocations.at(-1)).toBe("/assistant/a1"));
+
+    const file = new File(["text"], "Doku.txt", { type: "text/plain" });
+    fireEvent.drop(await screen.findByRole("textbox"), { dataTransfer: { files: [file], types: ["Files"] } });
+    expect(await screen.findByText("Doku.txt")).toBeInTheDocument();
+    act(() => endRun());
+    expect(await screen.findByText(`Antwort in ${c1Id}`)).toBeInTheDocument();
+    await act(async () => documentCheck.resolve([]));
+
+    expect(screen.getByText("Doku.txt")).toBeInTheDocument();
+    expect(uploadDocumentApi).toHaveBeenCalledTimes(1);
 });
 
 it("updates the greeting when a new chat is started later that day", async () => {

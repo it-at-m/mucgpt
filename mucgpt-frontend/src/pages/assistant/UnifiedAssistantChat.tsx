@@ -97,6 +97,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     const chatMessageStreamEnd = useRef<HTMLDivElement | null>(null);
     const lastAnswerRef = useRef<HTMLDivElement | null>(null);
     const isLoadingRef = useRef(false);
+    const isStreamingRef = useRef(false);
     const assistantInfoRequestIdRef = useRef(0);
     const handledNewChatTokenRef = useRef<string | null>(null);
 
@@ -230,6 +231,10 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         isLoadingRef.current = value;
         setIsLoading(value);
     }, []);
+    const setStreamingState = useCallback((value: boolean) => {
+        isStreamingRef.current = value;
+        setIsStreaming(value);
+    }, []);
     const locationRef = useRef(location);
     locationRef.current = location;
 
@@ -346,6 +351,10 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
     );
     const resetActiveChatState = useCallback(() => {
         conversationRequestGenerationRef.current += 1;
+        if (isStreamingRef.current) {
+            setIsLoadingValue(false);
+            setStreamingState(false);
+        }
         cancelToolApproval();
         setLastQuestionValue("");
         setError(undefined);
@@ -359,7 +368,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
         dispatch({ type: "CLEAR_ANSWERS" });
         refreshGreeting();
-    }, [setLastQuestionValue, cancelToolApproval, refreshGreeting]);
+    }, [setLastQuestionValue, setIsLoadingValue, setStreamingState, cancelToolApproval, refreshGreeting]);
 
     // useEffect to load the assistant config and chat history
     const loadDataRunIdRef = useRef(0);
@@ -653,7 +662,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             // composer; carry the focus along unless the user takes over.
             if (answers.length === 0) requestComposerFocus();
             setIsLoadingValue(true);
-            setIsStreaming(true);
+            setStreamingState(true);
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
 
             const askResponse: AskResponse = {} as AskResponse;
             const options: ChatOptions = {
@@ -685,13 +695,15 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     setRunActivity,
                     canvasWiring,
                     requestToolApproval,
-                    () => conversationRequestGenerationRef.current === requestGeneration
+                    isRequestCurrent
                 );
             } catch (e) {
-                setError(e);
+                if (isRequestCurrent()) setError(e);
             } finally {
-                setIsLoadingValue(false);
-                setIsStreaming(false);
+                if (isRequestCurrent()) {
+                    setIsLoadingValue(false);
+                    setStreamingState(false);
+                }
             }
         },
         [
@@ -711,7 +723,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             canvasWiring,
             chatDocuments,
             ensureDocumentsSendable,
-            requestToolApproval
+            requestToolApproval,
+            setStreamingState
         ]
     );
 
@@ -733,6 +746,10 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             }
 
             conversationRequestGenerationRef.current += 1;
+            if (isStreamingRef.current) {
+                setIsLoadingValue(false);
+                setStreamingState(false);
+            }
             const prefix = AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id);
             const loaded = await loadConversation(assistantChatStorage, id, id.slice(prefix.length), assistantConfig);
             const chat = loaded.chat;
@@ -766,7 +783,18 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
 
             return true;
         },
-        [assistantChatStorage, assistant_id, assistantConfig, scrollToBottom, setLastQuestionValue, showWarning, t, cancelToolApproval]
+        [
+            assistantChatStorage,
+            assistant_id,
+            assistantConfig,
+            scrollToBottom,
+            setLastQuestionValue,
+            setIsLoadingValue,
+            setStreamingState,
+            showWarning,
+            t,
+            cancelToolApproval
+        ]
     );
 
     useEffect(() => {

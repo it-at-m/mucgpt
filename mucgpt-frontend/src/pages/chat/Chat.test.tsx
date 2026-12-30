@@ -203,3 +203,30 @@ it("invalidates pending first-chat creation when starting a new chat", async () 
     await waitFor(() => expect(isRequestCurrent?.()).toBe(false));
     await act(async () => finishRequest());
 });
+
+it("keeps a newer turn's send guard when an older turn completes after reset", async () => {
+    const finishRequests: Array<() => void> = [];
+    vi.mocked(makeApiRequest)
+        .mockReset()
+        .mockImplementation(async () => new Promise<void>(resolve => finishRequests.push(resolve)));
+    renderChat("/chat");
+
+    submitFirstQuestion();
+    await waitFor(() => expect(makeApiRequest).toHaveBeenCalledTimes(1));
+
+    act(() => navigateTo("/chat?new=1"));
+    const sendButton = () => screen.getByRole("button", { name: /send_question|Frage senden/ });
+    fireEvent.change(questionInput(), { target: { value: "Zweite Frage" } });
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    fireEvent.keyDown(questionInput(), { key: "Enter" });
+    await waitFor(() => expect(makeApiRequest).toHaveBeenCalledTimes(2));
+
+    fireEvent.change(questionInput(), { target: { value: "Dritte Frage" } });
+    expect(sendButton()).toBeDisabled();
+
+    await act(async () => finishRequests[0]());
+    expect(sendButton()).toBeDisabled();
+
+    await act(async () => finishRequests[1]());
+    expect(sendButton()).toBeEnabled();
+});

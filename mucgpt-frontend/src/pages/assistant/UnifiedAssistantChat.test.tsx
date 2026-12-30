@@ -168,6 +168,37 @@ it("invalidates pending first-chat creation when starting a new assistant chat",
     await waitFor(() => expect(isRequestCurrent?.()).toBe(false));
 });
 
+it("keeps a newer assistant turn's send guard when an older turn completes after reset", async () => {
+    const finishRequests: Array<() => void> = [];
+    vi.mocked(makeApiRequest)
+        .mockReset()
+        .mockImplementation(async () => new Promise<void>(resolve => finishRequests.push(resolve)));
+    renderAssistantChat(strategyLoading(ASSISTANT));
+    expect(await screen.findByRole("heading", { name: ASSISTANT.title })).toBeInTheDocument();
+
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(input, { target: { value: "Erste Frage" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(makeApiRequest).toHaveBeenCalledTimes(1));
+
+    await clickNewChat();
+    const sendButton = () => screen.getByRole("button", { name: /send_question|Frage senden/ });
+    const newInput = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(newInput, { target: { value: "Zweite Frage" } });
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    fireEvent.keyDown(newInput, { key: "Enter" });
+    await waitFor(() => expect(makeApiRequest).toHaveBeenCalledTimes(2));
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Dritte Frage" } });
+    expect(sendButton()).toBeDisabled();
+
+    await act(async () => finishRequests[0]());
+    expect(sendButton()).toBeDisabled();
+
+    await act(async () => finishRequests[1]());
+    expect(sendButton()).toBeEnabled();
+});
+
 it("updates the greeting when a new chat is started later that day", async () => {
     sessionStorage.clear();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 12, 9, 0) });

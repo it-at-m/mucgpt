@@ -283,15 +283,18 @@ async function generateAndStoreChatTitle(params: {
     answer: string;
     systemMessage: string;
     previousTurn?: TitleContextTurn;
+    isRequestCurrent?: () => boolean;
     onRenamed?: () => void;
 }): Promise<void> {
+    const isCurrent = () => params.isRequestCurrent?.() ?? true;
+    if (!isCurrent()) return;
     if (titleGenerationInFlight.has(params.chatId)) {
         return;
     }
     titleGenerationInFlight.add(params.chatId);
     try {
         const stored = await params.storageService.get(params.chatId);
-        if (stored?.manuallyRenamed) {
+        if (!isCurrent() || stored?.manuallyRenamed) {
             return;
         }
         const chatName = await createChatName({
@@ -303,21 +306,22 @@ async function generateAndStoreChatTitle(params: {
             currentTitle: stored?.name,
             previousTurn: params.previousTurn
         });
+        if (!isCurrent()) return;
         const latestStored = await params.storageService.get(params.chatId);
-        if (latestStored?.manuallyRenamed) {
+        if (!isCurrent() || latestStored?.manuallyRenamed) {
             return;
         }
         if (!chatName || chatName === stored?.name || chatName === latestStored?.name) {
             return;
         }
         const renamed = await params.storageService.renameChat(params.chatId, chatName);
-        if (renamed) {
+        if (renamed && isCurrent()) {
             // A metadata sync that started before the server-side title landed
             // holds a stale snapshot and would overwrite the local rename; a
             // drained, fresh sync re-reads the server title before the history
             // bump reloads the sidebar.
             await resyncConversationHistory().catch(error => console.warn("Failed to resync conversation history after chat rename:", error));
-            params.onRenamed?.();
+            if (isCurrent()) params.onRenamed?.();
         }
     } catch (error) {
         console.warn("Failed to generate chat title:", error);
@@ -371,9 +375,10 @@ export const makeApiRequest = async (
     onRunActivityChange?: (activity: RunActivity) => void,
     canvasWiring?: CanvasWiring,
     onToolApproval?: ToolApprovalHandler,
-    /** Returns false when the conversation was reset while placeholder creation was pending. */
+    /** Returns false once this request no longer owns the active conversation. */
     isRequestCurrent?: () => boolean
 ) => {
+    const isRequestOwned = () => isRequestCurrent?.() ?? true;
     // Create conversation history for the API request
     const history: ChatTurn[] = answers.map((a: { user: any; response: { answer: any } }) => ({ user: a.user, assistant: a.response.answer }));
 
@@ -409,7 +414,7 @@ export const makeApiRequest = async (
         // visible in the sidebar and header while the first answer streams.
         // The generated title replaces the placeholder once the turn completes.
         const placeholderId = await storageService.create([], options, newChatLocalId, i18next.t("components.history.unnamed_chat"), false);
-        if (isRequestCurrent && !isRequestCurrent()) {
+        if (!isRequestOwned()) {
             if (placeholderId) await storageService.delete(placeholderId);
             return;
         }
@@ -425,20 +430,24 @@ export const makeApiRequest = async (
         }
     }
 
+    // Pin local persistence to this request's conversation. `activeChatRef`
+    // is shared with page navigation and must not retarget an old stream.
+    const requestChatId = activeChatRef.current;
+
     // Pending canvas reviews are settled with the submit, before the fresh
     // capture: the new-conversation path awaits the placeholder creation while
     // the old conversation's review controls stay live, and the capture must
     // already hold the settled text for the request to match the canvas.
     canvasWiring?.settleCanvasReview?.();
 
-    /** Fails the request, discarding an orphaned first persisted conversation. */
-    const abortRequest = async (error: unknown): Promise<never> => {
+    /** Discards an orphaned first persisted conversation after a failed turn. */
+    const cleanupFailedConversation = async () => {
         if (isNewPersistedConversation) {
             // The discarded turn must not take canvas content typed before the
             // conversation existed with it: re-arm the pre-chat draft from the
             // still-current editor, so the conversation reset below restores
             // it as an unpersisted draft.
-            canvasWiring?.savePreChatDraft?.(preChatDraftCapture);
+            if (isRequestOwned()) canvasWiring?.savePreChatDraft?.(preChatDraftCapture);
             let serverConversationDeleted = false;
             try {
                 await deleteConversationApi(conversationId);
@@ -455,17 +464,25 @@ export const makeApiRequest = async (
                 } catch (cleanupError) {
                     console.error("Failed to clean up the failed conversation locally:", cleanupError);
                 }
-                if (localConversationDeleted && activeChatRef.current === localId) {
+                if (localConversationDeleted && isRequestOwned() && activeChatRef.current === localId) {
                     activeChatRef.current = undefined;
                     dispatch({ type: "SET_ACTIVE_CHAT", payload: undefined });
                 }
             }
-            try {
-                await fetchHistory?.();
-            } catch (cleanupError) {
-                console.error("Failed to refresh history after a failed new conversation:", cleanupError);
+            // A successful cleanup changes the shared history list, so refresh
+            // it even if the failed request was reset while cleanup ran.
+            if (isRequestOwned() || serverConversationDeleted) {
+                try {
+                    await fetchHistory?.();
+                } catch (cleanupError) {
+                    console.error("Failed to refresh history after a failed new conversation:", cleanupError);
+                }
             }
         }
+    };
+
+    const abortRequest = async (error: unknown): Promise<never> => {
+        await cleanupFailedConversation();
         throw error;
     };
 
@@ -531,7 +548,7 @@ export const makeApiRequest = async (
     };
     let initialMessageAdded = false;
     const showInitialMessage = () => {
-        if (initialMessageAdded) return;
+        if (initialMessageAdded || !isRequestOwned()) return;
         initialMessageAdded = true;
         isLoadingRef.current = false;
         onLoadingChange?.(false);
@@ -542,6 +559,7 @@ export const makeApiRequest = async (
     // immediately after submit. We retry because the ref may not be attached
     // on the first frame right after dispatch.
     const scrollToCurrentGeneration = () => {
+        if (!isRequestOwned()) return;
         if (answerTopRef?.current) {
             scrollIntoNearestContainer(answerTopRef.current, { block: "start" });
             return;
@@ -561,13 +579,14 @@ export const makeApiRequest = async (
     let updateTimer: ReturnType<typeof setTimeout> | null = null; // Debounces UI updates
     let includeActiveToolsInUpdate = false; // Tracks whether tool statuses need to be sent in the next update
     const scheduleUpdate = () => {
-        if (updateTimer) return;
+        if (!isRequestOwned() || updateTimer) return;
         updateTimer = setTimeout(() => {
             const timerToClear = updateTimer;
             if (timerToClear) {
                 clearTimeout(timerToClear);
                 updateTimer = null;
             }
+            if (!isRequestOwned()) return;
 
             const updatedResponse = {
                 ...askResponse,
@@ -583,7 +602,7 @@ export const makeApiRequest = async (
             includeActiveToolsInUpdate = false;
 
             requestAnimationFrame(() => {
-                scrollIntoNearestContainer(chatMessageStreamEnd.current);
+                if (isRequestOwned()) scrollIntoNearestContainer(chatMessageStreamEnd.current);
             });
         }, 100);
     };
@@ -591,10 +610,11 @@ export const makeApiRequest = async (
     {
         let runError: ChatProviderError | undefined;
         // Tool progress is shown through the run activity (loading indicator and answer steps), not toasts.
-        onRunActivityChange?.(runActivity);
+        if (isRequestOwned()) onRunActivityChange?.(runActivity);
         const agent = new MucgptAgUiAgent(request);
         const eventSubscription = agent.subscribe({
             onEvent: ({ event }) => {
+                if (!isRequestOwned()) return;
                 onAgUiEvent?.(event);
                 if (event.type === EventType.RUN_STARTED) runStarted = true;
                 if (event.type === EventType.RUN_FINISHED || event.type === EventType.RUN_ERROR) runTerminal = true;
@@ -633,17 +653,20 @@ export const makeApiRequest = async (
         });
         const runSubscriber: AgentSubscriber = {
             onTextMessageContentEvent: ({ event }) => {
+                if (!isRequestOwned()) return;
                 showInitialMessage();
                 textBuffer += event.delta;
                 scheduleUpdate();
             },
             onRunErrorEvent: ({ event }) => {
+                runError = fromAgUiRunError(event);
+                if (!isRequestOwned()) return;
                 showInitialMessage();
                 // Structured error: code maps to the i18n message,
                 // message/metadata.detail keep the technical detail.
-                runError = fromAgUiRunError(event);
             },
             onRunFinishedEvent: ({ event }) => {
+                if (!isRequestOwned()) return;
                 showInitialMessage();
                 for (const usage of event.usage ?? []) {
                     user_tokens += usage.inputTokens ?? 0;
@@ -662,6 +685,10 @@ export const makeApiRequest = async (
             let resume: ResumeEntry[] | undefined;
             for (;;) {
                 await agent.runAgent({ forwardedProps: mucgptForwardedProps(request), ...(resume ? { resume } : {}) }, runSubscriber);
+                if (!isRequestOwned()) {
+                    if (runError) await cleanupFailedConversation();
+                    return;
+                }
                 const interrupts = agent.pendingInterrupts;
                 if (runError || interrupts.length === 0) break;
 
@@ -669,9 +696,9 @@ export const makeApiRequest = async (
                 const requests = toToolApprovalRequests(interrupts);
                 isLoadingRef.current = true;
                 const decisions = onToolApproval ? await onToolApproval(requests) : null;
+                if (!isRequestOwned()) return;
                 isLoadingRef.current = false;
                 if (!decisions) {
-                    eventSubscription.unsubscribe();
                     if (updateTimer) clearTimeout(updateTimer);
                     return;
                 }
@@ -679,7 +706,7 @@ export const makeApiRequest = async (
 
                 if (textBuffer) textBuffer += "\n\n";
                 runActivity = applyToolDecisions(runActivity, decisions);
-                onRunActivityChange?.(runActivity);
+                if (isRequestOwned()) onRunActivityChange?.(runActivity);
                 scheduleUpdate();
             }
         } catch (error) {
@@ -687,13 +714,17 @@ export const makeApiRequest = async (
                 clearTimeout(updateTimer);
                 updateTimer = null;
             }
-            if (runStarted && !runTerminal && !initialMessageAdded) showInitialMessage();
+            if (isRequestOwned() && runStarted && !runTerminal && !initialMessageAdded) showInitialMessage();
             await abortRequest(normalizeTransportError(error));
         } finally {
             eventSubscription.unsubscribe();
+            if (!isRequestOwned() && updateTimer) {
+                clearTimeout(updateTimer);
+                updateTimer = null;
+            }
             // RUN_FINISHED/RUN_ERROR normally unlock; this covers the path where
             // the run throws before any event is emitted.
-            canvasWiring?.onRunFinished();
+            if (isRequestOwned()) canvasWiring?.onRunFinished();
         }
         if (runError) {
             if (updateTimer) {
@@ -703,6 +734,8 @@ export const makeApiRequest = async (
             await abortRequest(runError);
         }
     }
+
+    if (!isRequestOwned()) return;
 
     // Ensure the final response is set with combined content after streaming completes
     if (updateTimer) {
@@ -740,6 +773,7 @@ export const makeApiRequest = async (
 
     // Auto-scroll to show the latest message
     requestAnimationFrame(() => {
+        if (!isRequestOwned()) return;
         if (answerTopRef?.current) {
             scrollIntoNearestContainer(answerTopRef.current, { block: "start" });
         } else {
@@ -753,15 +787,19 @@ export const makeApiRequest = async (
         return;
     }
 
+    if (!isRequestOwned()) return;
+
     // The backend row exists from this turn on: flush image decisions whose
     // bind-time save hit the not-yet-created row.
     flushPendingImageApprovals();
 
     // Save the chat to storage
-    if (activeChatRef.current) {
+    if (requestChatId) {
         // Append to existing chat (the chat is created as an unnamed placeholder
         // before the first request; continuing chats already exist)
-        await storageService.appendMessage(finalMessage, activeChatRef.current, options);
+        if (!isRequestOwned()) return;
+        await storageService.appendMessage(finalMessage, requestChatId, options);
+        if (!isRequestOwned()) return;
         if (fetchHistory) fetchHistory();
 
         // Title handling: generate on completed turns 1, 2, 4, 8, ... with the
@@ -774,18 +812,21 @@ export const makeApiRequest = async (
             const previousTurn: TitleContextTurn | undefined =
                 isRegenerationTurn && priorTurn ? { query: priorTurn.user, answer: priorTurn.response.answer } : undefined;
             const conversationIdForTitle = assistant_id
-                ? activeChatRef.current.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id).length)
-                : activeChatRef.current;
+                ? requestChatId.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id).length)
+                : requestChatId;
             // Fire-and-forget: never delay history refresh or rendering; failures are swallowed.
             void generateAndStoreChatTitle({
                 storageService,
-                chatId: activeChatRef.current,
+                chatId: requestChatId,
                 conversationId: conversationIdForTitle,
                 question,
                 answer: finalResponse.answer,
                 systemMessage: options.system ?? "",
                 previousTurn,
-                onRenamed: () => fetchHistory?.()
+                isRequestCurrent: isRequestOwned,
+                onRenamed: () => {
+                    if (isRequestOwned()) fetchHistory?.();
+                }
             });
         }
     }

@@ -152,6 +152,9 @@ const Chat = () => {
         isLoadingRef.current = nextLoading;
         setIsLoading(nextLoading);
     }, []);
+    const setStreamingState = useCallback((nextStreaming: boolean) => {
+        setIsStreaming(nextStreaming);
+    }, []);
 
     const handleAgUiEvent = useCallback((event: AgUiEventLogEntry["event"]) => {
         setAgUiEvents(current => [...current, { event, receivedAt: new Date().toISOString() }].slice(-200));
@@ -211,6 +214,8 @@ const Chat = () => {
         async (id: string) => {
             try {
                 conversationRequestGenerationRef.current += 1;
+                setLoadingState(false);
+                setStreamingState(false);
                 cancelToolApproval();
                 ++documentSelectionRequestTokenRef.current;
                 setError(undefined);
@@ -252,12 +257,14 @@ const Chat = () => {
                 return false;
             }
         },
-        [storageService, scrollToBottom, showWarning, t, cancelToolApproval]
+        [storageService, scrollToBottom, showWarning, t, cancelToolApproval, setLoadingState, setStreamingState]
     );
 
     // Clear chat state
     const clearChat = useCallback(() => {
         conversationRequestGenerationRef.current += 1;
+        setLoadingState(false);
+        setStreamingState(false);
         cancelToolApproval();
         lastQuestionRef.current = "";
         setError(undefined);
@@ -268,7 +275,7 @@ const Chat = () => {
         setConversationScope(`new:${crypto.randomUUID()}`);
         dispatch({ type: "CLEAR_ANSWERS" });
         refreshGreeting();
-    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting]);
+    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting, setLoadingState, setStreamingState]);
 
     useUnifiedHistoryRegistration(
         useMemo(
@@ -379,7 +386,8 @@ const Chat = () => {
             lastQuestionRef.current = question;
             setError(undefined);
             setLoadingState(true);
-            setIsStreaming(true);
+            setStreamingState(true);
+            const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
 
             const askResponse: ChatResponse = { answer: "", tokens: 0, user_tokens: 0 } as AskResponse;
             const options: ChatOptions = {
@@ -411,13 +419,15 @@ const Chat = () => {
                     setRunActivity,
                     canvasWiring,
                     requestToolApproval,
-                    () => conversationRequestGenerationRef.current === requestGeneration
+                    isRequestCurrent
                 );
             } catch (e) {
-                setError(e);
+                if (isRequestCurrent()) setError(e);
             } finally {
-                setLoadingState(false);
-                setIsStreaming(false);
+                if (isRequestCurrent()) {
+                    setLoadingState(false);
+                    setStreamingState(false);
+                }
             }
             return true;
         },
@@ -430,6 +440,7 @@ const Chat = () => {
             selectedTools,
             setToolStatuses,
             setLoadingState,
+            setStreamingState,
             showAgUiEventLog,
             handleAgUiEvent,
             canvasWiring,

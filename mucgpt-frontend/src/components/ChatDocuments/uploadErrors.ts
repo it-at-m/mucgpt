@@ -6,6 +6,7 @@ const STATUS_ERROR_KEYS: Record<number, string> = {
     413: "document_library.upload_error_too_large",
     415: "document_library.upload_error_unsupported",
     422: "document_library.upload_error_no_text",
+    429: "document_library.upload_error_busy",
     503: "document_library.upload_error_disabled"
 };
 

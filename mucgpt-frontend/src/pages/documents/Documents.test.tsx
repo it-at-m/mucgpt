@@ -202,8 +202,8 @@ it("preserves accepted occurrences using code-point offsets after emoji", () => 
 });
 
 it("allows deleting stale processing documents so a crash cannot block the quota", async () => {
-    // The backend distinguishes stale from active workers via the document lock
-    // (409 while busy), so the delete button must stay available for processing rows.
+    // Only the backend can tell an abandoned upload from a running one (409 while it
+    // may still run), so the delete button must stay available for processing rows.
     vi.mocked(listDocumentsApi).mockResolvedValue([entry({ id: "stuck", status: "processing" })]);
     renderPage();
 
@@ -224,6 +224,34 @@ it("deletes a document only after the confirmation", async () => {
 
     fireEvent.click(screen.getByRole("button", { name: "common.delete", hidden: true }));
     await waitFor(() => expect(deleteDocumentApi).toHaveBeenCalledWith("ready"));
+});
+
+it.each([
+    [409, "document_library.delete_error_busy"],
+    [429, "document_library.upload_error_busy"],
+    [500, "document_library.error"]
+])("explains why a processing document could not be deleted (%i)", async (status, message) => {
+    const user = userEvent.setup();
+    vi.mocked(listDocumentsApi).mockResolvedValue([entry({ id: "stuck", status: "processing" })]);
+    vi.mocked(deleteDocumentApi).mockRejectedValue(new ApiError("Document is busy. Retry deletion.", status));
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "document_library.delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.delete", hidden: true }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+});
+
+it("explains that a review cannot be opened while the service is busy", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listDocumentsApi).mockResolvedValue([entry({ status: "pending_review" })]);
+    vi.mocked(startDocumentReviewApi).mockRejectedValueOnce(new ApiError("Document processing is currently busy.", 429));
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "document_library.resume_review" }));
+
+    expect(await screen.findByText("document_library.upload_error_busy")).toBeInTheDocument();
+    expect(screen.queryByText("document_library.review_error")).not.toBeInTheDocument();
 });
 
 it("offers the upload as the next step when the library is empty", async () => {

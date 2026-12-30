@@ -211,6 +211,7 @@ class TestSettings:
         defaults = DocumentConfig()
         assert defaults.ingestion_timeout == 300.0
         assert defaults.deletion_timeout == 90.0
+        assert defaults.review_timeout == 90.0
         assert defaults.cleanup_timeout == 60.0
         assert DocumentConfig(cleanup_timeout=0.25).cleanup_timeout == 0.25
 
@@ -479,6 +480,7 @@ documents:
         [
             "ingestion_timeout",
             "deletion_timeout",
+            "review_timeout",
             "cleanup_timeout",
         ],
     )

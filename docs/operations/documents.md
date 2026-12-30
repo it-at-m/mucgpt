@@ -50,6 +50,9 @@ one deadline per operation:
   default is 300 seconds; size it from observed upload times with headroom.
 - `deletion_timeout` covers ownership checks, lock acquisition, catalog updates,
   and removal of all document storage keys. The default is 90 seconds.
+- `review_timeout` covers each review operation that changes a document or starts
+  its review, from lock acquisition on. It keeps a stalled operation from occupying
+  one of the few lock sessions indefinitely. The default is 90 seconds.
 - `cleanup_timeout` bounds compensation after any failure once the upload is
   reserved, including an expired ingestion deadline, a parser or store error,
   and caller cancellation. It is additional to `ingestion_timeout` rather than
@@ -72,7 +75,8 @@ finalizing is covered by neither bound, and a writer that cannot be cancelled
 keeps its row until reconciliation. Deletion and recovery serialize with that
 write: they cannot remove the row while a body write that already passed the
 check is still in flight, and a later write is rejected once the row stops being
-`processing`. After a timeout,
+`processing`. Review steps use the same check, so a write from a timed-out
+request cannot replace text that was edited or released since. After a timeout,
 the hidden row may remain `processing` or `deleting`; either state retains its
 quota slot until cleanup succeeds.
 
@@ -102,9 +106,10 @@ The core service sweeps for such rows and finishes them:
   not raced by recovery.
 - `recovery_batch_size` (default 50) caps how many rows one sweep examines.
 
-A sweep reclaims a row only after acquiring that document's advisory lock, so a
-live upload or deletion is never interrupted; a busy row is skipped and retried
-on a later pass. Each row is reclaimed under `deletion_timeout`, so a stalled
+A sweep reclaims a row only after acquiring that document's advisory lock, and
+leaves a `processing` row alone until `ingestion_timeout` has passed, because
+uploads parse without the lock. A live upload or deletion is therefore never
+interrupted; a busy row is skipped and retried on a later pass. Each row is reclaimed under `deletion_timeout`, so a stalled
 store delete releases the lock instead of blocking the rest of the sweep. Stale `processing` rows are first moved to `deleting` and then
 cleaned like a failed upload. The catalog row lock also fences a write that has
 already outlived its request's advisory lock. Recovery deletes only keys that
@@ -135,7 +140,7 @@ section, so bursts can be capped per component:
 | Document store pool                  | `db.document_pool.min_size` … `max_size` (fallback `pool_min_size`/`pool_max_size`, 4 … 20)     | `mucgpt-document-store` |
 | Chats/canvas engine (SQLAlchemy)     | `db.chats_engine.pool_size` + `max_overflow` (5 + 5)                                            | `mucgpt-chats`          |
 | Document catalog engine (SQLAlchemy) | `db.catalog_engine.pool_size` + `max_overflow` (2 + 2)                                          | `mucgpt-catalog`        |
-| Document advisory-lock sessions      | one per running document operation                                                              | `mucgpt-document-lock`  |
+| Document advisory-lock sessions      | up to `db.document_lock_max_size` (3), opened on demand                                         | `mucgpt-document-lock`  |
 
 Each psycopg pool can override `min_size`, `max_size`, `max_idle` (seconds after
 which an unused connection beyond `min_size` is closed) and `max_waiting` (how
@@ -144,12 +149,17 @@ many requests may queue for a connection); unset keys fall back to the shared
 connections after use) and `max_overflow` (extra on-demand connections, closed
 after use).
 
-Two settings bound how long a document operation waits for its PostgreSQL
+These settings bound how long a document operation waits for its PostgreSQL
 connection:
 
 - `db.pool_timeout` (default 30) is how long an operation waits for a pooled
   connection before it fails. Lower it to fail faster, but not below the time a
   healthy database needs to hand out a connection.
+- `db.document_lock_max_size` (default 3) caps the advisory-lock sessions per
+  replica. An upload needs one only while it stores the parsed text, not while
+  it is parsed, so this does not limit how many uploads run at once. Further
+  document operations queue for up to `db.pool_timeout`; a parsed upload waits
+  until its `documents.ingestion_timeout`, so its text is not discarded early.
 - `db.connect_timeout` (default 10) bounds one connect attempt so a pool worker
   cannot hang forever and silently shrink the pool.
 - `db.statement_timeout` (default 60) bounds one catalog or conversation
@@ -162,7 +172,7 @@ connection:
 - `pool_max_size` (default 20) and `pool_min_size` (default 4) are the shared
   fallbacks for both psycopg pools; a `min_size` above the matching `max_size`
   is rejected at settings load. Total capacity is per replica, so keep the sum
-  of all pools, engines and unpooled lock sessions across replicas below the
+  of all pools, engines and `document_lock_max_size` across replicas below the
   server's `max_connections`.
 
 The document store and conversation pools enable TCP keepalives

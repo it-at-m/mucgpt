@@ -1,11 +1,16 @@
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import anyio
+import psycopg
 import pytest
 from psycopg.errors import QueryCanceled
 from sqlalchemy import URL
 
+from api.exception import is_database_busy
+from database import document_lock
 from database.document_lock import (
     LOCK_TIMEOUT_SECONDS,
     DocumentLockTimeoutError,
@@ -115,23 +120,125 @@ async def test_connect_timeout_includes_the_lock_phase_and_budget(monkeypatch):
     assert error.value.timeout == LOCK_TIMEOUT_SECONDS
 
 
-@pytest.mark.asyncio
-async def test_shared_lock_uses_shared_advisory_lock(monkeypatch):
-    connection = MagicMock(
+def lock_connection():
+    return MagicMock(
         execute=AsyncMock(
             return_value=MagicMock(fetchone=AsyncMock(return_value=(True,)))
         ),
         close=AsyncMock(),
     )
-    monkeypatch.setattr(
-        "database.document_lock.psycopg.AsyncConnection.connect",
-        AsyncMock(return_value=connection),
-    )
+
+
+@pytest.fixture
+def lock_settings(monkeypatch):
+    db = SimpleNamespace(document_lock_max_size=2, pool_timeout=5)
+    monkeypatch.setattr(document_lock, "get_settings", lambda: SimpleNamespace(db=db))
+    document_lock._lock_slots.cache_clear()
+    yield db
+    document_lock._lock_slots.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_parallel_operations_queue_for_a_bounded_number_of_sessions(
+    monkeypatch, lock_settings
+):
+    open_sessions = peak = 0
+
+    async def connect(**_):
+        nonlocal open_sessions, peak
+        open_sessions += 1
+        peak = max(peak, open_sessions)
+        connection = lock_connection()
+
+        async def close():
+            nonlocal open_sessions
+            open_sessions -= 1
+
+        connection.close = close
+        return connection
+
+    monkeypatch.setattr(document_lock.psycopg.AsyncConnection, "connect", connect)
     factory = MagicMock(kw={"bind": MagicMock(url=URL.create("postgresql+asyncpg"))})
 
-    async with document_work_lock(factory, str(uuid4()), shared=True) as acquired:
+    async def work():
+        async with document_work_lock(factory, str(uuid4())) as acquired:
+            await asyncio.sleep(0.01)
+            return acquired
+
+    assert all(await asyncio.gather(*(work() for _ in range(10))))
+    assert (peak, open_sessions) == (2, 0)
+
+
+@pytest.mark.asyncio
+async def test_queue_timeout_opens_no_session_and_frees_its_place(
+    monkeypatch, lock_settings
+):
+    lock_settings.pool_timeout = 0.02
+    connect = AsyncMock(side_effect=lambda **_: lock_connection())
+    monkeypatch.setattr(document_lock.psycopg.AsyncConnection, "connect", connect)
+    factory = MagicMock(kw={"bind": MagicMock(url=URL.create("postgresql+asyncpg"))})
+
+    async with (
+        document_work_lock(factory, str(uuid4())),
+        document_work_lock(factory, str(uuid4())),
+    ):
+        with pytest.raises(DocumentLockTimeoutError, match="work-lock queue") as error:
+            async with document_work_lock(factory, str(uuid4())):
+                pytest.fail("A full queue must not run document work")
+        assert connect.await_count == 2
+    assert is_database_busy(error.value)
+    async with document_work_lock(factory, str(uuid4())) as acquired:
         assert acquired
 
-    connection.execute.assert_awaited_once()
-    assert "pg_try_advisory_lock_shared" in connection.execute.await_args.args[0]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recovers", [True, False])
+async def test_rejected_connections_are_retried_within_the_budget(
+    monkeypatch, lock_settings, recovers
+):
+    rejected = psycopg.OperationalError("remaining connection slots are reserved")
+    connect = AsyncMock(
+        side_effect=[rejected, rejected, lock_connection()] if recovers else rejected
+    )
+    monkeypatch.setattr(document_lock.psycopg.AsyncConnection, "connect", connect)
+    monkeypatch.setattr(document_lock, "RETRY_SECONDS", 0.01)
+    factory = MagicMock(kw={"bind": MagicMock(url=URL.create("postgresql+asyncpg"))})
+
+    if recovers:
+        async with document_work_lock(factory, str(uuid4())) as acquired:
+            assert acquired
+        assert connect.await_count == 3
+        return
+    with pytest.raises(DocumentLockTimeoutError, match="work-lock connection"):
+        with anyio.move_on_after(0.1):
+            async with document_work_lock(factory, str(uuid4())):
+                pytest.fail("A rejected connection must not run document work")
+    assert connect.await_count > 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "wait_timeout, acquired, attempts", [(None, False, 1), (5, True, 3)]
+)
+async def test_only_waiting_operations_retry_a_held_lock(
+    monkeypatch, lock_settings, wait_timeout, acquired, attempts
+):
+    fetchone = AsyncMock(side_effect=[(False,), (False,), (True,)])
+    connection = MagicMock(
+        execute=AsyncMock(return_value=MagicMock(fetchone=fetchone)),
+        close=AsyncMock(),
+    )
+    monkeypatch.setattr(
+        document_lock.psycopg.AsyncConnection,
+        "connect",
+        AsyncMock(return_value=connection),
+    )
+    monkeypatch.setattr(document_lock, "RETRY_SECONDS", 0.01)
+    factory = MagicMock(kw={"bind": MagicMock(url=URL.create("postgresql+asyncpg"))})
+
+    async with document_work_lock(
+        factory, str(uuid4()), wait_timeout=wait_timeout
+    ) as result:
+        assert result is acquired
+    assert fetchone.await_count == attempts
     connection.close.assert_awaited_once()

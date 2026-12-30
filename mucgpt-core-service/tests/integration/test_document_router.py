@@ -65,7 +65,7 @@ def upload_api(monkeypatch):
     monkeypatch.setattr(services, "get_parser", lambda: parser)
 
     @asynccontextmanager
-    async def work_lock(_factory, _document_id):
+    async def work_lock(_factory, _document_id, **_):
         yield True
 
     monkeypatch.setattr(services, "document_work_lock", work_lock)
@@ -73,12 +73,14 @@ def upload_api(monkeypatch):
         session_factory, DocumentConfig(preview_max_chars=10)
     )
 
-    async def fake_fenced_store_write(user_id, document_id, storage_key, text, **_):
+    async def fake_fenced_store_write(
+        user_id, document_id, storage_key, text, *, status="processing", **_
+    ):
         async with session_factory() as session:
             row = await DocumentRepository(session).get_document(user_id, document_id)
-        if row is None or row.status != "processing":
-            raise services.DocumentStorageError(
-                "Document is no longer accepting an ingestion write"
+        if row is None or row.status != status:
+            raise services.DocumentStoreWriteFencedError(
+                "Document is no longer accepting this write"
             )
         return await create_document_backend(user_id).awrite(storage_key, text)
 

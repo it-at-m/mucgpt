@@ -32,6 +32,7 @@ from config.settings import (
 from core.auth_models import AuthError, AuthErrorResponse
 from core.document_errors import DocumentOperationTimeoutError
 from core.logtools import getLogger
+from database.document_lock import DocumentLockTimeoutError
 from init_app import destroy_app, warmup_app
 
 logger = getLogger()
@@ -115,6 +116,9 @@ api_app.add_exception_handler(
 )
 api_app.add_exception_handler(
     DocumentOperationTimeoutError, document_operation_timeout_handler
+)
+api_app.add_exception_handler(
+    DocumentLockTimeoutError, document_operation_timeout_handler
 )
 
 

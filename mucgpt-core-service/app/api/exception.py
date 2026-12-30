@@ -24,6 +24,7 @@ from core.document_errors import (
     is_statement_timeout,
     is_too_many_connections,
 )
+from database.document_lock import DocumentLockTimeoutError
 
 # Stable error codes. Part of the API contract with the frontend —
 # do not rename a code; extend the i18n mapping instead.
@@ -107,7 +108,8 @@ def is_database_busy(exc: BaseException) -> bool:
         PoolTimeout
         | TooManyRequests
         | SQLAlchemyPoolTimeoutError
-        | DocumentOperationTimeoutError,
+        | DocumentOperationTimeoutError
+        | DocumentLockTimeoutError,
     ):
         return True
     if is_too_many_connections(exc):

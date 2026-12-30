@@ -29,7 +29,7 @@ test.describe("document library busy handling", () => {
     await expect(page.getByText("Deine Dokumente konnten nicht aktualisiert werden.")).toBeHidden();
   });
 
-  test("an upload under a busy backend fails once with the generic error", async ({ page }) => {
+  test("an upload under a busy backend fails once and asks the user to try again in a moment", async ({ page }) => {
     let uploadRequests = 0;
     await page.route(DOCUMENTS_URL, route => {
       if (route.request().method() !== "POST") return route.fallback();
@@ -42,7 +42,7 @@ test.describe("document library busy handling", () => {
       .getByLabel("Hochladen")
       .setInputFiles({ name: "busy-upload.txt", mimeType: "text/plain", buffer: Buffer.from("MUCGPT busy upload test") });
 
-    await expect(page.getByText("Upload fehlgeschlagen. Versuche es erneut.")).toBeVisible();
+    await expect(page.getByText("Gerade werden viele Dokumente verarbeitet. Versuche es in einem Moment erneut.")).toBeVisible();
     expect(uploadRequests).toBe(1);
   });
 });

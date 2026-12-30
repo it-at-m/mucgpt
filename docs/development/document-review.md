@@ -85,6 +85,9 @@ namespace, and path helpers.
   and commits the body write together with its catalog-state check. Deletion
   and recovery also take the lock, so they cannot remove a row while an
   in-flight write has already passed the state check.
+- **A late review write changes nothing.** Every review step also checks the
+  catalog row in the transaction that writes the text. If a request timed out
+  and the owner has edited or released the document since, its write is rejected.
 - **Failures keep the row until cleanup succeeds.** If compensation after a
   failed upload or delete cannot complete, the row remains `processing` or
   `deleting` and keeps its slot; the recovery sweep retries cleanup later.

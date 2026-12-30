@@ -538,7 +538,7 @@ class DBConfig(BaseModel):
     password: SecretStr = SecretStr("admin")
     # Shared fallbacks for the psycopg pools (conversation persistence and
     # document store). Every replica holds its own pools, so the sum across
-    # replicas plus unpooled document-lock sessions must stay below the
+    # replicas plus document_lock_max_size per replica must stay below the
     # server's max_connections.
     pool_min_size: PositiveInt = 4
     pool_max_size: PositiveInt = 20
@@ -548,6 +548,10 @@ class DBConfig(BaseModel):
     pool_max_waiting: NonNegativeInt = 50
     # Seconds to wait for a pooled connection before failing the operation.
     pool_timeout: PositiveSeconds = 30.0
+    # Hard cap on document-lock sessions per replica, which live outside the
+    # pools; further document operations queue for up to pool_timeout, parsed
+    # uploads until their ingestion_timeout.
+    document_lock_max_size: PositiveInt = 3
     # Bounds one TCP/TLS connect attempt so a pool worker cannot hang forever.
     connect_timeout: PositiveSeconds = 10.0
     # Bounds one statement on the catalog/conversation engine, so a lock wait or
@@ -625,6 +629,7 @@ class DocumentConfig(BaseModel):
     preview_max_chars: PositiveInt = 1000
     ingestion_timeout: PositiveSeconds = 300.0
     deletion_timeout: PositiveSeconds = 90.0
+    review_timeout: PositiveSeconds = 90.0
     cleanup_timeout: PositiveSeconds = 60.0
     # Retry stale processing/deleting rows so quota slots return without manual
     # intervention. Rows are only reclaimed once no worker holds their lock.

@@ -26,6 +26,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 import { deleteDocumentApi, isPendingDocumentReviewReference, listDocumentsApi, uploadDocumentApi } from "../../api/documents-client";
+import { ApiError } from "../../api/fetch-utils";
 import type { DocumentLibraryEntry } from "../../api/models";
 import { DOCUMENT_LIBRARY_LIMIT } from "../../components/ChatDocuments/documentSelection";
 import { getUploadErrorKey } from "../../components/ChatDocuments/uploadErrors";
@@ -49,6 +50,11 @@ import styles from "./Documents.module.css";
 
 const SKELETON_ROW_COUNT = 4;
 const SEGMENTED_METER_MAX_SLOTS = 12;
+
+const DELETE_ERROR_KEYS: Record<number, string> = {
+    409: "document_library.delete_error_busy",
+    429: "document_library.upload_error_busy"
+};
 
 const DocumentsSkeleton = ({ hasClassifications, label }: { hasClassifications: boolean; label: string }) => (
     <div className={styles.listSurface} role="status" aria-label={label}>
@@ -249,7 +255,8 @@ const DocumentsContent = () => {
                 await deleteDocumentApi(document.id);
             } catch (error) {
                 console.error("Failed to delete document:", error);
-                setActionError(t("document_library.error"));
+                const status = error instanceof ApiError ? error.status : undefined;
+                setActionError(t((status && DELETE_ERROR_KEYS[status]) || "document_library.error"));
             }
             await loadDocuments();
         });
@@ -262,7 +269,8 @@ const DocumentsContent = () => {
                 await reviewDocument(document.id);
             } catch (error) {
                 console.error("Failed to review document:", error);
-                setActionError(t("document_library.review_error"));
+                const isBusy = error instanceof ApiError && error.status === 429;
+                setActionError(t(isBusy ? "document_library.upload_error_busy" : "document_library.review_error"));
             }
             await loadDocuments();
         });

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -24,7 +25,7 @@ from tests.integration.postgres_http_harness import postgres_http_harness
 
 import core.document_service as document_service
 from config.settings import DocumentConfig, SensitiveContentGuardrailConfig
-from core import virtual_file_system_helper
+from core import document_recovery, virtual_file_system_helper
 from core.document_recovery import DocumentRecoveryService
 from core.virtual_file_system_helper import (
     FileStoreManager,
@@ -59,6 +60,16 @@ async def _body_exists(user_id: str, document_id: str) -> bool:
         or item.key.startswith(f"/{canonical_id}.review-")
         for item in await FileStoreManager.get_store().asearch(namespace)
     )
+
+
+def _expire_upload_deadlines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat every processing row as older than its upload's ingestion deadline."""
+    for module in (document_service, document_recovery):
+        monkeypatch.setattr(
+            module,
+            "earliest_live_upload",
+            lambda _settings: datetime.now(UTC) + timedelta(hours=1),
+        )
 
 
 async def _wait_for_blocked_lifecycle_update() -> None:
@@ -297,6 +308,11 @@ async def test_deletion_cleans_each_stale_lifecycle_state(
             )
             assert result.error is None
 
+        if status == "processing":
+            # A live upload may still be parsing until its deadline has passed.
+            busy = await harness.client.delete(f"/v1/documents/{document_id}")
+            assert busy.status_code == 409
+            _expire_upload_deadlines(monkeypatch)
         deleted = await harness.client.delete(f"/v1/documents/{document_id}")
 
         assert deleted.status_code == 204
@@ -476,6 +492,42 @@ async def test_recovery_leaves_a_row_owned_by_a_live_worker(
 
 
 @pytest.mark.asyncio
+async def test_rejected_deletion_does_not_fail_the_upload_it_overlaps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Parsing ends while a deletion still holds the lock for its status check."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        parsing, checking = asyncio.Event(), asyncio.Event()
+        upload_in_progress = DocumentRepository.upload_in_progress
+
+        async def parse(file):
+            parsing.set()
+            await checking.wait()
+            return "Parsed text"
+
+        async def slow_check(self, *args):
+            checking.set()
+            await asyncio.sleep(0.3)
+            return await upload_in_progress(self, *args)
+
+        harness.parser.parse = parse
+        monkeypatch.setattr(DocumentRepository, "upload_in_progress", slow_check)
+        upload = asyncio.create_task(harness.upload_document())
+        await parsing.wait()
+        async with DocumentCatalogManager.get_session_factory()() as session:
+            document_id = await session.scalar(text("SELECT id FROM documents"))
+
+        with pytest.raises(document_service.DocumentProcessingError, match="busy"):
+            await document_service.DocumentLibraryService(
+                DocumentCatalogManager.get_session_factory()
+            ).delete_document(harness.owner, document_id)
+
+        assert (await upload).status_code == 202
+        document = await _catalog_document(harness.owner.user_id, document_id)
+        assert document is not None and document.status == "pending_review"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("reclaimer", ["deletion", "recovery"])
 async def test_late_store_write_is_fenced_from_deletion_and_recovery(
     monkeypatch: pytest.MonkeyPatch, reclaimer: str
@@ -547,6 +599,7 @@ async def test_late_store_write_is_fenced_from_deletion_and_recovery(
             assert rows[0].status == "processing"
             assert not await _body_exists(harness.owner.user_id, document_id)
 
+            _expire_upload_deadlines(monkeypatch)
             if reclaimer == "deletion":
                 reclamation_task = asyncio.create_task(
                     document_service.DocumentLibraryService().delete_document(
@@ -590,6 +643,151 @@ async def test_late_store_write_is_fenced_from_deletion_and_recovery(
                 except TimeoutError:
                     reclamation_task.cancel()
                     await asyncio.gather(reclamation_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_timed_out_publication_cannot_overwrite_the_redacted_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stalled first release must not restore text the owner redacted since."""
+    async with postgres_http_harness(monkeypatch) as harness:
+        address = "first@example.org"
+        harness.parser.text = f"Contact: {address}"
+        uploaded = await harness.upload_document("contact.txt", b"source")
+        document_id = uploaded.json()["id"]
+        publish_key = get_document_storage_key(document_id)
+
+        write_started = anyio.Event()
+        allow_write = anyio.Event()
+        write_ended = anyio.Event()
+        original_abatch = virtual_file_system_helper.AsyncPostgresStore.abatch
+
+        async def pause_first_publication(store, ops):
+            operations = list(ops)
+            if not any(
+                isinstance(operation, PutOp)
+                and operation.key == publish_key
+                and operation.value is not None
+                and address in operation.value["content"]
+                for operation in operations
+            ):
+                return await original_abatch(store, operations)
+            write_started.set()
+            try:
+                await allow_write.wait()
+                return await original_abatch(store, operations)
+            finally:
+                write_ended.set()
+
+        monkeypatch.setattr(
+            virtual_file_system_helper.AsyncPostgresStore,
+            "abatch",
+            pause_first_publication,
+        )
+        limited = document_service.DocumentReviewService(
+            settings=DocumentConfig(review_timeout=2)
+        )
+        review = document_service.DocumentReviewService()
+        revision = (await review.get_review(harness.owner, document_id)).revision
+        try:
+            await review.submit_decisions(
+                harness.owner,
+                document_id,
+                revision,
+                [{"occurrence_index": 0, "decision": "accept"}],
+            )
+            with pytest.raises(document_service.DocumentOperationTimeoutError):
+                await limited.confirm(harness.owner, document_id, revision)
+            assert write_started.is_set()
+
+            # Each replica has its own store, so the retry is not queued behind
+            # the write that stalled on the first one.
+            monkeypatch.setattr(
+                FileStoreManager,
+                "_file_store",
+                virtual_file_system_helper.AsyncPostgresStore(
+                    conn=cast("Any", FileStoreManager.get_pool())
+                ),
+            )
+            redacted = await review.submit_decisions(
+                harness.owner,
+                document_id,
+                revision,
+                [{"occurrence_index": 0, "decision": "redact"}],
+            )
+            await review.confirm(harness.owner, document_id, redacted.revision)
+
+            allow_write.set()
+            with anyio.fail_after(5):
+                await write_ended.wait()
+            released = await virtual_file_system_helper.read_document_storage_text(
+                harness.owner.user_id, publish_key
+            )
+            assert address not in released
+            assert released == redacted.text
+        finally:
+            allow_write.set()
+
+
+@pytest.mark.asyncio
+async def test_late_review_write_is_rejected_after_the_review_moved_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with postgres_http_harness(monkeypatch) as harness:
+        uploaded = await harness.upload_document("notes.txt", b"source")
+        document_id = uploaded.json()["id"]
+        review = document_service.DocumentReviewService()
+        before = (await review.get_review(harness.owner, document_id)).revision
+        late_key = virtual_file_system_helper.get_document_review_storage_key(
+            document_id
+        )
+
+        async def late_write(status, revision):
+            await virtual_file_system_helper.document_store_write(
+                harness.owner.user_id,
+                document_id,
+                late_key,
+                "late text",
+                status=status,
+                revision=revision,
+            )
+
+        async def set_review_state(**changes) -> None:
+            row = await _catalog_document(harness.owner.user_id, document_id)
+            assert row is not None and row.review_state is not None
+            async with DocumentCatalogManager.get_session_factory().begin() as session:
+                await DocumentRepository(session).update_review_state(
+                    harness.owner.user_id, document_id, {**row.review_state, **changes}
+                )
+
+        fenced = virtual_file_system_helper.DocumentStoreWriteFencedError
+        with pytest.raises(fenced):
+            await late_write("pending_review", before)
+
+        await set_review_state(draft_cleanup_keys=[late_key])
+        await late_write("pending_review", before)
+        assert (
+            await virtual_file_system_helper.read_document_storage_text(
+                harness.owner.user_id, late_key
+            )
+            == "late text"
+        )
+
+        saved = await review.save_text(
+            harness.owner, document_id, before, "Corrected text"
+        )
+        await set_review_state(draft_cleanup_keys=[late_key])
+        with pytest.raises(fenced):
+            await late_write("pending_review", before)
+
+        await review.confirm(harness.owner, document_id, saved.revision)
+        for status in ("pending_review", "ready"):
+            with pytest.raises(fenced):
+                await late_write(status, saved.revision)
+        with pytest.raises(ValueError):
+            await virtual_file_system_helper.read_document_storage_text(
+                harness.owner.user_id, late_key
+            )
 
 
 @pytest.mark.asyncio
@@ -983,6 +1181,7 @@ async def test_writer_commit_stop_keeps_the_slot_and_recovers_the_pool(
 
         # Deleting the stalled document removes any body the cancelled commit
         # left behind and frees its slot, which is the order callers rely on.
+        _expire_upload_deadlines(monkeypatch)
         await document_service.DocumentLibraryService().delete_document(
             harness.owner, document_id
         )

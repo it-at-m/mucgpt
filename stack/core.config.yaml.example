@@ -138,6 +138,8 @@ db:
   # Requests queued waiting for a pooled connection; 0 means unbounded.
   pool_max_waiting: 50
   pool_timeout: 30.0
+  # Hard cap on document-lock sessions per replica, in addition to the pools.
+  document_lock_max_size: 3
   connect_timeout: 10.0
   # Bounds one catalog/conversation statement; COMMIT finalization is not covered.
   statement_timeout: 60.0
@@ -186,6 +188,7 @@ documents:
   # rejects late parse results but cannot interrupt a running decode worker.
   ingestion_timeout: 300.0
   deletion_timeout: 90.0
+  review_timeout: 90.0
   cleanup_timeout: 60.0
   # Retry stale processing/deleting rows so their quota slots return.
   recovery_enabled: true

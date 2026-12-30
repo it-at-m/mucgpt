@@ -16,7 +16,7 @@ import anyio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import DocumentConfig, Settings, get_settings
-from core.document_service import document_deadline
+from core.document_service import document_deadline, earliest_live_upload
 from core.logtools import getLogger
 from core.virtual_file_system_helper import (
     delete_document_key,
@@ -76,11 +76,11 @@ def known_storage_keys(document: Document) -> tuple[list[str], int]:
 class DocumentRecoveryService:
     """Finish stale document rows without racing a live worker.
 
-    The per-document advisory lock is the liveness fence: ingestion and
-    deletion hold it for their whole lifetime, so a row can only be reclaimed
-    when no worker owns it. Rows younger than the stale threshold are skipped
-    as well, so a queued store write that outlived its upload deadline is not
-    raced by recovery on another process.
+    The per-document advisory lock is the liveness fence for deletion and for the
+    storage phase of an upload. Uploads parse without it, so a processing row is
+    also left alone until its ingestion deadline has passed. Rows younger than the
+    stale threshold are skipped as well, so a queued store write that outlived its
+    upload deadline is not raced by recovery on another process.
     """
 
     def __init__(
@@ -174,9 +174,15 @@ class DocumentRecoveryService:
                         unusable,
                     )
                 if document.status == "processing":
-                    # No worker holds the lock, so this reservation never finished.
+                    # Without a lock holder or a live upload deadline, this
+                    # reservation never finished.
                     async with self.session_factory.begin() as session:
-                        if not await DocumentRepository(session).mark_deleting(
+                        repository = DocumentRepository(session)
+                        if await repository.upload_in_progress(
+                            user_id, document_id, earliest_live_upload(self.settings)
+                        ):
+                            return "busy"
+                        if not await repository.mark_deleting(
                             user_id,
                             document_id,
                             allow_processing=True,

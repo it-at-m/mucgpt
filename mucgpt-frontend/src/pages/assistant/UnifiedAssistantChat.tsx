@@ -746,6 +746,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
         async (id: string): Promise<ConversationLoadOutcome> => {
             const requestGeneration = ++conversationRequestGenerationRef.current;
             const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
+            let loadSucceeded = false;
             try {
                 if (isStreamingRef.current) {
                     setIsLoadingValue(false);
@@ -788,10 +789,16 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                     if (isRequestCurrent()) scrollToBottom();
                 }, 100);
 
+                loadSucceeded = true;
                 return { status: "loaded", requestGeneration };
             } catch (error) {
                 if (!isRequestCurrent()) return { status: "stale", requestGeneration };
                 return { status: "failed", requestGeneration, error };
+            } finally {
+                // A failed/missing replacement keeps the current conversation,
+                // so finish the run whose callbacks were invalidated by this load.
+                // Stale loads must not unlock a newer run's canvas.
+                if (isRequestCurrent() && !loadSucceeded) canvasWiring.onRunFinished();
             }
         },
         [
@@ -804,7 +811,8 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
             setStreamingState,
             showWarning,
             t,
-            cancelToolApproval
+            cancelToolApproval,
+            canvasWiring
         ]
     );
 

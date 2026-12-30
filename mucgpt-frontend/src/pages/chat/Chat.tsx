@@ -114,6 +114,7 @@ const Chat = () => {
     // Unlike `isLoading` (which only covers the wait for the first token), this stays true for the
     // whole generation, so follow-up actions can be hidden until the message is completely rendered.
     const [isStreaming, setIsStreaming] = useState<boolean>(false);
+    const [isConversationLoadPending, setIsConversationLoadPending] = useState(false);
     const [isEventDrawerOpen, setIsEventDrawerOpen] = useState(false);
     const [agUiEvents, setAgUiEvents] = useState<AgUiEventLogEntry[]>([]);
 
@@ -148,6 +149,7 @@ const Chat = () => {
     const isFirstRender = useRef(true);
     const activeChatRef = useRef(active_chat);
     const conversationRequestGenerationRef = useRef(0);
+    const isConversationLoadPendingRef = useRef(false);
     const documentSelectionRequestTokenRef = useRef(0);
     const isLoadingRef = useRef(false);
 
@@ -157,6 +159,10 @@ const Chat = () => {
     }, []);
     const setStreamingState = useCallback((nextStreaming: boolean) => {
         setIsStreaming(nextStreaming);
+    }, []);
+    const setConversationLoadPending = useCallback((pending: boolean) => {
+        isConversationLoadPendingRef.current = pending;
+        setIsConversationLoadPending(pending);
     }, []);
 
     const handleAgUiEvent = useCallback((event: AgUiEventLogEntry["event"]) => {
@@ -217,6 +223,7 @@ const Chat = () => {
         async (id: string): Promise<ConversationLoadOutcome> => {
             const requestGeneration = ++conversationRequestGenerationRef.current;
             const isRequestCurrent = () => conversationRequestGenerationRef.current === requestGeneration;
+            setConversationLoadPending(true);
             try {
                 setLoadingState(false);
                 setStreamingState(false);
@@ -263,14 +270,17 @@ const Chat = () => {
                 console.error("Error loading chat:", e);
                 setError(e);
                 return { status: "failed", requestGeneration, error: e };
+            } finally {
+                if (isRequestCurrent()) setConversationLoadPending(false);
             }
         },
-        [storageService, scrollToBottom, showWarning, t, cancelToolApproval, setLoadingState, setStreamingState]
+        [storageService, scrollToBottom, showWarning, t, cancelToolApproval, setLoadingState, setStreamingState, setConversationLoadPending]
     );
 
     // Clear chat state
     const clearChat = useCallback(() => {
         conversationRequestGenerationRef.current += 1;
+        setConversationLoadPending(false);
         setLoadingState(false);
         setStreamingState(false);
         cancelToolApproval();
@@ -283,7 +293,7 @@ const Chat = () => {
         setConversationScope(`new:${crypto.randomUUID()}`);
         dispatch({ type: "CLEAR_ANSWERS" });
         refreshGreeting();
-    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting, setLoadingState, setStreamingState]);
+    }, [lastQuestionRef.current, cancelToolApproval, refreshGreeting, setLoadingState, setStreamingState, setConversationLoadPending]);
 
     useUnifiedHistoryRegistration(
         useMemo(
@@ -384,6 +394,7 @@ const Chat = () => {
     // API Request mit optimiertem State Management
     const callApi = useCallback(
         async (question: string, system?: string): Promise<boolean> => {
+            if (isConversationLoadPendingRef.current) return false;
             if (!ensureDocumentsSendable()) return false;
             const requestGeneration = conversationRequestGenerationRef.current;
             // The first message fixes the chat to free chat, so the hint about switching no longer applies.
@@ -461,6 +472,7 @@ const Chat = () => {
     // Regenerate-Funktion
     const onRegenerateResponseClicked = useCallback(async () => {
         if (!conversationActions.canRegenerate || answers.length === 0 || !activeChatRef.current || isLoadingRef.current) return;
+        if (isConversationLoadPendingRef.current) return;
         // Regenerate drops the last answer before sending, so it must check before that, not only in callApi.
         if (!ensureDocumentsSendable()) return;
 
@@ -474,7 +486,7 @@ const Chat = () => {
     // Rollback-Funktion
     const onRollbackMessage = useCallback(
         async (index: number) => {
-            if (!activeChatRef.current || isLoadingRef.current) return;
+            if (!activeChatRef.current || isLoadingRef.current || isConversationLoadPendingRef.current) return;
             const activeChat = activeChatRef.current;
 
             try {
@@ -869,7 +881,7 @@ const Chat = () => {
                 toolApproval={toolApproval}
                 error={error}
                 makeApiRequest={() => {
-                    if (!conversationActions.canRetry || isLoadingRef.current) return;
+                    if (!conversationActions.canRetry || isLoadingRef.current || isConversationLoadPendingRef.current) return;
                     // Retry drops the last answer before sending, so it must check before that, not only in callApi.
                     if (!ensureDocumentsSendable()) return;
                     dispatch({ type: "SET_ANSWERS", payload: answers.slice(0, -1) });
@@ -939,9 +951,9 @@ const Chat = () => {
         return (
             <QuestionInput
                 clearOnSend
-                // A running turn keeps the composer editable but blocks sending; loading without
-                // a run (rollback) disables the composer entirely.
-                disabled={isLoading && !isStreaming}
+                // A running turn keeps the composer editable but blocks sending; a chat switch
+                // or other loading without a run disables it until the active conversation settles.
+                disabled={isConversationLoadPending || (isLoading && !isStreaming)}
                 sendDisabled={isStreaming}
                 draftCacheKey="chat-main"
                 skipDraftRestore={!!questionFromUrl || newChatRequested}
@@ -970,6 +982,7 @@ const Chat = () => {
         t,
         isLoading,
         isStreaming,
+        isConversationLoadPending,
         selectedTools,
         tools,
         chatDocuments,

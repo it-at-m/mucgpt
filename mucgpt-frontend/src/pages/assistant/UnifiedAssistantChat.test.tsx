@@ -12,6 +12,7 @@ import { ApiError } from "../../api/fetch-utils";
 import { AppSidebar } from "../../components/AppSidebar";
 import { GlobalToastProvider } from "../../components/GlobalToastHandler/GlobalToastContext";
 import { UnifiedHistoryProvider } from "../../components/UnifiedHistory";
+import * as canvasControllerModule from "../../hooks/useCanvasController";
 import type { AssistantPickerData, PickerAssistant } from "../../hooks/useAssistantPickerData";
 import { AssistantStorageService } from "../../service/assistantstorage";
 import { CommunityAssistantStorageService } from "../../service/communityassistantstorage";
@@ -266,6 +267,46 @@ it("ignores a superseded assistant chat load after document restoration", async 
     expect(screen.getByText(`Antwort in ${c3Id}`)).toBeInTheDocument();
     expect(screen.queryByText(`Antwort in ${c2Id}`)).not.toBeInTheDocument();
     expect(visitedLocations.at(-1)).toBe(existingChatEntry("a1", "c3"));
+});
+
+it("unlocks the retained canvas when a requested assistant chat fails to load", async () => {
+    const c2Id = chatIdOf("a1", "c2");
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => {
+        if (id === c2Id) throw new Error("Conversation load failed");
+        return loadedAssistantConversation(id);
+    });
+    const originalUseCanvasController = canvasControllerModule.useCanvasController;
+    const unlock = vi.fn();
+    vi.spyOn(canvasControllerModule, "useCanvasController").mockImplementation((...args) => {
+        const controller = originalUseCanvasController(...args);
+        return {
+            ...controller,
+            unlock: () => {
+                unlock();
+                controller.unlock();
+            }
+        };
+    });
+
+    let canvasWiring: Parameters<typeof makeApiRequest>[20] | undefined;
+    vi.mocked(makeApiRequest).mockImplementation(async (...args) => {
+        canvasWiring = args[20];
+    });
+    renderAssistantChat(strategyLoading(ASSISTANT), [existingChatEntry("a1", "c1")]);
+    expect(await screen.findByText(`Antwort in ${chatIdOf("a1", "c1")}`)).toBeInTheDocument();
+
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(input, { target: { value: "Eine Frage" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(canvasWiring).toBeDefined());
+    act(() => canvasWiring?.onRunStarted());
+    unlock.mockClear();
+
+    act(() => navigateTo(existingChatEntry("a1", "c2")));
+    await waitFor(() => expect(loadConversation).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(unlock).toHaveBeenCalledTimes(1));
+
+    await waitFor(() => expect(visitedLocations.at(-1)).not.toBe(existingChatEntry("a1", "c2")));
 });
 
 it("updates the greeting when a new chat is started later that day", async () => {

@@ -178,6 +178,27 @@ it("ignores a superseded chat load after document restoration", async () => {
     expect(window.location.hash).toContain("chatId=c3");
 });
 
+it("blocks sending while the selected chat is still loading", async () => {
+    const pendingConversation = deferred<Awaited<ReturnType<typeof loadConversation>>>();
+    vi.mocked(loadConversation).mockImplementation(async (_storage, id) => (id === "c2" ? pendingConversation.promise : loadedConversation(id)));
+    vi.mocked(makeApiRequest).mockClear();
+    renderChat("/chat?chatId=c1");
+    expect(await screen.findByText(answerOf("c1"))).toBeInTheDocument();
+    fireEvent.change(questionInput(), { target: { value: "Frage während des Wechsels" } });
+
+    act(() => navigateTo("/chat?chatId=c2"));
+    await waitFor(() => expect(loadConversation).toHaveBeenCalledTimes(2));
+
+    await waitFor(() => expect(questionInput()).toBeDisabled());
+    expect(questionInput()).toHaveValue("Frage während des Wechsels");
+    fireEvent.keyDown(questionInput(), { key: "Enter" });
+    expect(makeApiRequest).not.toHaveBeenCalled();
+
+    await act(async () => pendingConversation.resolve(loadedConversation("c2")));
+    expect(await screen.findByText(answerOf("c2"))).toBeInTheDocument();
+    expect(questionInput()).toBeEnabled();
+});
+
 it.each([
     ["an empty chat", "/chat", "greetings.morning.nameless.0"],
     ["an opened chat", "/chat?chatId=c1", answerOf("c1")]

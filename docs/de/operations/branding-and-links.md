@@ -58,6 +58,6 @@ release_notes:
 ```
 
 - `unauthorized_user_redirect_url`: Ziel, an das Nutzende ohne die erforderliche SSO-Rolle weitergeleitet werden. Leer lassen, um die Standard-Antwort für fehlenden Zugriff zu erhalten (siehe [SSO & Rollen](./sso.md)).
-- `release_notes`: Einträge auf der Versionsseite in der konfigurierten Reihenfolge, der erste wird aufgeklappt. `version` und `content` sind pro Eintrag erforderlich; `content` darf Markdown enthalten.
+- `release_notes`: Einträge auf der Versionsseite in der konfigurierten Reihenfolge, der erste wird hervorgehoben. `version` und `content` sind pro Eintrag erforderlich; `content` darf Markdown enthalten.
 
 Alle Werte lassen sich über Umgebungsvariablen überschreiben, zum Beispiel `MUCGPT_CORE_ENV_NAME` oder `MUCGPT_CORE_FAQ_URL` (siehe [Konfigurationsgrundlagen](./configuration.md)).

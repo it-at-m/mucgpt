@@ -58,6 +58,6 @@ release_notes:
 ```
 
 - `unauthorized_user_redirect_url`: where users without the required SSO role are sent. Leave empty to return the default unauthorized response (see [SSO & roles](./sso.md)).
-- `release_notes`: entries shown on the version page in the configured order, with the first one expanded. `version` and `content` are both required; `content` may contain Markdown.
+- `release_notes`: entries shown on the version page in the configured order, with the first one highlighted. `version` and `content` are both required; `content` may contain Markdown.
 
 All of these can be overridden with environment variables, for example `MUCGPT_CORE_ENV_NAME` or `MUCGPT_CORE_FAQ_URL` (see [Configuration basics](./configuration.md)).

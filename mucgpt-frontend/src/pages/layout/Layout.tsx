@@ -1,17 +1,7 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { MenuDivider, DrawerBody, OverlayDrawer, FluentProvider, InlineDrawer } from "@fluentui/react-components";
-import {
-    Book24Regular,
-    CalendarNote24Regular,
-    DocumentBulletListMultiple24Regular,
-    Keyboard24Regular,
-    Lightbulb24Regular,
-    Mail24Regular,
-    Navigation24Regular,
-    QuestionCircle24Regular,
-    Warning24Regular
-} from "@fluentui/react-icons";
+import { Book24Regular, CalendarNote24Regular, DocumentBulletListMultiple24Regular, Keyboard24Regular, Navigation24Regular } from "@fluentui/react-icons";
 import { useTranslation } from "react-i18next";
 
 import styles from "./Layout.module.css";
@@ -31,7 +21,7 @@ import { UserContextProvider } from "./UserContextProvider";
 import { LanguageSelector } from "../../components/LanguageSelector";
 import { ThemeSelector } from "../../components/ThemeSelector";
 import { ThemePreference, useThemePreference } from "../../hooks/useThemePreference";
-import { ExternalLinkMenuItem } from "../../components/ExternalLinkMenuItem";
+import { HelpMenu } from "../../components/HelpMenu";
 import { configApi } from "../../api/core-client";
 import { ApiError } from "../../api/fetch-utils";
 import { useGlobalToastContext } from "../../components/GlobalToastHandler/GlobalToastContext";
@@ -59,9 +49,6 @@ const formatDate = (date: Date) => {
     return formatted_date;
 };
 
-const buildMailtoLink = (mailUrl: string, subject: string) =>
-    mailUrl.includes("subject=") ? mailUrl : `${mailUrl}${mailUrl.includes("?") ? "&" : "?"}subject=${encodeURIComponent(subject)}`;
-
 interface AppShellProps {
     config: ApplicationConfig;
     isLight: boolean;
@@ -86,10 +73,6 @@ export const AppShell = ({
     const { t } = useTranslation();
     const location = useLocation();
     const navigate = useNavigate();
-    const faqUrl = config.faq_url;
-    const incidentReportUrl = config.incident_report_url;
-    const featureRequestUrl = config.feature_request_url;
-    const contactMailUrl = config.contact_mail_url;
     const [isMobile, setIsMobile] = useState<boolean>(window.innerWidth <= MOBILE_LAYOUT_BREAKPOINT);
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => localStorage.getItem(APP_NAV_COLLAPSED_KEY) === "true");
@@ -169,39 +152,7 @@ export const AppShell = ({
                     {t("keyboard_shortcuts.title")}
                 </MenuItem>
             )}
-            {faqUrl && (
-                <ExternalLinkMenuItem
-                    href={faqUrl}
-                    icon={<QuestionCircle24Regular />}
-                    label={t("components.faqbutton.label", "Fragen & Antworten")}
-                    ariaLabel={t("components.faqbutton.aria_label", "Fragen und Antworten öffnen")}
-                />
-            )}
-            {incidentReportUrl && (
-                <ExternalLinkMenuItem
-                    href={incidentReportUrl}
-                    icon={<Warning24Regular />}
-                    label={t("components.incident_report_button.label", "Störung melden")}
-                    ariaLabel={t("components.incident_report_button.aria_label", "Störung melden")}
-                />
-            )}
-            {featureRequestUrl && (
-                <ExternalLinkMenuItem
-                    href={featureRequestUrl}
-                    icon={<Lightbulb24Regular />}
-                    label={t("components.feature_request_button.label", "Verbesserungswunsch vorschlagen")}
-                    ariaLabel={t("components.feature_request_button.aria_label", "Verbesserungswunsch vorschlagen")}
-                />
-            )}
-            {contactMailUrl && (
-                <ExternalLinkMenuItem
-                    href={buildMailtoLink(contactMailUrl, "Feedback")}
-                    icon={<Mail24Regular />}
-                    label={t("components.feedback.label", "Feedback")}
-                    ariaLabel={t("components.feedback.aria_label", "Send feedback via email")}
-                    external={false}
-                />
-            )}
+            <HelpMenu />
             <MenuDivider />
             <MenuItem icon={<DocumentBulletListMultiple24Regular />} onClick={() => setTermsOfUseOpen(true)}>
                 {t("components.terms_of_use.label", "Nutzungsbedingungen")}

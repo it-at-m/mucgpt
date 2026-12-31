@@ -140,7 +140,7 @@ const pushCapped = (ring: CanvasRevision[], revision: CanvasRevision, cap: numbe
 const pushAutoDeduped = (ring: CanvasRevision[], schema: Schema | undefined, revision: CanvasRevision): CanvasRevision[] => {
     const newest = ring[ring.length - 1];
     if (newest && schema) {
-        let identical = false;
+        let identical: boolean;
         try {
             identical = schema.nodeFromJSON(newest.doc_json).eq(schema.nodeFromJSON(revision.doc_json));
         } catch {
@@ -1117,7 +1117,7 @@ export function useCanvasController(conversationId: string | undefined, serverCo
         agentBaselineRef.current = baselineJsonRef.current ? schema.nodeFromJSON(baselineJsonRef.current) : null;
         const session = reviewRef.current;
         if (session && session.changes.length > 0) {
-            let reloadedMatches = false;
+            let reloadedMatches: boolean;
             try {
                 reloadedMatches = schema.nodeFromJSON(session.docJson).eq(editor.state.doc);
             } catch {

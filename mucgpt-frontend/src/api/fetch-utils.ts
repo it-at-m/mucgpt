@@ -212,7 +212,7 @@ export async function handleApiRequest<T>(request: () => Promise<Response>, defa
         if (error instanceof Error) {
             throw error;
         }
-        throw new Error(`An unexpected error occurred: ${defaultErrorMessage.toLowerCase()}`);
+        throw new Error(`An unexpected error occurred: ${defaultErrorMessage.toLowerCase()}`, { cause: error });
     }
 }
 

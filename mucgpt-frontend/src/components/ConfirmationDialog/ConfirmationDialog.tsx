@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useId, type RefObject } from "react";
 
 import { Button } from "../../ui/Button";
+import backdropStyles from "../../ui/dialogBackdrop.module.css";
 import styles from "./ConfirmationDialog.module.css";
 
 interface ConfirmationDialogProps {
@@ -131,7 +132,7 @@ export const ConfirmationDialog = ({
                 onOpenChange(data.open);
             }}
         >
-            <DialogSurface ref={setSurface} aria-describedby={descriptionId} backdrop={{ className: styles.backdrop }}>
+            <DialogSurface ref={setSurface} aria-describedby={descriptionId} backdrop={{ className: backdropStyles.blurred }}>
                 <DialogBody>
                     <DialogTitle className={styles.title}>{title}</DialogTitle>
                     <DialogContent id={descriptionId}>{message}</DialogContent>

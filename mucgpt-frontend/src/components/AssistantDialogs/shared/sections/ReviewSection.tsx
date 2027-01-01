@@ -86,7 +86,7 @@ export const ReviewSection = ({
                             )}
                             {introAfterTerms}
                         </Text>
-                        <TermsOfUseDialog defaultOpen={false} requireAcceptance={false} open={termsOpen} onOpenChange={setTermsOpen} />
+                        <TermsOfUseDialog open={termsOpen} onClose={() => setTermsOpen(false)} />
                         <Text className={styles.columnText}>{t("components.assistant_editor.review_intro_description_2")}</Text>
                         <Link href="#/tutorials/high-risk" target="_blank" rel="noopener noreferrer" className={styles.learnMoreLink}>
                             {t("components.assistant_editor.review_check_learn_more")}

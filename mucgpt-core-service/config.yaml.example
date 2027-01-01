@@ -135,6 +135,10 @@ faq_url: ""
 incident_report_url: ""
 feature_request_url: ""
 contact_mail_url: ""
+information_security_policy_url: ""
+service_desk_url: ""
+terms_of_use_owner: ""
+terms_of_use_contact_mail_url: ""
 ad2image_url: "http://localhost:8084"  # Base URL of the ad2image service
 owner_profile_url_template: "https://intranet.example.org/person/{uid}"  # {uid} is replaced with the owner ID
 

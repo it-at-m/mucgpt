@@ -272,6 +272,10 @@ export interface ApplicationConfig {
     incident_report_url?: string;
     feature_request_url?: string;
     contact_mail_url?: string;
+    information_security_policy_url?: string;
+    service_desk_url?: string;
+    terms_of_use_owner?: string;
+    terms_of_use_contact_mail_url?: string;
     admin_role?: string;
     ad2image_url?: string;
     owner_profile_url_template?: string;

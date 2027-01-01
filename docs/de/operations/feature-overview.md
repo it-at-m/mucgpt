@@ -52,6 +52,7 @@ Die Tabellen listen nur die betreiberrelevanten Einstellungen. Interne Feinabsti
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` (nur per Env)                                    | core            | Tracing aus          | Export von Ausführungs-Traces an Langfuse                          | [Tracing & Observability](./observability.md) |
 | `env_name`, `alternative_logo`                                                                                 | core            | `MUCGPT`, aus        | Umgebungskennzeichnung und Logo                                    | [Branding & Links](./branding-and-links.md)   |
 | `footer_link_url`, `footer_label`, `faq_url`, `incident_report_url`, `feature_request_url`, `contact_mail_url` | core            | nicht gesetzt        | Fußzeilen- und Support-Links                                       | [Branding & Links](./branding-and-links.md)   |
+| `information_security_policy_url`, `service_desk_url`, `terms_of_use_owner`, `terms_of_use_contact_mail_url`   | core            | nicht gesetzt        | Links und Kontakt im Nutzungsbedingungen-Dialog                    | [Branding & Links](./branding-and-links.md)   |
 | `ad2image_url`, `owner_profile_url_template`, `unauthorized_user_redirect_url`, `release_notes`                | core            | nicht gesetzt / leer | Avatare, Verantwortlichen-Profile, Weiterleitung, Versionshinweise | [Branding & Links](./branding-and-links.md)   |
 
 ## Dokumente, Canvas und Links

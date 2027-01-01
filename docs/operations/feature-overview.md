@@ -53,6 +53,7 @@ The tables list the operator-facing settings only. Internal tuning that has no u
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` (env only)                                       | core            | tracing off    | export execution traces to Langfuse              | [Tracing & observability](./observability.md) |
 | `env_name`, `alternative_logo`                                                                                 | core            | `MUCGPT`, off  | environment label and header logo                | [Branding & links](./branding-and-links.md)   |
 | `footer_link_url`, `footer_label`, `faq_url`, `incident_report_url`, `feature_request_url`, `contact_mail_url` | core            | unset          | footer and support links                         | [Branding & links](./branding-and-links.md)   |
+| `information_security_policy_url`, `service_desk_url`, `terms_of_use_owner`, `terms_of_use_contact_mail_url`   | core            | unset          | links and contact in the terms-of-use dialog     | [Branding & links](./branding-and-links.md)   |
 | `ad2image_url`, `owner_profile_url_template`, `unauthorized_user_redirect_url`, `release_notes`                | core            | unset / empty  | avatars, owner profiles, redirect, version notes | [Branding & links](./branding-and-links.md)   |
 
 ## Documents, canvas and links

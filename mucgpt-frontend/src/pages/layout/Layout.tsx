@@ -22,6 +22,7 @@ import { DEFAULTLANG, LanguageContext } from "../../components/LanguageSelector/
 import { TermsOfUseDialog } from "../../components/TermsOfUseDialog";
 import { ApplicationConfig } from "../../api";
 import { STORAGE_KEYS } from "./LayoutHelper";
+import { useTermsOfUseAcceptance } from "./useTermsOfUseAcceptance";
 import { createMucgptTheme, createScaledTypographyTheme } from "../../ui/theme/fluentTheme";
 import { createAppCssVars, getAppTokens } from "../../ui/theme/appTokens";
 import { DEFAULTLLM, LLMContext } from "../../components/LLMSelector/LLMContextProvider";
@@ -52,12 +53,6 @@ import { KeyboardShortcutsDialog } from "../../components/KeyboardShortcutsDialo
 import { KEYBOARD_SHORTCUTS, useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 
 const APP_NAV_COLLAPSED_KEY = "APP_NAV_COLLAPSED";
-
-/** Formats a date as d-m-yyyy for the display version string. */
-const formatDate = (date: Date) => {
-    const formatted_date = date.getDate() + "-" + (date.getMonth() + 1) + "-" + date.getFullYear();
-    return formatted_date;
-};
 
 const buildMailtoLink = (mailUrl: string, subject: string) =>
     mailUrl.includes("subject=") ? mailUrl : `${mailUrl}${mailUrl.includes("?") ? "&" : "?"}subject=${encodeURIComponent(subject)}`;
@@ -95,26 +90,26 @@ export const AppShell = ({
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => localStorage.getItem(APP_NAV_COLLAPSED_KEY) === "true");
     const [termsOfUseOpen, setTermsOfUseOpen] = useState<boolean>(false);
     const [keyboardShortcutsOpen, setKeyboardShortcutsOpen] = useState<boolean>(false);
-    // The overview has no trigger to return to, so Fluent would drop the focus to the page start when it closes.
-    const keyboardShortcutsFocusOrigin = useRef<HTMLElement | null>(null);
+    // These dialogs have no trigger to return to, so Fluent would drop the focus to the page start when they close.
+    const dialogFocusOrigin = useRef<HTMLElement | null>(null);
     const utilitiesTriggerRef = useRef<HTMLButtonElement>(null);
 
     useKeyboardShortcut(
         KEYBOARD_SHORTCUTS.shortcutOverview,
         () => {
             const origin = document.activeElement;
-            keyboardShortcutsFocusOrigin.current = origin instanceof HTMLElement ? origin : null;
+            dialogFocusOrigin.current = origin instanceof HTMLElement ? origin : null;
             setKeyboardShortcutsOpen(true);
         },
         !isMobile
     );
 
     useEffect(() => {
-        if (keyboardShortcutsOpen) return;
-        const origin = keyboardShortcutsFocusOrigin.current;
-        keyboardShortcutsFocusOrigin.current = null;
+        if (keyboardShortcutsOpen || termsOfUseOpen) return;
+        const origin = dialogFocusOrigin.current;
+        dialogFocusOrigin.current = null;
         if (origin?.isConnected) origin.focus();
-    }, [keyboardShortcutsOpen]);
+    }, [keyboardShortcutsOpen, termsOfUseOpen]);
 
     useEffect(() => {
         /** Tracks the viewport against the mobile breakpoint and closes mobile chrome on desktop. */
@@ -162,7 +157,7 @@ export const AppShell = ({
                 <MenuItem
                     icon={<Keyboard24Regular />}
                     onClick={() => {
-                        keyboardShortcutsFocusOrigin.current = utilitiesTriggerRef.current;
+                        dialogFocusOrigin.current = utilitiesTriggerRef.current;
                         setKeyboardShortcutsOpen(true);
                     }}
                 >
@@ -203,7 +198,13 @@ export const AppShell = ({
                 />
             )}
             <MenuDivider />
-            <MenuItem icon={<DocumentBulletListMultiple24Regular />} onClick={() => setTermsOfUseOpen(true)}>
+            <MenuItem
+                icon={<DocumentBulletListMultiple24Regular />}
+                onClick={() => {
+                    dialogFocusOrigin.current = utilitiesTriggerRef.current;
+                    setTermsOfUseOpen(true);
+                }}
+            >
                 {t("components.terms_of_use.label", "Nutzungsbedingungen")}
             </MenuItem>
             <MenuItem icon={<CalendarNote24Regular />} onClick={handleOpenVersionNotes}>
@@ -292,8 +293,14 @@ export const AppShell = ({
                 </OverlayDrawer>
             )}
 
-            <TermsOfUseDialog defaultOpen={!termsOfUseRead} onAccept={onAcceptTermsOfUse} />
-            <TermsOfUseDialog defaultOpen={false} requireAcceptance={false} open={termsOfUseOpen} onOpenChange={setTermsOfUseOpen} />
+            <TermsOfUseDialog
+                open={!termsOfUseRead}
+                onAccept={() => {
+                    setTermsOfUseOpen(false);
+                    onAcceptTermsOfUse();
+                }}
+            />
+            <TermsOfUseDialog open={termsOfUseRead && termsOfUseOpen} onClose={() => setTermsOfUseOpen(false)} />
             <KeyboardShortcutsDialog open={keyboardShortcutsOpen} onOpenChange={setKeyboardShortcutsOpen} />
         </>
     );
@@ -317,9 +324,7 @@ export const Layout = () => {
     const [isUnauthorized, setIsUnauthorized] = useState<boolean>(false);
     const [unauthorizedRedirectUrl, setUnauthorizedRedirectUrl] = useState<string | undefined>(undefined);
 
-    const [termsOfUseAcceptedOn, setTermsOfUseAcceptedOn] = useState(() => localStorage.getItem(STORAGE_KEYS.TERMS_OF_USE_READ));
-    // Compared on every render, so the terms are asked again once the date changes while the app stays open.
-    const termsOfUseRead = termsOfUseAcceptedOn === formatDate(new Date());
+    const { accepted: termsOfUseRead, accept: acceptTermsOfUse } = useTermsOfUseAcceptance();
     const [languagePreference, setLanguagePreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LANGUAGE) || DEFAULTLANG);
     const [llmPreference] = useState<string>(() => localStorage.getItem(STORAGE_KEYS.SETTINGS_LLM) || config.models?.[0]?.id || DEFAULTLLM);
 
@@ -374,14 +379,12 @@ export const Layout = () => {
     }, [i18n, languagePreference, llmPreference, setAvailableLLMs, setLLM, showError, t]);
 
     const onAcceptTermsOfUse = useCallback(() => {
-        const today = formatDate(new Date());
-        localStorage.setItem(STORAGE_KEYS.TERMS_OF_USE_READ, today);
-        setTermsOfUseAcceptedOn(today);
+        acceptTermsOfUse();
         if (localStorage.getItem(STORAGE_KEYS.VERSION_UPDATE_SEEN) !== config.frontend_version) {
             localStorage.setItem(STORAGE_KEYS.VERSION_UPDATE_SEEN, config.frontend_version);
             navigate("version");
         }
-    }, [config.frontend_version, navigate]);
+    }, [acceptTermsOfUse, config.frontend_version, navigate]);
 
     const onLanguageSelectionChanged = useCallback(
         (nextLanguage: string) => {

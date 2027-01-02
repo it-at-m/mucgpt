@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MenuItem } from "@fluentui/react-components";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { useCallback, useRef } from "react";
 import { expect, it, vi } from "vitest";
@@ -177,4 +178,30 @@ it("gets the new chat ready to type into on the desktop", async () => {
     await userEvent.keyboard(NEW_CHAT_SHORTCUT);
 
     expect(screen.getByRole("textbox", { name: "composer" })).toHaveFocus();
+});
+
+it("keeps the collapsed sidebar closed when an entry of its settings menu is clicked", async () => {
+    const onToggleCollapsed = vi.fn();
+    render(
+        <MemoryRouter>
+            <UnifiedHistoryProvider>
+                <AppSidebar
+                    collapsed
+                    isMobile={false}
+                    onToggleCollapsed={onToggleCollapsed}
+                    utilitiesContent={<MenuItem>entry</MenuItem>}
+                    logoSrc=""
+                    appTitle="MUCGPT"
+                    appTitleAriaLabel="MUCGPT"
+                />
+            </UnifiedHistoryProvider>
+        </MemoryRouter>
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "common.settings" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "entry" }));
+    expect(onToggleCollapsed).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("navigation"));
+    expect(onToggleCollapsed).toHaveBeenCalledOnce();
 });

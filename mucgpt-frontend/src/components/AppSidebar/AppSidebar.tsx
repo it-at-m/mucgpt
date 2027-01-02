@@ -195,7 +195,9 @@ export const AppSidebar = ({
         if (!isExpandableRail) {
             return;
         }
-        if ((event.target as HTMLElement).closest("button, a")) {
+        const target = event.target as HTMLElement;
+        // React also bubbles clicks from portaled menus up to here.
+        if (!event.currentTarget.contains(target) || target.closest("button, a")) {
             return;
         }
         onToggleCollapsed?.();

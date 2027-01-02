@@ -502,6 +502,9 @@ i18n
                             aria_label: "Feedback per E-Mail senden",
                             label: "Feedback"
                         },
+                        help_menu: {
+                            label: "Hilfe & Feedback"
+                        },
                         faqbutton: {
                             label: "Fragen & Antworten",
                             aria_label: "Fragen und Antworten öffnen"
@@ -1585,6 +1588,9 @@ i18n
                             aria_label: "Send feedback via email",
                             label: "Feedback"
                         },
+                        help_menu: {
+                            label: "Help & feedback"
+                        },
                         faqbutton: {
                             label: "FAQ",
                             aria_label: "Open FAQ"
@@ -2625,6 +2631,9 @@ i18n
                         feedback: {
                             aria_label: "Feedback per E-Mail schick'n",
                             label: "Feedback"
+                        },
+                        help_menu: {
+                            label: "Hilf & Feedback"
                         },
                         faqbutton: {
                             label: "Frogn & Antwortn",
@@ -3670,6 +3679,9 @@ i18n
                         feedback: {
                             aria_label: "Envoyer des retours par e-mail",
                             label: "Feedback"
+                        },
+                        help_menu: {
+                            label: "Aide et feedback"
                         },
                         faqbutton: {
                             label: "Questions et réponses",
@@ -4720,6 +4732,9 @@ i18n
                         feedback: {
                             aria_label: "Надіслати відгук електронною поштою",
                             label: "Відгук"
+                        },
+                        help_menu: {
+                            label: "Допомога та відгуки"
                         },
                         faqbutton: {
                             label: "Запитання та відповіді",

@@ -35,6 +35,14 @@ it("shows the switcher in front of the chat title, outside the heading", () => {
     expect(screen.queryByRole("button", { name: "Projektplanung" })).not.toBeInTheDocument();
 });
 
+it("keeps the heading but no separator while the chat has no title yet", () => {
+    renderLayout({ header: "Unbenannter Chat", headerSwitcher: <button>Freier Chat</button>, headerTitlePending: true });
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Unbenannter Chat");
+    expect(screen.getByRole("button", { name: "Freier Chat" })).toBeInTheDocument();
+    expect(screen.queryByText("/")).not.toBeInTheDocument();
+});
+
 it("shows only the header content without a switcher", () => {
     renderLayout({ header: <button>Freier Chat</button> });
 

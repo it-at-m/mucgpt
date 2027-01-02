@@ -121,6 +121,11 @@ export class FakeLLM {
     return token.slice(0, 8);
   }
 
+  /** Builds the tokenized user message for tests that drive the chat API directly. */
+  messageWithToken(question: string): string {
+    return `(mock: ${this.#tokenFor(question)}) ${question}`;
+  }
+
   /**
    * Registers the parsed JSON for a tokenless structured-output call keyed
    * by the langchain schema name (e.g. compliance checks from the assistant
@@ -172,7 +177,7 @@ export class FakeLLM {
     const page = "goto" in target ? target : target.page();
     // The token goes first: the title prompt truncates the question after
     // 2000 characters and would cut a trailing token off a long question.
-    const text = `(mock: ${token}) ${question}`;
+    const text = this.messageWithToken(question);
     // The chat input component remounts while a settling page loads its
     // settings; a fill racing that remount is silently lost and Enter would
     // submit an empty composer. Acceptance is the chat request carrying this

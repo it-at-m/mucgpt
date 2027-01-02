@@ -28,7 +28,7 @@ test.describe("chat turn busy handling", () => {
     // Persisted chats offer no retry or regenerate actions, so the recovery
     // path is a follow-up question.
     await expect(
-      page.getByText("Der KI-Dienst ist derzeit stark ausgelastet. Bitte versuchen Sie es in Kürze erneut.")
+      page.getByText("Derzeit gibt es sehr viele Anfragen. Bitte versuchen Sie es in Kürze erneut.")
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Wiederholen" })).toHaveCount(0);
     // The turn POST is deliberately not auto-retried by the frontend.

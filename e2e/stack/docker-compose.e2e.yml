@@ -59,7 +59,7 @@ services:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
     environment:
       - 'MUCGPT_CORE_PROVIDERS={"fake_llm":{"type":"openai","endpoint":"http://fake-llm:9000/v1","api_key":"dummy-key-not-a-secret"}}'
-      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
+      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","deep_agent":{"enabled_builtin_tools":["read_file"]},"model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
       - MUCGPT_CORE_DB__HOST=checkpoint-postgres
       - MUCGPT_CORE_DB__PORT=5432
       - MUCGPT_CORE_DB__NAME=checkpoints
@@ -108,7 +108,7 @@ services:
       - ../e2e/stack/core.config.yaml:/app/config.yaml:ro
     environment:
       - 'MUCGPT_CORE_PROVIDERS={"fake_llm":{"type":"openai","endpoint":"http://fake-llm:9000/v1","api_key":"dummy-key-not-a-secret"}}'
-      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
+      - 'MUCGPT_CORE_MODELS=[{"provider":"fake_llm","id":"mock-model","deep_agent":{"enabled_builtin_tools":["read_file"]},"model_info":{"auto_enrich_from_model_info_endpoint":false,"max_input_tokens":128000,"max_output_tokens":16384,"display_name":"Mock-Modell","description":"Deterministic mock model for E2E tests.","short_description":"Mock model","input_cost_per_token":0,"output_cost_per_token":0,"supports_reasoning":false}}]'
       - MUCGPT_CORE_DB__HOST=checkpoint-postgres
       - MUCGPT_CORE_DB__PORT=5432
       - MUCGPT_CORE_DB__NAME=checkpoints

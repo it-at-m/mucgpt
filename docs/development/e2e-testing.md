@@ -114,6 +114,13 @@ test("chat from the start page", async ({ page, llm }) => {
 
 The export tests also check Markdown image syntax for approved, rejected and pending images. A header-plumbing test injects known failure counts into a real export response to verify warning categories and numbers; backend count calculation remains covered by core-service tests.
 
+`tests/documents/` exercises document attachment through the real core service and
+disposable PostgreSQL stores. It starts chats for three seeded users concurrently
+and verifies that each model receives its own attached text, not another user's.
+Document-version and deletion races remain covered by the core service's focused
+unit tests; the E2E stack does not add test-only synchronization hooks to request
+handling.
+
 Chat answers and user messages render the same link/image policy through a different markdown pipeline, so their display contracts differ (chat shows the sanitized URL instead of the written one, and react-markdown strips `javascript:`/`data:` destinations before the policy: blocked images vanish, blocked links keep only the label). `tests/chat/` covers those contracts for both message kinds. External image and link targets are never contacted: `routeImage` in `tests/markdown-helpers.ts` fulfills or aborts matching requests in the browser, and the e2e core config allowlists a fictional host (`*.freigegeben.de`) for the allowlist branches. Shared image routing, dialog and chat-message helpers live in `tests/markdown-helpers.ts`; canvas-scoped selectors in `tests/canvas/helpers.ts`, chat turn/message helpers in `tests/chat/helpers.ts`. The backend server-side image fetch for allowlisted https URLs stays covered by core-service unit tests (it cannot be reached hermetically from the e2e stack).
 
 ## Debugging

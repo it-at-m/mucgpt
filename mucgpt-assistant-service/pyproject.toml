@@ -40,7 +40,7 @@ dev = [
     "pytest-env",
     "ruff==0.17.4",
     "ty==0.0.99",
-    "testcontainers[postgres]>=4.15.0",
+    "testcontainers[postgres]==4.15.0",
 ]
 
 [tool.uv]

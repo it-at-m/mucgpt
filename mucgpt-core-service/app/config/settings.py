@@ -948,6 +948,10 @@ class Settings(BaseSettings):
     incident_report_url: str | None = None
     feature_request_url: str | None = None
     contact_mail_url: str | None = None
+    information_security_policy_url: str | None = None
+    service_desk_url: str | None = None
+    terms_of_use_owner: str | None = None
+    terms_of_use_contact_mail_url: str | None = None
     ad2image_url: str | None = None
     owner_profile_url_template: str | None = None
 

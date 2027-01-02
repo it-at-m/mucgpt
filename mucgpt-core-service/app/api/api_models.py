@@ -1175,6 +1175,22 @@ class ConfigResponse(BaseModel):
         None,
         description="URL for the contact mail link.",
     )
+    information_security_policy_url: str | None = Field(
+        None,
+        description="URL for the information security policy linked in the terms of use.",
+    )
+    service_desk_url: str | None = Field(
+        None,
+        description="URL for the service desk linked in the terms of use.",
+    )
+    terms_of_use_owner: str | None = Field(
+        None,
+        description="Department responsible for the terms of use.",
+    )
+    terms_of_use_contact_mail_url: str | None = Field(
+        None,
+        description="URL for the contact mail link of the department responsible for the terms of use.",
+    )
     admin_role: str | None = Field(
         None,
         description="SSO role that grants administrator access in the frontend.",

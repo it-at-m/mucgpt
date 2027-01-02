@@ -27,16 +27,24 @@ faq_url: "https://intranet.example.org/help"
 incident_report_url: "https://intranet.example.org/incidents"
 feature_request_url: "https://intranet.example.org/feedback"
 contact_mail_url: "mailto:support@example.org"
+information_security_policy_url: "https://intranet.example.org/security-policy"
+service_desk_url: "https://intranet.example.org/service-desk"
+terms_of_use_owner: "Compliance-Abteilung"
+terms_of_use_contact_mail_url: "mailto:terms@example.org"
 ```
 
-| Einstellung           | Wo sie erscheint                                                 |
-| --------------------- | ---------------------------------------------------------------- |
-| `footer_link_url`     | Link in der Fußzeile der Startseite                              |
-| `footer_label`        | Beschriftung dieses Fußzeilen-Links                              |
-| `faq_url`             | FAQ-/Hilfe-Eintrag im App-Menü und im Nutzungsbedingungen-Dialog |
-| `incident_report_url` | Eintrag zum Melden von Vorfällen im App-Menü                     |
-| `feature_request_url` | Eintrag für Funktionswünsche im App-Menü                         |
-| `contact_mail_url`    | Kontakt-Link im Nutzungsbedingungen-Dialog und in den Tutorials  |
+| Einstellung                       | Wo sie erscheint                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| `footer_link_url`                 | Link in der Fußzeile der Startseite                                                   |
+| `footer_label`                    | Beschriftung dieses Fußzeilen-Links                                                   |
+| `faq_url`                         | FAQ-/Hilfe-Eintrag im App-Menü und im Nutzungsbedingungen-Dialog                      |
+| `incident_report_url`             | Eintrag zum Melden von Vorfällen im App-Menü                                          |
+| `feature_request_url`             | Eintrag für Funktionswünsche im App-Menü                                              |
+| `contact_mail_url`                | Kontakt-Link im Nutzungsbedingungen-Dialog und in den Tutorials                       |
+| `information_security_policy_url` | Regelwerk Informationssicherheit im Nutzungsbedingungen-Dialog; ohne Wert reiner Text |
+| `service_desk_url`                | Servicedesk im Nutzungsbedingungen-Dialog; ohne Wert reiner Text                      |
+| `terms_of_use_owner`              | Zuständige Abteilung im Nutzungsbedingungen-Dialog; ohne Wert entfällt der Hinweis    |
+| `terms_of_use_contact_mail_url`   | Kontakt-Link dieser Abteilung                                                         |
 
 ## Benutzeridentität
 

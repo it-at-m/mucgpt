@@ -225,6 +225,10 @@ const CONFIG_RESPONSE: ApplicationConfig = {
     incident_report_url: "https://intranet.example.org/incidents",
     feature_request_url: "https://intranet.example.org/feedback",
     contact_mail_url: "mailto:support@example.org",
+    information_security_policy_url: "https://intranet.example.org/security-policy",
+    service_desk_url: "https://intranet.example.org/service-desk",
+    terms_of_use_owner: "Compliance und Policies",
+    terms_of_use_contact_mail_url: "mailto:terms@example.org?subject=MUCGPT",
     ad2image_url: "",
     owner_profile_url_template: "https://intranet.example.org/person/{uid}",
     admin_role: "mucgpt-admin"

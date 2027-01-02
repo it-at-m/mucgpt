@@ -18,7 +18,7 @@
     position: fixed;
     top: var(--spacingVerticalM);
     left: var(--spacingHorizontalM);
-    z-index: 1000001;
+    z-index: 1000;
     border-radius: var(--borderRadiusMedium);
     background-color: var(--colorBrandBackground2);
     border: 1px solid var(--colorNeutralStroke1);

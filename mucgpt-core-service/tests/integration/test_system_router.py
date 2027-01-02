@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -56,6 +57,22 @@ def test_config_endpoint_includes_admin_role(test_client):
         response = test_client.get("/config", headers=headers)
     assert response.status_code == 200
     assert response.json()["admin_role"] == "custom-admin-role"
+
+
+@pytest.mark.integration
+def test_config_endpoint_includes_terms_of_use_settings(test_client):
+    """The deployment-specific parts of the terms of use are exposed as configured and unset by default."""
+    values: dict[str, Any] = {
+        "information_security_policy_url": "https://intranet.example.org/security-policy",
+        "service_desk_url": "https://intranet.example.org/service-desk",
+        "terms_of_use_owner": "Compliance",
+        "terms_of_use_contact_mail_url": "mailto:terms@example.org",
+    }
+    for configured, expected in ((values, values), ({}, dict.fromkeys(values))):
+        with patch("api.routers.system_router.settings", Settings(**configured)):
+            response = test_client.get("/config", headers=headers)
+        assert response.status_code == 200
+        assert {key: response.json()[key] for key in values} == expected
 
 
 @pytest.mark.integration

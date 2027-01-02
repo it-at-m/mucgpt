@@ -1,0 +1,10 @@
+/* Softens the page behind a dialog so the dialog is the only focal point. */
+.blurred {
+    backdrop-filter: blur(2px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .blurred {
+        backdrop-filter: none;
+    }
+}

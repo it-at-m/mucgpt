@@ -27,16 +27,24 @@ faq_url: "https://intranet.example.org/help"
 incident_report_url: "https://intranet.example.org/incidents"
 feature_request_url: "https://intranet.example.org/feedback"
 contact_mail_url: "mailto:support@example.org"
+information_security_policy_url: "https://intranet.example.org/security-policy"
+service_desk_url: "https://intranet.example.org/service-desk"
+terms_of_use_owner: "Compliance department"
+terms_of_use_contact_mail_url: "mailto:terms@example.org"
 ```
 
-| Setting               | Where it appears                                           |
-| --------------------- | ---------------------------------------------------------- |
-| `footer_link_url`     | Link in the footer of the home page                        |
-| `footer_label`        | Label for that footer link                                 |
-| `faq_url`             | FAQ/help entry in the app menu and the terms-of-use dialog |
-| `incident_report_url` | Incident-reporting entry in the app menu                   |
-| `feature_request_url` | Feature-request entry in the app menu                      |
-| `contact_mail_url`    | Contact link in the terms-of-use dialog and tutorials      |
+| Setting                           | Where it appears                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------- |
+| `footer_link_url`                 | Link in the footer of the home page                                           |
+| `footer_label`                    | Label for that footer link                                                    |
+| `faq_url`                         | FAQ/help entry in the app menu and the terms-of-use dialog                    |
+| `incident_report_url`             | Incident-reporting entry in the app menu                                      |
+| `feature_request_url`             | Feature-request entry in the app menu                                         |
+| `contact_mail_url`                | Contact link in the terms-of-use dialog and tutorials                         |
+| `information_security_policy_url` | Information security policy in the terms-of-use dialog; plain text when unset |
+| `service_desk_url`                | Service desk in the terms-of-use dialog; plain text when unset                |
+| `terms_of_use_owner`              | Department responsible for the terms of use; the note is hidden when unset    |
+| `terms_of_use_contact_mail_url`   | Contact link of that department                                               |
 
 ## User identity
 

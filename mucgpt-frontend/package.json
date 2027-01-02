@@ -82,7 +82,7 @@
         "cross-spawn": "7.1.2",
         "fast-uri": "4.2.3",
         "global-agent": "4.1.6",
-        "glob": "14.0.6",
+        "glob": "14.0.9",
         "filelist": "2.0.2",
         "minimatch@^10.0.0": "11.0.25",
         "katex": "0.19.1",

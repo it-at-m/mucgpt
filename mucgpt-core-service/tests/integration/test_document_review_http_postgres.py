@@ -254,6 +254,109 @@ async def test_accepting_findings_publishes_original_text(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_confirm_derives_redacted_from_final_text(monkeypatch) -> None:
+    """Finalization reports redacted when the released text contains redaction markers.
+
+    Markers that reached the draft through a text save (manually typed or composed
+    from review decisions) previously left the flag false; the published metadata
+    is derived from the finalized content instead.
+    """
+    async with postgres_http_harness(monkeypatch) as harness:
+        original_text = "Contact: typed@example.org"
+        harness.parser.text = original_text
+        upload = await harness.upload_document("typed.txt", b"source")
+        assert upload.status_code == 202
+        document_id = str(UUID(upload.json()["id"]))
+
+        snapshot = await harness.client.post(f"/v1/documents/{document_id}/review")
+        assert snapshot.status_code == 200
+        manual = await harness.client.put(
+            f"/v1/documents/{document_id}/review/text",
+            json={
+                "revision": snapshot.json()["revision"],
+                "text": "Contact: [REDACTED: EMAIL]",
+            },
+        )
+        assert manual.status_code == 200
+        assert manual.json()["redacted"] is False
+
+        published = await harness.client.post(
+            f"/v1/documents/{document_id}/review/confirm",
+            json={"revision": manual.json()["revision"]},
+        )
+        assert published.status_code == 200
+        guardrail = published.json()["guardrails"]["sensitive_content"]
+        assert guardrail["redacted"] is True
+        row = await _catalog_document(harness.owner.user_id, document_id)
+        assert row is not None and row.status == "ready"
+        assert (
+            row.guardrails["sensitive_content"]["review_history"][-1]["redacted"]
+            is True
+        )
+
+
+@pytest.mark.asyncio
+async def test_confirm_recomputes_redacted_after_markers_are_removed(
+    monkeypatch,
+) -> None:
+    """Removing every redaction marker from the finalized text clears the flag.
+
+    The decision path can no longer leave a stale redacted=true behind once the
+    placeholders were deleted from the text before finalization.
+    """
+    async with postgres_http_harness(monkeypatch) as harness:
+        original_text = "Contact: removed@example.org"
+        harness.parser.text = original_text
+        upload = await harness.upload_document("removed.txt", b"source")
+        assert upload.status_code == 202
+        document_id = str(UUID(upload.json()["id"]))
+
+        snapshot = await harness.client.post(f"/v1/documents/{document_id}/review")
+        assert snapshot.status_code == 200
+        redacted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": snapshot.json()["revision"],
+                "decisions": [{"occurrence_index": 0, "decision": "redact"}],
+            },
+        )
+        assert redacted.status_code == 200
+        assert redacted.json()["redacted"] is True
+
+        unredacted = await harness.client.put(
+            f"/v1/documents/{document_id}/review/text",
+            json={
+                "revision": redacted.json()["revision"],
+                "text": original_text,
+            },
+        )
+        assert unredacted.status_code == 200
+        assert len(unredacted.json()["occurrences"]) == 1
+        accepted = await harness.client.post(
+            f"/v1/documents/{document_id}/review/decisions",
+            json={
+                "revision": unredacted.json()["revision"],
+                "decisions": [{"occurrence_index": 0, "decision": "accept"}],
+            },
+        )
+        assert accepted.status_code == 200
+
+        published = await harness.client.post(
+            f"/v1/documents/{document_id}/review/confirm",
+            json={"revision": accepted.json()["revision"]},
+        )
+        assert published.status_code == 200
+        guardrail = published.json()["guardrails"]["sensitive_content"]
+        assert guardrail["redacted"] is False
+        row = await _catalog_document(harness.owner.user_id, document_id)
+        assert row is not None and row.status == "ready"
+        assert (
+            row.guardrails["sensitive_content"]["review_history"][-1]["redacted"]
+            is False
+        )
+
+
+@pytest.mark.asyncio
 async def test_review_confirmation_is_idempotent(monkeypatch) -> None:
     """Retrying a successful confirmation does not duplicate review history."""
     async with postgres_http_harness(monkeypatch) as harness:

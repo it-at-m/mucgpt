@@ -9,6 +9,7 @@ import styles from "./KeyboardShortcutsDialog.module.css";
 const ENTRIES = [
     { shortcut: KEYBOARD_SHORTCUTS.newChat, label: "keyboard_shortcuts.new_chat" },
     { shortcut: KEYBOARD_SHORTCUTS.assistantSwitcher, label: "keyboard_shortcuts.assistant_switcher" },
+    { shortcut: KEYBOARD_SHORTCUTS.modelSelector, label: "keyboard_shortcuts.model_selector" },
     { shortcut: KEYBOARD_SHORTCUTS.focusComposer, label: "keyboard_shortcuts.focus_composer" },
     { shortcut: KEYBOARD_SHORTCUTS.toggleSidebar, label: "keyboard_shortcuts.toggle_sidebar" },
     { shortcut: KEYBOARD_SHORTCUTS.shortcutOverview, label: "keyboard_shortcuts.show_overview" }

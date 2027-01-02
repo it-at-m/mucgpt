@@ -41,6 +41,7 @@ i18n
                         new_chat: "Neuen Chat starten",
                         toggle_sidebar: "Seitenleiste öffnen oder schließen",
                         assistant_switcher: "Assistent wechseln (im leeren Chat)",
+                        model_selector: "Modell wechseln",
                         focus_composer: "Zum Eingabefeld springen",
                         show_overview: "Tastenkürzel anzeigen",
                         keys: {
@@ -1129,6 +1130,7 @@ i18n
                         new_chat: "Start a new chat",
                         toggle_sidebar: "Open or close the sidebar",
                         assistant_switcher: "Switch assistant (in an empty chat)",
+                        model_selector: "Switch model",
                         focus_composer: "Jump to the message field",
                         show_overview: "Show keyboard shortcuts",
                         keys: {
@@ -2201,6 +2203,7 @@ i18n
                         new_chat: "Neian Chat startn",
                         toggle_sidebar: "Seitnleisten aufmacha oder zuamacha",
                         assistant_switcher: "Assistent wechsln (im laarn Chat)",
+                        model_selector: "Modell wechsln",
                         focus_composer: "Zum Eingabefeld springa",
                         show_overview: "Tastenkürzl ozoagn",
                         keys: {
@@ -3241,6 +3244,7 @@ i18n
                         new_chat: "Démarrer un nouveau chat",
                         toggle_sidebar: "Ouvrir ou fermer la barre latérale",
                         assistant_switcher: "Changer d’assistant (dans un chat vide)",
+                        model_selector: "Changer de modèle",
                         focus_composer: "Aller au champ de saisie",
                         show_overview: "Afficher les raccourcis clavier",
                         keys: {
@@ -4285,6 +4289,7 @@ i18n
                         new_chat: "Розпочати новий чат",
                         toggle_sidebar: "Відкрити або закрити бічну панель",
                         assistant_switcher: "Змінити асистента (у порожньому чаті)",
+                        model_selector: "Змінити модель",
                         focus_composer: "Перейти до поля введення",
                         show_overview: "Показати сполучення клавіш",
                         keys: {

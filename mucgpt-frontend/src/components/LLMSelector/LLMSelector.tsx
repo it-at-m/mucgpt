@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 
 import styles from "./LLMSelector.module.css";
 import { Model } from "../../api";
+import { formatKeyboardShortcut, getAriaKeyShortcuts, KEYBOARD_SHORTCUTS, useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
 import { Button } from "../../ui/Button";
 import { MenuItemRadio } from "../../ui/MenuItem";
 import { toIntlLocale } from "../../utils/locale";
@@ -36,6 +37,8 @@ interface Props {
     /** "subtle" sits quietly inside the chat input; "outline" reads as a form control. */
     appearance?: "subtle" | "outline";
     disabled?: boolean;
+    /** Opens the picker with the global keyboard shortcut; only one selector on a page may enable it. */
+    shortcutEnabled?: boolean;
 }
 
 const MODEL_GROUP = "model";
@@ -130,7 +133,8 @@ export const LLMSelector = ({
     lockedByAssistant = false,
     noneOption,
     appearance = "subtle",
-    disabled = false
+    disabled = false,
+    shortcutEnabled = false
 }: Props) => {
     const { t, i18n } = useTranslation();
     const classes = useStyles();
@@ -149,9 +153,37 @@ export const LLMSelector = ({
         return () => cancelAnimationFrame(frame);
     }, [open, selectedValue]);
 
+    const shortcutFocusOrigin = useRef<HTMLElement | null>(null);
+
+    // Fluent moves the focus to the trigger on close; after the shortcut it belongs back where the user was working.
+    useEffect(() => {
+        if (open) return;
+        const origin = shortcutFocusOrigin.current;
+        shortcutFocusOrigin.current = null;
+        if (origin?.isConnected) origin.focus();
+    }, [open]);
+
+    const changeOpen = (nextOpen: boolean) => {
+        setOpen(nextOpen);
+        if (nextOpen) setPreviewLLM(selectedValue);
+    };
+
+    useKeyboardShortcut(
+        KEYBOARD_SHORTCUTS.modelSelector,
+        () => {
+            if (!open) {
+                const origin = document.activeElement;
+                shortcutFocusOrigin.current = origin instanceof HTMLElement && origin !== document.body ? origin : null;
+            }
+            changeOpen(!open);
+        },
+        shortcutEnabled && !disabled
+    );
+
     const handleOpenChange: MenuProps["onOpenChange"] = (_, data) => {
-        setOpen(data.open);
-        if (data.open) setPreviewLLM(selectedValue);
+        // A click outside puts the focus where the user clicked.
+        if (data.type === "clickOutside") shortcutFocusOrigin.current = null;
+        changeOpen(data.open);
     };
 
     const handleCheckedValueChange: MenuProps["onCheckedValueChange"] = (_, data) => {
@@ -247,13 +279,18 @@ export const LLMSelector = ({
             }}
         >
             <MenuTrigger disableButtonEnhancement>
-                <Tooltip content={title} relationship="description" positioning="below">
+                <Tooltip
+                    content={shortcutEnabled ? `${title} (${formatKeyboardShortcut(KEYBOARD_SHORTCUTS.modelSelector, t)})` : title}
+                    relationship="description"
+                    positioning="below"
+                >
                     <Button
                         appearance={appearance}
                         className={isSubtle ? classes.trigger : classes.fieldTrigger}
                         icon={<ChevronDown16Regular />}
                         iconPosition="after"
                         disabled={disabled}
+                        aria-keyshortcuts={shortcutEnabled ? getAriaKeyShortcuts(KEYBOARD_SHORTCUTS.modelSelector) : undefined}
                     >
                         {selectedLLM ? getModelDisplayName(selectedLLM, options) : noneOption?.label}
                     </Button>

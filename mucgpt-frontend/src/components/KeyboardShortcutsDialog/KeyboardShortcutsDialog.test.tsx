@@ -17,6 +17,7 @@ it("lists every shortcut with its keys read as one combination", () => {
     expect(terms).toEqual([
         "keyboard_shortcuts.new_chat",
         "keyboard_shortcuts.assistant_switcher",
+        "keyboard_shortcuts.model_selector",
         "keyboard_shortcuts.focus_composer",
         "keyboard_shortcuts.toggle_sidebar",
         "keyboard_shortcuts.show_overview"

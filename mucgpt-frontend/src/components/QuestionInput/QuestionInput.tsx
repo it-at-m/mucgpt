@@ -274,6 +274,7 @@ const QuestionInputContent = ({
                             selectedLLM={selectedLLM}
                             options={llmOptions}
                             lockedByAssistant={llmLockedByAssistant}
+                            shortcutEnabled={!isMobile}
                         />
                     )}
                     {isTranscriptionEnabled && !transcriptionDisabled && (

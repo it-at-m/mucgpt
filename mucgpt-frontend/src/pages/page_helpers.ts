@@ -305,7 +305,7 @@ async function generateAndStoreChatTitle(params: {
             systemMessage: params.systemMessage,
             language: i18next.resolvedLanguage ?? i18next.language,
             // The backend would keep a placeholder as a valid title.
-            currentTitle: isPlaceholderChatTitle(stored.name, i18next.t) ? undefined : stored.name,
+            currentTitle: isPlaceholderChatTitle(stored.name) ? undefined : stored.name,
             previousTurn: params.previousTurn
         });
         const latestStored = await params.storageService.get(params.chatId);

@@ -101,7 +101,7 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, ch
     const [isExporting, setIsExporting] = useState<ExportTarget | null>(null);
 
     const exportBaseName = () => {
-        const titlePart = (!chatTitle || isPlaceholderChatTitle(chatTitle, t) ? "" : sanitizeFilenamePart(chatTitle)) || "Canvas";
+        const titlePart = (!chatTitle || isPlaceholderChatTitle(chatTitle) ? "" : sanitizeFilenamePart(chatTitle)) || "Canvas";
         const prefix = sanitizeFilenamePart(titlePrefix ?? "");
         return prefix ? `${prefix} - ${titlePart}` : titlePart;
     };

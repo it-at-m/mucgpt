@@ -4,6 +4,7 @@ import { tutorialsTranslations } from "./i18n.tutorials";
 import { documentLibraryTranslations } from "./i18n.documents";
 import { mcpToolsTranslations } from "./i18n.mcp-tools";
 import { greetingTranslations } from "./i18n.greetings";
+import { UNNAMED_CHAT_TITLES } from "./utils/chatTitle";
 
 i18n
     // pass the i18n instance to react-i18next.
@@ -670,7 +671,7 @@ i18n
                             empty_assistant: "Keine Chats mit diesem Assistenten",
                             all_chats: "Alle",
                             current_assistant: "Dieser Assistent",
-                            unnamed_chat: "Unbenannter Chat",
+                            unnamed_chat: UNNAMED_CHAT_TITLES.DE,
                             show_history: "Historie anzeigen"
                         },
                         add_assistant_button: {
@@ -1752,7 +1753,7 @@ i18n
                             empty_assistant: "No chats with this assistant",
                             all_chats: "All",
                             current_assistant: "This assistant",
-                            unnamed_chat: "Unnamed chat",
+                            unnamed_chat: UNNAMED_CHAT_TITLES.EN,
                             show_history: "Show history"
                         },
                         add_assistant_button: {
@@ -2793,7 +2794,7 @@ i18n
                             empty_assistant: "Koane Chats mit dem Assistentn",
                             all_chats: "Alle",
                             current_assistant: "Der Assistent",
-                            unnamed_chat: "Unbenannter Chat",
+                            unnamed_chat: UNNAMED_CHAT_TITLES.BA,
                             show_history: "Historie ozoang"
                         },
                         add_assistant_button: {
@@ -3839,7 +3840,7 @@ i18n
                             empty_assistant: "Aucun chat avec cet assistant",
                             all_chats: "Tous",
                             current_assistant: "Cet assistant",
-                            unnamed_chat: "Chat sans nom",
+                            unnamed_chat: UNNAMED_CHAT_TITLES.FR,
                             show_history: "Afficher l'historique"
                         },
                         add_assistant_button: {
@@ -4888,7 +4889,7 @@ i18n
                             empty_assistant: "Немає чатів із цим асистентом",
                             all_chats: "Усі",
                             current_assistant: "Цей асистент",
-                            unnamed_chat: "Чат без назви",
+                            unnamed_chat: UNNAMED_CHAT_TITLES.UK,
                             show_history: "Показати історію"
                         },
                         add_assistant_button: {

@@ -1050,7 +1050,7 @@ const Chat = () => {
                     suggestions={<EmptyChatAssistants />}
                     showStarterPrompts={!lastQuestionRef.current}
                     header={lastQuestionRef.current ? headerChatName : <AssistantSwitcher selection={{ kind: "free" }} />}
-                    headerTitlePending={Boolean(lastQuestionRef.current) && isPlaceholderChatTitle(activeChatName, t)}
+                    headerTitlePending={Boolean(lastQuestionRef.current) && isPlaceholderChatTitle(activeChatName)}
                     headerSwitcher={lastQuestionRef.current ? <AssistantSwitcher selection={{ kind: "free" }} hasMessages /> : undefined}
                     welcomeMessage={welcomeMessage}
                     header_as_markdown={false}

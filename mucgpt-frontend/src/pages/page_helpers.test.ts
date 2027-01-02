@@ -366,7 +366,7 @@ describe("chat title generation", () => {
         await vi.waitFor(() => expect(storage.renameChat).toHaveBeenCalledWith("chat-1", "Generated title"));
     });
 
-    it.each(["t:components.history.unnamed_chat", "New Chat"])("does not send the placeholder %s as the current title", async name => {
+    it.each(["Unbenannter Chat", "Unnamed chat", "New Chat"])("does not send the placeholder %s as the current title", async name => {
         vi.stubGlobal("requestAnimationFrame", vi.fn());
         const { createChatName } = await import("../api/core-client");
         vi.mocked(createChatName).mockResolvedValue("Generated title");

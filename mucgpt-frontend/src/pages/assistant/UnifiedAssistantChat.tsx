@@ -1495,7 +1495,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         input={inputComponent}
                         showStarterPrompts={!lastQuestion}
                         header={lastQuestion ? activeChatName || t("components.history.unnamed_chat") : switcher}
-                        headerTitlePending={Boolean(lastQuestion) && isPlaceholderChatTitle(activeChatName, t)}
+                        headerTitlePending={Boolean(lastQuestion) && isPlaceholderChatTitle(activeChatName)}
                         headerSwitcher={lastQuestion ? switcher : undefined}
                         headerExtra={
                             !isAssistantMissing && assistantConfig.info_link ? (

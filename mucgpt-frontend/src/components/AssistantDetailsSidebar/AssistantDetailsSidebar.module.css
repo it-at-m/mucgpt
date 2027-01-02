@@ -88,6 +88,14 @@
     margin-bottom: 0;
 }
 
+.starterPrompts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacingVerticalS);
+    min-width: 0;
+}
+
 /* Collapsed previews end on a full body line; the toggle reveals the rest. */
 .descriptionCollapsed {
     max-height: calc(4 * var(--lineHeightBase300));

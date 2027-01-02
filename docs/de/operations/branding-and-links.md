@@ -59,7 +59,7 @@ announcements:
         ends_at: "2027-01-15T20:00:00+01:00"
 ```
 
-- `message`: unterstützt Markdown **fett**, _kursiv_ und Links; alles andere erscheint als reiner Text. Links mit `#/` am Anfang öffnen eine Seite der App. Der Text erscheint in jeder Oberflächensprache so, wie er hier steht. Meldungen mit mehr als drei Zeilen werden gekürzt und lassen sich aufklappen. Leer lassen, um nichts anzuzeigen.
+- `message`: unterstützt Markdown **fett**, _kursiv_ und Links. Andere Formatierungen werden entfernt, Bilder nicht angezeigt. Links mit `#/` am Anfang öffnen eine Seite der App. Der Text erscheint in jeder Oberflächensprache so, wie er hier steht. Meldungen mit mehr als drei Zeilen werden gekürzt und lassen sich aufklappen. Leer lassen, um nichts anzuzeigen.
 - `starts_at`, `ends_at`: optionaler Zeitraum mit Zeitzonen-Offset. Darin erscheinen und verschwinden Ankündigungen ohne Neustart.
 - `closable` (nur Warnung, Standard `true`): `false` hält die Leiste dauerhaft sichtbar, zum Beispiel während eines Ausfalls.
 

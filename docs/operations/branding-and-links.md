@@ -59,7 +59,7 @@ announcements:
         ends_at: "2027-01-15T20:00:00+01:00"
 ```
 
-- `message`: supports Markdown **bold**, _italic_ and links; anything else is shown as plain text. Links starting with `#/` open a page of the app. The text is shown as written in every interface language. Messages longer than three lines are shortened and can be expanded. Leave it empty to show nothing.
+- `message`: supports Markdown **bold**, _italic_ and links. Other formatting is removed and images are not shown. Links starting with `#/` open a page of the app. The text is shown as written in every interface language. Messages longer than three lines are shortened and can be expanded. Leave it empty to show nothing.
 - `starts_at`, `ends_at`: optional time window with timezone offset. Within it, announcements appear and disappear without a restart.
 - `closable` (warning only, default `true`): set it to `false` to keep the bar visible, for example during an outage.
 

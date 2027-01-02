@@ -7,7 +7,10 @@ import { useAnnouncements } from "./AnnouncementsProvider";
 
 const useStyles = makeStyles({
     root: {
-        flexShrink: 0
+        flexShrink: 0,
+        // An expanded message must not push the app out of view.
+        maxHeight: "50dvh",
+        overflowY: "auto"
     },
     bar: {
         ...shorthands.borderWidth(0, 0, tokens.strokeWidthThin)

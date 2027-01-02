@@ -141,7 +141,7 @@ const StarterPromptList = ({ prompts }: StarterPromptListProps) => {
     const visiblePrompts = isExpanded || hiddenCount <= 0 ? prompts : prompts.slice(0, COLLAPSED_STARTER_PROMPT_COUNT);
 
     return (
-        <div className={styles.expandable}>
+        <div className={styles.starterPrompts}>
             <ul id={listId} className={styles.textList}>
                 {visiblePrompts.map((prompt, index) => (
                     <li key={`${prompt}-${index}`} className={styles.textListItem}>

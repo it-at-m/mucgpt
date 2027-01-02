@@ -49,8 +49,13 @@ export const AnnouncementBar = ({ announcement, closable = true, storageKey, lab
     const [dismissedId, setDismissedId] = useState(() => localStorage.getItem(storageKey));
 
     const dismiss = () => {
-        localStorage.setItem(storageKey, id);
         setDismissedId(id);
+        try {
+            localStorage.setItem(storageKey, id);
+        } catch (error) {
+            // Full storage only means the announcement returns after a reload.
+            console.error("Failed to store the dismissed announcement:", error);
+        }
     };
 
     if (closable && dismissedId === id) return null;

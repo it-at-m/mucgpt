@@ -10,6 +10,7 @@ import { ToolStatus } from "../utils/ToolStreamHandler";
 import language from "react-syntax-highlighter/dist/esm/languages/hljs/1c";
 import { AssistantStorageService } from "../service/assistantstorage";
 import { v4 as uuid } from "uuid";
+import { isPlaceholderChatTitle } from "../utils/chatTitle";
 import { createChatName, mucgptForwardedProps, MucgptAgUiAgent } from "../api/core-client";
 import type { AgentSubscriber } from "@ag-ui/client";
 import { EventType, type BaseEvent, type CustomEvent, type ResumeEntry } from "@ag-ui/core";
@@ -271,9 +272,11 @@ const titleGenerationInFlight = new Set<string>();
  *
  * Skips when:
  * - a title generation for this chat is already running (in-flight guard),
+ * - the chat was deleted in the meantime,
  * - the user renamed the chat manually,
  * - the generated title matches the current one.
  *
+ * Runs independently of the open page, so a chat the user has left still gets its title.
  * Failures are logged and silently ignored, never surfaced to the user.
  */
 async function generateAndStoreChatTitle(params: {
@@ -284,18 +287,15 @@ async function generateAndStoreChatTitle(params: {
     answer: string;
     systemMessage: string;
     previousTurn?: TitleContextTurn;
-    isRequestCurrent?: () => boolean;
     onRenamed?: () => void;
 }): Promise<void> {
-    const isCurrent = () => params.isRequestCurrent?.() ?? true;
-    if (!isCurrent()) return;
     if (titleGenerationInFlight.has(params.chatId)) {
         return;
     }
     titleGenerationInFlight.add(params.chatId);
     try {
         const stored = await params.storageService.get(params.chatId);
-        if (!isCurrent() || stored?.manuallyRenamed) {
+        if (!stored || stored.manuallyRenamed) {
             return;
         }
         const chatName = await createChatName({
@@ -304,25 +304,25 @@ async function generateAndStoreChatTitle(params: {
             answer: params.answer,
             systemMessage: params.systemMessage,
             language: i18next.resolvedLanguage ?? i18next.language,
-            currentTitle: stored?.name,
+            // The backend would keep a placeholder as a valid title.
+            currentTitle: isPlaceholderChatTitle(stored.name) ? undefined : stored.name,
             previousTurn: params.previousTurn
         });
-        if (!isCurrent()) return;
         const latestStored = await params.storageService.get(params.chatId);
-        if (!isCurrent() || latestStored?.manuallyRenamed) {
+        if (!latestStored || latestStored.manuallyRenamed) {
             return;
         }
-        if (!chatName || chatName === stored?.name || chatName === latestStored?.name) {
+        if (!chatName || chatName === stored.name || chatName === latestStored.name) {
             return;
         }
         const renamed = await params.storageService.renameChat(params.chatId, chatName);
-        if (renamed && isCurrent()) {
+        if (renamed) {
             // A metadata sync that started before the server-side title landed
             // holds a stale snapshot and would overwrite the local rename; a
             // drained, fresh sync re-reads the server title before the history
             // bump reloads the sidebar.
             await resyncConversationHistory().catch(error => console.warn("Failed to resync conversation history after chat rename:", error));
-            if (isCurrent()) params.onRenamed?.();
+            params.onRenamed?.();
         }
     } catch (error) {
         console.warn("Failed to generate chat title:", error);
@@ -608,6 +608,22 @@ export const makeApiRequest = async (
         }, 100);
     };
 
+    const generateTitle = () => {
+        if (!persist || !requestChatId || !isChatTitleGenerationTurn(answers.length + 1)) return;
+        const priorTurn = answers[answers.length - 1] as { user: string; response: { answer: string } } | undefined;
+        // Fire-and-forget: never delay history refresh or rendering; failures are swallowed.
+        void generateAndStoreChatTitle({
+            storageService,
+            chatId: requestChatId,
+            conversationId: assistant_id ? requestChatId.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id).length) : requestChatId,
+            question,
+            answer: textBuffer,
+            systemMessage: options.system ?? "",
+            previousTurn: priorTurn && { query: priorTurn.user, answer: priorTurn.response.answer },
+            onRenamed: fetchHistory
+        });
+    };
+
     {
         let runError: ChatProviderError | undefined;
         // Tool progress is shown through the run activity (loading indicator and answer steps), not toasts.
@@ -654,9 +670,10 @@ export const makeApiRequest = async (
         });
         const runSubscriber: AgentSubscriber = {
             onTextMessageContentEvent: ({ event }) => {
+                // Collected even after a chat switch, because the title is generated from the answer.
+                textBuffer += event.delta;
                 if (!isRequestOwned()) return;
                 showInitialMessage();
-                textBuffer += event.delta;
                 scheduleUpdate();
             },
             onRunErrorEvent: ({ event }) => {
@@ -689,6 +706,7 @@ export const makeApiRequest = async (
                 await agent.runAgent({ forwardedProps: mucgptForwardedProps(request), ...(resume ? { resume } : {}) }, runSubscriber);
                 if (!isRequestOwned()) {
                     if (runError) await cleanupFailedConversation();
+                    else if (agent.pendingInterrupts.length === 0) generateTitle();
                     return;
                 }
                 const interrupts = agent.pendingInterrupts;
@@ -805,36 +823,8 @@ export const makeApiRequest = async (
         // before the first request; continuing chats already exist)
         if (!isRequestOwned()) return;
         await storageService.appendMessage(finalMessage, requestChatId, options);
-        if (!isRequestOwned()) return;
-        if (fetchHistory) fetchHistory();
-
-        // Title handling: generate on completed turns 1, 2, 4, 8, ... with the
-        // current title and the previous turn as context after the first turn.
-        const completedTurns = answers.length + 1;
-        const isTitleGenerationTurn = isChatTitleGenerationTurn(completedTurns);
-        const isRegenerationTurn = completedTurns > 1 && isTitleGenerationTurn;
-        if (isTitleGenerationTurn) {
-            const priorTurn = answers[answers.length - 1] as { user: string; response: { answer: string } } | undefined;
-            const previousTurn: TitleContextTurn | undefined =
-                isRegenerationTurn && priorTurn ? { query: priorTurn.user, answer: priorTurn.response.answer } : undefined;
-            const conversationIdForTitle = assistant_id
-                ? requestChatId.slice(AssistantStorageService.GENERATE_BOT_CHAT_PREFIX(assistant_id).length)
-                : requestChatId;
-            // Fire-and-forget: never delay history refresh or rendering; failures are swallowed.
-            void generateAndStoreChatTitle({
-                storageService,
-                chatId: requestChatId,
-                conversationId: conversationIdForTitle,
-                question,
-                answer: finalResponse.answer,
-                systemMessage: options.system ?? "",
-                previousTurn,
-                isRequestCurrent: isRequestOwned,
-                onRenamed: () => {
-                    if (isRequestOwned()) fetchHistory?.();
-                }
-            });
-        }
+        if (isRequestOwned()) fetchHistory?.();
+        generateTitle();
     }
 };
 

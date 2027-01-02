@@ -14,8 +14,10 @@ interface Props {
     showStarterPrompts: boolean;
     /** The chat title, or a control such as the assistant switcher while the chat is empty. */
     header: ReactNode;
-    /** The assistant switcher of a chat with messages: in front of the title like a breadcrumb, in place of it on phones. */
+    /** The assistant switcher of a chat with messages: in front of the title like a breadcrumb, in place of it in a narrow header. */
     headerSwitcher?: ReactNode;
+    /** The chat has no title yet: only the switcher is visible, `header` stays as the heading for screen readers. */
+    headerTitlePending?: boolean;
     welcomeMessage?: string;
     header_as_markdown: boolean;
     messages_description: string;
@@ -34,6 +36,7 @@ export const ChatLayout = ({
     showStarterPrompts,
     header,
     headerSwitcher,
+    headerTitlePending = false,
     welcomeMessage,
     header_as_markdown,
     messages_description,
@@ -159,14 +162,16 @@ export const ChatLayout = ({
     return (
         <div className={styles.container} data-info-open={infoDrawerOpen ?? false} style={containerStyle}>
             <header className={styles.headerBar}>
-                <div className={styles.leftGroup}>
+                <div className={styles.leftGroup} data-title-pending={headerTitlePending}>
                     {headerSwitcher && (
                         <>
                             <span className={styles.headerSwitcher}>{headerSwitcher}</span>
-                            {headerExtra}
-                            <span className={styles.headerSeparator} aria-hidden>
-                                /
-                            </span>
+                            {headerExtra && <span className={styles.headerExtra}>{headerExtra}</span>}
+                            {!headerTitlePending && (
+                                <span className={styles.headerSeparator} aria-hidden>
+                                    /
+                                </span>
+                            )}
                         </>
                     )}
                     <h1 className={styles.headerTitle}>
@@ -178,7 +183,7 @@ export const ChatLayout = ({
                             header
                         )}
                     </h1>
-                    {!headerSwitcher && headerExtra}
+                    {!headerSwitcher && headerExtra && <span className={styles.headerExtra}>{headerExtra}</span>}
                 </div>
 
                 <div className={styles.controlsContainer}>{actions}</div>

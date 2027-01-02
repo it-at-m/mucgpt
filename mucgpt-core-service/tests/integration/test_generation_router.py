@@ -20,6 +20,15 @@ def generation_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def stored_chat_title(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    get_title = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        "api.routers.generation_router.PersistanceHelpers.get_chat_title", get_title
+    )
+    return get_title
+
+
 @pytest.fixture
 def langfuse_root(monkeypatch: pytest.MonkeyPatch):
     client = MagicMock()
@@ -314,7 +323,10 @@ def test_generate_chat_title_direct_model(
     assert body["title"] == "E-Mail Hilfe"
     assert mock_get_model.call_count == 1
     mock_set_title.assert_awaited_once_with(
-        conversation_id="conv-1", user_id="test_user_123", title="E-Mail Hilfe"
+        conversation_id="conv-1",
+        user_id="test_user_123",
+        title="E-Mail Hilfe",
+        expected_title=None,
     )
     messages = mock_get_model.return_value.messages
     assert len(messages) == 2
@@ -343,6 +355,41 @@ def test_generate_chat_title_direct_model(
         trace_name="chat-title-generation",
     )
     observation.update.assert_called_once_with(output={**body, "decision": "new_title"})
+
+
+@pytest.mark.integration
+@patch(
+    "api.routers.generation_router.PersistanceHelpers.set_chat_title_for_conversation",
+    new_callable=AsyncMock,
+)
+@patch("core.llm_helpers.ModelRegistry.get_model")
+def test_generate_chat_title_keeps_rename_made_during_generation(
+    mock_get_model,
+    mock_set_title,
+    stored_chat_title: AsyncMock,
+    test_client: TestClient,
+) -> None:
+    mock_get_model.return_value = _FakeConfiguredModel(
+        structured_response_by_run_name={
+            "chat-title-generation": {"decision": "new_title", "title": "Generated"}
+        }
+    )
+    stored_chat_title.side_effect = ["New Chat", "Manual title"]
+    mock_set_title.return_value = False
+
+    resp = test_client.post(
+        "/v1/generations/chat-title",
+        json={"conversation_id": "conv-1", "query": "Question", "answer": "Answer"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["title"] == "Manual title"
+    mock_set_title.assert_awaited_once_with(
+        conversation_id="conv-1",
+        user_id="test_user_123",
+        title="Generated",
+        expected_title="New Chat",
+    )
 
 
 @pytest.mark.integration

@@ -170,8 +170,7 @@ describe("chat title generation", () => {
         expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "SET_ACTIVE_CHAT", payload: "chat-1" }));
         expect(fetchHistory).toHaveBeenCalled();
 
-        // Initial title generation: no previous turn, the placeholder name is
-        // sent as the current title so the model can keep it if it fits.
+        // Initial title generation: no previous turn.
         expect(createChatName).toHaveBeenCalledWith(
             expect.objectContaining({
                 conversationId: "chat-1",
@@ -327,6 +326,54 @@ describe("chat title generation", () => {
         await makeApiRequest(...baseArgs({ 0: answers2, 4: { current: "chat-1" }, 5: storage, 10: fetchHistory }));
         await flushMicrotasks();
         await vi.waitFor(() => expect(createChatName).toHaveBeenCalledTimes(2));
+    });
+
+    it("generates the title from the complete answer after the user has switched to another chat", async () => {
+        vi.stubGlobal("requestAnimationFrame", vi.fn());
+        const { createChatName } = await import("../api/core-client");
+        vi.mocked(createChatName).mockResolvedValue("Generated title");
+        const storage = makeStorage();
+        const fetchHistory = vi.fn();
+        let requestCurrent = true;
+        mockRunBehavior = async handlers => {
+            handlers.onTextMessageContentEvent({ event: { delta: "first half, " } });
+            requestCurrent = false;
+            fetchHistory.mockClear();
+            handlers.onTextMessageContentEvent({ event: { delta: "second half" } });
+            handlers.onRunFinishedEvent({ event: { usage: [] } });
+        };
+
+        await makeApiRequest(...baseArgs({ 5: storage, 10: fetchHistory, 22: () => requestCurrent }));
+
+        await vi.waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1));
+        expect(createChatName).toHaveBeenCalledWith(expect.objectContaining({ query: "Question", answer: "first half, second half" }));
+        expect(storage.renameChat).toHaveBeenCalledWith("chat-1", "Generated title");
+    });
+
+    it("stores a title that was requested before the user switched to another chat", async () => {
+        vi.stubGlobal("requestAnimationFrame", vi.fn());
+        const { createChatName } = await import("../api/core-client");
+        const pending = deferred<string>();
+        vi.mocked(createChatName).mockImplementation(() => pending.promise);
+        const storage = makeStorage();
+        let requestCurrent = true;
+
+        await makeApiRequest(...baseArgs({ 5: storage, 22: () => requestCurrent }));
+        await vi.waitFor(() => expect(createChatName).toHaveBeenCalledTimes(1));
+        requestCurrent = false;
+        pending.resolve("Generated title");
+
+        await vi.waitFor(() => expect(storage.renameChat).toHaveBeenCalledWith("chat-1", "Generated title"));
+    });
+
+    it.each(["Unbenannter Chat", "Unnamed chat", "New Chat"])("does not send the placeholder %s as the current title", async name => {
+        vi.stubGlobal("requestAnimationFrame", vi.fn());
+        const { createChatName } = await import("../api/core-client");
+        vi.mocked(createChatName).mockResolvedValue("Generated title");
+
+        await makeApiRequest(...baseArgs({ 5: makeStorage({ get: vi.fn().mockResolvedValue({ name, messages: [] }) }) }));
+
+        await vi.waitFor(() => expect(createChatName).toHaveBeenCalledWith(expect.objectContaining({ currentTitle: undefined })));
     });
 
     describe("canvas adoption wiring", () => {

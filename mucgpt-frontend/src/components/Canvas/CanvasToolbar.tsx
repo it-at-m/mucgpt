@@ -33,6 +33,7 @@ import type { CanvasController } from "../../hooks/useCanvasController";
 import { useCanvasLimits } from "./canvasLimits";
 import { inlineApprovedImages, markdownForExport } from "./canvasImageExport";
 import { useConfigContext } from "../../context/ConfigContext";
+import { isPlaceholderChatTitle } from "../../utils/chatTitle";
 import { sanitizeFilenamePart } from "../../utils/filename";
 import styles from "./CanvasToolbar.module.css";
 
@@ -100,8 +101,7 @@ export const CanvasToolbar = ({ editor, controller, onOpenVersions, disabled, ch
     const [isExporting, setIsExporting] = useState<ExportTarget | null>(null);
 
     const exportBaseName = () => {
-        const unnamed = !chatTitle || chatTitle === t("components.history.unnamed_chat");
-        const titlePart = (unnamed ? "" : sanitizeFilenamePart(chatTitle)) || "Canvas";
+        const titlePart = (!chatTitle || isPlaceholderChatTitle(chatTitle) ? "" : sanitizeFilenamePart(chatTitle)) || "Canvas";
         const prefix = sanitizeFilenamePart(titlePrefix ?? "");
         return prefix ? `${prefix} - ${titlePart}` : titlePart;
     };

@@ -319,6 +319,10 @@ async def generate_chat_title(
             ]
 
             try:
+                title_before_generation = await PersistanceHelpers.get_chat_title(
+                    conversation_id=request.conversation_id,
+                    user_id=user_info.user_id,
+                )
                 model_name = get_internal_task_model(
                     settings, InternalTaskModelStrength.WEAK
                 )
@@ -366,17 +370,28 @@ async def generate_chat_title(
                             )
 
                     # Persist the title, scoped to the requesting user. A False
-                    # result means the conversation already exists and belongs to
-                    # someone else.
+                    # result means the conversation was renamed in the meantime,
+                    # or is not a live conversation of this user.
                     if should_persist:
                         title_persisted = (
                             await PersistanceHelpers.set_chat_title_for_conversation(
                                 conversation_id=request.conversation_id,
                                 user_id=user_info.user_id,
                                 title=normalized,
+                                expected_title=title_before_generation,
                             )
                         )
-                        if not title_persisted:
+                        renamed_title = (
+                            None
+                            if title_persisted
+                            else await PersistanceHelpers.get_chat_title(
+                                conversation_id=request.conversation_id,
+                                user_id=user_info.user_id,
+                            )
+                        )
+                        if renamed_title:
+                            normalized = renamed_title
+                        elif not title_persisted:
                             logger.warning(
                                 "chat-title: user %s may not set the title for conversation %s",
                                 user_info.user_id,

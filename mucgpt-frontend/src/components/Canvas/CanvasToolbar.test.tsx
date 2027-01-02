@@ -285,7 +285,7 @@ describe("CanvasToolbar export filename", () => {
 
     it("falls back to Canvas without a chat title and for the unnamed placeholder", async () => {
         expect(await exportMarkdown()).toBe("Canvas.md");
-        expect(await exportMarkdown({ chatTitle: "components.history.unnamed_chat" })).toBe("Canvas.md");
+        expect(await exportMarkdown({ chatTitle: "Unnamed chat" })).toBe("Canvas.md");
     });
 
     it("joins the prefix with the chat title", async () => {

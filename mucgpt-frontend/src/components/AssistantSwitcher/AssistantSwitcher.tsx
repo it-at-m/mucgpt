@@ -22,7 +22,7 @@ import {
     Bot20Regular,
     Chat20Regular,
     Checkmark20Regular,
-    ChevronDown20Regular,
+    ChevronDown16Regular,
     CompassNorthwest20Regular,
     Dismiss24Regular
 } from "@fluentui/react-icons";
@@ -82,11 +82,20 @@ const useStyles = makeStyles({
         padding: 0
     },
     trigger: {
+        color: tokens.colorNeutralForeground1,
         fontSize: "inherit",
         fontWeight: "inherit",
         lineHeight: "inherit",
         maxWidth: "100%",
-        minWidth: 0
+        minWidth: 0,
+        // The icon slot has its own inset, so the smaller end padding looks the same as the start padding.
+        paddingLeft: tokens.spacingHorizontalS,
+        paddingRight: tokens.spacingHorizontalXXS
+    },
+    // The top margin centers the chevron on the capital letters instead of the line box.
+    triggerIcon: {
+        marginTop: tokens.spacingVerticalXXS,
+        marginLeft: tokens.spacingHorizontalXXS
     },
     // Ties the hint to the control it explains; inset, because the heading clips everything outside the trigger.
     hinted: {
@@ -189,7 +198,7 @@ export const AssistantSwitcher = ({ selection, hasMessages = false, canStartWith
                 ref={setTriggerElement}
                 appearance="subtle"
                 className={mergeClasses(classes.trigger, hintHighlighted && classes.hinted)}
-                icon={<ChevronDown20Regular />}
+                icon={{ children: <ChevronDown16Regular />, className: classes.triggerIcon }}
                 iconPosition="after"
                 aria-haspopup="dialog"
                 aria-keyshortcuts={isMobile ? undefined : getAriaKeyShortcuts(KEYBOARD_SHORTCUTS.assistantSwitcher)}

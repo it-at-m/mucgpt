@@ -8,6 +8,7 @@ import { LanguageContext } from "../../components/LanguageSelector/LanguageConte
 import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
+import { isPlaceholderChatTitle } from "../../utils/chatTitle";
 import { AssistantSwitcher } from "../../components/AssistantSwitcher/AssistantSwitcher";
 import { dismissAssistantSwitcherHint } from "../../components/AssistantSwitcher/AssistantSwitcherHint";
 import { EmptyChatAssistants } from "../../components/EmptyChatAssistants/EmptyChatAssistants";
@@ -1049,6 +1050,7 @@ const Chat = () => {
                     suggestions={<EmptyChatAssistants />}
                     showStarterPrompts={!lastQuestionRef.current}
                     header={lastQuestionRef.current ? headerChatName : <AssistantSwitcher selection={{ kind: "free" }} />}
+                    headerTitlePending={Boolean(lastQuestionRef.current) && isPlaceholderChatTitle(activeChatName)}
                     headerSwitcher={lastQuestionRef.current ? <AssistantSwitcher selection={{ kind: "free" }} hasMessages /> : undefined}
                     welcomeMessage={welcomeMessage}
                     header_as_markdown={false}

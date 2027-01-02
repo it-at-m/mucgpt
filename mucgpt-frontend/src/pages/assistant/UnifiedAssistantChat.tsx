@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { LLMContext } from "../../components/LLMSelector/LLMContextProvider";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { ChatLayout } from "../../components/ChatLayout/ChatLayout";
+import { isPlaceholderChatTitle } from "../../utils/chatTitle";
 import { AssistantSwitcher } from "../../components/AssistantSwitcher/AssistantSwitcher";
 import { ASSISTANT_STORE, COMMUNITY_ASSISTANT_STORE, CREATIVITY_LOW } from "../../constants";
 import { AssistantStorageService } from "../../service/assistantstorage";
@@ -1494,6 +1495,7 @@ const UnifiedAssistantChat = ({ strategy }: UnifiedAssistantChatProps) => {
                         input={inputComponent}
                         showStarterPrompts={!lastQuestion}
                         header={lastQuestion ? activeChatName || t("components.history.unnamed_chat") : switcher}
+                        headerTitlePending={Boolean(lastQuestion) && isPlaceholderChatTitle(activeChatName)}
                         headerSwitcher={lastQuestion ? switcher : undefined}
                         headerExtra={
                             !isAssistantMissing && assistantConfig.info_link ? (

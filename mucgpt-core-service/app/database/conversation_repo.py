@@ -6,7 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database_models import Chat
+from .database_models import DEFAULT_CHAT_TITLE, Chat
 
 
 class ConversationRepository:
@@ -162,10 +162,30 @@ class ConversationRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def get_chat_title(self, conversation_id: str, user_id: str) -> str | None:
+        """Return the title of a live owned conversation, or None without one."""
+        result = await self.session.execute(
+            select(Chat.chat_title).where(
+                Chat.conversation_id == conversation_id,
+                Chat.user_id == user_id,
+                Chat.deleted_at.is_(None),
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def set_chat_title_for_conversation(
-        self, conversation_id: str, user_id: str, title: str
+        self,
+        conversation_id: str,
+        user_id: str,
+        title: str,
+        expected_title: str | None = None,
     ) -> bool:
-        """Create/title an owned live row; reject foreign ownership and retirement."""
+        """Create/title an owned live row; reject foreign ownership and retirement.
+
+        An existing title is only replaced while it still equals
+        ``expected_title`` (the untitled default if omitted), so a rename made
+        during title generation wins.
+        """
         statement = insert(Chat).values(
             conversation_id=conversation_id,
             user_id=user_id,
@@ -178,7 +198,8 @@ class ConversationRepository:
                 "updated_at": func.now(),
             },
             where=(Chat.user_id == statement.excluded.user_id)
-            & Chat.deleted_at.is_(None),
+            & Chat.deleted_at.is_(None)
+            & (Chat.chat_title == (expected_title or DEFAULT_CHAT_TITLE)),
         ).returning(Chat.conversation_id)
         result = await self.session.execute(statement)
         return result.scalar_one_or_none() is not None

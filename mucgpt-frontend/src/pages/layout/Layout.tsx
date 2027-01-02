@@ -41,6 +41,7 @@ import { ToolsProvider } from "../../components/ToolsProvider";
 import Unauthorized from "../Unauthorized";
 import { ConfigContext } from "../../context/ConfigContext";
 import { TermsOfUseContext } from "../../context/TermsOfUseContext";
+import { AnnouncementsProvider, WarningAnnouncement } from "../../components/Announcements";
 import { AppSidebar } from "../../components/AppSidebar";
 import { UnifiedHistoryProvider, UnifiedSidebarHistory } from "../../components/UnifiedHistory";
 import { ExternalLinkDialog } from "../../components/MarkdownRenderer/ExternalLinkDialog";
@@ -227,6 +228,8 @@ export const AppShell = ({
                     {t("common.skip_to_content", "Zum Hauptinhalt springen")}
                 </a>
 
+                <WarningAnnouncement />
+
                 <div
                     className={`${styles.shellBody} ${!isMobile && isSidebarCollapsed ? styles.shellBodyCollapsed : ""} ${
                         isMobile ? styles.shellBodyMobile : ""
@@ -251,22 +254,22 @@ export const AppShell = ({
                         </aside>
                     )}
 
+                    {isMobile && !mobileSidebarOpen && (
+                        <Button
+                            className={styles.mobileMenuButton}
+                            icon={<Navigation24Regular className={styles.iconSize24} />}
+                            onClick={() => setMobileSidebarOpen(true)}
+                            aria-label={t("app_sidebar.open_navigation")}
+                            aria-expanded={false}
+                            size="medium"
+                        />
+                    )}
+
                     <main id="main-content" role="main" aria-label={t("common.main_content", "Hauptinhalt")} tabIndex={-1} className={styles.mainContent}>
                         <Outlet />
                     </main>
                 </div>
             </div>
-
-            {isMobile && !mobileSidebarOpen && (
-                <Button
-                    className={styles.mobileMenuButton}
-                    icon={<Navigation24Regular className={styles.iconSize24} />}
-                    onClick={() => setMobileSidebarOpen(true)}
-                    aria-label={t("app_sidebar.open_navigation")}
-                    aria-expanded={false}
-                    size="medium"
-                />
-            )}
 
             {isMobile && (
                 <OverlayDrawer
@@ -408,20 +411,22 @@ export const Layout = () => {
                         ) : (
                             <TranscriptionProvider transcriptionEnabled={config.transcription_enabled} transcriptionModelId={config.transcription_model}>
                                 <ToolsProvider>
-                                    <UnifiedHistoryProvider>
-                                        <TermsOfUseContext.Provider value={termsOfUseRead}>
-                                            <AppShell
-                                                config={config}
-                                                isLight={isLight}
-                                                languagePreference={languagePreference}
-                                                onLanguageSelectionChanged={onLanguageSelectionChanged}
-                                                themePreference={themePreference}
-                                                onThemePreferenceChange={setThemePreference}
-                                                onAcceptTermsOfUse={onAcceptTermsOfUse}
-                                                termsOfUseRead={termsOfUseRead}
-                                            />
-                                        </TermsOfUseContext.Provider>
-                                    </UnifiedHistoryProvider>
+                                    <AnnouncementsProvider>
+                                        <UnifiedHistoryProvider>
+                                            <TermsOfUseContext.Provider value={termsOfUseRead}>
+                                                <AppShell
+                                                    config={config}
+                                                    isLight={isLight}
+                                                    languagePreference={languagePreference}
+                                                    onLanguageSelectionChanged={onLanguageSelectionChanged}
+                                                    themePreference={themePreference}
+                                                    onThemePreferenceChange={setThemePreference}
+                                                    onAcceptTermsOfUse={onAcceptTermsOfUse}
+                                                    termsOfUseRead={termsOfUseRead}
+                                                />
+                                            </TermsOfUseContext.Provider>
+                                        </UnifiedHistoryProvider>
+                                    </AnnouncementsProvider>
                                 </ToolsProvider>
                             </TranscriptionProvider>
                         )}

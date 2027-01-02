@@ -77,6 +77,7 @@ Zusätzlich zum Backend-Speicher nutzt das Frontend Browser-Speicher für UX-Zus
     - UI-/Nutzereinstellungen (zum Beispiel Sprache, Theme, ausgewählte Werkzeuge, ausgewähltes Modell)
     - Canvas-Inhalt vor dem Chat, bis er mit einer Unterhaltung gespeichert wird (`canvas-draft`)
     - Verlaufs- und Inhalts-Cache geparster Dokumente (`MUCGPT_PARSED_DOCUMENTS_V1`)
+    - Zuletzt geschlossene Ankündigungen (`DISMISSED_INFO_ANNOUNCEMENT`, `DISMISSED_WARNING_ANNOUNCEMENT`)
 - Cache API (Browser):
     - NeMo-Transkriptionsmodelldateien (Canary/Parakeet-Encoder/Decoder/Vokabular, Cache-Name `mucgpt-nemo-models-v1`)
     - Whisper-Transkriptionsmodelldateien (gecacht von transformers.js)

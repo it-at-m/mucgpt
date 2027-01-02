@@ -4,6 +4,7 @@ import { ArrowDown24Regular } from "@fluentui/react-icons";
 
 import styles from "./ChatLayout.module.css";
 import { SafeMarkdown } from "../MarkdownRenderer/SafeMarkdown";
+import { InfoAnnouncement } from "../Announcements";
 import { ChatDisclaimer } from "../ChatDisclaimer";
 
 interface Props {
@@ -189,6 +190,7 @@ export const ChatLayout = ({
                     {showStarterPrompts ? (
                         <div className={styles.chatEmptyState} tabIndex={0}>
                             <div className={styles.chatEmptyStateWelcome}>
+                                <InfoAnnouncement />
                                 {welcomeMessage &&
                                     (header_as_markdown ? (
                                         <div className={styles.chatEmptyStateSubtitleMarkdown}>

@@ -4,7 +4,7 @@ title: Branding & links
 
 # Branding & links
 
-These settings adapt the interface to your organization: the environment label, the logo, support links, user avatars and release notes. All of them live in the core service's `core.config.yaml` and are exposed to the frontend through `GET /config`.
+These settings adapt the interface to your organization: the environment label, the logo, support links, announcements, user avatars and release notes. All of them live in the core service's `core.config.yaml` and are exposed to the frontend through `GET /config`, announcements through `GET /announcements`.
 
 Every value is optional; unset values leave the corresponding element hidden (or the built-in default in place).
 
@@ -37,6 +37,42 @@ contact_mail_url: "mailto:support@example.org"
 | `incident_report_url` | Incident-reporting entry in the app menu                   |
 | `feature_request_url` | Feature-request entry in the app menu                      |
 | `contact_mail_url`    | Contact link in the terms-of-use dialog and tutorials      |
+
+## Announcements
+
+Inform all users inside the app. An info and a warning can be active at the same time:
+
+| Kind      | Use it for                     | Where it appears                                          |
+| --------- | ------------------------------ | --------------------------------------------------------- |
+| `info`    | News such as a new model       | Above the greeting of a new chat, hidden in running chats |
+| `warning` | Maintenance, outages, problems | As a bar above every page, including running chats        |
+
+```yaml
+announcements:
+    info:
+        message: "**GPT-5.6 Terra is available.** [Learn more](#/version)"
+        ends_at: "2027-01-25T18:00:00+01:00"
+    warning:
+        message: "**Maintenance on Friday:** MUCGPT is unavailable from 6 to 8 pm."
+        closable: true
+        starts_at: "2027-01-11T08:00:00+01:00"
+        ends_at: "2027-01-15T20:00:00+01:00"
+```
+
+- `message`: supports Markdown **bold**, _italic_ and links; anything else is shown as plain text. Links starting with `#/` open a page of the app. The text is shown as written in every interface language. Messages longer than three lines are shortened and can be expanded. Leave it empty to show nothing.
+- `starts_at`, `ends_at`: optional time window with timezone offset. Within it, announcements appear and disappear without a restart.
+- `closable` (warning only, default `true`): set it to `false` to keep the bar visible, for example during an outage.
+
+### Writing good announcements
+
+- **Keep it short:** one or two sentences, about 80 to 150 characters. Phones shorten messages after roughly 100 characters.
+- **Start with the key point in bold**, for example `**Maintenance on Friday:**`.
+- **Give links a label:** write `[Learn more](https://example.org/news)`. A plain URL is not clickable.
+- **Put details behind the link** instead of into the message.
+
+### Display and updates
+
+A dismissed announcement stays hidden in that browser until its `message` or `starts_at` changes. Open tabs refresh every five minutes and when users return to them. Changing the configuration itself requires a restart of the core service. Announcements come from the core service, so a warning about a full outage must be active before the outage starts.
 
 ## User identity
 

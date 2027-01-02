@@ -4,7 +4,7 @@ title: Branding & Links
 
 # Branding & Links
 
-Diese Einstellungen passen die Oberfläche an Ihre Organisation an: Umgebungskennzeichnung, Logo, Support-Links, Benutzeravatare und Release-Hinweise. Alle stehen in der `core.config.yaml` des Core-Service und werden dem Frontend über `GET /config` bereitgestellt.
+Diese Einstellungen passen die Oberfläche an Ihre Organisation an: Umgebungskennzeichnung, Logo, Support-Links, Ankündigungen, Benutzeravatare und Release-Hinweise. Alle stehen in der `core.config.yaml` des Core-Service und werden dem Frontend über `GET /config` bereitgestellt, Ankündigungen über `GET /announcements`.
 
 Jeder Wert ist optional; nicht gesetzte Werte blenden das Element aus (oder belassen den eingebauten Standard).
 
@@ -37,6 +37,42 @@ contact_mail_url: "mailto:support@example.org"
 | `incident_report_url` | Eintrag zum Melden von Vorfällen im App-Menü                     |
 | `feature_request_url` | Eintrag für Funktionswünsche im App-Menü                         |
 | `contact_mail_url`    | Kontakt-Link im Nutzungsbedingungen-Dialog und in den Tutorials  |
+
+## Ankündigungen
+
+Informieren Sie alle Nutzenden direkt in der App. Ein Hinweis und eine Warnung können gleichzeitig aktiv sein:
+
+| Art       | Wofür                        | Wo sie erscheint                                                        |
+| --------- | ---------------------------- | ----------------------------------------------------------------------- |
+| `info`    | Neuigkeiten wie neue Modelle | Über der Begrüßung eines neuen Chats, in laufenden Chats nicht sichtbar |
+| `warning` | Wartung, Ausfälle, Störungen | Als Leiste über jeder Seite, auch in laufenden Chats                    |
+
+```yaml
+announcements:
+    info:
+        message: "**GPT-5.6 Terra ist da.** [Mehr erfahren](#/version)"
+        ends_at: "2027-01-25T18:00:00+01:00"
+    warning:
+        message: "**Wartung am Freitag:** MUCGPT ist von 18 bis 20 Uhr nicht erreichbar."
+        closable: true
+        starts_at: "2027-01-11T08:00:00+01:00"
+        ends_at: "2027-01-15T20:00:00+01:00"
+```
+
+- `message`: unterstützt Markdown **fett**, _kursiv_ und Links; alles andere erscheint als reiner Text. Links mit `#/` am Anfang öffnen eine Seite der App. Der Text erscheint in jeder Oberflächensprache so, wie er hier steht. Meldungen mit mehr als drei Zeilen werden gekürzt und lassen sich aufklappen. Leer lassen, um nichts anzuzeigen.
+- `starts_at`, `ends_at`: optionaler Zeitraum mit Zeitzonen-Offset. Darin erscheinen und verschwinden Ankündigungen ohne Neustart.
+- `closable` (nur Warnung, Standard `true`): `false` hält die Leiste dauerhaft sichtbar, zum Beispiel während eines Ausfalls.
+
+### Gute Ankündigungen schreiben
+
+- **Kurz halten:** ein bis zwei Sätze, etwa 80 bis 150 Zeichen. Auf dem Handy wird nach rund 100 Zeichen gekürzt.
+- **Das Wichtigste fett an den Anfang**, zum Beispiel `**Wartung am Freitag:**`.
+- **Links beschriften:** `[Mehr erfahren](https://example.org/news)` schreiben. Eine reine URL ist nicht anklickbar.
+- **Details hinter den Link** statt in die Meldung.
+
+### Anzeige und Aktualisierung
+
+Eine geschlossene Ankündigung bleibt in diesem Browser ausgeblendet, bis sich `message` oder `starts_at` ändert. Offene Tabs aktualisieren sich alle fünf Minuten und bei der Rückkehr in den Tab. Änderungen an der Konfiguration selbst erfordern einen Neustart des Core-Service. Ankündigungen kommen aus dem Core-Service, daher muss eine Warnung vor einem Komplettausfall schon vorher aktiv sein.
 
 ## Benutzeridentität
 

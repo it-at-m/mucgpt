@@ -1116,6 +1116,33 @@ class ClassificationsDTO(BaseModel):
     )
 
 
+class AnnouncementDTO(BaseModel):
+    id: str = Field(
+        ...,
+        description="Stable identifier of this announcement. Changes with the message or its start, so clients can remember dismissals per announcement.",
+    )
+    message: str = Field(
+        ...,
+        description="Announcement text. Supports Markdown bold, italic and links.",
+    )
+
+
+class WarningAnnouncementDTO(AnnouncementDTO):
+    closable: bool = Field(
+        ...,
+        description="Whether users can close the warning; otherwise it stays visible.",
+    )
+
+
+class AnnouncementsResponse(BaseModel):
+    info: AnnouncementDTO | None = Field(
+        None, description="Active info, for example about a new model."
+    )
+    warning: WarningAnnouncementDTO | None = Field(
+        None, description="Active warning, for example about maintenance or an outage."
+    )
+
+
 class ConfigResponse(BaseModel):
     env_name: str = "MUCGPT"
     alternative_logo: bool = False

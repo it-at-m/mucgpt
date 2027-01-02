@@ -322,6 +322,16 @@ Configuration favors sectioned pages, inline editing, and progressive disclosure
 
 Assistant configuration surfaces use the documented `--app-assistant-config-*` tokens because their states are stable MUCGPT product semantics without direct Fluent equivalents.
 
+### Announcements
+
+Operators can inform all users about news or problems. The kind decides the placement:
+
+- **Info** (news such as a new model) appears above the greeting of an empty chat. It uses the neutral surface and border of the composer, is only as wide as its text, and never appears in a running chat.
+- **Warning** (maintenance or outages) appears as a full-width bar above the whole app, left-aligned, and moves the page down instead of covering it.
+- Both show at most three lines and offer a toggle for longer text. They never stack in the same place.
+
+Page elements with `position: fixed` are positioned within the app shell below the warning bar. Full-height page layouts use `height: 100%` instead of viewport units.
+
 ### Empty states
 
 Empty states help users start. They should contain a concise explanation and the smallest useful set of actions, for example:

@@ -24,7 +24,6 @@
 .loadingShell {
     display: flex;
     flex: 1;
-    min-height: 100vh;
     flex-direction: column;
     background: var(--colorNeutralBackground3);
 }

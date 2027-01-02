@@ -1,0 +1,12 @@
+.expandable {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacingVerticalS);
+    min-width: 0;
+}
+
+.expandableContent {
+    align-self: stretch;
+    min-width: 0;
+}

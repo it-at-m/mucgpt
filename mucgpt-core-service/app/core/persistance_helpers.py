@@ -336,8 +336,20 @@ class PersistanceHelpers:
         return result
 
     @staticmethod
+    async def get_chat_title(conversation_id: str, user_id: str) -> str | None:
+        """Return the title of a live owned conversation, or None without one."""
+        factory = PersistanceHelpers._get_session_factory()
+        async with factory() as session:
+            return await ConversationRepository(session).get_chat_title(
+                conversation_id, user_id
+            )
+
+    @staticmethod
     async def set_chat_title_for_conversation(
-        conversation_id: str, user_id: str, title: str
+        conversation_id: str,
+        user_id: str,
+        title: str,
+        expected_title: str | None = None,
     ) -> bool:
         """Set the chat title for a conversation, creating the chat row if it does
         not exist yet.
@@ -346,12 +358,15 @@ class PersistanceHelpers:
         cannot rename a conversation that belongs to someone else (the
         ``conversation_id`` is client-generated and therefore guessable).
         Retired IDs cannot be renamed or revived, even by their original owner.
+        A title that no longer equals ``expected_title`` is left untouched.
         """
         factory = PersistanceHelpers._get_session_factory()
         async with factory.begin() as session:
             return await ConversationRepository(
                 session
-            ).set_chat_title_for_conversation(conversation_id, user_id, title)
+            ).set_chat_title_for_conversation(
+                conversation_id, user_id, title, expected_title
+            )
 
     @staticmethod
     async def rename_conversation(

@@ -270,6 +270,23 @@ class ConversationLifecyclePostgresTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(writer, return_exceptions=True)
             saver.aput = original_put
 
+    async def test_generated_title_does_not_replace_a_concurrent_rename(self):
+        await get_messages_for_agent(self.request(), self.owner.user_id)
+        args = (self.conversation_id, self.owner.user_id)
+        before = await PersistanceHelpers.get_chat_title(*args)
+        self.assertTrue(
+            await PersistanceHelpers.set_chat_title_for_conversation(
+                *args, "Generated", before
+            )
+        )
+        self.assertTrue(await PersistanceHelpers.rename_conversation(*args, "Manual"))
+        self.assertFalse(
+            await PersistanceHelpers.set_chat_title_for_conversation(
+                *args, "Late title", "Generated"
+            )
+        )
+        self.assertEqual(await PersistanceHelpers.get_chat_title(*args), "Manual")
+
     async def assert_retired(self):
         """Retired IDs reject both owners and have no physical checkpoint rows."""
         for user in (self.owner, self.other):

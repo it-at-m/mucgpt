@@ -22,6 +22,9 @@ class Base(DeclarativeBase):
     """Base class for core service database models."""
 
 
+DEFAULT_CHAT_TITLE = "New Chat"
+
+
 class Chat(Base):
     """Ownership and metadata for a LangGraph conversation."""
 
@@ -58,7 +61,7 @@ class Chat(Base):
         nullable=False, default=False, server_default="false"
     )
     chat_title: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="New Chat"
+        String, nullable=False, server_default=DEFAULT_CHAT_TITLE
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

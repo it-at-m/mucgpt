@@ -413,7 +413,7 @@ i18n
                                 document_unavailable:
                                     "Mindestens ein angehängtes Dokument ist nicht mehr verfügbar. Prüfen Sie den Status Ihrer Dokumente unter „{{documents}}“.",
                                 content_filter: "Die Antwort wurde vom Inhaltsfilter blockiert. Der Chat kann an dieser Stelle nicht fortgesetzt werden.",
-                                rate_limited: "Der KI-Dienst ist derzeit stark ausgelastet. Bitte versuchen Sie es in Kürze erneut.",
+                                rate_limited: "Derzeit gibt es sehr viele Anfragen. Bitte versuchen Sie es in Kürze erneut.",
                                 authentication: "Die Anmeldung beim KI-Dienst ist fehlgeschlagen. Bitte wenden Sie sich an den Support.",
                                 permission_denied: "MUCGPT darf dieses Modell nicht nutzen. Bitte wenden Sie sich an den Support.",
                                 model_not_found: "Das ausgewählte Modell ist beim KI-Dienst nicht verfügbar. Bitte wählen Sie ein anderes Modell.",
@@ -1497,7 +1497,7 @@ i18n
                                 document_unavailable:
                                     'At least one attached document is no longer available. Check the status of your documents under "{{documents}}".',
                                 content_filter: "The response was blocked by the content filter. The chat cannot continue here.",
-                                rate_limited: "The AI service is currently under heavy load. Please try again shortly.",
+                                rate_limited: "There are currently too many requests. Please try again shortly.",
                                 authentication: "Sign-in to the AI service failed. Please contact support.",
                                 permission_denied: "MUCGPT is not permitted to use this model. Please contact support.",
                                 model_not_found: "The selected model is not available on the AI service. Please choose another model.",
@@ -2437,7 +2437,7 @@ i18n
                                 document_unavailable:
                                     "Mindestns a oghängts Dokument is ned mehr verfügbar. Schau dn Status vo dei Dokumente unta „{{documents}}“ na.",
                                 content_filter: "De Antwort is vom Inhaltsfilter blokiert worn. Da Chat ko an der Stej ned weitermachn.",
-                                rate_limited: "Da KI-Diest is grad staak ausglastet. Bitte versuach's noch a Weile amoi.",
+                                rate_limited: "Grad gibt's recht vui Ofrong. Bitte versuach's noch a Weile amoi.",
                                 authentication: "De Ammedung beim KI-Diest is fehlgschlogt. Bitte wend di on'n Support.",
                                 permission_denied: "MUCGPT deaf des Modell ned vawendn. Bitte wend di on'n Support.",
                                 model_not_found: "Des ausewölte Modell is beim KI-Diest ned verfügbar. Bitte wöhä eir onders Modell.",
@@ -3583,7 +3583,7 @@ i18n
                                 document_unavailable:
                                     "Au moins un document joint n'est plus disponible. Vérifiez l'état de vos documents dans « {{documents}} ».",
                                 content_filter: "La réponse a été bloquée par le filtre de contenu. Le chat ne peut pas continuer ici.",
-                                rate_limited: "Le service d'IA est actuellement très sollicité. Veuillez réessayer dans un instant.",
+                                rate_limited: "Les demandes sont actuellement très nombreuses. Veuillez réessayer dans un instant.",
                                 authentication: "La connexion au service d'IA a échoué. Veuillez contacter le support.",
                                 permission_denied: "MUCGPT n'est pas autorisé à utiliser ce modèle. Veuillez contacter le support.",
                                 model_not_found: "Le modèle sélectionné n'est pas disponible sur le service d'IA. Veuillez en choisir un autre.",
@@ -4634,7 +4634,7 @@ i18n
                                 document_unavailable:
                                     "Принаймні один прикріплений документ більше недоступний. Перевірте стан своїх документів у розділі «{{documents}}».",
                                 content_filter: "Відповідь заблокував фільтр вмісту. Чат не можна продовжити в цьому місці.",
-                                rate_limited: "Служба ШІ зараз перевантажена. Спробуйте незабаром ще раз.",
+                                rate_limited: "Зараз надходить дуже багато запитів. Спробуйте незабаром ще раз.",
                                 authentication: "Не вдалося увійти до служби ШІ. Зверніться до служби підтримки.",
                                 permission_denied: "MUCGPT не має дозволу на використання цієї моделі. Зверніться до служби підтримки.",
                                 model_not_found: "Обрана модель недоступна у службі ШІ. Виберіть іншу модель.",

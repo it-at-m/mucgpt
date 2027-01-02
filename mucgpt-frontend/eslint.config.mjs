@@ -1,15 +1,13 @@
 // @ts-check
 
 import eslint from "@eslint/js";
+import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
-export default tseslint.config(
+export default defineConfig(
+    globalIgnores(["dist/**", "build/**", "node_modules/**", "public/vendor/**"]),
     eslint.configs.recommended,
-    ...tseslint.configs.recommended, // Spread the recommended configs
-    {
-        // Add ignores for directories and files you want to exclude
-        ignores: ["dist/**", "build/**", "node_modules/**", "public/vendor/**"]
-    },
+    tseslint.configs.recommended,
     {
         // Override specific rules here
         rules: {

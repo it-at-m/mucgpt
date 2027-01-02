@@ -148,6 +148,57 @@ const CONFIG_RESPONSE: ApplicationConfig = {
         {
             version: "2.0.x",
             content: "## AGI reached\n\nPls don't tell anybody"
+        },
+        {
+            version: "1.9.x",
+            content: [
+                "## Coffee integration",
+                "",
+                "MUCGPT now notices when you have not had coffee yet and answers **more slowly and gently**.",
+                "",
+                "### New",
+                "- Detects Mondays without being told",
+                "- Sighs quietly when a file is called `final_v7_really_final.docx`",
+                '- Replies to "quick question" with a realistic time estimate',
+                "",
+                "### Fixed",
+                "- The assistant no longer applies for your job",
+                "- Meetings that could have been an email are now emails"
+            ].join("\n")
+        },
+        {
+            version: "1.8.x",
+            content: [
+                "## Bavarian mode, but serious",
+                "",
+                'All answers can now end with "passt scho". Legal is still checking whether that counts as an approval.',
+                "",
+                "1. Open a chat",
+                "2. Ask something complicated",
+                "3. Passt scho"
+            ].join("\n")
+        },
+        {
+            version: "1.7.x",
+            content: [
+                "## Time travel (beta)",
+                "",
+                "Missed a deadline? Just hand it in last week. Known issues:",
+                "",
+                "| Problem | Workaround |",
+                "| --- | --- |",
+                "| You meet yourself in the canteen | Look away politely |",
+                "| The report was already finished | Do not ask who wrote it |",
+                "| It is always Friday, 4:55 pm | None needed |"
+            ].join("\n")
+        },
+        {
+            version: "1.6.x",
+            content: "Fixed a bug. Added two others so it does not feel lonely."
+        },
+        {
+            version: "1.0.x",
+            content: "## Hello world\n\nIt answers. Sometimes even the question you asked."
         }
     ],
     document_processing_enabled: true,

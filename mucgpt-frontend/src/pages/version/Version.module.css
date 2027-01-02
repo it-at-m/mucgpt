@@ -1,90 +1,129 @@
-.container {
-    flex: 1;
+.page {
+    flex: 1 0 auto;
     display: flex;
     flex-direction: column;
-    margin-top: 60px;
-    margin-bottom: 10px;
-    padding-left: 5vw;
-    padding-right: 5vw;
-    max-width: 900px;
+    gap: var(--spacingVerticalXXXL);
     width: 100%;
-    margin-left: auto;
-    margin-right: auto;
-    box-sizing: border-box;
-}
-
-.panel {
-    margin-left: 0;
-    margin-top: 1em;
-    margin-bottom: 1em;
-    background: var(--colorNeutralBackground1);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-    border-radius: 10px;
-    padding: 1.5em 2em;
-    transition: box-shadow 0.2s;
-}
-
-.panel:hover {
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    max-width: var(--readableContentWidth);
+    margin: 0 auto;
+    padding: var(--spacingVerticalXXXL) var(--spacingHorizontalXXL) var(--spacingVerticalXXL);
 }
 
 .header {
-    font-weight: 700;
-    font-size: 2.2em;
-    margin: 1.5em 0 1em 0;
-    text-align: center;
-    color: var(--colorNeutralForeground1);
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
-    letter-spacing: 0.01em;
+    gap: var(--spacingVerticalS);
 }
 
-.commandsContainer {
-    position: fixed;
-    top: 64px;
-    right: 32px;
+.heading {
+    margin: 0;
+}
+
+.versions {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--spacingVerticalXS) var(--spacingHorizontalXXL);
+    margin: var(--spacingVerticalS) 0 0;
+}
+
+.versions dd {
+    margin: 0;
+}
+
+.empty {
+    margin: 0;
+    color: var(--colorNeutralForeground2);
+}
+
+.releases {
     display: flex;
-    justify-content: flex-end;
-    z-index: 10;
+    flex-direction: column;
+    gap: var(--spacingVerticalL);
 }
 
-.commandsContainer button {
-    transition:
-        box-shadow 0.2s,
-        background 0.2s;
-    border-radius: 50%;
+.release {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    column-gap: var(--spacingHorizontalXXXL);
+    align-items: baseline;
+    padding: var(--spacingVerticalL) var(--spacingHorizontalXXXL);
 }
 
-.commandsContainer button:hover {
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    background: var(--colorBrandBackground2, #e3e3f3);
+.release:first-child {
+    padding-block: var(--spacingVerticalXXXL);
+    border-radius: var(--borderRadiusXLarge);
+    background-color: var(--colorNeutralBackground1);
+}
+
+.releaseVersion {
+    position: sticky;
+    top: var(--spacingVerticalXXL);
+    margin: 0;
+    color: var(--colorNeutralForeground2);
+}
+
+.release:first-child .releaseVersion {
+    color: var(--colorBrandForeground1);
+}
+
+/* Release notes read as a compact changelog, so their rhythm is tighter than in chat answers. */
+.notes {
+    overflow-wrap: anywhere;
+}
+
+.page .notes > * {
+    margin: 0 0 var(--spacingVerticalS);
+}
+
+.page .notes :is(h1, h2, h3, h4, h5, h6) {
+    margin: var(--spacingVerticalXXL) 0 var(--spacingVerticalS);
+    font-size: var(--fontSizeBase400);
+    font-weight: var(--fontWeightSemibold);
+    line-height: var(--lineHeightBase400);
+}
+
+.page .notes :is(h1, h2) {
+    font-size: var(--fontSizeBase600);
+    line-height: var(--lineHeightBase600);
+}
+
+.page .notes :is(ul, ol) {
+    padding-left: var(--spacingHorizontalXL);
+}
+
+.page .notes li + li {
+    margin-top: var(--spacingVerticalXS);
+}
+
+.page .notes > :first-child {
+    margin-top: 0;
+}
+
+.page .notes > :last-child {
+    margin-bottom: 0;
 }
 
 .credit {
-    padding: var(--spacingVerticalXXXL) 0 var(--spacingVerticalL);
+    margin-top: auto;
 }
 
-.versionRoot {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    margin-left: 0;
-    margin-right: 0;
-    width: 100%;
-    box-sizing: border-box;
-}
+@media (max-width: 640px) {
+    .page {
+        padding: 56px var(--spacingHorizontalM) var(--spacingVerticalL);
+    }
 
-@media (max-width: 700px) {
-    .container {
-        padding-left: 2vw;
-        padding-right: 2vw;
+    .release {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: var(--spacingVerticalXS);
+        padding-inline: var(--spacingHorizontalL);
     }
-    .panel {
-        padding: 1em 0.5em;
+
+    .release:first-child {
+        padding-block: var(--spacingVerticalXL);
     }
-    .header {
-        font-size: 1.3em;
+
+    .releaseVersion {
+        position: static;
     }
 }

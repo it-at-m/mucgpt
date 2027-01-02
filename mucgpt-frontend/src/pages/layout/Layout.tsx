@@ -35,7 +35,6 @@ import { AppSidebar } from "../../components/AppSidebar";
 import { UnifiedHistoryProvider, UnifiedSidebarHistory } from "../../components/UnifiedHistory";
 import { ExternalLinkDialog } from "../../components/MarkdownRenderer/ExternalLinkDialog";
 import { EdelweissSpinner } from "../../components/EdelweissSpinner";
-import { VersionInfo } from "../../components/VersionInfo";
 import { Button } from "../../ui/Button";
 import { MenuItem } from "../../ui/MenuItem";
 import { KeyboardShortcutsDialog } from "../../components/KeyboardShortcutsDialog";
@@ -157,15 +156,9 @@ export const AppShell = ({
             <MenuItem icon={<DocumentBulletListMultiple24Regular />} onClick={() => setTermsOfUseOpen(true)}>
                 {t("components.terms_of_use.label", "Nutzungsbedingungen")}
             </MenuItem>
-            <MenuItem icon={<CalendarNote24Regular />} onClick={handleOpenVersionNotes}>
-                {t("components.versioninfo.whats_new", "Was gibt's neues?")}
+            <MenuItem icon={<CalendarNote24Regular />} secondaryContent={config.app_version ?? config.frontend_version} onClick={handleOpenVersionNotes}>
+                {t("version.header")}
             </MenuItem>
-            <VersionInfo
-                app_version={config.app_version}
-                core_version={config.core_version}
-                frontend_version={config.frontend_version}
-                assistant_version={config.assistant_version}
-            />
         </>
     );
     const logoSrc = config.alternative_logo ? alternative_logo : isLight ? logo_black : logo;

@@ -355,6 +355,9 @@ i18n
                     },
                     version: {
                         header: "Was gibt's Neues?",
+                        release: "Version {{version}}",
+                        empty: "Sobald es Neuerungen gibt, findest du sie hier.",
+                        details: "Versionsdetails",
                         added: "Neu",
                         fixed: "Fehler behoben",
                         changed: "Änderungen"
@@ -492,11 +495,6 @@ i18n
                             label: "Nutzungsbedingungen",
                             acceptance_required: "Nutzungsbedingungen (Zustimmung erforderlich)",
                             accept: "Zustimmen"
-                        },
-                        versioninfo: {
-                            label: "Version",
-                            details: "Versionsdetails",
-                            whats_new: "Was gibt's neues?"
                         },
                         feedback: {
                             aria_label: "Feedback per E-Mail senden",
@@ -1443,7 +1441,10 @@ i18n
                         }
                     },
                     version: {
-                        header: "Whats new?",
+                        header: "What's new?",
+                        release: "Version {{version}}",
+                        empty: "You will find new features here as soon as they are announced.",
+                        details: "Version details",
                         added: "Added",
                         fixed: "Fixed",
                         changed: "Changed"
@@ -1578,11 +1579,6 @@ i18n
                             label: "Terms of use",
                             acceptance_required: "Terms of use (acceptance required)",
                             accept: "Accept"
-                        },
-                        versioninfo: {
-                            label: "Version",
-                            details: "Version details",
-                            whats_new: "What's new?"
                         },
                         feedback: {
                             aria_label: "Send feedback via email",
@@ -2552,7 +2548,10 @@ i18n
                         }
                     },
                     version: {
-                        header: "Wos gibts neis?",
+                        header: "Wos gibt's Neis?",
+                        release: "Version {{version}}",
+                        empty: "Sobaid's wos Neis gibt, findst as do.",
+                        details: "Versionsdetails",
                         added: "Nei",
                         fixed: "Fehla beseitigt",
                         changed: "Änderunga"
@@ -2622,11 +2621,6 @@ i18n
                             label: "Nutzungsbedingunga",
                             acceptance_required: "Nutzungsbedingunga (Zustimmung erforderlich)",
                             accept: "Zustimm'n"
-                        },
-                        versioninfo: {
-                            label: "Version",
-                            details: "Versionsdetails",
-                            whats_new: "Wos gibt's Nei's?"
                         },
                         feedback: {
                             aria_label: "Feedback per E-Mail schick'n",
@@ -3534,6 +3528,9 @@ i18n
                     },
                     version: {
                         header: "Quoi de neuf ?",
+                        release: "Version {{version}}",
+                        empty: "Les nouveautés apparaîtront ici dès leur annonce.",
+                        details: "Détails de version",
                         added: "Nouveau",
                         fixed: "Bugs corrigés",
                         changed: "Changements"
@@ -3670,11 +3667,6 @@ i18n
                             label: "Conditions d'utilisation",
                             acceptance_required: "Conditions d'utilisation (acceptation requise)",
                             accept: "Accepter"
-                        },
-                        versioninfo: {
-                            label: "Version",
-                            details: "Détails de version",
-                            whats_new: "Quoi de neuf ?"
                         },
                         feedback: {
                             aria_label: "Envoyer des retours par e-mail",
@@ -4589,6 +4581,9 @@ i18n
                     },
                     version: {
                         header: "Що нового?",
+                        release: "Версія {{version}}",
+                        empty: "Щойно з'являться новини, ви знайдете їх тут.",
+                        details: "Деталі версії",
                         added: "Нове",
                         fixed: "Виправлено помилки",
                         changed: "Зміни"
@@ -4723,11 +4718,6 @@ i18n
                             label: "Умови використання",
                             acceptance_required: "Умови використання (потрібне прийняття)",
                             accept: "Прийняти"
-                        },
-                        versioninfo: {
-                            label: "Версія",
-                            details: "Деталі версії",
-                            whats_new: "Що нового?"
                         },
                         feedback: {
                             aria_label: "Надіслати відгук електронною поштою",

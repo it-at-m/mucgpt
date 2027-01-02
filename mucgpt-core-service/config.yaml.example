@@ -139,6 +139,20 @@ ad2image_url: "http://localhost:8084"  # Base URL of the ad2image service
 owner_profile_url_template: "https://intranet.example.org/person/{uid}"  # {uid} is replaced with the owner ID
 
 
+# Announcements: info is shown in new chats, warning as a bar above every page.
+# Keep messages to 80-150 characters, key point first in bold, links with a label:
+#   "**New model available.** You can select it now. [Learn more](https://example.org/news)"
+# starts_at and ends_at are optional and need a timezone offset. A new message or
+# starts_at shows a dismissed announcement again.
+announcements:
+  info:
+    message: ""
+    # starts_at: "2027-01-11T08:00:00+01:00"
+    # ends_at: "2027-01-25T18:00:00+01:00"
+  warning:
+    message: ""
+    closable: true  # false keeps the bar visible, for example during an outage
+
 # Backend settings
 unauthorized_user_redirect_url: ""
 

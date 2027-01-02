@@ -1,5 +1,8 @@
 .layout {
+    display: flex;
+    flex-direction: column;
     height: 100vh;
+    height: 100dvh;
     width: 100%;
     background-color: var(--colorNeutralBackground3);
     overflow: hidden;
@@ -52,8 +55,11 @@
 
     display: grid;
     grid-template-columns: var(--appSidebarExpandedWidth) minmax(0, 1fr);
-    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
     min-height: 0;
+    /* Keeps fixed page elements below the warning bar. */
+    contain: layout;
     overflow: hidden;
     overflow: clip;
     transition: grid-template-columns var(--durationSlow) var(--curveDecelerateMid);
@@ -75,8 +81,7 @@
     display: flex;
     position: sticky;
     top: 0;
-    align-self: start;
-    height: 100vh;
+    height: 100%;
     min-width: 0;
     background-color: var(--colorNeutralBackground2);
     /* Clip text inside its own slot, never the rail or its overlay boundary. */

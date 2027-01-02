@@ -1878,3 +1878,28 @@ class TestRedisSettings:
     def teardown_method(self):
         get_settings.cache_clear()
         get_redis_settings.cache_clear()
+
+
+class TestAnnouncementSettings:
+    @pytest.mark.parametrize(
+        "announcements",
+        [
+            {
+                "info": {
+                    "message": "Hinweis",
+                    "starts_at": "2026-10-16T12:00:00+02:00",
+                    "ends_at": "2026-10-16T11:00:00+02:00",
+                }
+            },
+            {"info": {"message": "Hinweis", "starts_at": "2026-10-16T12:00:00"}},
+            {"info": {"message": "Hinweis", "start_at": "2026-10-16T12:00:00+02:00"}},
+        ],
+        ids=[
+            "ends_before_start",
+            "missing_timezone",
+            "misspelled_key",
+        ],
+    )
+    def test_rejects_invalid_announcements(self, announcements):
+        with pytest.raises(ValidationError):
+            Settings(announcements=announcements)

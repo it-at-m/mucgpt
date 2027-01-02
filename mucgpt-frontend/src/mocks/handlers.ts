@@ -2,6 +2,7 @@
 import { http, HttpResponse, delay } from "msw";
 import { PROVIDER_ERROR_CODES, type ProviderErrorCode } from "../utils/providerError";
 import {
+    Announcements,
     ApplicationConfig,
     AdminTag,
     AssistantCreateInput,
@@ -99,6 +100,18 @@ function findNode(pathSegments: string[]) {
     }
     return current;
 }
+
+const ANNOUNCEMENTS_RESPONSE: Announcements = {
+    info: {
+        id: "mock-info",
+        message: "**GPT-5.6 Terra ist da.** Du findest das neue Modell ab sofort in der Modellauswahl. [Mehr erfahren](#/version)"
+    },
+    warning: {
+        id: "mock-warning",
+        message: "**Wartung am Freitag:** MUCGPT ist von 18 bis 20 Uhr nicht erreichbar.",
+        closable: true
+    }
+};
 
 const CONFIG_RESPONSE: ApplicationConfig = {
     models: [
@@ -1465,6 +1478,9 @@ const CHAIN_ID_PREFIX = "chain-";
 export const handlers = [
     http.get("/api/backend/config", () => {
         return HttpResponse.json(CONFIG_RESPONSE);
+    }),
+    http.get("/api/backend/announcements", () => {
+        return HttpResponse.json(ANNOUNCEMENTS_RESPONSE);
     }),
     http.get("/api/directory/children", ({ request }) => {
         const url = new URL(request.url);

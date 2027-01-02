@@ -78,6 +78,7 @@ In addition to backend storage, the frontend uses browser storage for UX state a
     - UI/user preferences (for example language, theme, selected tools, selected model)
     - Pre-chat canvas content until it is saved with a conversation (`canvas-draft`)
     - Parsed document history/content cache (`MUCGPT_PARSED_DOCUMENTS_V1`)
+    - Last dismissed announcements (`DISMISSED_INFO_ANNOUNCEMENT`, `DISMISSED_WARNING_ANNOUNCEMENT`)
 - Cache API (browser):
     - NeMo transcription model files (Canary/Parakeet encoder/decoder/vocab, cache name `mucgpt-nemo-models-v1`)
     - Whisper transcription model files (cached by transformers.js)

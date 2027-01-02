@@ -1,14 +1,15 @@
 .split {
     display: flex;
     width: 100%;
-    height: 100dvh;
+    height: 100%;
     min-height: 0;
 }
 
-/* Closed canvas: the chat page renders untouched; ChatLayout provides its own height. */
+/* Closed canvas: the chat page renders untouched; ChatLayout fills the height below a warning bar. */
 .full {
     position: relative;
     width: 100%;
+    height: 100%;
 }
 
 /* The chat wrapper exists in every layout (closed, drawer, split) so the chat
@@ -16,11 +17,11 @@
 .chatPane {
     min-width: 0;
     min-height: 0;
+    height: 100%;
 }
 
 .split .chatPane {
     flex: 1 1 auto;
-    height: 100%;
     overflow: hidden;
 }
 

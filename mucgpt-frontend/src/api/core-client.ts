@@ -1,5 +1,6 @@
 import { getConfig, getHeaders, handleApiRequest, handleRedirect, postConfig, postFormDataConfig, putConfig } from "./fetch-utils";
 import {
+    Announcements,
     ApplicationConfig,
     AdminMCPSourceListResponse,
     AdminMCPToolPolicyRequest,
@@ -130,6 +131,13 @@ export async function updateAdminMcpSourceToolsApi(sourceId: string, policy: Adm
 
 export async function configApi(): Promise<ApplicationConfig> {
     return handleApiRequest(() => fetch(API_BASE + "config", getConfig()), "Failed to get application config");
+}
+
+/** Polled in the background, so an expired session must not reload the page. */
+export async function announcementsApi(): Promise<Announcements> {
+    const response = await fetch(API_BASE + "announcements", getConfig());
+    if (!response.ok) throw new Error("Failed to get announcements");
+    return response.json();
 }
 
 export async function countTokensAPI(options: CountTokenRequest): Promise<CountTokenResponse> {

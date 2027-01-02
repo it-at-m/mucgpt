@@ -1,13 +1,20 @@
+import hashlib
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends
 
 from api.api_models import (
+    AnnouncementDTO,
+    AnnouncementsResponse,
     ClassificationLevelDTO,
     ClassificationSchemeDTO,
     ClassificationsDTO,
     ConfigResponse,
     ModelsDTO,
+    WarningAnnouncementDTO,
 )
 from config.settings import (
+    AnnouncementConfig,
     ClassificationLevelConfig,
     ParserBackendType,
     get_settings,
@@ -168,6 +175,44 @@ async def get_config(user_info=Depends(authenticate_user)) -> ConfigResponse:
         )
         response.models.append(dto)
     return response
+
+
+def _announcement_id(announcement: AnnouncementConfig) -> str:
+    """Changes with message and start, so a dismissed announcement shows again."""
+    starts_at = announcement.starts_at
+    start = starts_at.astimezone(UTC).isoformat() if starts_at else ""
+    content = f"{start}\n{announcement.message}"
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+
+
+@router.get(
+    "/announcements",
+    summary="Get the active announcements",
+    description="Returns the configured info and warning while they are inside their time window, otherwise null for the respective kind.",
+    response_model=AnnouncementsResponse,
+    responses={
+        200: {"description": "Successful Response"},
+        401: {"description": "Unauthorized"},
+    },
+)
+async def get_announcements(
+    user_info=Depends(authenticate_user),
+) -> AnnouncementsResponse:
+    now = datetime.now(UTC)
+    info = settings.announcements.info
+    warning = settings.announcements.warning
+    return AnnouncementsResponse(
+        info=AnnouncementDTO(id=_announcement_id(info), message=info.message)
+        if info.is_active(now)
+        else None,
+        warning=WarningAnnouncementDTO(
+            id=_announcement_id(warning),
+            message=warning.message,
+            closable=warning.closable,
+        )
+        if warning.is_active(now)
+        else None,
+    )
 
 
 @router.get(

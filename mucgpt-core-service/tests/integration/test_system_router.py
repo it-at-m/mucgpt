@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -339,3 +340,62 @@ def test_config_endpoint_exposes_classification_levels_ordered_by_value(test_cli
     personal_data = classifications["personal_data"]["levels"]
     assert [level["id"] for level in personal_data] == ["none", "personal"]
     assert personal_data[1]["supported"] is False
+
+
+@pytest.mark.integration
+def test_announcements_are_null_by_default(test_client: TestClient):
+    with patch("api.routers.system_router.settings", Settings()):
+        response = test_client.get("/announcements", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"info": None, "warning": None}
+
+
+@pytest.mark.integration
+def test_announcements_return_info_and_warning_together(test_client: TestClient):
+    mock_settings = Settings(
+        announcements={
+            "info": {"message": "**Neues Modell** ist da"},
+            "warning": {"message": "Störung", "closable": False},
+        }
+    )
+    with patch("api.routers.system_router.settings", mock_settings):
+        response = test_client.get("/announcements", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["info"]["message"] == "**Neues Modell** ist da"
+    assert data["warning"]["message"] == "Störung"
+    assert data["warning"]["closable"] is False
+
+
+@pytest.mark.integration
+def test_announcements_respect_the_time_window(test_client: TestClient):
+    now = datetime.now(UTC)
+    mock_settings = Settings(
+        announcements={
+            "info": {"message": "Bald", "starts_at": now + timedelta(hours=1)},
+            "warning": {"message": "Vorbei", "ends_at": now - timedelta(hours=1)},
+        }
+    )
+    with patch("api.routers.system_router.settings", mock_settings):
+        response = test_client.get("/announcements", headers=headers)
+    assert response.json() == {"info": None, "warning": None}
+
+
+@pytest.mark.integration
+def test_announcement_id_changes_with_message_and_start(test_client: TestClient):
+    now = datetime.now(UTC)
+    start = now - timedelta(days=2)
+
+    def fetch_id(**warning) -> str:
+        mock_settings = Settings(announcements={"warning": warning})
+        with patch("api.routers.system_router.settings", mock_settings):
+            response = test_client.get("/announcements", headers=headers)
+        return response.json()["warning"]["id"]
+
+    original = fetch_id(message="Wartung", starts_at=start)
+    assert (
+        fetch_id(message="Wartung", starts_at=start, ends_at=now + timedelta(days=1))
+        == original
+    )
+    assert fetch_id(message="Wartung!", starts_at=start) != original
+    assert fetch_id(message="Wartung", starts_at=start + timedelta(days=1)) != original

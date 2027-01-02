@@ -13,8 +13,7 @@ import {
     MenuPopover,
     MenuList,
     MenuDivider,
-    Tooltip,
-    mergeClasses
+    Tooltip
 } from "@fluentui/react-components";
 import {
     Dismiss24Regular,
@@ -37,6 +36,7 @@ import { AssistantStateCallout, type AssistantCalloutState } from "../AssistantS
 import { Button } from "../../ui/Button";
 import { MenuItem } from "../../ui/MenuItem";
 import { EdelweissSpinner } from "../EdelweissSpinner";
+import { ExpandableContent } from "../ExpandableContent";
 import { CREATIVITY_MEDIUM } from "../../constants";
 import { toIntlLocale } from "../../utils/locale";
 import { useToolDisplayName } from "../../hooks/useToolDisplayName";
@@ -127,45 +127,6 @@ const DetailsField = ({ label, action, children }: DetailsFieldProps) => (
     </div>
 );
 
-interface ExpandableContentProps {
-    className?: string;
-    collapsedClassName: string;
-    children: ReactNode;
-}
-
-const ExpandableContent = ({ className, collapsedClassName, children }: ExpandableContentProps) => {
-    const { t } = useTranslation();
-    const [isExpanded, setIsExpanded] = useState<boolean>(false);
-    const [canExpand, setCanExpand] = useState<boolean>(false);
-    const contentRef = useRef<HTMLDivElement>(null);
-    const contentId = useId();
-
-    useEffect(() => {
-        const element = contentRef.current;
-        if (!element || isExpanded) return;
-
-        const updateCanExpand = () => setCanExpand(element.scrollHeight > element.clientHeight);
-        updateCanExpand();
-
-        const resizeObserver = new ResizeObserver(updateCanExpand);
-        resizeObserver.observe(element);
-        return () => resizeObserver.disconnect();
-    }, [isExpanded]);
-
-    return (
-        <div className={mergeClasses(styles.expandable, className)}>
-            <div ref={contentRef} id={contentId} className={mergeClasses(styles.expandableContent, !isExpanded && collapsedClassName)}>
-                {children}
-            </div>
-            {canExpand && (
-                <Link as="button" aria-expanded={isExpanded} aria-controls={contentId} onClick={() => setIsExpanded(expanded => !expanded)}>
-                    {isExpanded ? t("components.community_assistants.show_less") : t("components.community_assistants.show_more")}
-                </Link>
-            )}
-        </div>
-    );
-};
-
 const COLLAPSED_STARTER_PROMPT_COUNT = 3;
 
 interface StarterPromptListProps {
@@ -180,7 +141,7 @@ const StarterPromptList = ({ prompts }: StarterPromptListProps) => {
     const visiblePrompts = isExpanded || hiddenCount <= 0 ? prompts : prompts.slice(0, COLLAPSED_STARTER_PROMPT_COUNT);
 
     return (
-        <div className={styles.expandable}>
+        <div className={styles.starterPrompts}>
             <ul id={listId} className={styles.textList}>
                 {visiblePrompts.map((prompt, index) => (
                     <li key={`${prompt}-${index}`} className={styles.textListItem}>

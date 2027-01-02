@@ -277,6 +277,20 @@ export interface ApplicationConfig {
     owner_profile_url_template?: string;
 }
 
+export interface Announcement {
+    id: string;
+    message: string;
+}
+
+export interface WarningAnnouncement extends Announcement {
+    closable: boolean;
+}
+
+export interface Announcements {
+    info: Announcement | null;
+    warning: WarningAnnouncement | null;
+}
+
 export interface ReleaseNote {
     version: string;
     content: string;

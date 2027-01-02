@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
@@ -9,6 +10,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -845,6 +847,42 @@ class ReleaseNoteConfig(BaseModel):
     content: str = Field(..., min_length=1)
 
 
+class AnnouncementConfig(BaseModel):
+    """A message shown to all users, optionally limited to a time window."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = ""
+    starts_at: AwareDatetime | None = None
+    ends_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def validate_time_window(self) -> "AnnouncementConfig":
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValueError("Announcement ends_at must be after starts_at.")
+        return self
+
+    def is_active(self, now: datetime) -> bool:
+        if not self.message:
+            return False
+        if self.starts_at and now < self.starts_at:
+            return False
+        return not (self.ends_at and now >= self.ends_at)
+
+
+class WarningAnnouncementConfig(AnnouncementConfig):
+    closable: bool = True
+
+
+class AnnouncementsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    info: AnnouncementConfig = Field(default_factory=AnnouncementConfig)
+    warning: WarningAnnouncementConfig = Field(
+        default_factory=WarningAnnouncementConfig
+    )
+
+
 # Backward-compatible aliases
 SSOSettings = SSOConfig
 MCPSettings = MCPConfig
@@ -942,6 +980,7 @@ class Settings(BaseSettings):
     assistant_version: str = "unknown"
     # Keep the configured order: the frontend opens the first note by default.
     release_notes: list[ReleaseNoteConfig] = Field(default_factory=list)
+    announcements: AnnouncementsConfig = Field(default_factory=AnnouncementsConfig)
     footer_link_url: str | None = None
     footer_label: str | None = None
     faq_url: str | None = None

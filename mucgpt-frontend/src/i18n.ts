@@ -506,6 +506,12 @@ i18n
                             label: "Fragen & Antworten",
                             aria_label: "Fragen und Antworten öffnen"
                         },
+                        announcements: {
+                            info: "Hinweis",
+                            warning: "Warnung",
+                            dismiss_info: "Hinweis schließen",
+                            dismiss_warning: "Warnung schließen"
+                        },
                         incident_report_button: {
                             label: "Störung melden",
                             aria_label: "Störung melden"
@@ -1589,6 +1595,12 @@ i18n
                             label: "FAQ",
                             aria_label: "Open FAQ"
                         },
+                        announcements: {
+                            info: "Notice",
+                            warning: "Warning",
+                            dismiss_info: "Dismiss notice",
+                            dismiss_warning: "Dismiss warning"
+                        },
                         incident_report_button: {
                             label: "Report incident",
                             aria_label: "Report an incident"
@@ -2629,6 +2641,12 @@ i18n
                         faqbutton: {
                             label: "Frogn & Antwortn",
                             aria_label: "Frogn und Antwortn aufmach'n"
+                        },
+                        announcements: {
+                            info: "Hinweis",
+                            warning: "Warnung",
+                            dismiss_info: "Hinweis zuamacha",
+                            dismiss_warning: "Warnung zuamacha"
                         },
                         incident_report_button: {
                             label: "Störung melden",
@@ -3674,6 +3692,12 @@ i18n
                         faqbutton: {
                             label: "Questions et réponses",
                             aria_label: "Ouvrir les questions et réponses"
+                        },
+                        announcements: {
+                            info: "Information",
+                            warning: "Avertissement",
+                            dismiss_info: "Fermer l'information",
+                            dismiss_warning: "Fermer l'avertissement"
                         },
                         incident_report_button: {
                             label: "Signaler un incident",
@@ -4724,6 +4748,12 @@ i18n
                         faqbutton: {
                             label: "Запитання та відповіді",
                             aria_label: "Відкрити запитання та відповіді"
+                        },
+                        announcements: {
+                            info: "Повідомлення",
+                            warning: "Попередження",
+                            dismiss_info: "Закрити повідомлення",
+                            dismiss_warning: "Закрити попередження"
                         },
                         incident_report_button: {
                             label: "Повідомити про збій",

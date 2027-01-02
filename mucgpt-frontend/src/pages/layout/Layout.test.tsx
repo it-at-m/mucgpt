@@ -73,3 +73,17 @@ it("does not reopen the terms of use after accepting them while they were being 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+it("returns focus to where the user was after accepting terms that expired meanwhile", async () => {
+    const { rerender } = render(renderShell(true));
+    const composer = screen.getByRole("textbox", { name: "composer" });
+    await userEvent.click(composer);
+
+    rerender(renderShell(false));
+    const accept = await screen.findByRole("button", { name: "components.terms_of_use.accept" });
+    await waitFor(() => expect(composer).not.toHaveFocus());
+    await userEvent.click(accept);
+    rerender(renderShell(true));
+
+    await waitFor(() => expect(composer).toHaveFocus());
+});

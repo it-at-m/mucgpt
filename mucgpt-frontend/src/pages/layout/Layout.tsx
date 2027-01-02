@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MenuDivider, DrawerBody, OverlayDrawer, FluentProvider, InlineDrawer } from "@fluentui/react-components";
 import {
     Book24Regular,
@@ -104,12 +104,19 @@ export const AppShell = ({
         !isMobile
     );
 
+    // The acceptance dialog opens on its own; a layout effect still sees the focus before Fluent moves it into the dialog.
+    useLayoutEffect(() => {
+        if (termsOfUseRead || dialogFocusOrigin.current) return;
+        const origin = document.activeElement;
+        dialogFocusOrigin.current = origin instanceof HTMLElement ? origin : null;
+    }, [termsOfUseRead]);
+
     useEffect(() => {
-        if (keyboardShortcutsOpen || termsOfUseOpen) return;
+        if (!termsOfUseRead || keyboardShortcutsOpen || termsOfUseOpen) return;
         const origin = dialogFocusOrigin.current;
         dialogFocusOrigin.current = null;
         if (origin?.isConnected) origin.focus();
-    }, [keyboardShortcutsOpen, termsOfUseOpen]);
+    }, [termsOfUseRead, keyboardShortcutsOpen, termsOfUseOpen]);
 
     useEffect(() => {
         /** Tracks the viewport against the mobile breakpoint and closes mobile chrome on desktop. */

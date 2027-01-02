@@ -15,7 +15,7 @@ vi.mock("../../components/UnifiedHistory", async importOriginal => ({
 }));
 vi.mock("../../components/TermsOfUseDialog", () => ({ TermsOfUseDialog: () => null }));
 
-it("returns focus to settings after closing the overview opened from its menu", async () => {
+const renderShell = () =>
     render(
         <MemoryRouter initialEntries={["/chat"]}>
             <UnifiedHistoryProvider>
@@ -41,6 +41,9 @@ it("returns focus to settings after closing the overview opened from its menu", 
         </MemoryRouter>
     );
 
+it("returns focus to settings after closing the overview opened from its menu", async () => {
+    renderShell();
+
     const settings = screen.getByRole("button", { name: "common.settings" });
     await userEvent.click(settings);
     await userEvent.click(await screen.findByRole("menuitem", { name: "keyboard_shortcuts.title" }));
@@ -48,4 +51,16 @@ it("returns focus to settings after closing the overview opened from its menu", 
     await userEvent.keyboard("{Escape}");
 
     await waitFor(() => expect(settings).toHaveFocus());
+});
+
+it("opens the overview with F1 from the composer and returns there after closing", async () => {
+    renderShell();
+    const composer = screen.getByRole("textbox", { name: "composer" });
+    await userEvent.click(composer);
+
+    await userEvent.keyboard("[F1]");
+    expect(await screen.findByRole("dialog", { name: "keyboard_shortcuts.title" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(composer).toHaveFocus());
 });

@@ -13,8 +13,9 @@ export const KEYBOARD_SHORTCUTS = {
     newChat: { code: "KeyO", primary: true, shift: true },
     toggleSidebar: { code: "KeyS", primary: true, shift: true },
     assistantSwitcher: { code: "Space", primary: true, shift: true },
+    modelSelector: { code: "KeyM", primary: true, shift: true },
     focusComposer: { code: "Escape", shift: true },
-    shortcutOverview: { code: "KeyU", primary: true, shift: true }
+    shortcutOverview: { code: "F1" }
 } satisfies Record<string, KeyboardShortcut>;
 
 // Ctrl+Space and its Option variant switch input sources on macOS, so shortcuts use Command there.

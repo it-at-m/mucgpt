@@ -87,6 +87,7 @@ const enDevelopmentSidebar = [
         items: [
             { text: "Overview", link: "/development/" },
             { text: "Development guide", link: "/development/workflow" },
+            { text: "Media production guide", link: "/development/media-production" },
             { text: "E2E testing", link: "/development/e2e-testing" },
             { text: "Code map", link: "/development/code-map" },
             { text: "For AI agents", link: "/development/for-ai-agents" }
@@ -193,6 +194,7 @@ const deDevelopmentSidebar = [
         items: [
             { text: "Übersicht", link: "/development/" },
             { text: "Entwicklungsleitfaden", link: "/development/workflow" },
+            { text: "Medienproduktion (EN)", link: "/development/media-production" },
             { text: "E2E-Tests", link: "/development/e2e-testing" },
             { text: "Code-Landkarte", link: "/de/development/code-map" },
             { text: "Für KI-Agenten", link: "/de/development/for-ai-agents" }

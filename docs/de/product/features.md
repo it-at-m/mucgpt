@@ -14,7 +14,15 @@ Der Chat bietet einen klaren Arbeitsbereich, um mit dem zugrunde liegenden Sprac
 - Chats, die bisher nur in Ihrem Browser existierten, werden beim nächsten Öffnen von MUCGPT automatisch in Ihr Konto hochgeladen. Chats, bei denen alle Antworten fehlgeschlagen sind, bleiben im Browser.
 - Hochgeladene Dokumente werden vor dem Anhängen geprüft. Sie können den extrahierten Text korrigieren, markierte Stellen sensibler Inhalte prüfen und genau die Fassung bestätigen, die der Agent lesen darf; die ursprüngliche Datei bleibt unverändert. Eine Prüfung lässt sich verlassen und später in der Dokumentbibliothek fortsetzen — angehängt wird das Dokument erst nach Ihrer Bestätigung.
 
+## Mit Dokumenten chatten
+
+![Mit Dokumenten chatten](../../chat_documents.png)
+
+Laden Sie Dokumente hoch und wählen Sie aus, welche der Assistent in einer Konversation verwenden darf. MUCGPT extrahiert den Text; der Assistent kann nur die für die jeweilige Nachricht ausgewählten Dokumente lesen und durchsuchen. Die hochgeladenen Dateien kann er nicht verändern.
+
 ## Canvas
+
+![Canvas](../../canvas.png)
 
 Arbeiten Sie Seite an Seite mit dem Agenten: Öffnen Sie ein Rich-Text-Canvas-Panel neben jedem Chat und entwerfen Sie gemeinsam Dokumente.
 
@@ -49,9 +57,17 @@ Assistenten können eingebaute und erweiterbare Werkzeuge nutzen. Beispiele:
 
 Diese Beispiele sind illustrativ — die Plattform ist darauf ausgelegt, mit weiteren Werkzeugen zu wachsen, wenn sich organisatorische Anforderungen weiterentwickeln.
 
+### Werkzeugfreigabe (Human in the Loop)
+
+![Werkzeugfreigabe](../../tool_approval.png)
+
+Manche Werkzeuge halten an und fragen nach Ihrer Freigabe, bevor sie ausgeführt werden. Die Bestätigung zeigt das Werkzeug, die genauen Argumente und die konfigurierte Datenklassifizierung. Sie können den Aufruf freigeben oder ablehnen; abgelehnte Aufrufe werden nicht ausgeführt. Wenn Sie stattdessen eine neue Nachricht senden, wird der ausstehende Aufruf abgebrochen. Details finden Sie im [Freigabevertrag](../../development/ag-ui-chat.md#tool-approval-human-in-the-loop) und in der [MCP-Konfiguration](../operations/mcp.md#freigabe-und-datenklassifizierung).
+
 ## KI-Governance und Compliance-Prüfungen
 
 Systemprompts von Assistenten können vor dem Speichern auf konfigurierte Hochrisiko-Anwendungsfälle des EU AI Act geprüft werden. Bei aktivierter rechtlicher Prüfung wird die unveränderliche Assistentenversion bei einer Hochrisiko-Feststellung in eine Warteschlange für Administratoren oder die Rechtsabteilung gestellt. Ablaufdiagramme, Konfiguration, Verifikationsregeln und den Prüflebenszyklus beschreibt der [Leitfaden zu KI-Governance und Compliance-Prüfungen](ai-governance.md).
+
+Im Adminbereich sehen Administratoren den Lebenszyklusstatus (aktiv, zur Rechtsprüfung ausstehend oder inaktiv) und Prüfstatus jedes Assistenten. Gekennzeichnete Assistenten können sie in der Warteschlange für die Rechtsprüfung bearbeiten.
 
 ## Startseite
 
@@ -63,7 +79,7 @@ Ein fokussierter Einstieg, um Assistenten zu entdecken, zu jüngsten Arbeiten zu
 ![Modelle](../../models.png)
 Wählen Sie aus verfügbaren Modellen und passen Sie die Kreativität an die Aufgabe an. Die Modellwahl ist für Nutzer transparent.
 
-## Diktierfunktion (Beta)
+## Diktierfunktion
 
 Diktieren Sie direkt in die Chat-Eingabe: Sobald die Diktierfunktion aktiviert ist, erscheint eine Mikrofonschaltfläche neben dem Eingabefeld. Der erkannte Text wird an das bereits Getippte angehängt, sodass sich Tippen und Diktieren frei kombinieren lassen.
 
